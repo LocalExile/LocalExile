@@ -204,7 +204,9 @@ static class Gambling
         return Affixes(RollsFor(player), type, item, rarity, random) with { Identified = true };
     }
 
-    /// <summary>A unique of these bases at this item level, each weighted by its rarity (<see cref="ItemDrops.UniqueWeight"/>).</summary>
+    /// <summary>A unique of these bases at this item level, each weighted by its rarity (<see cref="ItemDrops.UniqueWeight"/>).
+    /// When the eligible pool's total weight is below <see cref="ItemDrops.EffectiveUniquePoolWeightCap()"/> (~0.967x T5),
+    /// the remainder rolls no unique (poewiki "Analysis of gold gambling").</summary>
     static Item? Unique(Player player, List<ItemCatalog.BaseType> bases, int itemLevel, Random random)
     {
         var ids = bases.Select(b => b.Id).ToHashSet(StringComparer.Ordinal);
@@ -213,7 +215,8 @@ static class Gambling
         // The effective drop level (ItemDrops): a unique cannot be gambled below it, so a level-10 character cannot roll a
         // Mageblood or a Headhunter off their Belt3/Belt4 bases (unique_items item_level 86, unique_drop_levels 75).
         var eligible = uniques.All.Where(u => ids.Contains(u.BaseTypeId) && drops.IsDropEligibleUnique(u, itemLevel)).ToList();
-        if (PickWeighted(eligible, u => drops.UniqueWeight(u.Name), random) is not { } chosen) return null;
+        if (PickCappedWeighted(eligible, u => drops.UniqueWeight(u.Name), drops.EffectiveUniquePoolWeightCap(), random) is not { } chosen)
+            return null;
         return uniques.Create(chosen with { ItemLevel = (byte)itemLevel }, random) is { } item ? item with { Identified = true } : null;
     }
 
@@ -347,6 +350,20 @@ static class Gambling
         for (int i = 0; i < weights.Length; i++)
             if ((roll -= weights[i]) < 0) return i;
         return 0;
+    }
+
+    static T? PickCappedWeighted<T>(IReadOnlyList<T> options, Func<T, double> weight, double cap, Random random) where T : class
+    {
+        double total = 0;
+        for (int i = 0; i < options.Count; i++)
+            total += Math.Max(0, weight(options[i]));
+        if (total <= 0) return null;
+        double scale = double.IsFinite(cap) && cap > 0 ? Math.Max(cap, total) : total;
+        double roll = random.NextDouble() * scale;
+        if (roll >= total) return null;
+        for (int i = 0; i < options.Count; i++)
+            if ((roll -= Math.Max(0, weight(options[i]))) < 0) return options[i];
+        return options[^1];
     }
 
     static T? PickWeighted<T>(IReadOnlyList<T> options, Func<T, double> weight, Random random) where T : class

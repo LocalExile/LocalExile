@@ -40,7 +40,11 @@ public static partial class Game
     /// <summary>Overload allowing an area/cell to grant additional modifiers to magic monsters
     /// (<c>map_magic_monster_num_additional_modifiers</c>).</summary>
     public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
-        MonsterModSet? kept, bool alone, int extraMagicMods)
+        MonsterModSet? kept, bool alone, int extraMagicMods) =>
+        MonsterModsFor(player, variety, level, rarity, kept, alone, extraMagicMods, extraRareMods: 0);
+
+    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
+        MonsterModSet? kept, bool alone, int extraMagicMods, int extraRareMods)
     {
         if (kept is { Mods.Count: > 0 } or { ShrineBuffRows: not null }
             || kept is not null && rarity == MonsterRarity.Normal) return kept;
@@ -49,10 +53,14 @@ public static partial class Game
             ? Math.Max(0, extraMagicMods + (MapModsOf(player)?.Get(Stat.MapMagicMonsterNumAdditionalModifiers) ?? 0))
             : 0;
         // map_rare_monster_num_additional_modifiers: rare monsters roll that many more affixes (within their prefix/suffix caps).
-        if (rarity == MonsterRarity.Rare && MapModsOf(player)?.Get(Stat.MapRareMonsterNumAdditionalModifiers) is int rareExtra and > 0)
+        long rareExtra = rarity == MonsterRarity.Rare
+            ? (long)extraRareMods + (MapModsOf(player)?.Get(Stat.MapRareMonsterNumAdditionalModifiers) ?? 0)
+            : 0;
+        if (rareExtra > 0)
         {
             var rng = AreaRng(player);
-            return rolls.Roll(variety, level, rarity, rng, alone, count: MonsterModCatalog.AffixCount(rarity, level, rng) + rareExtra);
+            int count = ActorScale.Saturate(MonsterModCatalog.AffixCount(rarity, level, rng) + rareExtra);
+            return rolls.Roll(variety, level, rarity, rng, alone, count: count);
         }
         if (rarity != MonsterRarity.Magic) return rolls.Roll(variety, level, rarity, AreaRng(player), alone);
         if (magicExtra == 0)
@@ -158,12 +166,14 @@ public static partial class Game
         int chance = ActorScale.Saturate((long)baseCrit + additionalCritical);
         if (m.CoveredInFrostUntil > now)
             chance = ActorScale.Saturate(chance * (100L + CoveredInFrostCriticalPct) / 100);
-        critical = !cannotCrit && !(m.HasCurses && m.Curses.PreventsCritical(now))
+        critical = !cannotCrit && !MaimPreventsCritical(m, now)
+            && !TargetStateSnapshot.HasPlayerAura(m, GarbCriticalBuff)
+            && !(m.HasCurses && m.Curses.PreventsCritical(now))
             && (forceCritical || chance > 0 && random.Next(10_000) < chance);
         if (damageSuppressed) return DamagePacket.Empty;
         double factor = critical
             ? MonsterCriticalDamageFactor(e, selfCriticalReduction?.Invoke() ?? 0, extraCriticalMultiplier?.Invoke() ?? 0) : 1;
-        factor *= MonsterFrenzyDamageFactor(m);
+        factor *= MonsterFrenzyDamageFactor(m) * IntimidateOutgoingFactor(m, now);
         if (now < m.DebilitatedUntil) factor *= 1 + DebilitateDamagePct / 100d;
         factor *= 1 - MistyReflectionDamageTaken(m, now) / 100d;
         factor *= Math.Max(0, 1 + e[m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
@@ -869,6 +879,9 @@ public static partial class Game
     static void RegenerateOneMonsterLocked(uint id, SpawnedMonster m, double seconds, double now, int onHitPct,
         List<(uint Id, uint Life)> changed, Func<SpawnedMonster, int>? nearbyRegeneration = null)
     {
+        // Ground and innate recovery both consume the preceding interval.
+        m.ExistingCurses?.ForgetRegenerationThrough(now - seconds);
+        m.Poisons.ForgetLifeRegenerationBlocks(now - seconds);
         double spreadRecovery = SpreadPoisonRecovery(m, now);
         if (Enervated(m, now)) spreadRecovery = 0;
         int periodic = m.Effects[Stat.GuardianGainLifeRegenerationPerMinutePctFor1SecondEvery10Seconds];
@@ -899,12 +912,12 @@ public static partial class Game
             if (effects[Stat.CannotRecoverLife] != 0) leechRecovery = 0;
             if (leech.Count == 0) MonsterLifeLeeches.Remove(m);
         }
-        double perSecond = 0;
+        long perMinute = 0;
+        int regenerationIncrease = effects[Stat.LifeRegenerationRatePlusPct];
         if (!PanelStats.ZealotsOath(key => effects[key]))
         {
-            perSecond = effects.LifeRegenPerSecond(m.MaxLife);
-            if (MonsterOnLowLife(m))
-                perSecond += m.MaxLife * (double)effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] / 6000d;
+            perMinute = (long)effects[Stat.LifeRegenerationRatePerMinutePct]
+                + (MonsterOnLowLife(m) ? effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] : 0);
         }
         var rejuvenation = MonsterAuraStates.TryGetValue(m, out var aura) ? aura.Rejuvenation : null;
         if (rejuvenation is { } expired && expired.End <= now - seconds)
@@ -913,9 +926,7 @@ public static partial class Game
             rejuvenation = null;
         }
         double recovery = 0, periodicRecovery = 0;
-        if (seconds > 0 && (perSecond > 0 || periodic > 0 || rejuvenation is not null)
-            && (!m.HasCurses || !m.Curses.PreventsRegeneration(now))
-            && !MonsterCannotRegenLifeFromPoison(m, now))
+        if (seconds > 0 && (perMinute > 0 || Quantities.HasOverrides || periodic > 0 || rejuvenation is not null))
         {
             double from = now - seconds;
             FrostBombDebuffs.TryGetValue(m, out var frostBomb);
@@ -926,18 +937,18 @@ public static partial class Game
             }
             double blightReduction = 1 - BlightRegenerationFactor(m, from, now);
             int nearbyPct = DarkReaperRegenerationTaken(m, nearbyRegeneration?.Invoke(m) ?? 0);
-            if (perSecond > 0)
-                recovery = perSecond * Integrate(static (first, last) => Math.Max(0, last - first));
+            if (perMinute > 0 || Quantities.HasOverrides && !PanelStats.ZealotsOath(key => effects[key]))
+                recovery = Integrate(static (first, last) => Math.Max(0, last - first),
+                    rate => MonsterModEffects.LifeRegenPerSecond(m.MaxLife, perMinute, rate));
             if (rejuvenation is { } pulse)
                 recovery += (double)m.MaxLife * pulse.PerMinute / 6000 * Integrate((first, last) =>
                     Math.Max(0, Math.Min(last, pulse.End) - Math.Max(first, pulse.Start)));
             if (m.PeriodicLifeRegenStarted is double start)
                 periodicRecovery = (double)m.MaxLife * periodic / 6000
-                    * Math.Max(0, 1 + m.Effects[Stat.LifeRegenerationRatePlusPct] / 100.0)
                     * Integrate((first, last) => last > first
                         ? PeriodicRegenSeconds(last - start) - PeriodicRegenSeconds(first - start) : 0);
 
-            double Integrate(Func<double, double, double> window)
+            double Integrate(Func<double, double, double> window, Func<long, double>? rate = null)
             {
                 double nearbyFactor = Math.Max(0, 1 + nearbyPct / 100d);
                 double recentFactor = Math.Max(0, 1 + ((double)nearbyPct + onHitPct) / 100d);
@@ -947,7 +958,9 @@ public static partial class Game
                 double AfterOwnedHits(double first, double last) => EnemyRegenWindowTime(windows, first, last, AfterRecentHit);
                 double AfterHinder(double first, double last) => hinder?.ReducedTime(first, last, AfterOwnedHits)
                     ?? AfterOwnedHits(first, last);
-                double RecoveryBetween(double first, double last)
+                double RecoveryBetween(double first, double last) =>
+                    m.Poisons.LifeRegenerationTime(first, last, RecoveryWithoutPoison);
+                double RecoveryWithoutPoison(double first, double last)
                 {
                     if (last <= first) return 0;
                     double baseElapsed = AfterHinder(first, last);
@@ -959,9 +972,12 @@ public static partial class Game
                         elapsed -= baseElapsed * blightReduction;
                     return Math.Max(0, elapsed);
                 }
-                return Enervations.TryGetValue(m, out var enervation) && enervation.Started < now && enervation.Until > from
-                    ? RecoveryBetween(from, enervation.Started) + RecoveryBetween(enervation.Until, now)
-                    : RecoveryBetween(from, now);
+                double AfterEnervation(double first, double last) =>
+                    Enervations.TryGetValue(m, out var enervation) && enervation.Started < last && enervation.Until > first
+                        ? RecoveryBetween(first, enervation.Started) + RecoveryBetween(enervation.Until, last)
+                        : RecoveryBetween(first, last);
+                return m.ExistingCurses is { } curses ? curses.LifeRegenerationTime(from, now, regenerationIncrease, AfterEnervation, rate)
+                    : AfterEnervation(from, now) * (rate?.Invoke(regenerationIncrease) ?? Math.Max(0, 1 + regenerationIncrease / 100d));
             }
         }
         hinder?.ForgetEnded(now);
@@ -971,7 +987,7 @@ public static partial class Game
             if (windows.Count == 0) EnemyRegenWindows.Remove(m);
         }
         if (recovery <= 0 && spreadRecovery <= 0 && periodicRecovery <= 0 && leechRecovery <= 0) return;
-        double total = m.Regen + recovery + spreadRecovery + periodicRecovery + leechRecovery;
+        double total = m.Regen + recovery + periodicRecovery + spreadRecovery + leechRecovery;
         uint whole = (uint)Math.Truncate(total);
         m.Regen = total - whole;
         if (whole == 0) return;

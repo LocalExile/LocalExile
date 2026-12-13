@@ -14,7 +14,11 @@ static class PortalsFeature
     /// <summary>Sentinel <see cref="MapOpening.Target"/> value indicating a C→S 0x0297 Memory Line Map Device activation.</summary>
     internal const ushort MemoryLineActivateTarget = 0xFFFF;
 
-    static PortalsFeature() => MapDevice.OpenPortalsFromDevice = OpenDeviceArea;
+    internal static void RegisterDeviceOpener(CancellationToken stopping)
+    {
+        var opener = MapDevice.OpenPortalsFromDevice = new(OpenDeviceArea);
+        stopping.Register(() => Interlocked.CompareExchange(ref MapDevice.OpenPortalsFromDevice, null, opener));
+    }
 
     /// <summary>Opens a map device portal ring directly around the player's current Map Device (used by modules for
     /// Eagon boss quests, Memory Vaults, etc.). Returns the opened run, or null when no Map Device is present.</summary>
@@ -28,19 +32,9 @@ static class PortalsFeature
         var entrance = player.Layout.Near((device.Value.X, device.Value.Y));
         var open = MapDevice.Activate(CharacterName(player), area, mods ?? MapMods.None, itemRow: 0,
             returnTo: device.Value.Campaign || endgameTown ? new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) : null,
-            entrance: new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y),
+            entrance: new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) { Personal = endgameTown },
             bossOption: 0, pantheonSoul: null, portalCount: portalCount, contentData: contentData);
-        IEnumerable<Player> recipients = endgameTown ? [player] : DeviceVisitors(player);
-        foreach (var visitor in recipients)
-        {
-            try
-            {
-                await RemoveMapPortals(visitor);
-                if (visitor.InstanceNumber == player.InstanceNumber && visitor.Layout.Hash == player.Layout.Hash)
-                    await SpawnMapPortals(visitor, open);
-            }
-            catch (Exception e) when (e is IOException or ObjectDisposedException) { }
-        }
+        await ShowActivatedMap(player, open);
         return open;
     }
     // What the chat says when a run can no longer be entered and its portals are closed with it: the client's own
@@ -98,7 +92,7 @@ static class PortalsFeature
         InstanceTransfer.UseSkillOnObject use, (int X, int Y, int Index) at, double requestedAt)
     {
         var run = player.MapPortalRun;
-        if (run is null) return;
+        if (run is null || !CanViewRun(player, run)) return;
         if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, AreaTransitionObjectSize, out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 map portal 0x{use.TargetId:x} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
@@ -116,21 +110,26 @@ static class PortalsFeature
         // spent on a transfer that cannot arrive and the rest are left behind (live 2026-11-18). It asks for the open map's
         // instance, not the run this connection's portals were placed with (still 0 for a guest who saw them before the
         // first portal was taken).
-        ulong instance = MapDevice.OpenOf(character) is { } open && open.Run == run.Run ? open.Instance : 0;
-        if (instance != 0 && await AreaInstances.Gone(player, run.Area.Hash16, instance))
+        if (MapDevice.OpenOf(character) is not { } open || open.Run != run.Run) return;
+        if (open.Instance != 0)
         {
+            bool expired = await AreaInstances.Gone(player, open.Area.Hash16, open.Instance);
+            if (!PlayerActionCurrent(player, action) || player.PendingTransfer is not null) return;
             lock (player.MapPortals)
-                if (player.MapPortalRun?.Run != run.Run) return;   // another Activate replaced them meanwhile
-            await EndMapRun(player, run, MapInstanceGone);
-            return;
+                if (!player.MapPortals.ContainsKey(use.TargetId) || player.MapPortalRun?.Run != run.Run) return;
+            if (expired)
+            {
+                await ExpireMapRun(player, open, notify: true);
+                return;
+            }
         }
-        // The portal at this place is used up: it is not there when the player comes back (the others are).
-        if (MapDevice.TakePortal(character, at.Index, run.Run) is not var (map, left))
+        bool preserve = RandomRolls.Chance(run.Mods.Get(Stat.MapPctChanceToNotConsumePortalOnEntry), 100, global::Game.AreaRng(player));
+        if (MapDevice.TakePortal(character, at.Index, run.Run, preserve) is not var (map, left))
         {
             // A first entrant may still be receiving its instance. Keep the unspent portal available for a retry.
             return;
         }
-        await RetireMapPortal(run, at.Index);
+        if (!preserve) await RetireMapPortal(run, at.Index);
         var spot = MapEntrySpot(CharacterName(player), map);
         Console.WriteLine($"[gateway] {player.Connection.Remote} map portal at place {at.Index} taken: {left} left, into {(map.Instance == 0 ? "a new instance" : $"instance {map.Instance}")} of {map.Area.Name}"
             + (spot is { } own ? $", at the player's own portal ({own.X}, {own.Y})" : ""));
@@ -378,7 +377,8 @@ static class PortalsFeature
         var open = MapDevice.Activate(CharacterName(player), area, opening.Mods, opening.ItemRow,
             // Back next to the device, never on it: its own cell is inside its collision hull and the player could not move.
             campaign || endgameTown || request.ReturnToSource ? new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) : null,
-            entrance: new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y), bossOption: resolvedBossOption,
+            entrance: new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) { Personal = endgameTown },
+            bossOption: resolvedBossOption,
             pantheonSoul: opening.PantheonSoul, portalCount: portalLimit > 0 ? portalLimit : MapDevice.PortalCount,
             portalVariation: opening.PortalVariation, contentData: opening.ContentData);
         if (campaign)
@@ -399,17 +399,7 @@ static class PortalsFeature
             : "";
         string bossLabel = resolvedBossOption switch { 1 => ", boss Maven", 2 => ", boss Eater of Worlds", 3 => ", boss Searing Exarch", _ => "" };
         Console.WriteLine($"[gateway] {player.Connection.Remote} map device opened {area.Name} ({area.Id}, 0x{area.Hash16:x4}, tier {area.Tier}, {opening.Mods}{extra}{bossLabel}): {open.PortalsLeft} portals");
-        IEnumerable<Player> recipients = endgameTown ? [player] : DeviceVisitors(player);
-        foreach (var visitor in recipients)
-        {
-            try
-            {
-                await RemoveMapPortals(visitor);
-                if (visitor.InstanceNumber == player.InstanceNumber && visitor.Layout.Hash == player.Layout.Hash)
-                    await SpawnMapPortals(visitor, open);
-            }
-            catch (Exception e) when (e is IOException or ObjectDisposedException) { } // Another visitor disconnected.
-        }
+        await ShowActivatedMap(player, open);
     }
 
     // A click on the portal back (C→S 0x24, the map's own or a Portal Scroll's): walk there, then to the hideout next to its
@@ -564,22 +554,50 @@ static class PortalsFeature
         return true;
     }
 
+    // Auth's existence check includes solo ownership. A visitor cannot establish that another solo run expired.
+    internal static async Task RestoreMapPortals(Player player, MapDevice.OpenMap open, CancellationToken stopping = default)
+    {
+        if (stopping.IsCancellationRequested || player.Closed || player.LeavingArea || !CanViewRun(player, open)
+            || (open.Entrance ?? open.ReturnTo) is not { } entrance
+            || entrance.Area != player.Layout.Hash || entrance.Instance != player.InstanceNumber) return;
+
+        bool expired = await AreaInstances.Gone(player, open.Area.Hash16, open.Instance);
+
+        if (stopping.IsCancellationRequested || player.Closed || player.LeavingArea
+            || player.Layout.Hash != entrance.Area || player.InstanceNumber != entrance.Instance
+            || MapDevice.OpenOf(open.Owner) is not { PortalsLeft: > 0 } current || current.Run != open.Run
+            || (current.Entrance ?? current.ReturnTo) != entrance) return;
+
+        if (expired && current.Instance == open.Instance)
+            await ExpireMapRun(player, current, notify: false);
+        else
+            await SpawnMapPortals(player, current, firstAfterMs: MapPortalEntryMs, standing: true, stopping: stopping);
+    }
+
+    static Task ExpireMapRun(Player player, MapDevice.OpenMap run, bool notify)
+    {
+        // A refused transfer alone does not prove that the instance's scroll portals have expired.
+        foreach (var entry in MapTownPortals)
+            if (entry.Value.Area == run.Area.Hash16 && entry.Value.Instance == run.Instance)
+                MapTownPortals.TryRemove(entry);
+        return EndMapRun(player, run, MapInstanceGone, notify);
+    }
+
     // A run that can no longer be entered ends: the map closes, the portals left go from every visitor, and the player
     // who clicked is told why, instead of dead portals that do nothing when clicked staying until the next Activate
     // (live 2026-11-18: a failed transfer removed the run while the client kept its three portals).
-    internal static async Task EndMapRun(Player player, MapDevice.OpenMap run, string why)
+    internal static async Task EndMapRun(Player player, MapDevice.OpenMap run, string why, bool notify = true)
     {
         MapDevice.Close(run.Owner, run.Run);
         Console.WriteLine($"[gateway] {player.Connection.Remote} map run {run.Run} of {run.Area.Id} ends: {why}");
-        // The clicker is on its way out until a refused transfer resumes it, so it is added although DeviceVisitors
-        // leaves out a connection that is leaving the area.
-        foreach (var visitor in DeviceVisitors(player).Prepend(player).Distinct())
+        // The observer may be a guest. Include every view of this run, even during a transfer that may be refused.
+        foreach (var visitor in InGame.Keys.Where(c => c.MapPortalRun?.Run == run.Run).Prepend(player).Distinct())
         {
             if (visitor.Closed) continue;
             try
             {
                 await RemoveMapPortals(visitor, run);
-                if (visitor == player) await Send(visitor, InstanceChat.ChatLine(why), $"0x0017 chat line \"{why}\"");
+                if (notify && visitor == player) await Send(visitor, InstanceChat.ChatLine(why), $"0x0017 chat line \"{why}\"");
             }
             catch (Exception e) when (e is IOException or ObjectDisposedException) { } // Another visitor disconnected.
         }

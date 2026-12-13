@@ -62,6 +62,8 @@ with no row reads 0):
 | `impossible_escape_limit` | 1 | Impossible Escape cap |
 | `radius_jewel_default_limit` | 0 | fallback for radius jewels whose catalog `Limit` is 0; 0 means unlimited |
 | `grace_period_seconds` | 60 | entry protection duration; 0 disables it |
+| `chance_orb_base_unique_chance_pct` | 0.4 | capped-base Orb of Chance and Crafting Bench `Action 7` unique chance % (estimated for 3.29) |
+| `unique_t0_weight_multiplier` | 1 | multiplier on T0 unique weights across drops, chancing, bench, Omen of Fortune, gambling and Ancient Orbs |
 
 The socket value is the class cap, clamped to the client's six sockets. It is not tied to the inventory cell count: a
 1x3 wand set to six can carry six sockets (the old `Game_SOCKET_CAPACITY` dev flag already exercised this). Item level

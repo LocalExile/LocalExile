@@ -844,6 +844,10 @@ tables; it changes nothing itself, the server's 0xbf does.
 - **Full stacks become their item:** CurrencyItems `FullStack_BaseItemTypesKey` (28 types: 5 Scroll Fragments → a
   Scroll of Wisdom, 20 shards → their orb, 100 splinters → their Breachstone or Emblem …). A stack that reaches its max
   by a merge or an add turns into one of that item in the same cell, with the same id (`PlayerInventories.Completed`).
+  When items go in (`StackInto`: pickup, `/item`, sell and trade rewards, Ctrl+click out of the stash, Stacked Deck and
+  Ritual/Bestiary/Blight returns), that one goes onto the fullest stack of its item with room instead and the filled
+  stack's id is removed (`Stacking.Gone`, `FoldFull`); with no such stack it stays in the cell. A manual cursor merge
+  still completes in place.
 - **Adding** (`PlayerInventories.AddStacked`): items picked up from the ground into the main inventory, `/item <type>
   <count>` (count = how many, up to a full main inventory: 60 stacks; the rest is reported as no room) and the sell window's reward go onto the stacks of their type first
   (fullest first), then as new stacks of at most the max in free cells. A ground stack is picked up only when all of it
@@ -1143,15 +1147,21 @@ The reloaded stash vest kept roll 9, quality 20 and its 50% local increase, disp
 `CurrencyWeaponQuality`, the same as Armourer's Scrap for items with a Weapon component (`CurrencyEffects.Whetstone`):
 quality based on item level, or 1% for uniques, up to the maximum quality, Shift included.
 
-### Orb of Chance (2026-10-21, verified live; CoE boundary 2026-10-30)
+### Orb of Chance (2026-10-21, verified live; CoE boundary 2026-10-30; unique model 2026-12-11)
 
-`CurrencyUpgradeRandomly`, same handler (0x71, 0x72 with Shift). A server rule, not the official one (which can also
-make uniques): `CurrencyEffects.Chance` delegates to `ItemRolls.Chance`, which turns a normal weapon or armour piece
-(Weapon or Armour component) rare with a 30% chance (4-6 affixes, rare name) and magic otherwise (the ordinary magic
-limit: 1-2 affixes, at most one prefix and one suffix, as a Transmutation rolls); the item ends identified.
-Corrupted/mirrored items, unsupported/unknown or `Unmodifiable` bases and empty pools are refused before spending.
-The CoE beta method tree has no Chance handler, so the official unique/rarity outcome remains separate work; see
-[the admission check and boundary](../re/chance-coe.md).
+`CurrencyUpgradeRandomly`, same handler (0x71, 0x72 with Shift). `OrbOfChanceUnique.Apply` first rolls against the
+base's chanceable unique pool using `chance_orb_base_unique_chance_pct * min(1, TotalWeight / poolWeightCap)` (estimated
+3.29 default `0.4%`, cap `0.406` from `loot_constants.drop_engine.unique_pool_weight_cap`, ~0.967x T5 = 0.42), selecting by
+`ItemDrops.UniqueWeight` (with T0 weights tweakable via `system_settings.unique_t0_weight_multiplier`) and ignoring
+item level and drop level. Synthesised, Fractured and Runesmithing-enchanted bases cannot roll unique.
+Crafting Bench `Action 7` ("Reroll the Rarity of a non-Unique item") and Ritual's Omen of Fortune share
+`OrbOfChanceUnique.TryRollUnique`. It preserves influences, base implicits, enchants, quality, defence roll and
+sockets, subject to fixed-socket rules. The Omen guarantees a unique on eligible bases. The bench keeps its
+Normal, Magic and Rare fallback. Other Orb outcomes use `ItemRolls.Chance`, turning a normal modifiable item
+Rare with a 30% chance (4-6 affixes, rare name) and Magic otherwise (1-2 affixes, at most one prefix and one suffix).
+The item ends identified. Corrupted, mirrored, Eldritch-implicit, unsupported, unknown and `Unmodifiable` targets
+and empty mod pools are refused before spending.
+See [the admission check and boundary](../re/chance-coe.md).
 
 ### Glassblower's Bauble
 
@@ -1180,10 +1190,14 @@ per name (of same-name twins the row the vendor sells, `ItemCatalog.IsLegacyGemT
 Graft, Vaal, Awakened or exceptional gem) is refused. Quality is kept and so is the level, capped at the new gem's
 maximum (a level 7 Fireball can become Brand Recall level 6); the experience is kept when it gives that level in the
 new gem, otherwise it becomes that level's threshold. Anything else is refused and nothing is spent. A Transfigured
-gem is taken as its base gem (the result is a normal variant). Unknown: the server's real output pool (the client only
-checks the input); what the next Lens does after a cap (here the capped level is kept: that Brand Recall turned into
-another blue gem stays level 6); league gem limits (`LeagueRules.AllowsGemBase`, e.g. Ruthless) are not applied to the
-result; the Lens has no natural source yet.
+gem is taken as its base gem (the result is a normal variant). The result follows the character's league like its gem
+drops: a gem `LeagueRules.AllowsGemBase` refuses (Ruthless: the movement gems such as Dash and Phase Run, Venom Gyre,
+Item Rarity Support) is never rolled, and the Lens is refused when no gem is left. In the real game Ruthless has no
+Lens source (poewiki: the Lens only comes from Tora's Research crafting bench; Ruthless disables the bench and Tora's
+Research reward there is a chest of Domination Scarabs), so this keeps a Lens brought in another way from making a gem
+the league does not allow. Unknown: the server's real output pool (the client only checks the input); what the next
+Lens does after a cap (here the capped level is kept: that Brand Recall turned into another blue gem stays level 6);
+the Lens has no natural source yet.
 
 ### Veiled Scarab (2026-12-07)
 
@@ -1195,8 +1209,8 @@ stash use): one item per click, the result onto the cursor (or the inventory whe
 0x58, no flag), so Ctrl or Shift + right-click opens it like a plain right-click. The scarab is one draw from the
 player's league scarab drop pool (`ItemDrops.Scarab`, see [drop data](../dev/drop-data-schema.md)), stack size 1. The
 "drew a card" chat line (ClientString 8009) names divination cards, so a revealed scarab sends none. Sold to a vendor,
-each Veiled Scarab is one random scarab too (poewiki; [vendor recipes](24-vendor-recipes.md)), drawn from the main
-scarab drop pool as the three-scarab recipe; the offer shows "A random Scarab" and the scarab is drawn on accept.
+each Veiled Scarab is one random scarab too (poewiki; [vendor recipes](24-vendor-recipes.md)), drawn from the same
+league pool, as the three-scarab recipe is; the offer shows "A random Scarab" and the scarab is drawn on accept.
 Unknown: the real reveal weights (the scarab drop weights stand in).
 
 ### Fracturing Orb (2026-10-21, verified live; rules rechecked 2026-10-30)
@@ -1341,7 +1355,7 @@ brick's "much lower" chance and the chance to keep the base's implicit have no p
   fizzles to no-change when none exist, giving socketless gear an effective 50% no-change rate); a weighted
   `GenerationType = 5` (`Domain = 1`, `Level <= ilvl <= MaxLevel`) corrupted implicit (replacing one random existing
   implicit when Eldritch implicits are present, otherwise replacing implicits); or bricking into a 6-affix corrupted
-  rare (respecting base affix caps, preserving fractured mods, restoring base artwork and clearing unique hidden mods,
+  rare (respecting base affix caps, preserving fractured mods, keeping a unique's artwork (saved: `CharacterSaves.ToSaved` keeps the art of corrupted items) and clearing its hidden mods,
   with freshly rolled sockets/links and a 1/36 chance for maximum sockets fully linked when no gems are socketed).
 - **Maps and MapKeys** (normal, magic, rare and unique): non-unique maps roll four equal outcomes (poewiki Vaal Orb) —
   corrupted only; one added map corruption implicit (domain 5, `GenerationType = 5`, weighted by the map's own implicit

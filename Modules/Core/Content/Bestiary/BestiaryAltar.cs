@@ -387,11 +387,12 @@ public static class BestiaryAltar
                 foreach (byte row in destRows)
                 {
                     if (!items.Fits(row, entry.Item, ShapeOf)) continue;
-                    items.Remove(Slot, entry.Id);
+                    if (items.Remove(Slot, entry.Id) != entry)
+                        throw new InvalidOperationException("Blood Altar item changed during transfer");
                     var stacked = items.AddStacked(row, entry.Item, ShapeOf);
-                    invRemoved.AddRange(stacked.Changed.Select(i => i.Id));
-                    invAdded.AddRange(stacked.Changed);
-                    invAdded.AddRange(stacked.Added);
+                    if (stacked.Left != 0) throw new InvalidOperationException("Blood Altar item no longer fits");
+                    invRemoved.AddRange(stacked.RemovedIds);
+                    invAdded.AddRange(stacked.AddedItems);
                     placedRow = row;
                     placed = true;
                     break;

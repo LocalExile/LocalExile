@@ -1,3 +1,5 @@
+using GameServer.Core.Projectiles;
+using GameServer.Core.World;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -11,6 +13,20 @@ public static partial class Game
     }
 
     public static Dictionary<FlaskGrounds.Kind, (string Ao, int ArtRadius)> FlaskGroundArt = default!;
+
+    static void DesecrateOnBlockLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
+    {
+        int chance = stats.GetValueOrDefault(Stat.DesecrateOnBlockPctChanceToCreate);
+        if (chance <= 0 || player.PlayerLife == 0 || player.Closed || player.LeavingArea || player.RageRetired || !CurrentGameWork) return;
+        int radius = stats.GetValueOrDefault(Stat.DesecrateOnBlockBaseRadius);
+        int durationMs = stats.GetValueOrDefault(Stat.DesecrateOnBlockDurationMs);
+        int damagePerMinute = stats.GetValueOrDefault(Stat.DesecrateOnBlockBaseChaosDamageToDealPerMinute);
+        if (radius <= 0 || durationMs <= 0 || damagePerMinute <= 0
+            || !RandomRolls.Chance(chance, 100, AreaRng(player))) return;
+        var at = player.Walk.Position(now);
+        ProjectilesFor(player).PlaceDamageGround(new(at.X, at.Y), radius, durationMs / 1000d, DamageType.Chaos,
+            damagePerMinute / 60d, ProjectileRuntime.Time(now), desecrated: true);
+    }
 
     static void WakeAlliesForGrounds(Player player)
     {
@@ -67,6 +83,12 @@ public static partial class Game
     {
         if (playerStats.GetValueOrDefault(Stat.CreateProfaneGroundInsteadOfConsecratedGround) != 0)
             return CreateOwnProfaneGroundLocked(player, at, radius, ends, playerStats);
+        if (playerStats.GetValueOrDefault(Stat.CreateFungalGroundInsteadOfConsecratedGround) != 0)
+        {
+            WakeAlliesForGrounds(player);
+            return new(FlaskGrounds.Kind.FungalGround, at.X, at.Y, radius, ends,
+                QueueGroundArtLocked(player, FlaskGrounds.Kind.FungalGround, at, radius));
+        }
         if (playerStats.GetValueOrDefault(Stat.GainArcaneSurgeFor4SecondsWhenYouCreateConsecratedGroundWhileAffectedByZealotry) != 0)
             GainArcaneSurgeLocked(player, AreaTime(player));
         int enemyTaken = ActorScale.Saturate((long)ConsecratedEnemyDamageTakenNow(player)
@@ -122,6 +144,20 @@ public static partial class Game
         player.FlaskGrounds.Add(ground);
         PresentNearby(player);
         return PublishFlaskChanges(player);
+    }
+
+    static void CreateFreezeRewardGroundLocked(Player player, SpawnedMonster target, FlaskGrounds.Kind kind, double now,
+        IReadOnlyDictionary<uint, int> stats)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        var at = target.Walk.Position(now);
+        const int radius = 14;
+        const double seconds = 3;
+        var ground = kind == FlaskGrounds.Kind.ConsecratedGround
+            ? CreateOwnConsecratedGroundLocked(player, at, radius, now + seconds, stats)
+            : new FlaskGrounds.Ground(kind, at.X, at.Y, radius, now + seconds, QueueGroundArtLocked(player, kind, at, radius));
+        player.FlaskGrounds.Add(ground);
+        PresentNearby(player);
     }
 
     static void MaybeCreateProfaneGroundLocked(Player player, (int X, int Y) at, IReadOnlyDictionary<uint, int> playerStats)
@@ -357,6 +393,7 @@ public static partial class Game
                 && InFlaskGround(player, FlaskGrounds.Kind.SmokeCloud, id);
             if (state.SetBlinded(id, inside, () => 1) is { } change)
             {
+                RecordAreaBlind(player, monster, state, change.Added, now);
                 if (change.Added) player.Area.Buffs.Set(id, new(FlaskGrounds.BlindedBuffRow, player.Id, Tag: (ushort)BuffTag.FlaskBlind));
                 else player.Area.Buffs.Clear(id, FlaskGrounds.BlindedBuffRow, player.Id, tag: (ushort)BuffTag.FlaskBlind);
             }

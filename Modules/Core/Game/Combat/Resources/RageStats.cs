@@ -4,6 +4,8 @@ using GameServer.Core.World;
 /// <summary>Current (3.25+) Rage inputs and derived native stats, independent of any class selection.</summary>
 public static class RageStats
 {
+    internal static readonly uint PainshedTakenFinal = Stat.Of("server_painshed_damage_taken_+%_final");
+
     public const uint PhysicalAddedAsFirePerRage = Stat.PhysicalDamagePctToAddAsFirePerRage,
         BleedDotMultiplierPerRagePerEquippedAxe = Stat.BleedDotMultiplierPlusPerRageIfEquippedAxe,
         FireDotMultiplierPerRage = Stat.FireDotMultiplierPlusPerRage;
@@ -28,7 +30,17 @@ public static class RageStats
     public static RageState.Inputs Inputs(Player player, Func<uint, int> get)
     {
         Game.ConfigureWildSavagery(player, get);
-        return Inputs(get) with { NonDelayingRegenerationPerMinute = ManaRegenerationPerMinute(player, get) };
+        var inputs = Inputs(get);
+        int swordBonus = get(Stat.MaximumRagePerEquippedOneHandedSword);
+        if (swordBonus != 0 && WieldingSword(Game.ActiveMainHand(player)?.Type?.Class, Game.ActiveOffHand(player)?.Type?.Class))
+            inputs = inputs with { MaximumBonus = ActorScale.Saturate(inputs.MaximumBonus + (long)swordBonus) };
+        return inputs with { NonDelayingRegenerationPerMinute = ManaRegenerationPerMinute(player, get) };
+    }
+
+    internal static bool WieldingSword(string? main, string? off)
+    {
+        static bool Sword(string? name) => name is "One Hand Sword" or "Thrusting One Hand Sword" or "Two Hand Sword";
+        return Sword(main) || Sword(off);
     }
 
     static readonly string[] ManaRegenInputs = ["gross_mana_per_min", "divisor"],

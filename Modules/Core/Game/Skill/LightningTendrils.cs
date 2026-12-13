@@ -97,7 +97,7 @@ public static partial class Game
     static void TickLightningTendrilsTotem(Player player, TotemState.Totem totem, double range, double now,
         WorldRecordBuilder bytes)
     {
-        if (TotemCastSeconds(player, totem.SkillId) is not double interval) return;
+        if (TotemCastSeconds(player, totem, now) is not double interval) return;
         var spell = SupportedSkill(player, totem.SkillId);
         var caster = TotemCasterStats(CharacterPlayerStats(player));
         double elapsed = TotemChannels.TryGetValue(totem, out var active) && active.Active

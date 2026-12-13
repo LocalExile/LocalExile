@@ -14,7 +14,7 @@ public static class FlaskGrounds
 {
     public enum Kind { SmokeCloud, ConsecratedGround, ProfaneGround, Taunt, ChilledGround,
         /// <summary>Shocked ground from an item's skill (Ylfeban's Trickery): enemies on it are Shocked.</summary>
-        ShockedGround, Slipstream }
+        ShockedGround, Slipstream, FungalGround }
 
     /// <summary>What shocked ground makes an enemy on it take, in percent, when nothing states another number (poewiki,
     /// Shocked ground: "Its default value is 15%").</summary>
@@ -148,7 +148,7 @@ public static class FlaskGrounds
         var e = ClientTables.Table("GroundEffects");
         foreach (var (kind, id) in new[] { (Kind.SmokeCloud, "Smoke"), (Kind.ConsecratedGround, "Consecration"),
             (Kind.ProfaneGround, "Profane"), (Kind.ChilledGround, "Ice"), (Kind.ShockedGround, "Lightning"),
-            (Kind.Slipstream, "Haste") })
+            (Kind.Slipstream, "Haste"), (Kind.FungalGround, "Fungal") })
             foreach (var r in e)
                 if (r.IntOrNull("GroundEffectTypesKey") is int k && ids.ElementAtOrDefault(k) == id
                     && r.Int("__col1") == 0 && r.Int("__col2") == 2
@@ -211,6 +211,15 @@ public static class FlaskGrounds
         public bool Any
         {
             get { lock (_lock) return !Idle; }
+        }
+
+        public bool HasFungalGround
+        {
+            get
+            {
+                lock (_lock)
+                    return _stationary?.Kind == Kind.FungalGround || _grounds.Any(g => g.Kind == Kind.FungalGround);
+            }
         }
 
         public bool NeedsMonsterUpdates

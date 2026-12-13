@@ -139,11 +139,7 @@ public static partial class Game
         if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Instance is null) return;
         player.Instance.AddPlayer(player);
         // The auras shared with allies (readers skip a dead or in-town giver); their zones follow the player.
-        int sharedEffect = SharedSkillAuraEffect(player);
-        player.SharedAuras = [.. player.Auras.Values.Where(a => !a.SelfOnly && SharedPlayerAura(a.EffectId)).Select(a => new SharedAura(a,
-                AuraRadius.Of(a, player.Pools.AuraAreaPct, SkillsFor(player), Stats),
-                ActorScale.Saturate((long)sharedEffect + a.SupportEffectPct))).Concat(SharedAvianAuras(player))
-                .Concat(SharedEquipmentAndAscendancyAuras(player))];
+        player.SharedAuras = [.. SharedSkillBuffAuras(player).Concat(SharedEquipmentAndAscendancyAuras(player))];
         double now = AreaTime(player);
         player.Fortification = OwnFortificationShareLocked(player, now);
         UpdateActionSpeedFloorShareLocked(player, now);

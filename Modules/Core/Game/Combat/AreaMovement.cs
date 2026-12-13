@@ -426,7 +426,7 @@ public static partial class Game
                 {
                     var p = m.Walk.Position(now);
                     ClientPathfinder.Blocker body = new(p.X, p.Y, LivingCollision.Size(m));
-                    if (m.AlliedMinion)
+                    if (LivingCollision.PlayerPassesThrough(m))
                     {
                         PromoteToSeparatePlayerView();
                         index[id] = current.Add(body);
@@ -455,7 +455,7 @@ public static partial class Game
                         if (!first.Area.Monsters.TryGetValue(id, out var m)) continue;
                         if (p.MonsterBody(id, m, now) is { } found)
                         {
-                            if (m.AlliedMinion)
+                            if (LivingCollision.PlayerPassesThrough(m))
                             {
                                 PromoteToSeparatePlayerView();
                                 index[id] = current.Add(found);
@@ -477,7 +477,7 @@ public static partial class Game
                     for (int pi = 0; pi < players.Length; pi++)
                         if (players[pi].MonsterBody(id, m, now) is { } found)
                         {
-                            if (m.AlliedMinion)
+                            if (LivingCollision.PlayerPassesThrough(m))
                             {
                                 PromoteToSeparatePlayerView();
                                 index[id] = current.Add(found);

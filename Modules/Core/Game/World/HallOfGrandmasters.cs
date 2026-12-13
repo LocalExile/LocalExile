@@ -30,6 +30,7 @@ internal static class HallOfGrandmasters
     internal sealed class Hall(Wave[] waves)
     {
         public readonly Wave[] Waves = waves;
+        public PlacedTileObject? Cache;
         public int Next;
     }
     internal sealed class Encounter(Hall[] halls)
@@ -187,7 +188,26 @@ internal static class HallOfGrandmasters
         Hall[] halls = [.. starts.Select(start => new Hall([.. queues[start].OrderBy(record => record.Distance)
             .Select(record => new Wave(record.Trigger, record.Wall,
                 [.. record.Markers.Select(marker => new Fighter(marker, order[next++ % order.Length]))]))]))];
+        var caches = objects.Where(o => Is(o, "SpawnMarkerChest") && o.SourceRoom is not null)
+            .ToLookup(o => o.SourceRoom!);
+        foreach (var hall in halls)
+            if (hall.Waves.LastOrDefault() is { } last)
+                hall.Cache = caches[last.Fighters[0].Marker.SourceRoom!].FirstOrDefault();
         return new(halls);
+    }
+
+    internal static bool HasCacheMarkers(Player player) =>
+        player.Layout.Level?.RoomObjects.Any(o => Is(o, "SpawnMarkerChest")) == true;
+
+    static async Task Reward(Player player, InstanceState instance, Hall hall)
+    {
+        if (hall.Cache is not { } marker || !ReferenceEquals(player.Instance, instance)) return;
+        var (x, y) = player.Layout.Validated((marker.X, marker.Y));
+        var rng = new Random(unchecked((int)player.Seed ^ marker.X * 397 ^ marker.Y));
+        var caches = StrongboxCatalog.GrandmasterCaches;
+        var request = new MapStrongboxes.SpawnRequest(x, y, null, ServerLevels.AreaLevel(Area), MapModsOf(player) ?? MapMods.None)
+            { Unique = caches[rng.Next(caches.Length)] };
+        await MapStrongboxes.SpawnAt(player, [request], rng);
     }
 
     static bool Is(PlacedTileObject point, string name) => string.Equals(point.Type, Objects + name, StringComparison.OrdinalIgnoreCase);
@@ -283,6 +303,8 @@ internal static class HallOfGrandmasters
         {
             if (!ReferenceEquals(player.Instance, instance) || player.Closed || player.LeavingArea) return;
             await EnsurePresentedLocked(player, instance, encounter);
+            foreach (var hall in encounter.Halls)
+                if (hall.Next == hall.Waves.Length) await Reward(player, instance, hall);
         }
         finally
         {
@@ -354,6 +376,12 @@ internal static class HallOfGrandmasters
                 {
                     hall.Next++;
                     dirty = true;
+                    if (hall.Next == hall.Waves.Length)
+                    {
+                        Save(instance, encounter);
+                        dirty = false;
+                        await Reward(player, instance, hall);
+                    }
                 }
             }
             if (dirty) Save(instance, encounter);

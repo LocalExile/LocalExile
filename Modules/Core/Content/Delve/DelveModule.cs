@@ -119,6 +119,7 @@ public sealed partial class DelveModule : IModule
         public int DarknessStacks;
         public double DarknessClock, DarknessCarry;
         public DelveRailRoute? Rail;
+        public bool RailUnavailable;
         /// <summary>What the next Delve chart (S→C 0x240) carries; /delve_chart sets it (one cell at 0, 0 by default).</summary>
         public (uint A, ushort B, List<InstanceDelve.Cell> Cells)? ChartProbe;
     }
@@ -205,8 +206,14 @@ public sealed partial class DelveModule : IModule
     public static async Task GrantBonusSulphite(Player player, int amount, string reason)
     {
         if (amount <= 0) return;
-        var modPlayer = PlayerOf(player);
-        var world = WorldOf(modPlayer);
+        var (before, after) = CreditBonusSulphite(player, amount);
+        if (after > before)
+            await PlayerOf(player).Send(InstanceDelve.SulphiteChanged(before, after), $"{reason}: {before} -> {after}");
+    }
+
+    static (ushort Before, ushort After) CreditBonusSulphite(Player player, int amount)
+    {
+        var world = WorldOf(player);
         ushort before = 0, after = 0;
         Saves.Atomically(() =>
         {
@@ -218,8 +225,7 @@ public sealed partial class DelveModule : IModule
             });
             return true;
         });
-        if (after > before)
-            await modPlayer.Send(InstanceDelve.SulphiteChanged(before, after), $"{reason}: {before} -> {after}");
+        return (before, after);
     }
 
     static async Task GrantSulphiteInfusionOnMapCompleted(Player player)
@@ -270,6 +276,9 @@ public sealed partial class DelveModule : IModule
         GameEvents.NpcUsesLeagueFlags.Add(module.Manifest.Id, (_, npc) =>
             npc.Id.StartsWith("Metadata/NPC/League/Delve/", StringComparison.Ordinal));
         GameEvents.ExtraTownNpcs.Add(module.Manifest.Id, ExtraTownNpcs);
+        // A generated mine can contain a beach tile waypoint. Only the encampment offers waypoint travel.
+        InstanceEvents.AreaWaypoint.Add(module.Manifest.Id, (player, waypoint) =>
+            player.Layout.Id == MineId ? null : waypoint);
         GameEvents.PortalBlocked.Add(module.Manifest.Id, player => player.Layout.Id is MineId or HubId);
         GameEvents.CheckpointResurrectBlocked.Add(module.Manifest.Id, player => player.Layout.Id == MineId);
         GameEvents.ResurrectDestination.Add(module.Manifest.Id, (player, _) =>
@@ -394,6 +403,7 @@ public sealed partial class DelveModule : IModule
             {
                 await SpawnCrawler(module, modPlayer);
                 await SpawnGenerator(module, modPlayer);
+                await CreateWalls(player);
             }
             finally { Program.ViewOf.Value = null; }
             await StartPendingTrip(module, modPlayer);
@@ -607,10 +617,10 @@ public sealed partial class DelveModule : IModule
     {
         var world = WorldOf(player);
         var state = _states.GetOrCreateValue(player);
-        if (world.AreaHash is not (Hub or InstanceDelve.MineArea) || state.Crawler != 0) return;
+        if (world.AreaHash is not (Hub or InstanceDelve.MineArea) || state.Crawler != 0 || state.RailUnavailable) return;
         var rails = world.AreaHash == InstanceDelve.MineArea ? DelveRailRoute.Load(player.AreaId, PlayerOf(player).Seed) : null;
         state.Rail = rails;
-        if (world.AreaHash == InstanceDelve.MineArea && rails is null) return;
+        if (world.AreaHash == InstanceDelve.MineArea && rails is null) { state.RailUnavailable = true; return; }
         bool savedDestination = world.AreaHash == InstanceDelve.MineArea && PlayerOf(player).Instance.HasState(DestinationFlag(player));
         var (x, y) = world.AreaHash == Hub ? CrawlerAt : rails!.Points[savedDestination ? ^1 : 0];
         const uint id = 0x0d200000;
@@ -620,7 +630,9 @@ public sealed partial class DelveModule : IModule
         bool mine = world.AreaHash == InstanceDelve.MineArea;
         float rotation = mine ? new DelveJourney(rails!.Points, 0).Heading(0) : CrawlerRotation;
         await CreateCrawlerBody(player, state, x, y, rotation, roaming: mine && Mine(module, player).Pending is not null);
-        await BlockCrawler(module, player, state, x, y, rotation);
+        // ResetScene places the mine's blockers at the saved checkpoint. Creating them here
+        // too replaces all three awake objects in the same frame.
+        if (!mine) await BlockCrawler(module, player, state, x, y, rotation);
         if (mine && rails is { } rail)
         {
             foreach (var (point, checkpointId, completed) in new[] { (rail.Points[0], id + 5, true), (rail.Points[^1], id + 4, savedDestination) })
@@ -754,6 +766,7 @@ public sealed partial class DelveModule : IModule
             if (!valid()) return;
             await RemoveSceneObject(modPlayer, dynId);
             if (player.Area is null) return;
+            await BreakWalls(player, spot, radius);
             KeyValuePair<uint, SpawnedMonster>[] targets;
             using (global::Game.ProjectileMutation(player, advance: false, phase: "delve dynamite"))
                 targets = [.. player.Area.MonstersNear(spot, radius)];

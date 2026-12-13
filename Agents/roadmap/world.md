@@ -38,8 +38,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ### Server-side level generation
 
-- **Known:** the port reproduces the client's generator for every recorded trace and logged load
-  ([re/011](../docs/re/011-level-generation.md), [status/world.md](../status/world.md)).
+- **Known:** [status/world.md](../status/world.md) tracks the seed-1 traces and logged loads the generator matches.
+  The [extra room pool](../docs/re/011-level-generation.md#3b-extra-terrain-features-extraterrainfeaturescs)
+  tracks Vaal entrances across floors, including rooms injected into mission tiles.
   `/tour <file>` with `live.ps1 -Walkmaps` records new (area, seed) loads; `levelgen tourlist` writes the lists.
 - **Start:** the supported areas get random seeds, and a 5-seed tour of them found 4 loads the port gets wrong
   (1_2_15 at `0x14211bc2d`, 1_2_14_2 at `0x1420386d8`, [re/011](../docs/re/011-level-generation.md) §8 Random seeds)
@@ -57,10 +58,13 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
     sulphite debit, native walking/combat and the full chart inside the mine are implemented.
     Fresh server-generated Mines checkpoint windows replace the entrance layout after the first trip, with durable
     scene/route history and five-second final waves gating checkpoint saves.
-    Remaining: native topology validation and physical biomes beyond the procedural Mines rooms,
-    original biome populations, node-specific rewards, darkness stacks/resistance and consumable use.
-    Restore laid trails on reentry, finish shared sulphite migration and equipment cable visual tiers.
-    The ordinary Mines cell pass is ported; the initial entrance still uses its capture.
+    Intermediate corridor cells can now roll native dark rooms. Dynamite removes their Fractured Wall and
+    its collision for the instance. The client also receives the transition and final damage state.
+    Remaining: original biome populations, node-specific rewards, darkness resistance tuning, walled chests,
+    restoring laid trails on reentry, shared sulphite migration and equipment cable visual tiers.
+    Full `DelvePlugin` terrain generation (all 10 biomes, cross-biome seams, chamber/boss sub-areas, obstructions,
+    DarkChest corridors, drill shafts, outer end-caps, and `FirstMineTerrain`) and 10-biome rail extraction are ported
+    and checked on sampled 3.29.3d layouts.
   - Heist (80): the contract and blueprint areas; the layout comes from the heist plan.
     For the rewards, world.db's `heist_curio_rewards` holds what a Grand Heist curio display offered over 29,287
     recorded curios (169 rewards with their counts); nothing reads it yet.
@@ -103,6 +107,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   [08](../docs/protocol/08-area-transitions.md) §3): in the real game the player comes out on the town side of the
   gate.
   Other one-way links fall back to the area's spawn until their named entrance points are added.
+  New one-way arrivals also need clearance from campaign chests, including where there is no return gate.
 
 ### The Wildwood (Affliction) league
 
@@ -129,9 +134,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Start** (remaining polish and follow-ups):
   1. Encounter levels: run the levelgen gate on the seed-1 traces of `DeepwaterEncounter` and `DeepwaterEncounterVoyage`
      ([server-side level generation](#server-side-level-generation)).
-  2. Chart & Voyage polish: the six
-     unsupported chart stats (Wildwood Wisps, Pantheon rare mods, rare fracture-on-death, Friendly Jellyfish AI, wealthy
-     barrel clusters, highly fishy), and account+league shared Chart
+  2. Chart & Voyage polish: Friendly Jellyfish behaviour after spawning, the five unsupported chart stats
+     (Wildwood Wisps, Pantheon rare mods, rare fracture-on-death, wealthy barrel clusters, highly fishy),
+     and account+league shared Chart
      Locker / charted storage (`Inventories.__col6` = 1) once an account-wide inventory store exists.
      Presentation left: dynamic placement weights for barnacle/sea-mine traps, altars, shrines, and brine coral
      (server-only spawn weights), miniboss burrow states, rowboat animation, encounter chest open-clip loot waits,

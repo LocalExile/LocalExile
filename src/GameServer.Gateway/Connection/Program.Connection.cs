@@ -233,7 +233,6 @@ public partial class Program
                 var pluginStates = preparedArea.PluginStates;
                 uint seed = preparedArea.Seed;
                 var layout = preparedArea.Layout;
-                AreaLayouts.Announce(layout, seed);
                 Console.WriteLine($"[gateway] {remote} ticket 0x{ticket:x8}: {resolved.Character ?? "?"} → instance {instanceId}, {layout.Describe()}");
 
                 ConnectionCiphers ciphers = keyring.Ciphers(opening.Ticket);
@@ -319,6 +318,7 @@ public partial class Program
                 }
                 byte[]? terrainData = moduleHeader?.Terrain ?? (labyrinthNode is not null ? LabyrinthDay.ExtraData(labyrinthNode)
                     : pluginStates.Count > 0 ? InstanceProtocol.TerrainPluginStates(pluginStates) : null);
+                AreaLayouts.Announce(layout, seed, moduleHeader?.Terrain);
                 // A map area always carries the level it is played at, as the official does: over every first message
                 // of the decoded captures, an area whose level comes from the item that opens it carries it, while
                 // every campaign zone, town, hideout and league hub carries 0 and lets the client take the WorldAreas

@@ -35,14 +35,19 @@ bench.
   Generic `MapKeyTierN` items, `MapKeys.dat` tiers, Atlas saved progress (`0x01a3`/`0x01a4`), 4-slot Voidstones, Maven
   witnessing/Crucible, Eldritch influence/Altars/28-map trackers, Zana/Eagon Memory Tears, Astrolabes/Shaped Regions,
   Memory Vaults, 3.29 Atlas Anomalies, and all nine Atlas Books of Skill are implemented (offline verified); see Status.
+- **Known:** Standard catch-up was checked live with a carried Voidstone. Check the upper tier cut-off for unique
+  maps against a low-tier retail completion.
 - **Known:** the [Shaper Guardian arenas](../docs/game/maps.md#shaper-guardians) run their hazards and adds.
-- **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick, rewards for the
-  content anomalies; Mansion (HeistMansion9) and the Caravan Syndicate Hideout need server-generated areas. The rest of
-  the Atlas anomalies are done (see Status).
+- **Open:** Ruthless Unending Nightmare still needs a live check of the Mirror HUD after re-entry and module reload.
+- **Open:** Restore God's Chosen and The Hallowed Husk in the Shaper's Nexus once the Sceptre phase change works.
+- **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick odds, rewards for the
+  content anomalies; Mansion (HeistMansion9) still needs a walkable layout. The Caravan Syndicate Hideout uses the
+  combat-only anomaly path. Its convoy and reward rooms still need scripts.
 - **Start:** live client verification of the remaining Act 11 Atlas endgame storylines, including Maven's corner;
-  the map stash tab's layout (18 A5); unique maps' own mechanics (Hall of Grandmasters' Grandmasters table,
+  the map stash tab's layout (18 A5); unique maps' own mechanics (Grandmaster build fidelity,
+  Mao Kun pirate conversion and ghost damage rewards,
   The Apex Assembly's own arm skills, the Synthesis mods' ambush chests and veiled drops); official drop pools.
-- **Open:** Nightmare Runes of the Searing Exarch, Shaper-Touched rares and Labyrinth Hazards' shield twins.
+- **Open:** Nightmare Maven follower, rune placement and Shaper apparition timing and projectile acceleration.
 - **Done when:** maps drop, are stored and run the 3.29 way, and the Atlas shows and saves progress live.
 
 ### Idols: what the side panel leaves out
@@ -70,6 +75,7 @@ bench.
   Its decoration (`data/hideouts.json`) lists every doodad with its type and model.
   Moving/rotating installed furniture and NPCs now saves per character/template through C→S 0x5b.
   The map device, Nessa and stash were checked live, including restored positions after reconnect.
+  Live checks remain for a guest arriving after map expiry and two players using the Karui Shores device.
   Kingsmarch boundaries, queued configuration changes and unchanged-state publication have regression coverage (#1754).
   Other installed objects use the same handler; their individual editor interactions need manual verification.
   Device edits rebuild native walkability through 0x161 and replace the server footprint at the saved position.

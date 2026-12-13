@@ -40,6 +40,8 @@ public static partial class Game
             || IsChannelledSpellTotemEffect(player, effect) || VolatileDeadEffect(SkillsFor(player).EffectId(effect)) || IsStormbind(player, effect)
             || CurseCatalog.All.ContainsKey(SkillsFor(player).EffectId(effect) ?? "")
             || IsContagionEffect(SkillsFor(player).EffectId(effect))
+            || IsRighteousFireTotem(SkillsFor(player).EffectId(effect))
+            || IsTotemBrandEffect(SkillsFor(player).EffectId(effect))
             || (ArcProxyEffect(SkillsFor(player).EffectId(effect)) || IsAbsolutionHitSpell(player, effect) || SpellTotemNova(player, effect)
                 || ShockNovaEffect(SkillsFor(player).EffectId(effect)) || GlacialCascadeEffect(SkillsFor(player).EffectId(effect))
                 || BladefallEffect(SkillsFor(player).EffectId(effect)) || FrostBombEffect(SkillsFor(player).EffectId(effect))
@@ -98,21 +100,51 @@ public static partial class Game
         return caster;
     }
 
-    public static double? TotemCastSeconds(Player player, ushort skill)
+    static double TotemDotSupportMore(IReadOnlyDictionary<uint, int> stats) =>
+        Math.Max(0, 1 + stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d)
+        * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d)
+        * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.SupportCrabTotemDamagePlusPctFinal) / 100d);
+
+    public static double? TotemCastSeconds(Player player, ushort skill) => TotemCastSeconds(player, skill, 0);
+
+    static double? TotemCastSeconds(Player player, TotemState.Totem totem, double now) =>
+        TotemCastSeconds(player, totem.SkillId,
+            AllyArcaneSurges.TryGetValue(totem, out var surge) && surge.Area == player.Area
+                ? StrongestArcaneSurge(surge.Instances, now).CastSpeed : 0);
+
+    static double? TotemCastSeconds(Player player, ushort skill, int arcaneSurgeCastSpeed)
     {
         var gem = SupportedSkill(player, skill);
         if (SkillsFor(player).IsAttack(gem.Effect)) return TotemAttackSeconds(player, skill);
-        var stats = MergeSkillStats(CharacterPlayerStats(player), gem.Stats);
+        var owner = CharacterPlayerStats(player);
+        var stats = MergeSkillStats(owner, gem.Stats);
         int Get(uint key) => stats.GetValueOrDefault(key);
         // is_totem describes the placement skill. The proxy casts the underlying spell with its support penalty.
         int Read(uint name) => name == Stat.IsTotem ? 0 : Get(name);
-        var owner = CharacterPlayerStats(player);
         int speed = FinalCastSpeedPct(Read, player,
-            CastSpeedPct(owner)
-            + GolemStat(gem.Stats, Stat.BaseCastSpeedPlusPct) + Get(Stat.TotemSkillCastSpeedPlusPct)
+            CastSpeedPct(owner) - GolemStat(owner, Stat.ArcaneSurgeCastSpeedPlusPct)
+            + GolemStat(gem.Stats, Stat.BaseCastSpeedPlusPct) + Get(Stat.TotemSkillCastSpeedPlusPct) + arcaneSurgeCastSpeed
             + TaggedCastSpeedBonusPct(player, gem.Effect, owner.GetValueOrDefault, gem.Stats.GetValueOrDefault));
         return SpellCastTiming.ForSkill(SkillsFor(player), gem.Effect, speed)?.DurationMilliseconds is int ms
             ? Math.Max(TickSeconds, ms / 1000d / TotemActionSpeedFactor(1.0, owner)) : null;
+    }
+
+    // The creation record precedes activation. Once a totem exists its proxy follows its own buff changes.
+    static int? TotemProxySpeed(Player player, int effect, ushort skill, TotemState.Totem? totem, double now)
+    {
+        if (SkillsFor(player).IsAttack(effect)) return null;
+        var duration = totem is null ? TotemCastSeconds(player, skill) : TotemCastSeconds(player, totem, now);
+        return duration is double seconds
+            ? (int)Math.Round(100 * (SkillsFor(player).CastTimeMs(effect) / (seconds * 1000) - 1)) : null;
+    }
+
+    static void RefreshTotemProxySpeed(Player player, TotemState.Totem totem, double now)
+    {
+        if (totem.GrantedId == 0 || !totem.Alive(now) || player.Closed || player.LeavingArea
+            || SupportedSkill(player, totem.SkillId).Effect != totem.EffectRow) return;
+        if (TotemProxySpeed(player, totem.EffectRow, totem.SkillId, totem, now) is int speed)
+            player.Area.Delta.Add(totem.Id, InstanceEntities.SkillStatsUpdate(totem.Id, totem.GrantedId, 0,
+                [(Stat.CastSpeedPlusPct, speed)]));
     }
 
     public static GrantedSkill? TotemProxy(Player player, ushort skill)
@@ -128,7 +160,9 @@ public static partial class Game
         // A totem casts from where it stands. A crab's approach is a separate Move action; the client
         // must not start a second walk when it receives the actual cast.
         payload[Stat.SkillIsNonPathing] = 1;
-        if (SpellTotemNova(player, gem.Effect) || IsVortex(SkillsFor(player).EffectId(gem.Effect))
+        if (IsRighteousFireTotem(SkillsFor(player).EffectId(gem.Effect)))
+            payload[Stat.ActiveSkillAreaOfEffectRadius] = RighteousFireTotemRadius(player, gem);
+        else if (SpellTotemNova(player, gem.Effect) || IsVortex(SkillsFor(player).EffectId(gem.Effect))
             || IsGroundBladeBlast(SkillsFor(player).EffectId(gem.Effect))
             || IsBladeBlastOfUnloading(SkillsFor(player).EffectId(gem.Effect)) || GlacialCascadeEffect(SkillsFor(player).EffectId(gem.Effect))
             || IsVoltaxicBurst(SkillsFor(player).EffectId(gem.Effect)))
@@ -149,8 +183,8 @@ public static partial class Game
         }
         if (SkillsFor(player).IsNova(gem.Effect) && CharacterPlayerStats(player).GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0)
             payload[Stat.VirtualSelfTargetedSkillsTargetLocationInstead] = 1;
-        if (!SkillsFor(player).IsAttack(gem.Effect) && TotemCastSeconds(player, skill) is double seconds && Stat.CastSpeedPlusPct is var speed)
-            payload[speed] = (int)Math.Round(100 * (SkillsFor(player).CastTimeMs(gem.Effect) / (seconds * 1000) - 1));
+        if (TotemProxySpeed(player, gem.Effect, skill, null, 0) is int speed)
+            payload[Stat.CastSpeedPlusPct] = speed;
         if (SkillsFor(player).IsAttack(gem.Effect)) AddProxyAttackStats(player, payload, TotemAttackSeconds(player, skill));
         var proxy = SkillsFor(player).FindByRow(0x4000, gem.Effect, gem.Level, [.. payload.Select(p => (p.Key, p.Value))]);
         return proxy is null ? null : proxy with { Parent = (player.Id, skill) };
@@ -307,7 +341,7 @@ public static partial class Game
                 totem.NextCast = now + .25;
             return;
         }
-        if (TotemCastSeconds(player, totem.SkillId) is not double seconds) return;
+        if (TotemCastSeconds(player, totem, now) is not double seconds) return;
 
         var aim = corpse?.Walk.Position(now) ?? totem.At;
         uint target = corpse?.ObjectId ?? 0;
@@ -505,14 +539,24 @@ public static partial class Game
             }
             bool daggerDetonation = effect == BladeBlastDaggerDetonation;
             bool warchief = effect == VaalAncestralWarchiefEffect;
-            bool earthbreaker = GolemStat(SupportedSkill(player, totem.SkillId).Stats, Stat.SupportTotemTypeOverrideToSupportSlamAncestor) != 0;
+            var supported = SupportedSkill(player, totem.SkillId);
+            bool earthbreaker = GolemStat(supported.Stats, Stat.SupportTotemTypeOverrideToSupportSlamAncestor) != 0;
             if (warchief && !VaalWarchiefInRange(player, totem, now)) continue;
             if (earthbreaker && !EarthbreakerInRange(player, totem, now)) continue;
             var summon = TotemSummon(player, gem.Effect);
             var golem = GolemData.Find(effect);
             bool nova = SpellTotemNova(player, gem.Effect);
             bool nativeChannel = effect == WitherEffect || NativeProjectileTotem(player, gem.Effect);
-            if (effect == TrarthanBargain)
+            bool righteousFire = IsRighteousFireTotem(effect);
+            int burnRadius = 0;
+            if (righteousFire)
+            {
+                RighteousFireTotems.TryGetValue(totem, out var burning);
+                if (movement is null && (burning is not null || totem.Life <= 1)) continue;
+                burnRadius = burning?.Radius ?? RighteousFireTotemRadius(player, supported);
+                range = Math.Min(range, burnRadius);
+            }
+            else if (effect == TrarthanBargain)
                 range = Math.Min(range, SkillRadius(player, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
             else if (IsBloodTendrils(effect))
                 range = Math.Min(range, BloodTendrilReach);
@@ -553,6 +597,14 @@ public static partial class Game
                     continue;
                 }
             }
+            if (righteousFire)
+            {
+                if (target.Monster is not null)
+                    TryStartRighteousFireTotem(player, totem, supported, burnRadius, bytes);
+                else if (movement is not null)
+                    TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
+                continue;
+            }
             if (tickAimedChannel is not null)
             {
                 tickAimedChannel(player, totem, range, now, bytes);
@@ -561,7 +613,7 @@ public static partial class Game
                 continue;
             }
             if ((formation is null && target.Monster is null && summon is null && golem is null)
-                || TotemCastSeconds(player, totem.SkillId) is not double seconds)
+                || TotemCastSeconds(player, totem, now) is not double seconds)
             {
                 if (nativeChannel) StopTotemChannel(player, totem, bytes);
                 if (movement is not null) TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
@@ -818,6 +870,11 @@ public static partial class Game
                 bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
                 session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
                     WitherPulseLocked(player, SupportedSkill(player, totem.SkillId), ReleaseAim(), ProjectileWorldTime(player), totem: true));
+                continue;
+            }
+            if (IsTotemBrandEffect(effect))
+            {
+                QueueTotemBrandLocked(player, totem, gem.Effect, aim);
                 continue;
             }
             if (IsChannelledSpellTotemEffect(player, gem.Effect))

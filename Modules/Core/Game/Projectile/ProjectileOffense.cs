@@ -92,6 +92,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     }
     internal readonly struct ImpaleModifiers(Game.ImpaleRules rules)
     {
+        readonly int matureEffect = rules.MatureEffectPercent;
         readonly int nonImpaledEffect = rules.NonImpaledEffectPercent;
         // WeaponImpaleRules caps all five percentages at 100.
         readonly byte consumeAll = (byte)rules.ConsumeAllChance;
@@ -100,7 +101,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
         readonly byte ignore = (byte)rules.IgnorePhysReductionChance;
         readonly byte overwhelm = (byte)rules.OverwhelmPhysReductionPct;
         internal Game.ImpaleRules WithBase(ImpaleStats.Settings settings) =>
-            new(settings, nonImpaledEffect, consumeAll, doNotConsume, additional, ignore, overwhelm);
+            new(settings, nonImpaledEffect, consumeAll, doNotConsume, additional, ignore, overwhelm, matureEffect);
     }
     internal ImpaleModifiers ImpaleMasteries { get; init; }
     internal Game.ImpaleRules ImpaleFor(bool critical) =>
@@ -116,6 +117,8 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal bool FreezingPulseFalloff { get; init; }
     internal int RemainingChainDamagePercent { get; init; }
     internal int CompletedChainDamagePercent { get; init; }
+    internal ProjectileDistanceDamage DistanceDamage { get; init; }
+    internal int CloseArrowHitMorePct { get; init; }
     internal int DamageIncreasePerChain { get; init; }
     internal int DamageIncreasePerRemainingChain { get; init; }
     internal int DamageIncreasePerPreviousHit { get; init; }
@@ -267,6 +270,22 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     static MonsterIgnites.Settings Scale(MonsterIgnites.Settings value, double more) => value.ScaleDamage(more);
 
     static MonsterPoisons.Settings Scale(MonsterPoisons.Settings value, double more) => value.ScaleDamage(more);
+}
+
+internal readonly record struct ProjectileDistanceDamage(long FarIncrease, int NearIncrease)
+{
+    internal bool HasIncrease => FarIncrease != 0 || NearIncrease != 0;
+
+    internal static ProjectileDistanceDamage Capture(Func<uint, int> get, bool arrow) =>
+        new((long)get(Stat.ProjectileDamagePlusPctMaxAsDistanceTravelledIncreases)
+            + (arrow ? get(Stat.ArrowDamagePlusPctMaxAsDistanceTravelledIncreases) : 0),
+            get(Stat.ProjectileDamagePlusPctMaxBeforeDistanceIncrease));
+
+    internal long IncreasedHit(double distance)
+    {
+        double far = Math.Clamp((distance - 35) / 35, 0, 1);
+        return (long)(FarIncrease * far + NearIncrease * (1 - far));
+    }
 }
 
 /// <summary>Claimed once by whichever of a use's projectiles hits first.</summary>

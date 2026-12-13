@@ -200,13 +200,8 @@ public static class BlightSpores
 
     static void AddMemberFungalZones(Player member, double now, ref List<(int X, int Y, int Radius)>? zones)
     {
-        bool hasSporeguard = HasOwnFungalGround(member);
-        bool hasFlask = member.FlaskGrounds.Any;
-        if (!hasSporeguard && !hasFlask) return;
-        IReadOnlyDictionary<uint, int>? stats = hasFlask ? PlayerStatValues(member) : null;
-        bool worship = hasFlask && stats!.GetValueOrDefault(Stat.CreateFungalGroundInsteadOfConsecratedGround) > 0;
-        if (!hasSporeguard && !worship) return;
-        CollectOwnFungalGrounds(member, now, zones ??= [], stats);
+        if (!HasOwnFungalGround(member) && !member.FlaskGrounds.HasFungalGround) return;
+        CollectOwnFungalGrounds(member, now, zones ??= []);
     }
 
     static void CollectInstanceFungalZones(Player player, InstanceState instance, double now,
@@ -224,13 +219,13 @@ public static class BlightSpores
 
     static bool HasAnyInstanceFungalCandidate(Player player, InstanceState instance)
     {
-        if (HasOwnFungalGround(player) || player.FlaskGrounds.Any) return true;
+        if (HasOwnFungalGround(player) || player.FlaskGrounds.HasFungalGround) return true;
         if (InGame.Count <= 1) return false;
         foreach (var (peer, _) in InGame)
         {
             if (ReferenceEquals(peer, player) || peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Instance, instance))
                 continue;
-            if (HasOwnFungalGround(peer) || peer.FlaskGrounds.Any) return true;
+            if (HasOwnFungalGround(peer) || peer.FlaskGrounds.HasFungalGround) return true;
         }
         return false;
     }

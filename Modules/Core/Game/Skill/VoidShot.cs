@@ -172,8 +172,9 @@ public static partial class Game
         var mods = HitResistMods(playerStats, gem.Stats);
         var penetration = Penetration.Of(playerStats, Stats, false, gem.Stats);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
-        uint critStat = hand == AttackHand.Off ? Stat.OffHandCriticalStrikeChance : Stat.MainHandCriticalStrikeChance;
-        int critChance = Math.Max(0, playerStats.GetValueOrDefault(critStat, 500));
+        int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
+            weaponCritical: hand == AttackHand.Off ? HandWeaponCritical(player, hand) : null, extraBaseCrit: 0, caster: playerStats);
+        int baseCritMult = SupportedCriticalMultiplier(player, gem, weapon, playerStats, hand);
         int hits = 0;
 
         foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())
@@ -183,13 +184,8 @@ public static partial class Game
                 || !MonsterPresent(player, id, monster))
                 continue;
 
-            bool critical = RollCriticalStrike(player, critChance, gem.Stats, attack: true, criticalRoll, playerStats);
-            var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
-                hitRolls.RollBeforeDamageMultiplier(packet, rng), critical: critical, attack: true, now, mods,
-                PenetrationAgainst(player, id, now, penetration),
-                hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: false);
-            int chaos = MonsterHitChaosDamage(monster, resisted, spell: false, now, damage, takenRules);
-            if (ApplyTypedMonsterHitLocked(player, monster, damage, chaos, playerStats: playerStats) is not { } accepted)
+            if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, true, critChance,
+                baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
                 continue;
             if (accepted.StageStarts)
             {

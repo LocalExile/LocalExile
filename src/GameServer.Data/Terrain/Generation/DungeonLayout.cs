@@ -518,7 +518,8 @@ sealed class DungeonLayout(TerrainCache files, LevelRandom rng, List<string> not
             if (room.Unit != map.Unit) return false;
             if (PlaceSpecial([(room, row.Mask)]) is not { } placement) return false;
             placement.Feature = row;
-            // 0x141d8e240 (the pool's placed rooms, by position) is left out: nothing in the layout reads it.
+            // 0x142109c7e: the next subgraph needs the placed row even for a direct replacement.
+            pool.PlacedRows.Add(row);
             used.Add(row);
             share--;
             return true;

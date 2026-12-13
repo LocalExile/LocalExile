@@ -62,6 +62,8 @@ public static class MonsterKits
         if (effect < 0 || string.IsNullOrEmpty(id)) return true;
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id))
             return true;
+        if (MonsterCandidateCues.IsInternalPayload(variety, effect)) return true;
+        if (comboParent && MonsterCandidateCues.IsDisgustVomit(variety, effect)) return false;
         if (effect == BossKits.GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || effect != EyeSpawnerFleshCall && BossKits.IsDamageTakenTrigger(catalog, effect)
             || catalog.IsAura(effect) && !MonsterSkills.TemporaryExileAura(effect)
             || BossKits.IsUnsafeGenericTarget(effect) && MonsterSkills.AllyThornsRow(effect) == 0 || BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
@@ -247,7 +249,7 @@ public static class MonsterKits
 
         // Single-effect plain attacks stay on the fast single-attack path; utility/corpse/combo single-effect monsters still build a kit.
         if (effects.Count == 1 && MonsterSkills.UseOf(catalog, effects[0], level) is null
-            && !(SkillCatalog.IsEmptyAction(effects[0]) && MonsterCombos.HasCombo(catalog, variety, effects[0])))
+            && !MonsterCombos.HasCombo(catalog, variety, effects[0]))
             return new([], deathSkills, auraStats, auraRows, false);
 
         // Classify usable effects into priority buckets:
@@ -264,7 +266,7 @@ public static class MonsterKits
         {
             if (!seen.Add(effect)) continue;
             string? id = catalog.EffectId(effect);
-            bool comboParent = SkillCatalog.IsEmptyAction(effect) && MonsterCombos.HasCombo(catalog, variety, effect);
+            bool comboParent = MonsterCombos.HasCombo(catalog, variety, effect);
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
 
             if (DefiledExtractorSawblade.Handles(variety, effect))
@@ -547,7 +549,8 @@ public static class MonsterKits
             if (effect < 0) continue;
             string? id = catalog.EffectId(effect);
             bool daemon = daemonEffects.Contains(effect);
-            bool castsOnDeath = daemon || catalog.CastsOnDeath(effect);
+            bool maliceDeath = MonsterCandidateCues.IsMaliceDeathPayload(variety, effect);
+            bool castsOnDeath = daemon || maliceDeath || catalog.CastsOnDeath(effect);
             bool kamikaze = !castsOnDeath && IsKamikazeSuicideEffect(id);
             if (!castsOnDeath && !kamikaze) continue;
             if (id is null || id.Contains("Beacon", StringComparison.Ordinal)
@@ -594,7 +597,7 @@ public static class MonsterKits
                 (list ??= []).Add(new DeathSkillSpec(effect, attack, null, kRadius, null, null, false, 100));
                 continue;
             }
-            int chancePct = daemon ? 100 : Math.Clamp(Math.Max(Get(Stat.CastOnDeathPct), Get(Stat.AttackOnDeathPct)), 1, 100);
+            int chancePct = daemon || maliceDeath ? 100 : Math.Clamp(Math.Max(Get(Stat.CastOnDeathPct), Get(Stat.AttackOnDeathPct)), 1, 100);
             if (deathSummon)
             {
                 var summon = id == ParasiteSwarmEffect
@@ -732,8 +735,10 @@ public static class MonsterKits
                 }
                 continue;
             }
+            bool maliceDeath = MonsterCandidateCues.IsMaliceDeathPayload(variety, spec.Effect);
             if (!attack.Damage.IsZero)
-                attack = attack with { Damage = m.Mods.Effects.Hit(attack.Damage, m.Level) };
+                attack = attack with { Damage = m.Mods.Effects.Hit(attack.Damage, m.Level,
+                    maliceDeath ? attack.SkillPhysicalToCold : 0) };
             ushort seq = m.NextSequence();
 
             if (spec.CurseUse is { } curse)
@@ -754,7 +759,8 @@ public static class MonsterKits
             {
                 if (m.Mods.Effects.AdditionalProjectiles > 0)
                     proj = proj with { Count = Math.Min(16, proj.Count + m.Mods.Effects.AdditionalProjectiles) };
-                LaunchDetachedMonsterProjectile(player, id, m, attack with { Projectile = proj }, proj, at, Still, seq);
+                LaunchDetachedMonsterProjectile(player, id, m, attack with { Projectile = proj }, proj, at, Still, seq,
+                    maliceDeath ? MonsterCandidateCues.MaliceDeathContactSeconds : 0);
                 continue;
             }
 

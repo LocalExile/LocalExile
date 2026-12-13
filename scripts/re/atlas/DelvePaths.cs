@@ -10,7 +10,7 @@ static class DelvePaths
     public static void Run(GameFileSystem fs, string output)
     {
         var rooms = new SortedDictionary<string, object>(StringComparer.OrdinalIgnoreCase);
-        foreach (string path in fs.EnumeratePaths().Where(p => p.StartsWith("Metadata/Terrain/Leagues/Delve/Biomes/Mine/Rooms/", StringComparison.OrdinalIgnoreCase)
+        foreach (string path in fs.EnumeratePaths().Where(p => p.StartsWith("Metadata/Terrain/Leagues/Delve/Biomes/", StringComparison.OrdinalIgnoreCase)
             && p.EndsWith(".arm", StringComparison.OrdinalIgnoreCase)))
         {
             string text = TerrainText.Decode(fs.ReadFile(path));

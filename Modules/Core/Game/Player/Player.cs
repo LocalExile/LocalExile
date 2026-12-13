@@ -617,7 +617,7 @@ public static partial class Game
 
     static bool SkillCostLocked(Player player, int effect, IReadOnlyDictionary<uint, int> own,
         IReadOnlyDictionary<uint, int> playerStats, out uint cost, out int life, out uint es, out uint fromEs,
-        out int rage, int costPercent = 100, int focusedPercent = 100, bool allowDead = false)
+        out int rage, int costPercent = 100, int focusedPercent = 100, bool allowDead = false, bool quoteOnly = false)
     {
         cost = 0;
         life = 0;
@@ -709,6 +709,7 @@ public static partial class Game
             es = (uint)((long)es * costPercent / 100);
             rage = (int)((long)rage * costPercent / 100);
         }
+        if (quoteOnly) return true;
         if (es > player.EnergyShield.Current
             || rage > 0 && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, Read)).Current < rage)
             return false;
@@ -1413,8 +1414,22 @@ public static partial class Game
         bool typedLightning = player.Degens.Elemental > 0
             && incomingStat(Stat.LightningDamagePctTakenFromManaBeforeLife) != 0;
         Span<double> amounts = stackalloc double[6]; // five types and the legacy unattributed share
-        if (observe || typedLightning) player.Degens.GetTypedRates(amounts);
-        double legacyChaos = player.Degens.Other * groundSeconds * trapTakenFactor;
+        if (player.Degens.Elemental > 0)
+            elementalEffectSeconds *= PlayerDamageTaken.ElementalFinalFactor(incomingStat);
+        int chaosOverTime = player.Degens.Other > 0
+            ? IncomingResourceDefences.ChaosOverTimeSpecificPct(incomingStat, player.InCausticCloud) : 0;
+        if (observe || typedLightning || chaosOverTime != 0) player.Degens.GetTypedRates(amounts);
+
+        // Only the typed part of Other is chaos. Unattributed ground damage has no damage type.
+        double legacyRate = player.Degens.Other;
+        if (chaosOverTime != 0)
+        {
+            ref double typed = ref amounts[(int)DamageType.Chaos];
+            double original = typed;
+            typed *= Math.Max(0, 1 + chaosOverTime / 100d);
+            legacyRate = Math.Max(0, legacyRate - original) + typed;
+        }
+        double legacyChaos = legacyRate * groundSeconds * trapTakenFactor;
         chaosGroundDamage = healsChaos ? legacyChaos : 0;
         elementalGroundDamage = player.Degens.Elemental * elementalEffectSeconds;
         double elementalDamage = healsElemental ? 0 : elementalGroundDamage * trapTakenFactor;
@@ -1804,6 +1819,8 @@ public static partial class Game
                     ClearDefiance(player);
                     player.EnergyShield.Empty();
                     KeystoneRecovery.Remove(player);
+                    PeriodicRetaliations.Remove(player);
+                    CruelRetortUses.Remove(player);
                     ClearEverlastingSacrifice(player);
                     ClearWardBreakOnDeath(player);
                     ClearFlaskMovementImmunity(player);
@@ -1822,6 +1839,7 @@ public static partial class Game
                 }
                 else
                 {
+                    TickPeriodicRetaliationLocked(player, now, RecoveryStat);
                     if (DissolutionOfTheFlesh.Step(player, now, recoveryStats)) lifeUnpredicted = true;
                     uint lifeCap = LifeCap(player);
                     double corpseRecovery = 0;
@@ -2082,7 +2100,8 @@ public static partial class Game
                         out double tinctureLifeDrain, ref deactivatedTinctures);
                     double earnedMana = mana + manaRecovery + leeched.Mana;
                     if (RecoveryStat(Stat.NoManaRecovery) != 0) earnedMana = Math.Min(0, earnedMana);
-                    double manaSpent = BladefallManaSpent(player, seconds, waivedManaSeconds) + tinctureManaDrain;
+                    double manaLossPerSecond = PanelStats.ManaLossPerMinute(RecoveryStat, player.Pools.Mana) / 60;
+                    double manaSpent = BladefallManaSpent(player, seconds, waivedManaSeconds) + tinctureManaDrain + manaLossPerSecond * seconds;
                     double availableManaRecovery = SiphonBlocksManaRecovery(player) || RecoveryStat(Stat.NoManaRecovery) != 0
                         ? 0 : Math.Max(0, earnedMana - manaSpent);
                     var (agnosticSacrifice, agnosticLife) = AgnosticStep(lifeBefore, player.PlayerMaxLife, lifeCap,
@@ -2554,6 +2573,15 @@ public static partial class Game
     public static int Resistance(Player player, DamageType type)
     {
         if (player.Pools.ZeroElementalResistance && DamageTypes.IsElemental(type)) return 0;
+        var fixedResistances = player.Pools.FixedElementalResistances;
+        int? fixedValue = type switch
+        {
+            DamageType.Fire => fixedResistances.Fire,
+            DamageType.Cold => fixedResistances.Cold,
+            DamageType.Lightning => fixedResistances.Lightning,
+            _ => null,
+        };
+        if (fixedValue is int value) return value;
         int modifier = type switch
         {
             DamageType.Fire => player.Pools.FireResistance,

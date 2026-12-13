@@ -416,13 +416,15 @@ static class VendorsFeature
         using (ProjectileMutation(player, advance: false, phase: "vendor gem socket"))
         {
             IReadOnlyList<PlayerSkillSource> displacedSources = [];
-            if (equipped && items.Items(targetRow).FirstOrDefault(i => i.Id == buy.TargetItemId) is { } host
+            var host = items.Items(targetRow).FirstOrDefault(i => i.Id == buy.TargetItemId);
+            if (equipped && host is not null
                 && buy.Socket < host.Item.Sockets.Count && host.Item.Sockets[(int)buy.Socket].Gem is { } oldGem)
                 displacedSources = GemSourceRowsLocked(player, host.Id, (int)buy.Socket, oldGem);
             // The client checks a gem's requirements only for a worn host (0x141d6a850); a backpack or weapon-set-II
             // target takes any gem.
             if (Worn(new ItemMoves.Spot(null, targetRow, buy.TargetItemId))
-                && GemRequirementsUnmetAt(player, offer.Item.Item, null, targetItemId: buy.TargetItemId) is { } unmet)
+                && GemRequirementsUnmetAt(player, offer.Item.Item, null, targetItemId: buy.TargetItemId,
+                    targetSocket: GemTargetSocket(host, buy.Socket)) is { } unmet)
                 missing = unmet;
             else
             {
@@ -709,7 +711,7 @@ static class VendorsFeature
                     refused = "Not enough room in your inventory for the complete vendor reward.";
             }
             if (refused is null)
-                try { paid = VendorSales.Reveal(sale.QuotedRewards, Game.AreaRng(player)); }
+                try { paid = VendorSales.Reveal(sale.QuotedRewards, Game.AreaRng(player), player); }
                 catch (InvalidOperationException ex) { refused = ex.Message; }
             var offeredInPlace = refused is null ? items.OfferedInPlace() : [];
             if (refused is null && (added = items.Sell(paid, ShapeOf)) is null)

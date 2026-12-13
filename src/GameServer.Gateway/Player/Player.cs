@@ -76,6 +76,10 @@ public sealed record MonsterComboControl(
     public double? EndFraction { get; init; }
 }
 
+/// <summary>Original inputs for a live monster's skill kit. The monster can outlive the rules that built it.</summary>
+public sealed record MonsterKitSource(int Effect, MonsterAttack? Primary, DamagePacket Damage, double Swing,
+    IReadOnlyDictionary<uint, int>? Native);
+
 /// <summary>One skill of a boss's kit (BossKits): the granted effect it is built from, its action, and how long the
 /// tables make it wait between two uses (0: the plain attack every monster has).</summary>
 public sealed record MonsterKitSkill(int Effect, MonsterAttack Attack, double CooldownSeconds)
@@ -442,6 +446,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>The rest of a boss's skills (BossKits): the effect each one comes from, its action and its cooldown.
     /// Empty for every monster that swings one attack.</summary>
     public IReadOnlyList<MonsterKitSkill> Kit { get; init; } = [];
+    public MonsterKitSource? KitSource { get; init; }
     public IReadOnlyList<int>? OwnedSkillEffects { get; init; }
     /// <summary>The effect behind each id on the actor's skill list, so a mod's command can play any of the monster's own
     /// skills by the GrantedEffects Id the client shows. Empty when the spawn named none.</summary>
@@ -498,6 +503,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public double SummonReadyAt;
     /// <summary>When a non-kit monster's cooldown-gated attack (e.g. BatScreech, MotherOfFlamesMagmaOrb) is ready again.</summary>
     public double CooldownReadyAt;
+    public double RampageBlindFrom = double.NegativeInfinity;
     public double RampageBlindUntil;
     public int StunSerial;
     /// <summary>Server-side stun immunity independent of the rolled mods (pinnacle bosses such as The King in the Mists).</summary>
@@ -541,6 +547,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // A curse put on or taken off changes its stats.
     public MonsterCurses Curses => curses ??= new(() => MarkStats(CursesLayer));
     public bool HasCurses => curses is not null && (curses.All.Count > 0 || curses.Presented.Count > 0 || curses.PresentedVersion != curses.Version);
+    public MonsterCurses? ExistingCurses => curses;
     MonsterCurses? curses;
     /// <summary>Stats an encounter's script gives it for a while (Izaro's statues' buffs), on top of its mods: they add to
     /// its hits (<see cref="MonsterModEffects.AddedTo"/>) and to what it takes.</summary>
@@ -682,6 +689,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // Every AI order owns a generation. A flinch invalidates queued echoes and contact work from that order.
     // SwingGeneration identifies ordinary attack recovery so canceling it does not clear an emerge or boss stage.
     public int ActionGeneration;
+    // A committed release can outlive a recipient. Keep these cancellations distinct from actor interruptions.
+    public int RecipientDeathInvalidations { get; internal set; }
     public int? SwingGeneration;
     public double SwingOrderedAt;
     public int? StunImmuneSwing;
@@ -909,6 +918,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool CursedAtDeath;
     public bool? ShockedAtDeath, FrozenAtDeath;
     public IReadOnlyList<uint>? BleedSourcesAtDeath;
+    public IReadOnlyDictionary<uint, int>? CurseStatsAtDeath;
     public IReadOnlySet<uint>? MarkCastersAtDeath;
     public bool TauntedAtDeath;
     public int WitherStacksAtDeath;
@@ -1212,6 +1222,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         foreach (var monster in Area.Monsters.Values)
         {
             monster.ActionGeneration++;
+            if (PlayerLife == 0 && !LeavingArea && !Closed) monster.RecipientDeathInvalidations++;
             monster.SwingGeneration = null;
         }
         if (clear)
@@ -1350,12 +1361,12 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 if (Area.DormantMonsters.Count == 0)
                 {
                     foreach (var (id, m) in Area.Monsters)
-                        if (!m.AlliedMinion && MonsterBody(id, m, now) is { } body) list.Add(body);
+                        if (!LivingCollision.PlayerPassesThrough(m) && MonsterBody(id, m, now) is { } body) list.Add(body);
                 }
                 else
                 {
                     foreach (var (id, m) in CollisionMonsters)
-                        if (!m.AlliedMinion && MonsterBody(id, m, now) is { } body) list.Add(body);
+                        if (!LivingCollision.PlayerPassesThrough(m) && MonsterBody(id, m, now) is { } body) list.Add(body);
                 }
                 // Another player stands where its own walk has it.
                 var peers = Instance?.PlayersExcept(Id);
@@ -1779,6 +1790,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public bool LifeAheadOfWire;
     uint playerLife;
     public double? LastLifeEndedAt { get; private set; }
+    public uint PreviousLife { get; private set; }
     public uint PlayerLife
     {
         get => playerLife;
@@ -1795,6 +1807,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 MoltenStrikeAttackCounts.Clear(); MoltenStrikeFifthBuffs.Clear();
                 Rage.Clear(); Rampage.Clear(); RetireOwnedCombat(); RetireResourceEffects();
             }
+            PreviousLife = playerLife;
             bool changed = playerLife != value;
             playerLife = value;
             if (changed) { MarkStatsDirty(StatInput.Life); Frames.Area?.Life.ChangedLife(this); }

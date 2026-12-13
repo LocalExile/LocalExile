@@ -69,13 +69,17 @@ public static partial class Game
 
     internal static bool FortificationOnHitLocked(Player player, SpawnedMonster target, decimal rawDamage,
         bool melee, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill, Random? random,
-        bool movement, int extraFortifyMs)
+        bool movement, int extraFortifyMs, bool retaliation = false)
     {
         if (!melee || !target.Hostile || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return false;
         int Get(uint key)
         {
             long value = (long)playerStats.GetValueOrDefault(key) + (skill?.GetValueOrDefault(key) ?? 0);
             // "Melee Movement Skills have #% chance to Fortify on Hit".
+            if (retaliation && key == FortificationSession.OnMeleeHit
+                && (playerStats.GetValueOrDefault(Stat.RetaliationSkillsFortifyOnMeleeHit) != 0
+                    || skill?.GetValueOrDefault(Stat.RetaliationSkillsFortifyOnMeleeHit) is not (null or 0)))
+                return 1;
             if (movement && key == FortificationSession.ChanceOnMeleeHit)
                 value += playerStats.GetValueOrDefault(Stat.MeleeMovementSkillChanceToFortifyOnHitPct);
             if (extraFortifyMs > 0 && key == Stat.GainFortifyOnMeleeHitMs)

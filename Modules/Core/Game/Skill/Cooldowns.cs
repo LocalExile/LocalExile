@@ -216,6 +216,11 @@ public static partial class Game
         if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds,
                 minimumUses, managesActivePause: focus) is not { } plan)
             return null;
+        if (skills.IsTravel(effect) && Bonus(Stat.TravelSkillCooldownSpeedPlusPctFinalFromFireRune) is < 0 and var travelPenalty)
+        {
+            double factor = Math.Max(0.01, 1 + travelPenalty / 100.0);
+            plan = plan with { BaseMilliseconds = ActorScale.Saturate((long)Math.Ceiling(plan.BaseMilliseconds / factor)) };
+        }
         if (dischargeCooldown > 0)
             plan = plan with { BaseMilliseconds = ActorScale.Saturate(dischargeCooldown) };
         if (skills.EffectId(effect) == MadnessEffect && MadnessActiveLocked(player))
@@ -565,6 +570,7 @@ public static partial class Game
             // 0x01ab, causing the client's 0x141ea4290 to decrement the charge buff a second time or fail on the last charge.
             if (reserve && bypass is { } spentBypass)
                 ChargesOf(player).HoldPresentation(spentBypass, AreaTime(player) + 0.15);
+            bool retaliationCritical = false;
             if (reserve && opportunity is { } spent)
             {
                 if (!retainRetaliationUse) SpendRetaliationWindow(player, spent);
@@ -572,7 +578,7 @@ public static partial class Game
                 if (payer is null || paid is not null)
                 {
                     player.RecentEvents.Record(StatConditions.UsedRetaliation, AreaTime(player));
-                    RecordRetaliationUse(player, effect, AreaTime(player));
+                    retaliationCritical = RecordRetaliationUse(player, effect, AreaTime(player));
                 }
             }
             // Snapshot the charges still held after paying any cooldown bypass. A later charge gain or expiry
@@ -598,6 +604,7 @@ public static partial class Game
                 SharedUses = sharedUses, Paid = paid, Attack = attack, TotemPlacements = totemPlacements,
                 PreBypassAttackSeconds = preBypassAttackSeconds,
                 FrozenLegionUses = frozenLegionUses,
+                RetaliationCritical = retaliationCritical,
                 CooldownReset = cooldownReset, ResetBaseMilliseconds = resetBaseMilliseconds
             };
             if (ticket is not null) ticket.EnduranceChargesAfterCost = enduranceCharges;

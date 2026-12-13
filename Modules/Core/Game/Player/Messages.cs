@@ -1355,8 +1355,8 @@ public static partial class Game
                     await player.Commands!.Reply($"Area generated at Seed: {player.Seed}");
                     if (tileHashMismatch && player.Commands is { } desyncCommands)
                         await desyncCommands.Reply($"Warning: client terrain hash differs from server generation (client {clientTileHash}, server {serverTileHash}); area layout may be desynchronised.");
-                    // An area the Gateway does not generate itself (ServerLevels) runs on the client's layout alone.
-                    if (!ServerLevels.IsSupported(player.Layout.Id) && !CaptureTour.Active(CharacterName(player)))
+                    // A prepared layout such as a Delve mine can be generated for just this seed.
+                    if (!player.Layout.ServerGenerated && !ServerLevels.IsSupported(player.Layout.Id) && !CaptureTour.Active(CharacterName(player)))
                         await player.Commands!.Reply(ServerLevels.UnsupportedMessage);
                     if (generates) await GameEvents.RunAreaGenerated(player);
                     if (generates) player.Area.GeneratedBy = null;

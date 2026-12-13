@@ -6,9 +6,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 1. Quality of life
 
-Essence item crafting (105 currencies, class-specific guaranteed modifiers) and campaign/map imprisoned Essence
-encounters are implemented (see Status and protocol/13-items.md). Remnant of Corruption on monsters and stash-tab
-essence upgrading remain separate features.
+Essence item crafting (105 currencies, class-specific guaranteed modifiers), campaign/map imprisoned Essence
+encounters and stash-tab essence upgrading are implemented (see Status and protocol/13-items.md). (Remnants of
+Corruption are gone since 3.27: Vaal Orbs corrupt imprisoned monsters instead.)
 
 ## 3. Gameplay
 
@@ -71,14 +71,13 @@ essence upgrading remain separate features.
   Vaal Orb implements the 3.29 retail outcome tables across gems, equipment (normal through unique), maps/MapKeys,
   jewels (standard, Abyss, Cluster) and flasks in `Modules/Core/Game/Item/VaalCorruption.cs`; fresh real-client
   verification remains pending. See [the notes](../docs/re/vaal-coe.md).
-  Chance's local 30/70 rule and weighted chance-to-Unique outcomes (`OrbOfChanceUnique`) have validated admission
-  (including Eldritch-implicit refusal); CoE beta has no Chance handler, so official unique/rarity weights remain
-  estimated. See [the boundary](../docs/re/chance-coe.md).
+  Chance, bench Action 7 and Omen of Fortune share unique selection. Verify remaining drop restrictions and
+  the bench's Normal fallback. Chance rates and tier weights remain estimates. See [the boundary](../docs/re/chance-coe.md).
   Annulment's removal rule has validated admission and CoE metamod/rarity checks; recheck it natively. See
   [the evidence](../docs/re/annulment-coe.md).
   The four Eldritch Ichors and Embers add tiered Eater/Exarch implicits and have CoE base/tier checks. The Orb of
   Conflict and the Eldritch orbs read the dominant side from the implicit tiers; no separate state is stored.
-  Orb of Intention (memory-influenced maps) remains.
+  Memory Strands on Originator-map drops use estimated odds (`OriginatorStrandDrops`); Petals do not raise them yet.
   Heist socket enchants are not yet honoured by the Ritual omens (Omen of the Jeweller, Omen of Trichromatism) or the
   Vaal Orb's socket reroll.
   See [the Ichor evidence](../docs/re/eldritch-ichor-coe.md)

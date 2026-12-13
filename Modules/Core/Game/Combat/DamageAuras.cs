@@ -21,6 +21,7 @@ public sealed class DamageAura
     public required ushort Skill { get; init; }
     public ushort? Visual { get; init; }
     public bool AppliesBurning { get; init; }
+    internal TotemState.Totem? Totem { get; init; }
     internal bool FixedOutgoingDamage { get; init; }
     internal Action? Stopped { get; init; }
     /// <summary>The marks on the monsters inside: monster id → its buff id. The owner's end removes them.</summary>
@@ -68,9 +69,11 @@ public static partial class Game
     /// <summary>Starts a damage aura around the player: its zone in the area and its step every frame while it runs.</summary>
     static void StartDamageAura(Player player, DamageAura aura)
     {
+        uint sourceId = aura.Totem?.Id ?? player.Id;
         var zone = new Zone
         {
-            Follows = new EntityId(player.Id),
+            Follows = new EntityId(sourceId),
+            At = aura.Totem?.At ?? default,
             Radius = aura.Radius,
             Reach = ReachesHostileMonsters(player),
             Entered = id =>
@@ -103,8 +106,8 @@ public static partial class Game
                 aura.Applications.Clear();
                 if (aura.Stopped is { } stopped)
                 {
-                    foreach (uint id in aura.Marks.Keys) a.Buffs.Clear(id, aura.BuffRow, player.Id);
-                    foreach (var (id, _) in aura.Left) a.Buffs.Clear(id, aura.BuffRow, player.Id);
+                    foreach (uint id in aura.Marks.Keys) a.Buffs.Clear(id, aura.BuffRow, sourceId);
+                    foreach (var (id, _) in aura.Left) a.Buffs.Clear(id, aura.BuffRow, sourceId);
                     aura.Marks.Clear();
                     stopped();
                 }
@@ -130,7 +133,7 @@ public static partial class Game
                 double now = ProjectileWorldTime(player);
                 var (damageOverTime, stats, loot) = aura.Damage(seconds);
                 aura.Loot = loot;
-                var origin = aura.Sees is null ? default : player.Walk.Position(AreaTime(player));
+                var origin = aura.Sees is null ? default : aura.Totem?.At ?? player.Walk.Position(AreaTime(player));
                 foreach (var id in zone.Inside)
                 {
                     if (damageOverTime.DamagePerSecond <= 0 || !aura.Marks.ContainsKey(id.Value)
@@ -182,11 +185,12 @@ public static partial class Game
         if (aura.ShowBuff)
         {
             ushort row = aura.BuffRow;
+            uint sourceId = aura.Totem?.Id ?? player.Id;
             foreach (var (id, m, buff) in entered)
                 if (aura.Running() && player.Area.Monsters.GetValueOrDefault(id) is { } current && ReferenceEquals(current, m)
                     && !current.Dead && current.Life > 0 && aura.Marks.TryGetValue(id, out ushort currentBuff) && currentBuff == buff)
-                    player.Area.Buffs.Set(id, new(row, player.Id, aura.Skill, Visual: aura.Visual));
-            foreach (var (id, _) in left) player.Area.Buffs.Clear(id, row, player.Id);
+                    player.Area.Buffs.Set(id, new(row, sourceId, aura.Skill, Visual: aura.Visual));
+            foreach (var (id, _) in left) player.Area.Buffs.Clear(id, row, sourceId);
         }
         foreach (var (id, m, life, damage) in hits)
         {

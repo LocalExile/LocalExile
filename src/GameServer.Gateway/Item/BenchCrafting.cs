@@ -46,7 +46,9 @@ public sealed class BenchCrafting
     SocketColour RollColour(Item item, (int Str, int Dex, int Int) requirements, Random rng) =>
         CurrencyEffects.RollAllowed(item, catalog.Mods, requirements, rng);
 
-    public Result? Apply(int row, Item item, Random rng)
+    public Result? Apply(int row, Item item, Random rng) => Apply(row, item, rng, chanceUnique: null);
+
+    public Result? Apply(int row, Item item, Random rng, Func<Item, Random, Item?>? chanceUnique)
     {
         if (Find(row) is not { } recipe || catalog.ByHash(item.TypeHash) is not { } type ||
             !recipe.Classes.Contains(type.ClassRow) || item.Mirrored || item.Vestigial || !item.Components.Contains("Mods") ||
@@ -217,13 +219,20 @@ public sealed class BenchCrafting
                 || item.Synthesised
                 || item.FracturedCount > 0
                 || rolls.HasEldritchImplicit(item)
-                || HasRunesmithingEnchant(item))
+                || ItemRolls.HasRunesmithingEnchant(item, catalog))
                 return null;
-            var rarity = (ItemRarity)rng.Next(3);
-            // Flasks and tinctures are magic-only (ItemRolls.IsMagicOnly): the reroll can never make one rare.
-            if (rarity == ItemRarity.Rare && (item.Components.Contains("Flask") || item.Components.Contains("Tincture")))
-                rarity = ItemRarity.Magic;
-            result = rolls.Roll(item, rarity, rng) with { Identified = true };
+            if (chanceUnique?.Invoke(item, rng) is { } chancedUnique)
+            {
+                result = chancedUnique;
+            }
+            else
+            {
+                var rarity = (ItemRarity)rng.Next(3);
+                // Flasks and tinctures are magic-only (ItemRolls.IsMagicOnly): the reroll can never make one rare.
+                if (rarity == ItemRarity.Rare && (item.Components.Contains("Flask") || item.Components.Contains("Tincture")))
+                    rarity = ItemRarity.Magic;
+                result = rolls.Roll(item, rarity, rng) with { Identified = true };
+            }
         }
         else if (recipe.Action is 8 or 9)
         {
@@ -234,10 +243,6 @@ public sealed class BenchCrafting
         if (result is null) return null;
         return new(ItemRolls.ClearForesee(result), costs.GroupBy(c => c.Currency).Select(g => (g.Key, g.Sum(c => c.Amount))).ToList());
     }
-
-    bool HasRunesmithingEnchant(Item item) =>
-        item.Mods.Any(m => m.Section == ModSection.Enchant
-            && catalog.Mods.ByHash(m.Hash)?.Tags.Contains("village_runesmithing_enchant") == true);
 
     Item? RerollAffixes(Item item, ItemCatalog.BaseType type, int count, Random rng)
     {
@@ -251,11 +256,11 @@ public sealed class BenchCrafting
         var (maxPrefix, maxSuffix) = rolls.RareMaxAffixes(item);
         for (int n = 0; n < count; n++)
         {
-            var pool = rolls.Pool(type, item).Where(p =>
+            var pool = ItemRolls.FilterAffixes([.. rolls.Pool(type, item).Where(p =>
                 rules.Allows(p.Mod) &&
                 present.Count(m => m.GenerationType == p.Mod.GenerationType)
                     < (p.Mod.GenerationType == ItemRolls.Prefix ? maxPrefix : maxSuffix) &&
-                !present.Any(m => m.Hash == p.Mod.Hash || m.Families.Intersect(p.Mod.Families).Any())).ToList();
+                !present.Any(m => m.Hash == p.Mod.Hash || m.Families.Intersect(p.Mod.Families).Any()))]);
             if (pool.Count == 0) return null;
             long value = rng.NextInt64(pool.Sum(p => (long)p.Weight));
             var selected = pool[^1].Mod;

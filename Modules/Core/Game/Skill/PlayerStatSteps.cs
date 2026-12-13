@@ -88,7 +88,8 @@ public static partial class Game
             nodes = [.. player.Character.Passives];
             var sources = CharacterStatSources(player, nodes).Stats;
             outputs.Sources = sources;
-            foreach (var (k, v) in sources) stats[k] = v;
+            foreach (var (k, v) in sources)
+                stats[k] = v;
             var altQuality = EquippedAltQuality(player);
             if (altQuality.AnyGlobal)
             {
@@ -151,6 +152,14 @@ public static partial class Game
             if (perFreshShock > 0)
                 AddTo(stats, Stat.BurnDamagePlusPct, Math.Min(120L,
                     Math.Min(120L, player.RecentEvents.Amount(ShockedUnshockedEnemy, now)) * perFreshShock));
+            int minimumPerShockedKill = GetIn(stats, Stat.MinimumAddedLightningDamagePerShockedEnemyKilledRecently);
+            int maximumPerShockedKill = GetIn(stats, Stat.MaximumAddedLightningDamagePerShockedEnemyKilledRecently);
+            if (minimumPerShockedKill != 0 || maximumPerShockedKill != 0)
+            {
+                long recentShockedKills = player.RecentEvents.Amount(KilledShockedEnemyRecently, now);
+                AddTo(stats, Stat.GlobalMinimumAddedLightningDamage, recentShockedKills * minimumPerShockedKill);
+                AddTo(stats, Stat.GlobalMaximumAddedLightningDamage, recentShockedKills * maximumPerShockedKill);
+            }
             if (GetIn(stats, Stat.ChaosDamagePlusPctPer100MaxManaUpTo80) is int chaosPerMana and not 0)
                 AddTo(stats, Stat.ChaosDamagePlusPct, Math.Min(80L, (player.Pools.Mana / 100L) * chaosPerMana));
             if (GetIn(stats, Stat.AdditiveArmourModifiersApplyToEnergyShieldRechargeRateAtPctValue) is int rechargeShare and not 0)
@@ -206,12 +215,20 @@ public static partial class Game
             if (GetIn(stats, Stat.EsRegenerationPerMinutePctWhileStationary) is int stationaryRegen and not 0
                 && !player.Walk.Moving(now))
                 AddTo(stats, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, stationaryRegen);
+            if (WeaponCriticalShieldRegeneration(player, now) is > 0 and var weaponCriticalRegen)
+                AddTo(stats, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, weaponCriticalRegen);
             if (GetIn(stats, Stat.EnergyShieldRegenerationPctPerMinuteIfEnemyCursedRecently) is int cursedRegen and not 0
                 && player.RecentEvents.Happened(CursedEnemyRecently, now))
                 AddTo(stats, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, cursedRegen);
             if (GetIn(stats, Stat.EssenceDisplayElementalDamageTakenWhileNotMovingPlusPct) is int stationaryElemental and not 0
                 && !player.Walk.Moving(now))
                 AddTo(stats, Stat.ElementalDamageTakenPlusPct, stationaryElemental);
+            int kalisaArea = GetIn(stats, Stat.GainAreaOfEffectPlusPctFor2SecondsWhenYouSpend800Mana);
+            if (ReplicaKalisaRemaining(player, kalisaArea) is > 0 and var remainingKalisa)
+            {
+                AddTo(stats, SkillArea.BaseIncreased, kalisaArea);
+                StatsChangeAt(ResourceEffectsTime(player) + remainingKalisa, () => ResourceEffectsTime(player));
+            }
             if (GetIn(stats, Stat.AreaOfEffectPlusPctForYouAndMinionsIfConsumedCorpseRecently) is int corpseArea and not 0
                 && player.RecentEvents.Happened(StatConditions.ConsumedCorpse, now))
                 AddTo(stats, SkillArea.BaseIncreased, corpseArea);
@@ -268,11 +285,28 @@ public static partial class Game
             // EnsureConditionalItemPools); the new pools mark the Pools input, so the panel follows on the next stat step.
             var (rechargeEvasion, rechargeExpiry) = RechargeEvasionWindow(player, sources, now);
             if (rechargeExpiry is double pastRecharge) StatsChangeIn(pastRecharge - now);
-            var (retaliationArmour, retaliationExpiry) = RetaliationArmourWindow(player, sources, now);
+            var (retaliationArmour, distinctRetaliations, retaliationExpiry) = RetaliationArmourWindow(player, sources, now);
+            if (GetIn(stats, Stat.TrackNumberOfRetaliationSkillsUsedInPast10Seconds) != 0)
+                stats[Stat.NumUniqueRetaliationSkillsUsedInPast10Seconds] = distinctRetaliations;
             if (retaliationExpiry is double pastRetaliation) StatsChangeIn(pastRetaliation - now);
             if (MasteryWindowPoolsStale(player, rechargeEvasion, retaliationArmour))
                 MarkLaterStep(player, PlayerStatStep.ClassAttributes);
             if (player.RecentEvents.NextExpiry(now) is double expiry) StatsChangeIn(expiry - now);
+            if (GetIn(stats, Stat.LifeRegenerationPerMinutePctPerAilmentAffectingYou) is int regenerationPerAilment and not 0)
+            {
+                var elemental = player.ElementalAilments.Snapshot(now);
+                int kinds = (elemental.Ignite ? 1 : 0) + (elemental.Chill > 0 ? 1 : 0)
+                    + (elemental.Freeze ? 1 : 0) + (elemental.Shock > 0 ? 1 : 0)
+                    + (player.IncomingAilments.Bleeding(now) ? 1 : 0) + (player.IncomingAilments.PoisonStacks(now) > 0 ? 1 : 0);
+                foreach (var alternate in AlternateAilments)
+                {
+                    int kind = (int)alternate.Kind;
+                    if (player.RuleAilments.Magnitude(kind, now) <= 0) continue;
+                    kinds++;
+                    if (player.RuleAilments.NextExpiry(kind, now) is double end) StatsChangeIn(end - now);
+                }
+                AddTo(stats, Stat.LifeRegenerationRatePerMinutePct, (long)kinds * regenerationPerAilment);
+            }
             if (player.ElementalAilments.NextChangeAt(now) is double ailment) StatsChangeIn(ailment - now);
             if (player.IncomingAilments.NextChangeAt(now) is double incoming) StatsChangeIn(incoming - now);
             if (player.UtilityFlaskEffects.NextExpiry(now) is double utilityFlask) StatsChangeIn(utilityFlask - now);
@@ -506,6 +540,8 @@ public static partial class Game
             int block = Math.Clamp(player.Pools.BlockChance, 0, player.Pools.BlockChanceMax);
             if (GetIn(stats, Stat.DamagePlusPctPer1PctBlockChance) is int perBlock and not 0)
                 AddTo(stats, Stat.DamagePlusPct, (long)perBlock * block);
+            if (GetIn(stats, Stat.SpellDamagePlusPctPer5PctBlockChance) is int spellPerBlock and not 0)
+                AddTo(stats, Stat.SpellDamagePlusPct, (long)spellPerBlock * (block / 5));
             if (GetIn(stats, Stat.CriticalStrikeMultiplierPlusPer1PctBlockChance) is int critPerBlock and not 0)
                 AddTo(stats, Stat.BaseCriticalStrikeMultiplierPlus, (long)critPerBlock * block);
         });
@@ -557,6 +593,8 @@ public static partial class Game
         {
             var selfVulnerability = AddSelfVulnerabilityStats(player, stats);
             AddMapHexStats(player, MapModsOf(player), stats, existingVulnerability: selfVulnerability);
+            if (GetIn(stats, Stat.DamagePlusPctPerActiveCurseOnSelf) is var damagePerCurse and not 0)
+                AddTo(stats, Stat.DamagePlusPct, (long)damagePerCurse * CountActivePlayerCurses(player, stats));
             const uint conditional = Stat.DamageTakenPlusPctIfNotHitRecentlyFinal;
             if (stats.GetValueOrDefault(conditional) == 0 ||
                 player.RecentEvents.LastWindow(StatConditions.BeenHit) is not { } hit || hit.Until <= AreaTime(player)) return;
@@ -586,6 +624,14 @@ public static partial class Game
             double statsAt = AreaTime(player);
             if (Get(Stat.ManaRegenerationRatePlusPctPer1PctSpellBlockChance) is int regenPerBlock and not 0)
                 AddTo(stats, Stat.ManaRegenerationRatePlusPct, (long)regenPerBlock * player.Pools.SpellBlockChance);
+            int lifeRegenWhileIgnited = Get(Stat.LifeRegenerationPerMinuteWhileIgnited);
+            if (lifeRegenWhileIgnited != 0)
+            {
+                if (player.ElementalAilments.Snapshot(statsAt).Ignite)
+                    AddTo(stats, Stat.BaseLifeRegenerationRatePerMinute, lifeRegenWhileIgnited);
+                if (player.ElementalAilments.NextChangeAt(statsAt) is double change)
+                    StatsChangeIn(change - statsAt);
+            }
             if (Get(Stat.LifeAndEnergyShieldRecoveryRatePlusPct) is int sharedRecovery and not 0)
             {
                 AddTo(stats, Stat.LifeRecoveryRatePlusPct, sharedRecovery);

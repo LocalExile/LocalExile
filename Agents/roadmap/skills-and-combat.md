@@ -27,8 +27,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   clock, with pauses and default attacks between throws; then read every class and stance's Melee views from the ACT
   and .ao in `scripts/re/anim_contacts.py` instead of `SpectralThrowRelease`'s table.
   Done when: each hit lands as the drawn weapon reaches the monster, out and back, for every class and weapon.
+- Verify Frost Bomb debuff duration independently of detonation time and Lightning Trap shock and sap in game.
 - Verify Ice Nova of Deep Freeze with repeat supports.
-- Verify Greater Spell Echo repeat area and Awakened Spell Echo final-repeat double damage on minion spells.
 - **Cyclone's area:** check the `/set_aoe` radius live.
 
 ### The player's real stats
@@ -41,6 +41,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 - **Accuracy and criticals:** review the remaining ordinary-bow snapshots and special repeats, complete the remaining
   accuracy conditions, correct off-hand sources and publish all chance/always-hit rows; dual-hand, multi-hit and
   integer-roll expectations are open ([20](../docs/protocol/20-damage.md) §2h).
+- Check Plume of Pursuit's final repeat and The Winds of Fate's damage per use on the client in both network modes.
 - **Impale:** conditional weapon/Pride chance, extra applications and consumption overrides, Impaler mechanics,
   native count/visual publication, corpse consumers and official duration rounding ([20](../docs/protocol/20-damage.md)
   §3a).
@@ -53,10 +54,11 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   conditional damage and support/modifier scope; check equipment UI refresh live.
   Attack base/added coefficients are separate; negative weapon conditions, remaining weapon families,
   skill-specific added inputs and native checks stay in #368.
-- **Warcries:** remaining warcry buffs and exerted attacks; explosions need global added damage, flat crit chance, on-hit
-  effects, their native art and the wave delay ([11](../docs/protocol/11-skills.md) §10i).
+- **Warcries:** remaining buffs after Arcane Surge sharing and Escalation, plus exerted attacks. Explosions still need
+  global added damage, flat crit chance, on-hit effects, their native art and the wave delay ([11](../docs/protocol/11-skills.md) §10i).
 - **Character panel (#75)** ([11](../docs/protocol/11-skills.md) §14):
   - Regeneration: other conversions than Zealot's Oath, named conditional/more modifiers and other recovery systems.
+    Verify the mana globe live as Soul Catcher starts and ends with percentage mana loss equipped.
   - Charges: the Affliction non-damaging effect and Absorption recoup consumers.
     Executing the secondary hits
     beyond Bear Trap's hit (Herald of Ice, Bear Trap's immobilise and decaying debuff).
@@ -100,7 +102,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   Passive enemy auras other than the implemented ones (the Occultist's) need consumers for their stats first (§10e).
 - **Start:** the auras' 3D effects (BuffVisuals EPKs of the `IsSkillBuff` rows do not render, unlike Righteous Fire's);
   enemy aura executors, the other Vaal auras and unsupported conditional effects.
-  Vaal auras: allies do not receive them, and no skill bar soul gain prevention countdown is shown.
+  Vaal auras: allies do not receive them.
   Verify the herald combat matrix, retail Virulence decay, remaining skill-specific trap and mine payloads, and the
   skill-bar indicator's buff association (0x1c1 bit3) live.
 - **Done when:** the standard auras reserve correctly, their effects match PoB, and the character panel and HUD show
@@ -128,13 +130,14 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     damage on the player's hits first (then Simulacrum's "Monsters inflict Sapped" can roll). Scorch and Brittle do not
     reach the hits that read a monster's resistances or roll crits without a time: Rampage weapons, boss hazards
     (Doedre, Sirus, Kitava, arenas, Vaal Oversoul) and shrine novas.
-  - Remaining weapon-scoped fire per Strength, lightning per Dexterity/Intelligence and spell per-Intelligence added damage.
   - Monster skills beyond the first granted effect: ordinary multi-skill kits (up to 16 skills with `MinRange` and
     `CooldownGroup`), `monster-contacts` v9 clip events, `EmptyAction*` combos (`MonsterCombos`), and `.ot`
     `StateMachine` visibility/state plumbing (`MonsterStateMachine`, `object_type_state_meta`) are implemented with
     automated coverage; live real-client verification and remaining unmapped projectile/combo families stay open.
+  - Check Simulacrum chill from non-cold hits and map Onslaught alongside other kill buffs in the live client.
   - Player stun: verify substituted thresholds, conditional avoidance and monster stun modifiers live.
   - Verify the missing-Energy-Shield Armour Mastery against incoming physical hits in the supported client.
+  - Check overlapping Garb auras and timed Maim in a live party when one wearer leaves and rejoins.
   - Criticals: other conditional more chance, guaranteed-critical effects, off-hand chance/multiplier publication and
     execution, critical modifiers active while Focused, and curse lifecycles. The off-hand range/timing publication has no critical fields: do not infer
     completion from its other weapon fields.
@@ -160,6 +163,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   scaling
   ([20](../docs/protocol/20-damage.md#outgoing-chill-freeze-and-shock-on-monsters)).
 - Compare Warden shock stacking, freeze buildup and ignite replacement with native buff timing and immunity.
+  Check chill and shock on ground when a hit starts a prevention window and when it expires.
 - Dedicated native buff icons and source/threshold/conditional-immunity parity before a general ailment engine;
   hostile spell adapters and alternative-ailment sources ([Gambler](../docs/game/gambler.md)).
 

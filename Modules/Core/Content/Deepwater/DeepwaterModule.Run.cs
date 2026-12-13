@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
@@ -8,6 +9,35 @@ namespace GameServer.Modules.Deepwater;
 // at every later entry, placements from the client's ruleset actions, light and drowning each tick (DeepwaterLight).
 public sealed partial class DeepwaterModule
 {
+    const string VoyageGroundStatsKey = "Deepwater.voyageGroundStats";
+
+    static Task PlaceVoyageGroundPatches(Player player, DeepwaterRun run)
+    {
+        IReadOnlyList<Dictionary<uint, int>> cells = [];
+        if (run.Voyage && run.Plan is { Voyage: true } plan && plan.Size == run.Board.Size)
+            cells = plan.CellStats;
+        else if (run.Voyage && run.Plan is null && player.Instance.ContentState.TryGetValue(VoyageGroundStatsKey, out var saved))
+        {
+            try
+            {
+                if (JsonSerializer.Deserialize<Dictionary<uint, int>[]>(saved) is { } restored
+                    && restored.Length == run.Board.Cells.Count) cells = restored;
+            }
+            catch (JsonException) { } // Still retire the old objects if the saved stats cannot be read.
+        }
+
+        // MapModExtras already lays the area's ground. Only a voyage's chart-local stats are missing from it.
+        var rng = new Random(unchecked((int)player.Seed ^ 0x44574744));
+        var batch = new List<(GroundKind Kind, IReadOnlyDictionary<uint, int> Stats, (int X, int Y) At, double Radius)>();
+        foreach (var cell in run.Board.Cells)
+            if (cell.Index < cells.Count && cells[cell.Index] is { } stats)
+            {
+                var mods = new MapMods(stats);
+                batch.AddRange(PlanMapGroundPatches(player, mods, (cell.X0, cell.Y0, cell.X1, cell.Y1), rng));
+            }
+        return ReplaceMapGroundPatches(player, "Deepwater.voyageGroundPatches", batch);
+    }
+
     DeepwaterRun? RunOf(Player player) =>
         player.Instance is { } instance && _runs.TryGetValue(instance, out var run) && DeepwaterGrid.IsEncounter(PlayerOf(player).AreaId) ? run : null;
 
@@ -51,6 +81,9 @@ public sealed partial class DeepwaterModule
                 {
                     module.Log($"{modPlayer.Character}: the plan's {planned.Size}×{planned.Size} board generated as {board.Size}×{board.Size}; its cell effects are not applied");
                 }
+                // The instance survives module reloads. Keep the chart inputs before the deferred first tick.
+                if (voyage && planned is { Voyage: true } && planned.Size == board.Size)
+                    instance.ContentState[VoyageGroundStatsKey] = JsonSerializer.Serialize(planned.CellStats);
                 int level = planned?.Level ?? Math.Clamp((int)player.Pools.Level, 1, DeepwaterMonsters.MaxLevel);
                 var cursedEffects = planned is not null
                     ? DeepwaterCursedDucats.EffectsFor(planned.Global, new Random((int)(player.Seed ^ 0x43555253u)))
@@ -106,10 +139,10 @@ public sealed partial class DeepwaterModule
                 await MapEssences.SpawnMonolithsAt(player, pendingMonoliths, new Random(unchecked((int)(player.Seed ^ 0x44574553))));
             // The first tick of a member who is in the area (the steps wait for PlayerSent) starts the first lantern's wait.
             var run0 = run;
-            run.After(0, ticking =>
+            run.After(0, async ticking =>
             {
                 run0.After(AreaTime(ticking) + FirstLanternWait, t => FirstLantern(module, t, run0, firstAt));
-                return Task.CompletedTask;
+                await PlaceVoyageGroundPatches(ticking, run0);
             });
         }
         // Set owner/tracker flags BEFORE sending DeepwaterRules mode 3 / mode 2 / mode 1: the client HUD's "Place Lantern"

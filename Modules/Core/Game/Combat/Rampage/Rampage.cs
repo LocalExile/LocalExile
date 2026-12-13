@@ -57,9 +57,10 @@ public static partial class Game
             || ActiveMinionTaunter(player, m.ObjectId, m, now) is not null;
         m.WitherStacksAtDeath = ReadWithered(m, now).Count;
         CaptureLootAilmentsAtDeath(m, now);
+        CaptureDeathCurseStats(m, now);
         m.CursedAtDeath = false;
         m.NonAuraHexUntilAtDeath = 0;
-        foreach (var curse in m.Curses.All.Values)
+        foreach (var curse in m.Curses.Applications)
         {
             if (curse.Until <= now) continue;
             m.CursedAtDeath = true;

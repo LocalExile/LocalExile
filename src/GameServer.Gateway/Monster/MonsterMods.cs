@@ -594,11 +594,12 @@ public sealed class MonsterModEffects
 
     /// <summary>Life regenerated per second: life_regeneration_rate_per_minute_% of the maximum, scaled by
     /// life_regeneration_rate_+% (e.g. Occultist Void Beacon's -100%).</summary>
-    public double LifeRegenPerSecond(uint maxLife)
+    public double LifeRegenPerSecond(uint maxLife) =>
+        LifeRegenPerSecond(maxLife, this[Stat.LifeRegenerationRatePerMinutePct], this[Stat.LifeRegenerationRatePlusPct]);
+
+    public static double LifeRegenPerSecond(uint maxLife, long pctPerMin, long ratePct)
     {
-        int pctPerMin = this[Stat.LifeRegenerationRatePerMinutePct];
-        int ratePct = this[Stat.LifeRegenerationRatePlusPct];
-        double code = maxLife * pctPerMin / 6000.0 * Math.Max(0, 1 + ratePct / 100.0);
+        double code = maxLife / 6000d * pctPerMin * Math.Max(0, 1 + ratePct / 100.0);
         return !Quantities.HasOverrides ? code
             : Quantities.OfDouble("monster_life_regen_per_second", code, s_monsterLifeRegenPerSecondInputs,
                 [maxLife, pctPerMin, ratePct]);

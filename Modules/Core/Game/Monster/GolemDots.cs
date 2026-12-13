@@ -142,7 +142,8 @@ public static partial class Game
             : MonsterDotTaken(m, DamageType.Fire, to) * GolemElementalReductionFactor(m.Effects) * linkDamageTaken;
         int fire = m.Ignites.Advance(to, fireFactor * supportReduction, 0, out double? fireAt);
         int legion = InfernalLegionSelfDamage(golem, to - from, fireFactor * companionshipReduction);
-        int blessing = ignoresDots ? 0 : (int)(GuardianBlessingMinionDamage(player, golem, from, to, companionshipReduction) * linkDamageTaken);
+        int blessing = ignoresDots ? 0
+            : GuardianBlessingMinionDamage(player, golem, from, to, linkDamageTaken, companionshipReduction);
         double sanePhysical = GolemSaneDamageFactor(m.Effects, DamageType.Physical);
         double bleedFactor = ignoresDots ? 0
             : BleedTaken(m, to, m.Effects[Stat.NoExtraBleedDamageWhileMoving] != 0) * supportReduction * linkDamageTaken
