@@ -29,6 +29,13 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Wrapped in Flame adds Ash chance to the burning player's own hits.
 - Replica Bones of Ullr can refresh a Phantasm when it hits a rare or unique enemy.
 - Sidhebreath limits minion hits to cold damage after conversion.
+- Persistence reduces physical hit damage by a flat amount that scales with character level.
+- Bastion of Faith shortens bleeding, poison and ignite when inflicted on the player's own Consecrated Ground.
+- Ancient Waystones reduces the cost of aura totems such as Rejuvenation Totem. Decoy Totem keeps its normal cost.
+- Ulaman's Gaze adds terrain chain chance per Searching Eye Jewel, capped at 20% separately from other sources.
+- The Valdo map modifier lets monsters petrify players on hit and respects petrification immunity.
+- Seismic Cry and warcries with Debeon's Dirge interrupt and push enemies in the inner half of the taunt radius.
+  The inner radius is an estimate.
 - Black Zenith's socketed projectile spells gain hit damage, shorter skill duration, and an added cooldown.
   Triggered spells respect it, and a direct channel starts recovery when it ends.
 - Soul Splitting grants level 20 Summon Dark Effigy. Casting costs 50% of maximum Life. The effigy scales with the
