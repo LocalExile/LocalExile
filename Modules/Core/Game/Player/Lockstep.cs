@@ -1047,9 +1047,19 @@ public static partial class Game
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
         if (gem.Name is null) return true;
         effect = gem.Effect;
-        if (GemSkillInstanceDisabled(player, gem.Effect, skillId) is not null) return false;
+        if (GemSkillInstanceDisabled(player, gem.Effect, skillId) is { } disabled)
+        {
+            if (IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect)))
+                RefuseDash(player, skillId, player.LockstepSkill.Aim, disabled);
+            return false;
+        }
         if (SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is not null) return true;
-        if (PaysOnUse(player, skillId, gem.Effect) && !CanPaySkillCost(player, skillId)) return false;
+        if (PaysOnUse(player, skillId, gem.Effect) && !CanPaySkillCost(player, skillId))
+        {
+            if (IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect)))
+                RefuseDash(player, skillId, player.LockstepSkill.Aim, "cost");
+            return false;
+        }
         return true;
     }
 
