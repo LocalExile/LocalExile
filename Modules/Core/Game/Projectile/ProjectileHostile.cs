@@ -406,7 +406,8 @@ public static partial class Game
                     ? PlaceHostileGround(player, id, causticTrail, stats, at, causticRadius, causticMs / 1000d)
                     : Task.CompletedTask);
         }
-        if ((hellionSpark || pipeSpark) && SkillStat(Stat.BaseSkillEffectDuration) is > 0 and var sparkMs)
+        bool skeletonSpark = m.Variety?.Row == 2445 && nativeEffect == 925;
+        if ((hellionSpark || pipeSpark || skeletonSpark) && SkillStat(Stat.BaseSkillEffectDuration) is > 0 and var sparkMs)
         {
             double duration = sparkMs / 1000d;
             profile = profile with

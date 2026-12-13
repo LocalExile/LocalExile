@@ -1586,6 +1586,18 @@ public static class BossKits
         bool nativeTrap = Get(Stat.IsTrap) != 0;
         string? effectId = catalog.EffectId(effect);
         var groundSpec = ActionGround(effectId, kind);
+        if (variety.Row == 2445 && effect == 925
+            && catalog.Projectile("Metadata/Projectiles/SkeletonSpark") is { } skeletonSpark)
+        {
+            var shot = new SkillCatalog.MonsterProjectileInfo(skeletonSpark.Id, skeletonSpark.Speed, false,
+                catalog.ProjectileContactCells(skeletonSpark.Id) ?? 2)
+            {
+                AnimationKey = "SpellProjectileLightning", FallbackAnimationKey = "SpellProjectile",
+                Count = 1 + Math.Max(0, Get(Stat.NumberOfAdditionalProjectiles)), SpreadRadians = Math.PI / 5,
+            };
+            return attack with { Ranged = true, Range = Math.Max(attack.Range, 40), Projectile = shot,
+                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shot) };
+        }
         if (variety.Row == 5993 && effect == 6004)
         {
             const string orbArt = "Metadata/Effects/Spells/monsters_effects/essence/necrobolt/heightoffset/necrobolt.ao";
