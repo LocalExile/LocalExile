@@ -148,6 +148,15 @@ internal sealed partial class BetrayalBoard
         return (int)Math.Clamp(ruthless ? p.Total / p.Count : p.Highest, 1, 84);
     }
 
+    // Called inside Change so an aborted board save also releases its per-area claims.
+    public static bool ClaimProgress(Player owner, string key)
+    {
+        var state = owner.Instance.ContentState;
+        if (!state.TryAdd(key, "1")) return false;
+        Saves.Db.OnRollback(() => state.TryRemove(key, out _));
+        return true;
+    }
+
     public static bool RecordProgress(Player owner, int level, Job completed, Func<BetrayalBoard, bool> apply) =>
         Change(owner, b =>
         {
@@ -159,7 +168,7 @@ internal sealed partial class BetrayalBoard
             {
                 int before = previous.GetValueOrDefault(job);
                 if (before >= 100 || (job != completed && b.Intelligence.GetValueOrDefault(job) <= before)
-                    || !owner.Instance.ContentState.TryAdd($"Betrayal.progress.{job}", "1")) continue;
+                    || !ClaimProgress(owner, $"Betrayal.progress.{job}")) continue;
                 var p = b.Areas.GetValueOrDefault(job) ?? new(0, 0, 0);
                 b.Areas[job] = new(Math.Max(level, p.Highest), p.Total + level, p.Count + 1);
             }

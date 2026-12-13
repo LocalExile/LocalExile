@@ -418,6 +418,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Jun's Investigation handles all 25 choice actions, including
   reserve replacements, prison releases and changes to division ranks and rivalries.
   All four safehouses have leader fights, member rewards and Ruthless variants.
+  A failed board save lets the same area retry its division credit. An offline rollback test verified one credit.
   After Act 9 Highgate, Jun opens raids at the division’s earned level from a hideout or a completed map mission.
   Leaders in level 78+ safehouses can drop a Syndicate Medallion and a veiled division unique.
   Research supports Cadiro deals. Rank-specific benches offer socket, card and talisman crafts.

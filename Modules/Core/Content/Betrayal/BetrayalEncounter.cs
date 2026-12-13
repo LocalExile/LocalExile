@@ -1029,14 +1029,15 @@ public sealed partial class BetrayalEncounter
     {
         if (all.Any(l => l.Run.Plan.Raid != null)) return;
         var state = owner.Instance.ContentState;
-        if (!state.TryAdd("Betrayal.interrogation.turn", "1")) return;
+        const string turn = "Betrayal.interrogation.turn";
+        if (state.ContainsKey(turn)) return;
         var text = state.GetValueOrDefault("Betrayal.interrogation.pending", "{}");
         // Before the term was saved, existing instances held a list of rows, all with Started = 0.
         var pending = text.StartsWith('[') ? (JsonSerializer.Deserialize<int[]>(text) ?? []).ToDictionary(r => r, _ => 0)
             : JsonSerializer.Deserialize<Dictionary<int, int>>(text) ?? [];
-        if (!BetrayalBoard.RecordProgress(owner, all[0].Run.Level, all[0].Run.Plan.Job, b => b.Advance(pending,
-            all.Where(l => l.Run.Member != 0).Select(l => l.Run.Plan.Member.Row))))
-            state.TryRemove("Betrayal.interrogation.turn", out _);
+        BetrayalBoard.RecordProgress(owner, all[0].Run.Level, all[0].Run.Plan.Job, b =>
+            BetrayalBoard.ClaimProgress(owner, turn) && b.Advance(pending,
+                all.Where(l => l.Run.Member != 0).Select(l => l.Run.Plan.Member.Row)));
     }
 
     // Confirmation can stay on screen across a module reload. Bind the displayed offer to the

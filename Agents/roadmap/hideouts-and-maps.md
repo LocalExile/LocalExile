@@ -32,6 +32,7 @@ bench.
 
 ### Betrayal
 
+Check both players' loot labels when Game reloads between a shared chest opening and its drops appearing.
 Check leader drop rates by rank and Ruthless area-level rounding against 3.29 observations.
 Compare successor tie breaks, offer rates, dealer prices and stock, trap frequencies and timed
 crafting budgets with retail observations. Check the per-rank supplies for Haku, Cameria and the

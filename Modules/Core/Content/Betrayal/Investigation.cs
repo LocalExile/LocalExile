@@ -191,11 +191,15 @@ internal static class Investigation
 
     public static async Task OnMapCompleted(Player player)
     {
+        const string completed = "Betrayal.mapCompleted";
         if (MapRunOf(player) is not { Atlas: true } map || !string.Equals(map.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)
             || MapModsOf(player)?.Get(Stat.MapBetrayalGainXIntelligenceForRandomSafehouseOnMapCompletion) is not int amount || amount <= 0
-            || !player.Instance.SetState("Betrayal.mapCompleted")) return;
+            || player.Instance.HasState(completed)) return;
         if (RecordProgress(player, map.Area.Level, Job.Unassigned, board =>
         {
+            var instance = player.Instance;
+            if (!instance.SetState(completed)) return false;
+            Saves.Db.OnRollback(() => instance.ClearState(completed));
             var jobs = Enum.GetValues<Job>().Where(j => j != Job.Unassigned && board.Intelligence.GetValueOrDefault(j) < 100).ToArray();
             if (jobs.Length == 0) return false;
             board.AddIntel(jobs[new Random(unchecked((int)player.Seed)).Next(jobs.Length)], amount);
