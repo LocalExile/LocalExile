@@ -1585,6 +1585,20 @@ public static class BossKits
         bool nativeTrap = Get(Stat.IsTrap) != 0;
         string? effectId = catalog.EffectId(effect);
         var groundSpec = ActionGround(effectId, kind);
+        if (variety.Row == 1572 && effect == 2297
+            && catalog.Projectile("Metadata/Projectiles/FlameBreathFlying") is { } croakerShot)
+        {
+            var shot = new SkillCatalog.MonsterProjectileInfo(croakerShot.Id, croakerShot.Speed, false,
+                catalog.ProjectileContactCells(croakerShot.Id) ?? 2) { AnimationKey = "SpellProjectileFire" };
+            double impactRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: true);
+            double groundRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), Get, spell: true);
+            return attack with
+            {
+                Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = shot, AreaRadius = impactRadius,
+                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shot),
+                Ground = SkillGround(kind, groundSpec, ActionClasses.GroundAt.ProjectileEnd, Get, names, groundRadius, spell: true),
+            };
+        }
         if (IsMonsterFuseArrow(variety, effect) && catalog.Projectile(FuseArrowProjectile) is { } fuseArrow)
         {
             var shot = new SkillCatalog.MonsterProjectileInfo(fuseArrow.Id, fuseArrow.Speed, false,
