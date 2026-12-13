@@ -97,6 +97,34 @@ static class HeistBarriers
             if (peer != p && peer.Instance == p.Instance && !peer.Closed && !peer.LeavingArea) Apply(peer);
     }
 
+    // The 5-cell blocker covers only the doorway's centre: a closed door also closes its model's Hull cells to every
+    // member's walk and sight, as CampaignDoors does; an open one clears them.
+    static void Wall(Player p, Site site, bool closed, bool party = false)
+    {
+        var tile = site.Tile;
+        var cells = closed && tile.Model is { Length: > 0 } model && ServerLevels.HasModelHull(model)
+            ? ServerLevels.ModelWalkCells(model, tile.X, tile.Y, tile.Rotation, tile.Scale, tile.Flip) : null;
+        void Apply(Player member)
+        {
+            lock (member.DoorBarriers)
+            {
+                if (cells is { Count: > 0 })
+                {
+                    member.DoorBarriers[site.Id] = cells;
+                    member.SightDoorBarriers[site.Id] = ServerLevels.ModelSightCells(tile.Model!, tile.X, tile.Y,
+                        tile.Rotation, tile.Scale, tile.Flip);
+                }
+                else if (!member.DoorBarriers.Remove(site.Id) & !member.SightDoorBarriers.Remove(site.Id)) return;
+                member.UpdateBarrier();
+            }
+        }
+        Block(p, site.Id, tile, 5, closed, party);
+        Apply(p);
+        if (!party || p.Frames.MemberCount <= 1) return;
+        foreach (var peer in p.Frames.Players())
+            if (peer != p && peer.Instance == p.Instance && !peer.Closed && !peer.LeavingArea) Apply(peer);
+    }
+
     const string Runes = Prefix + "Door_NPCMagicComseticRunes";
     static StateMachineData SealState(Site site, int stage) =>
         States(("unlocking", stage), ("faction_variant", site.Variant));
@@ -180,7 +208,7 @@ static class HeistBarriers
                     instance.ContentState[key] = id.ToString();
                 }
                 var site = area.Sites.GetOrAdd(id, new Site(id, tile, shape, key, plan.WingIndex, room));
-                if (site.Blocks) Block(p, site.Id, site.Tile, 5, closed);
+                if (site.Blocks) Wall(p, site, closed);
                 await Seal(p, plan, site, closed);
             }
         }
@@ -193,7 +221,7 @@ static class HeistBarriers
     {
         if (site.Blocks)
         {
-            Block(p, site.Id, site.Tile, 5, closed, party: true);
+            Wall(p, site, closed, party: true);
             await SendWorldRecord(p, site.Id, InstanceEntities.BlockageUpdate(site.Id, closed), null);
         }
         await UpdateSeal(p, site, closed ? 0 : 2);
