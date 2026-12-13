@@ -953,6 +953,8 @@ public static partial class Game
         }
         if (!outcome.Blocked)
             AttachMonsterFuseArrow(session, shot, contact);
+        if (!outcome.Blocked && player.PlayerLife > 0)
+            session.AttachHostileSnare(contact, shot);
         session.World(shot.MonsterId, outcome.HitPacket, $"0x01af monster 0x{shot.MonsterId:x} projectile hit on the player ({shot.Label})");
         session.Enqueue(() => PresentMonsterHit(player, shot.MonsterId, outcome));
         return outcome.Blocked ? ProjectileHitResult.Blocked : ProjectileHitResult.Hit;
@@ -983,6 +985,8 @@ public static partial class Game
         return shot.Attack with
         {
             Damage = damage.Scale(multiplier),
+            Debuffs = shot.Attack.Effect == ExileEnsnaringArrow
+                ? shot.Attack.Debuffs.Where(debuff => debuff.Row != BuffRows.Find("tethered_debuff")).ToArray() : shot.Attack.Debuffs,
             ProjectileFormCriticalIncreasePct = contact.Projectile.Form == 0 ? 0 : shot.SecondFormCriticalIncreasePct,
         };
     }
