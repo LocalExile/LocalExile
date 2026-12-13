@@ -690,6 +690,7 @@ public static partial class Game
     public static ProjectileHitResult HostileHit(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot)
     {
         var player = session.Player;
+        if (contact.Target.Id == shot.ExcludedReceiver) return ProjectileHitResult.Miss;
         if ((shot.Monster.Variety?.Row == 7723 || StagedMortar(shot.Monster, shot.Attack) || StagedShot(shot.Monster, shot.Attack))
             && (!MonsterPresent(player, shot.MonsterId, shot.Monster) || StagedAttack.HeldGeneral(shot.Monster)
                 || shot.Monster.ScriptHeld || shot.Monster.EntranceGrace || player.Paused || player.Immune)) return ProjectileHitResult.Miss;
@@ -779,6 +780,7 @@ public static partial class Game
 /// the flight reaches the player, or, for a mortar, when it lands on them.</summary>
 public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Monster, MonsterAttack Attack, int Action, string Label)
 {
+    public uint? ExcludedReceiver { get; init; }
     public DamagePacket? AreaDamage { get; init; }
     public double MinionDamageFactor { get; init; } = 1;
     public int CloseRangePenaltyPct { get; init; }

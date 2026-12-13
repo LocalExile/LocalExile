@@ -505,7 +505,9 @@ public static class MonsterKits
 
             // Shape the skill using BossKits.Shaped (handles traps, totems, summons, projectiles, areas, chains).
             MonsterAttack? shaped;
-            if (rawAttack.Summon is { Effect: >= 0 } totem)
+            if (IsSandwornFrostBlades(variety, effect))
+                shaped = rawAttack;
+            else if (rawAttack.Summon is { Effect: >= 0 } totem)
             {
                 if (BossKits.BodyAttack(player, Monsters.Find(totem.Variety.ToString()), level, totem.Effect, 0x4000) is null)
                     continue;

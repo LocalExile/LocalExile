@@ -2025,6 +2025,11 @@ public static class BossKits
             : ranged && Raw(Stat.SpellMaximumActionDistancePlusPct) is > 0 and var distPct
                 ? Math.Min(Math.Max(variety.AttackRange, variety.AggroRange), variety.AttackRange * (1 + distPct / 100d))
                 : variety.AttackRange;
+        if (Game.IsSandwornFrostBlades(variety, effect))
+        {
+            ranged = false;
+            reach = variety.AttackRange + Math.Max(0, Raw(Stat.MeleeWeaponRangePlus));
+        }
         var projectile = ranged ? MavenNucleus.Shot(catalog, effect) : null;
         if (effect == BossMoves.HydraBarrageEffect && projectile is { } hydraArrow)
             projectile = (ArtShot(catalog, effect, actorLevel) ?? hydraArrow) with
