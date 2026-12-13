@@ -13,8 +13,8 @@ public static partial class Game
     /// The changed skill stats as per-skill 0x1b4 records (empty: the client is already up to date), or null when the
     /// whole list has to go out. A record goes out only when all of these hold; each other case is null:
     /// (1) something was sent before; (2) the skill id set equals the one last sent; (3) every skill's record shape is
-    /// unchanged; (4) the mine-detonation flag is unchanged; (5) no guard skill is held; (6) no native cooldown refresh
-    /// is pending; (7) only stat values changed (a stat leaving a skill's set is cleared to 0 in 0x1b4); (8) Momentum is
+    /// unchanged; (4) the mine-detonation flag is unchanged; (5) no guard skill is held; (6) only stat values changed
+    /// (a stat leaving a skill's set is cleared to 0 in 0x1b4); (7) Momentum is
     /// not deferring. The caller records what it sends with <see cref="RecordSkillDeltas"/> once it has the records.
     /// </summary>
     static byte[][]? SkillStatDeltasAtGate(Player player, IReadOnlyList<GrantedSkill> skills, out bool detonate)
@@ -22,8 +22,6 @@ public static partial class Game
         detonate = false;
         if (!SentSkillLists.TryGetValue(player, out var sent)) return null;                 // 1
         if (TriggeredGuards.TryGetValue(player, out var heldGuard) && !heldGuard.Ended) return null; // 5
-        foreach (var cooldown in player.SingleUseCooldowns.Values)
-            if (cooldown.NeedsNativeRefresh) return null;                                    // 6
         detonate = CanDetonateMines(player);
         List<byte[]>? records = null;
         lock (sent)
@@ -42,14 +40,14 @@ public static partial class Game
                     var was = set == 0 ? before.Stats : before.ExtraStatSets[set - 1].Stats;
                     var then = set == 0 ? now.Stats : now.ExtraStatSets[set - 1].Stats;
                     if (ReferenceEquals(was, then)) continue;
-                    var changed = ChangedStatPairs(was, then);                                // 7
+                    var changed = ChangedStatPairs(was, then);                                // 6
                     if (changed is null) continue;
                     (records ??= []).Add(InstanceEntities.SkillStatsUpdate(player.Id, now.Id, (byte)set, changed));
                 }
             }
         }
         if (records is null) return [];
-        if (DeferMomentumChannelSkills(player)) return null;                                 // 8
+        if (DeferMomentumChannelSkills(player)) return null;                                 // 7
         return [.. records];
     }
 

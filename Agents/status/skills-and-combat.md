@@ -779,7 +779,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   skill replacement would otherwise refresh its zero-rate entry: the ring does not sweep or replay on the first press or
   while moving (#1127).
   A stat-value-only skill refresh (flask, charge, aura, Rage) sends one `0x01b4` per changed stat set, not the whole
-  `0x02bc`; every other case sends the whole list.
+  list. Cooldowns refresh separately and predictive bar restores follow the frame with the Actor update.
   Blink cooldown refreshes use the same gem copy as the shared debit.
   Docs: [11](../docs/protocol/11-skills.md) §9, §11.
 - Vaal Immortal Call: 100 souls, its 60 s cooldown, 8 s of soul gain prevention, a duration from the Endurance Charges it
