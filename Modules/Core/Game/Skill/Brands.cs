@@ -397,6 +397,8 @@ public static partial class Game
         double attachedFraction = 0, double overchargeElapsed = 0, int overchargeFasterPctPerSec = 0) =>
         BrandActivationSeconds(player, gem, playerStats, attachedFraction, overchargeElapsed, overchargeFasterPctPerSec, null);
 
+    static readonly string[] BrandActivationRateInputs = ["increased_pct", "more_factor"];
+
     static double BrandActivationSeconds(Player player, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats,
         double attachedFraction, double overchargeElapsed, int overchargeFasterPctPerSec, double? activationAt)
     {
@@ -429,6 +431,9 @@ public static partial class Game
             more *= Math.Max(0.05, 1 + (BrandStat(playerStats, "combined_brand_activation_rate_+%_final_if_75%_attached_duration_expired")
                 + BrandStat(own, "from_quality_brand_activation_rate_+%_final_if_75%_attached_duration_expired")) / 100.0);
         double rate = Math.Max(0.05, (1 + increased / 100.0) * more);
+        if (Quantities.HasOverrides)
+            rate = Math.Max(0.05, Quantities.OfDouble("brand_activation_rate_factor", rate,
+                BrandActivationRateInputs, [increased, more]));
         double due = BrandsurgeTimeFor(overchargeElapsed, baseMs / 1000.0 / rate, overchargeFasterPctPerSec);
         return Math.Max(BrandMinActivationSeconds, due - overchargeElapsed);
     }

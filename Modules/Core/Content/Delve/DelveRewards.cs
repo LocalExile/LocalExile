@@ -13,10 +13,15 @@ sealed record DelveRewards(int Minimum, int Maximum, double QuantityPerDepth, do
             Math.Clamp(settings.GetInt("delve_reward_item_cap"), 1, 2000));
     }
 
+    static readonly string[] DelveRewardDepthQuantityInputs = ["depth", "qty_per_depth"];
+
     public (int Count, int Rarity, double QuantityPercent) Roll(int depth, Random rng)
     {
         int tiers = Math.Max(1, depth - 1);
         double quantity = Math.Min(100000, tiers * QuantityPerDepth);
+        if (Quantities.HasOverrides)
+            quantity = Quantities.OfDouble("delve_reward_depth_quantity_pct", quantity,
+                DelveRewardDepthQuantityInputs, [depth, QuantityPerDepth]);
         int rarity = (int)Math.Min(100000, tiers * RarityPerDepth);
         double count = Math.Min(Cap, rng.Next(Minimum, Maximum + 1) * (1 + quantity / 100));
         int whole = (int)Math.Floor(count);

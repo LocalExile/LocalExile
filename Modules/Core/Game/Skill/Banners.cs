@@ -7,6 +7,7 @@ public static partial class Game
     const ushort WarBannerAuraRow = 1221, DreadBannerAuraRow = 1222, DefianceBannerAuraRow = 1864;
     const string BannerArtRoot = "Metadata/Effects/Spells/Banner/";
     const string BannerMaim = "banner_affected_enemies_maimed", BannerTaken = "banner_affected_enemies_damage_taken_+%";
+    static readonly string[] PlacedBannerAuraEffectInputs = ["aura_effect_pct", "valour", "per_valour_pct"];
 
     sealed record PlacedBanner(Player Owner, ushort Skill, SupportedGem Gem, GemSourceLifetimes.SourceLifetime Source, uint Object,
         ushort Row, (int X, int Y) At, int Radius, double Until, IReadOnlyDictionary<uint, int> Stats, double AuraEffect,
@@ -355,10 +356,14 @@ public static partial class Game
                 int radius = Math.Max(1, (int)Math.Round(SkillRadius(player, areaStats, spell: true, gem.Effect) * Math.Sqrt(areaFactor)));
                 uint bannerEffect = row == WarBannerAuraRow ? Stat.WarBannerAuraEffectPlusPct : row == DreadBannerAuraRow
                     ? Stat.DreadBannerAuraEffectPlusPct : 0;
-                double effect = Math.Max(0, 1 + ((double)Combined(Stat.NonCurseAuraEffectPlusPct)
+                double auraEffectPct = (double)Combined(Stat.NonCurseAuraEffectPlusPct)
                     + Combined(Stat.AuraEffectPlusPct) + Combined(Stat.BannerAuraEffectPlusPct)
-                    + (bannerEffect == 0 ? 0 : Combined(bannerEffect))) / 100)
-                    * Math.Max(0, 1 + valour * Own(Stat.BannerBuffEffectPlusPctFinalPerResource) / 100);
+                    + (bannerEffect == 0 ? 0 : Combined(bannerEffect));
+                double perValourPct = Own(Stat.BannerBuffEffectPlusPctFinalPerResource);
+                double effect = Math.Max(0, 1 + auraEffectPct / 100) * Math.Max(0, 1 + valour * perValourPct / 100);
+                if (Quantities.HasOverrides)
+                    effect = Quantities.OfDouble("placed_banner_aura_effect", effect, PlacedBannerAuraEffectInputs,
+                        [auraEffectPct, valour, perValourPct]);
                 uint[] fields = row switch
                 {
                     WarBannerAuraRow => [Stat.WarBannerPhysicalDamagePlusPctFinalWithMeleeSkills, Stat.AccuracyRatingPlusPct],

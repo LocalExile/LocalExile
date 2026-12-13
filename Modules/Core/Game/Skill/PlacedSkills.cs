@@ -882,6 +882,8 @@ public static partial class Game
     // it in the sequence (Detonate Mines' display_mine_deontation_mechanics_detonation_speed_+%_final_per_sequence_mine).
     static bool IsMineDetonation(string? effect) => effect is "DetonateMines" or "GemDetonateMines" or "TriggeredDetonateMines";
 
+    static readonly string[] MineSequenceDetonationDelayInputs = ["base_ms", "prior", "speed_pct"];
+
     public static double MineSequenceGap(int milliseconds, int prior) =>
         (milliseconds > 0 ? milliseconds : 250) / 1000d / (1 + .1 * Math.Max(0, prior));
 
@@ -984,6 +986,9 @@ public static partial class Game
             long speed = (long)stats.GetValueOrDefault(Stat.MineDetonationSpeedPlusPct)
                 + GolemStat(next.Own, Stat.MineDetonationSpeedPlusPct);
             delay = MineSequenceGap(time, next.Chain) / Math.Max(.01, 1 + speed / 100d);
+            if (Quantities.HasOverrides)
+                delay = Quantities.OfDouble("mine_sequence_detonation_delay", delay, MineSequenceDetonationDelayInputs,
+                    [time, next.Chain, speed]);
         }
         next.DetonateAt = now + delay;
         player.Placed.NextChain = next.DetonateAt;

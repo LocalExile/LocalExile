@@ -97,6 +97,7 @@ public static class PlayerDamageTaken
     static readonly uint[] TypedIncreasedStats = [.. Enum.GetValues<DamageType>().Select(t => Stat.Of($"{t.ToString().ToLowerInvariant()}_damage_taken_+%"))];
     static readonly uint[] TypedFlatStats = [.. Enum.GetValues<DamageType>().Select(t => Stat.Of($"{t.ToString().ToLowerInvariant()}_damage_taken_+"))];
     static readonly uint[] TypedAvoidStats = [.. Enum.GetValues<DamageType>().Select(t => Stat.Of($"avoid_{t.ToString().ToLowerInvariant()}_damage_%"))];
+    static readonly string[] ShiftScaleInputs = ["shift_pct"];
 
     static uint TypedIncreased(DamageType type) => TypedIncreasedStats[(int)type];
 
@@ -323,8 +324,12 @@ public static class PlayerDamageTaken
             for (int to = 0; to < 5; to++)
             {
                 if (percent[(int)type, to] == 0) continue;
-                taken = taken.Add((DamageType)to, range.Scale(percent[(int)type, to] / 100.0));
-                moved += percent[(int)type, to];
+                int shiftPct = percent[(int)type, to];
+                double factor = !Quantities.HasOverrides ? shiftPct / 100.0
+                    : Quantities.OfDouble("damage_taken_shift_scale", shiftPct / 100.0,
+                        ShiftScaleInputs, [shiftPct]);
+                taken = taken.Add((DamageType)to, range.Scale(factor));
+                moved += shiftPct;
             }
             taken = taken.Add(type, range.Scale(Math.Max(100 - moved, 0) / 100.0));
         }

@@ -642,20 +642,29 @@ public static partial class Game
     /// Freeze stops actions, while Unstoppable floors the final factor at the base value without discarding haste.</summary>
     public static double MonsterActionFactor(SpawnedMonster m, double now) => MonsterActionFactor(m, now, freeze: true);
 
+    static readonly string[] MonsterActionSpeedInputs = ["frozen", "slow_pct", "received_factor", "cap_90", "floor"];
+
     static double MonsterActionFactor(SpawnedMonster m, double now, bool freeze)
     {
         if (freeze && MonsterPetrifiedByStatue(m, now)) return 0;
-        double factor = freeze && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0 ? 0
-            : (1 - (m.Effects[Stat.ActionSpeedMinusPct] + PetrificationStatueGazeSlowPct(m, now)
-                + GlimpseOfEternityActionSlowPct(m, now)
-                + m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now)) / 100.0)
-                * (now < m.ReceivedActionUntil ? m.ReceivedActionFactor : 1);
-        if (m.Effects[Stat.ActionSpeedIsAtMost90Pct] > 0) factor = Math.Min(factor, 0.9);
+        bool isFrozen = freeze && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0;
+        double slowPct = m.Effects[Stat.ActionSpeedMinusPct] + PetrificationStatueGazeSlowPct(m, now)
+            + GlimpseOfEternityActionSlowPct(m, now)
+            + m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now);
+        double received = now < m.ReceivedActionUntil ? m.ReceivedActionFactor : 1;
+        double factor = isFrozen ? 0 : (1 - slowPct / 100.0) * received;
+        bool cap90 = m.Effects[Stat.ActionSpeedIsAtMost90Pct] > 0;
+        if (cap90) factor = Math.Min(factor, 0.9);
         // A row-stated floor (CannotBeSlowedBelowValueBosses: "Action Speed cannot be modified to below 50% of base
         // value") holds against freeze, chill, and every other slow (except petrification statues above).
         // Looked up only when slowed below base, so unslowed monsters pay nothing.
-        if (factor < 1 && BossMods.ActionFloor(m.Variety) is double floor) factor = Math.Max(factor, floor);
-        return Math.Max(m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1 : 0, factor);
+        if (factor < 1 && BossMods.ActionFloor(m.Variety) is double actionFloor) factor = Math.Max(factor, actionFloor);
+        double floor = m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1 : 0;
+        double code = Math.Max(floor, factor);
+        if (!Quantities.HasOverrides) return code;
+        double effectiveFloor = factor < 1 && BossMods.ActionFloor(m.Variety) is double bf ? Math.Max(floor, bf) : floor;
+        return Math.Max(effectiveFloor, Quantities.OfDouble("monster_action_speed_factor", code, MonsterActionSpeedInputs,
+            [isFrozen ? 1 : 0, slowPct, received, cap90 ? 1 : 0, effectiveFloor]));
     }
 
     /// <summary>Maim's relative walk factor and the movement_velocity_+% the client should hold. Maim adds -30 into the

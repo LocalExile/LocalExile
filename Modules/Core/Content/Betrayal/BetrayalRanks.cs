@@ -5,6 +5,7 @@ namespace GameServer.Modules.Betrayal;
 public static class BetrayalRanks
 {
     public const string SaveKey = "Betrayal.ranks.v1";
+    static readonly string[] BetrayalRankInputs = ["rank", "keep_rank"];
     public sealed record Target(int Rank, int Turns = 0, bool KeepRank = false);
 
     public static Dictionary<int, Target> Read(string? text) => text is null ? []
@@ -17,9 +18,15 @@ public static class BetrayalRanks
     {
         foreach (var (row, target) in board.ToArray())
             if (target.Turns > 0 && (eligible is null || eligible.Contains(row)))
+            {
+                int nextRank = target.KeepRank ? target.Rank : Math.Max(0, target.Rank - 1);
+                if (Quantities.HasOverrides)
+                    nextRank = (int)Math.Clamp(Quantities.Of("betrayal_rank_after_release", nextRank,
+                        BetrayalRankInputs, [target.Rank, target.KeepRank ? 1 : 0]), 0, 3);
                 board[row] = target.Turns == 1
-                    ? new(target.KeepRank ? target.Rank : Math.Max(0, target.Rank - 1))
+                    ? new(nextRank)
                     : target with { Turns = target.Turns - 1 };
+            }
     }
 
     public static Target Interrogate(Target target, int retentionChance, Random rng) =>

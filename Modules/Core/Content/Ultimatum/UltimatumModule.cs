@@ -13,6 +13,7 @@ public sealed partial class UltimatumModule : IModule
 {
     const string StateKey = "Ultimatum/Trial";
     const uint PreviewInventory = 0x554c;
+    static readonly string[] UltimatumExterminateInputs = ["inc_pct"];
     static string PreviewKey(Player p) => $"Ultimatum/Preview/{p.Id}";
     readonly ConditionalWeakTable<InstanceState, Live> runs = new();
     readonly ConditionalWeakTable<Player, View> views = new();
@@ -487,9 +488,14 @@ public sealed partial class UltimatumModule : IModule
         var mods = WaveModifiers(p, live);
         // Server population calibration; the original server's kill quota is not exported in client tables.
         var kind = ObjectiveKind(live);
+        int extermPct = kind == UltimatumObjective.Kind.Exterminate && !live.Run.BossRound
+            ? S(p, "map_ultimatum_exterminate_encounter_monsters_required_+%") : 0;
         int count = live.Run.BossRound ? 1 : kind == UltimatumObjective.Kind.Exterminate
-            ? Math.Clamp((int)(24L * Math.Max(0L, 100L + S(p, "map_ultimatum_exterminate_encounter_monsters_required_+%")) / 100), 1, 200)
+            ? Math.Clamp((int)(24L * Math.Max(0L, 100L + extermPct) / 100), 1, 200)
             : 24;
+        if (!live.Run.BossRound && kind == UltimatumObjective.Kind.Exterminate && Quantities.HasOverrides)
+            count = (int)Math.Clamp(Quantities.Of("ultimatum_exterminate_monster_count", count,
+                UltimatumExterminateInputs, [extermPct]), 1, 200);
         if (replenish) count = Math.Max(0, 24 - live.Run.Living.Count);
         for (int i = 0; i < count && !stopped; i++)
         {

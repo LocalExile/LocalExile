@@ -24,6 +24,7 @@ public static partial class Game
     }
 
     static readonly ConditionalWeakTable<Player, DeathAuraState> DeathAuras = new();
+    static readonly string[] DeathAuraScaledDpsInputs = ["basis_dps", "aura_effect_pct", "increased_pct", "more_factor"];
 
     // Starts, keeps or stops the aura from the worn grant (called when the stats change and on entering an area).
     static void ReconcileDeathAura(Player player)
@@ -168,13 +169,17 @@ public static partial class Game
             + ChaosDamageAuraEffectPct(stats);
         double increased = Get(Stat.DamagePlusPct) + Get(Stat.OnWeaponGlobalDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.AreaDamagePlusPct);
-        double dps = basis * Math.Max(0, 100 + auraEffect) / 100 * Math.Max(0, 100 + increased) / 100;
-        foreach (uint stat in DeathAuraSupportMore) dps *= Math.Max(0, 1 + Own(stat) / 100d);
+        double moreFactor = 1;
+        foreach (uint stat in DeathAuraSupportMore) moreFactor *= Math.Max(0, 1 + Own(stat) / 100d);
         if (lifetapActive && Own(Lifetap.DamageStat) is int lifetap and not 0)
-            dps *= Math.Max(0, 1 + lifetap / 100d);
-        dps = dps * Math.Max(0, 100 + Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100;
+            moreFactor *= Math.Max(0, 1 + lifetap / 100d);
+        moreFactor *= Math.Max(0, 100 + Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100d;
         int deliriumMore = stats.GetValueOrDefault(Stat.DeliriumAuraDamageOverTimePlusPctFinal);
-        return dps * Math.Max(0, 1 + deliriumMore / 100d) * ChargeDamageMore(stats) * TricksterDamageOverTimeMore(stats);
+        moreFactor *= Math.Max(0, 1 + deliriumMore / 100d) * ChargeDamageMore(stats) * TricksterDamageOverTimeMore(stats);
+        double dps = basis * Math.Max(0, 100 + auraEffect) / 100 * Math.Max(0, 100 + increased) / 100 * moreFactor;
+        return !Quantities.HasOverrides ? dps
+            : Quantities.OfDouble("death_aura_scaled_dps", dps, DeathAuraScaledDpsInputs,
+                [basis, auraEffect, increased, moreFactor]);
     }
 
     // GameEvents.MonsterKilled: the killer wearing Death's Oath takes its chaos degeneration for its duration.

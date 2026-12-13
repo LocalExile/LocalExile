@@ -34,6 +34,8 @@ public static class HarvestLifeforce
     static readonly LootConstant[] BaseMin = [null!, new("harvest.lifeforce.base_min.tier1", 4.5), new("harvest.lifeforce.base_min.tier2", 12), new("harvest.lifeforce.base_min.tier3", 37), new("harvest.lifeforce.base_min.tier4", 190)];
     static readonly LootConstant[] BaseMax = [null!, new("harvest.lifeforce.base_max.tier1", 10), new("harvest.lifeforce.base_max.tier2", 25), new("harvest.lifeforce.base_max.tier3", 57), new("harvest.lifeforce.base_max.tier4", 280)];
     static readonly LootConstant QuantityDivisor = new("harvest.lifeforce.quantity_divisor", 200), BlossomQuantityDivisor = new("harvest.blossom.quantity_divisor", 100);
+    static readonly string[] HarvestBlossomDropChanceInputs = ["base_chance", "qty", "divisor"];
+    static readonly string[] HarvestGroveXpScaledInputs = ["base_xp", "inc_pct"];
 
     // Tier 4 bosses in the Overgrown Grove (the whole-area grove, WorldAreas HarvestLeagueMemoryLine) also drop Crystallised
     // Rancour (3.29.0, poewiki "very high chance"); the percent is world.db loot_constants harvest.overgrown_grove.rancour_chance_pct.
@@ -105,8 +107,12 @@ public static class HarvestLifeforce
     static void Blossom(DropRoll drop, HarvestStats stats)
     {
         if (!DropDataProvider.Default.Current.BossItems.TryGetValue((drop.Monster.VarietyId, BlossomId), out var row)
-            || row.Chance is not { } chance
-            || AreaRng(drop.Player).NextDouble() >= chance * Math.Max(0, 1 + stats.Quantity / BlossomQuantityDivisor.Value)) return;
+            || row.Chance is not { } chance) return;
+        double scaledChance = chance * Math.Max(0, 1 + stats.Quantity / BlossomQuantityDivisor.Value);
+        if (Quantities.HasOverrides)
+            scaledChance = Quantities.OfDouble("harvest_blossom_drop_chance", scaledChance,
+                HarvestBlossomDropChanceInputs, [chance, stats.Quantity, BlossomQuantityDivisor.Value]);
+        if (AreaRng(drop.Player).NextDouble() >= scaledChance) return;
         drop.Items.Add(BlossomId);
         Console.WriteLine($"[harvest] {drop.Monster.VarietyId} dropped a Sacred Blossom");
     }
@@ -115,6 +121,10 @@ public static class HarvestLifeforce
     public static void Experience(ExperienceGain gain)
     {
         if (!SacredGrove.TryMonster(gain.Player, gain.Monster.ObjectId, out _, out var stats) || stats.ExperienceIncrease == 0) return;
-        gain.Experience = (uint)Math.Clamp(gain.Experience * (1 + stats.ExperienceIncrease / 100.0), 0, uint.MaxValue);
+        double scaled = Math.Clamp(gain.Experience * (1 + stats.ExperienceIncrease / 100.0), 0, uint.MaxValue);
+        if (Quantities.HasOverrides)
+            scaled = Math.Clamp(Quantities.OfDouble("harvest_grove_xp_scaled", scaled,
+                HarvestGroveXpScaledInputs, [gain.Experience, stats.ExperienceIncrease]), 0, uint.MaxValue);
+        gain.Experience = (uint)scaled;
     }
 }

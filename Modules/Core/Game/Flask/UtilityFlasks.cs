@@ -305,17 +305,29 @@ public static partial class Game
     /// <summary>The one area quantity and rarity (percent) rule: map mods, Eldritch altars, Meticulous Appraiser (altar
     /// quantity becomes 3 times as much rarity for maps) and the Zana final quantity multiplier. Loot modifiers, map drops
     /// and strongboxes all use this.</summary>
+    static readonly string[] MapAreaEffectiveIiqInputs = ["mods_iiq", "altar_iiq", "appraiser", "zana_final_pct"];
+    static readonly string[] MapAreaEffectiveIirInputs = ["mods_iir", "altar_iir", "appraiser", "altar_iiq"];
+
     public static (int Iiq, int Iir) AreaQuantityRarityPct(MapMods? mods, InstanceState? instance)
     {
         var instanceLoot = LootStateIfAny(instance);
         int altarIiq = instanceLoot?.AltarIiqPct ?? 0;
         int altarIir = instanceLoot?.AltarIirPct ?? 0;
         bool appraiser = (mods?.Get(Stat.MapItemDropQuantityInsteadAppliesToMapItemDropRarityAt3TimesValue) ?? 0) != 0;
-        int areaIiq = (mods?.Quantity ?? 0) + (appraiser ? 0 : altarIiq);
-        int areaIir = (mods?.Rarity ?? 0) + altarIir + (appraiser ? 3 * altarIiq : 0);
+        int modsIiq = mods?.Quantity ?? 0, modsIir = mods?.Rarity ?? 0;
+        int areaIiq = modsIiq + (appraiser ? 0 : altarIiq);
+        int areaIir = modsIir + altarIir + (appraiser ? 3 * altarIiq : 0);
         int zanaFinalIiq = mods?.Get(Stat.MapItemDropQuantityPlusPctFinalFromZanaInfluence) ?? 0;
         if (zanaFinalIiq != 0)
             areaIiq = (int)Math.Round(((100.0 + areaIiq) * Math.Max(0, 100 + zanaFinalIiq) / 100.0) - 100.0);
+        if (Quantities.HasOverrides)
+        {
+            int appFlag = appraiser ? 1 : 0;
+            areaIiq = (int)Math.Clamp(Quantities.Of("map_area_effective_iiq", areaIiq,
+                MapAreaEffectiveIiqInputs, [modsIiq, altarIiq, appFlag, zanaFinalIiq]), int.MinValue, int.MaxValue);
+            areaIir = (int)Math.Clamp(Quantities.Of("map_area_effective_iir", areaIir,
+                MapAreaEffectiveIirInputs, [modsIir, altarIir, appFlag, altarIiq]), int.MinValue, int.MaxValue);
+        }
         return (areaIiq, areaIir);
     }
 

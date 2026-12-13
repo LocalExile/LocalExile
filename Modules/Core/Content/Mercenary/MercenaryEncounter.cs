@@ -8,6 +8,7 @@ namespace GameServer.Modules.Mercenary;
 public sealed partial class MercenaryModule
 {
     static readonly string[] OwnerQuestFlags = [MercenaryWire.OwnerQuestFlag];
+    static readonly string[] MercenaryWagerRefundInputs = ["wager", "bonus_pct"];
     const string FirstMercenarySeenFlag = "FirstMercenarySeen",
         FirstMercenaryMetFlag = "FirstMercenaryMet",
         MercenaryCombatStartedFlag = "MercenaryCombatStarted";
@@ -1056,6 +1057,9 @@ public sealed partial class MercenaryModule
         if (run.WagerPaidByInitiator > 0)
         {
             uint refund = (uint)Math.Max(0, Math.Round(run.WagerPaidByInitiator * (1.0 + bonusPct / 100.0)));
+            if (Quantities.HasOverrides)
+                refund = (uint)Math.Clamp(Quantities.Of("mercenary_wager_refund_gold", refund,
+                    MercenaryWagerRefundInputs, [run.WagerPaidByInitiator, bonusPct]), 0, uint.MaxValue);
             var initiator = Members(player).FirstOrDefault(m =>
                 string.Equals(CharacterName(m), run.DuelInitiator, StringComparison.OrdinalIgnoreCase)) ?? player;
             uint total = PersonalStashOf(initiator).AddGold(refund);
@@ -1064,6 +1068,9 @@ public sealed partial class MercenaryModule
         if (run.WagerCost > 0 && run.OptedInPlayers.Count > 0)
         {
             uint refund = (uint)Math.Max(0, Math.Round(run.WagerCost * (1.0 + bonusPct / 100.0)));
+            if (Quantities.HasOverrides)
+                refund = (uint)Math.Clamp(Quantities.Of("mercenary_wager_refund_gold", refund,
+                    MercenaryWagerRefundInputs, [run.WagerCost, bonusPct]), 0, uint.MaxValue);
             foreach (var opted in Members(player).Where(m => run.OptedInPlayers.Contains(CharacterName(m), StringComparer.OrdinalIgnoreCase)))
             {
                 uint total = PersonalStashOf(opted).AddGold(refund);

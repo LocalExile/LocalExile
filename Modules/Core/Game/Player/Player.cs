@@ -2012,8 +2012,12 @@ public static partial class Game
                         ? PlayerEvasion(player, recoveryStats) * periodicShieldRegenPerEvasion * periodicShieldSeconds : 0;
                     double defenceRegenSeconds = defenceRegenStart is double defenceStart
                         ? PeriodicRegenSeconds(now - defenceStart) - PeriodicRegenSeconds(recoveryFrom - defenceStart) : 0;
+                    int armour = player.Pools.ArmourAt(movingNow), evasion = PlayerEvasion(player, recoveryStats);
                     double defenceRegenBase = defenceRegenSeconds > 0
-                        ? ((double)player.Pools.ArmourAt(movingNow) + PlayerEvasion(player, recoveryStats)) * defenceRegenSeconds : 0;
+                        ? ((double)armour + evasion) * defenceRegenSeconds : 0;
+                    if (defenceRegenSeconds > 0 && Quantities.HasOverrides)
+                        defenceRegenBase = Quantities.OfDouble("armour_evasion_periodic_regen_base",
+                            defenceRegenBase, ArmourEvasionRegenInputs, [armour, evasion, defenceRegenSeconds]);
                     double defenceRegenLife = defenceRegenBase * defenceRegenLifeFactor;
                     if (defenceRegenBase > 0 && defenceRegenEsFactor > 0)
                         player.EnergyShield.Gain(defenceRegenBase * defenceRegenEsFactor, esCeiling);
@@ -2389,6 +2393,9 @@ public static partial class Game
     }
 
     // Each entry grants more or less damage to this fire area DoT once its support is admitted.
+    static readonly string[] ArmourEvasionRegenInputs = ["armour", "evasion", "elapsed_seconds"];
+    static readonly string[] RighteousFireBurnDpsInputs = ["basis", "increased_pct", "more_factor"];
+
     static readonly uint[] RighteousFireSupportMore =
     [
         Stat.SupportBurningDamagePlusPctFinal, Stat.SupportGemElementalDamagePlusPctFinal,
@@ -2433,14 +2440,18 @@ public static partial class Game
             foreach (uint stat in RighteousFireSpellSupportMore)
                 spellMore *= Math.Max(0, 1 + Own(stat) / 100d);
         }
-        double dps = basis * Math.Max(0, 100 + increased) / 100 * spellMore;
-        foreach (uint stat in RighteousFireSupportMore) dps *= Math.Max(0, 1 + Own(stat) / 100d);
+        double moreFactor = spellMore;
+        foreach (uint stat in RighteousFireSupportMore) moreFactor *= Math.Max(0, 1 + Own(stat) / 100d);
         double dotMultiplier = Combined(Stat.DotMultiplierPlus) + Combined(Stat.FireDotMultiplierPlus);
-        dps = dps * Math.Max(0, 100 + dotMultiplier) / 100;
-        return dps * SummonedTotemDamageMore(playerStats.GetValueOrDefault)
+        moreFactor *= Math.Max(0, 100 + dotMultiplier) / 100d
+            * SummonedTotemDamageMore(playerStats.GetValueOrDefault)
             * DamageStats.ElementalMore(playerStats.GetValueOrDefault(Stat.CombinedElementalDamagePlusPctFinal))
             * DamageStats.SkillDotMore(DamageType.Fire,
                 key => ActorScale.Saturate((long)playerStats.GetValueOrDefault(key) + Own(key)));
+        double dps = basis * Math.Max(0, 100 + increased) / 100 * moreFactor;
+        return !Quantities.HasOverrides ? dps
+            : Quantities.OfDouble("righteous_fire_burn_dps", dps, RighteousFireBurnDpsInputs,
+                [basis, increased, moreFactor]);
     }
 
     // Righteous Fire's burn: a damage aura (DamageAuras.cs) around the player, its fire damage a share of the player's

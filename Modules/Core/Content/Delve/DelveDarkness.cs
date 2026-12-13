@@ -20,6 +20,8 @@ public sealed partial class DelveModule
     const double DarknessStackIntervalSeconds = 0.25;
     const int MaxDarknessStacks = 5000;
     const int MaxDarknessResistancePct = 75;
+    static readonly string[] DelveLightRadiusInputs = ["base_radius", "scale_radius", "bonus_pct"];
+    static readonly string[] DelveDarknessDpsInputs = ["pool", "stacks", "dark_resist"];
 
     static (int CrawlerRadius, int FlareRadius, int DarknessResistancePct) DelveLightStats(Player player, IPlayer modPlayer, State state)
     {
@@ -37,6 +39,13 @@ public sealed partial class DelveModule
         }
         int crawlerRadius = Math.Clamp((int)Math.Round(BaseLightRadius * Math.Max(10, 100 + scale.LightRadius + lightPlusPct) / 100.0), 10, 80);
         int flareRadius = Math.Clamp((int)Math.Round(BaseLightRadius * Math.Max(10, 100 + scale.LightRadius + flarePlusPct) / 100.0), 10, 80);
+        if (Quantities.HasOverrides)
+        {
+            crawlerRadius = (int)Math.Clamp(Quantities.Of("delve_light_radius", crawlerRadius,
+                DelveLightRadiusInputs, [BaseLightRadius, scale.LightRadius, lightPlusPct]), 10, 80);
+            flareRadius = (int)Math.Clamp(Quantities.Of("delve_light_radius", flareRadius,
+                DelveLightRadiusInputs, [BaseLightRadius, scale.LightRadius, flarePlusPct]), 10, 80);
+        }
         int netDarkResist = Math.Clamp(darkResist + scale.DarknessResistance, -1000, MaxDarknessResistancePct);
         state.LightStats = (crawlerRadius, flareRadius, netDarkResist);
         return state.LightStats.Value;
@@ -202,6 +211,9 @@ public sealed partial class DelveModule
             {
                 double pool = (double)player.Pools.Life + player.EnergyShield.Maximum;
                 double dps = pool * 0.02 * state.DarknessStacks * (100 - darkResist) / 100.0;
+                if (Quantities.HasOverrides)
+                    dps = Quantities.OfDouble("delve_darkness_dps", dps, DelveDarknessDpsInputs,
+                        [pool, state.DarknessStacks, darkResist]);
                 if (dps > 0)
                 {
                     state.DarknessCarry += dps * seconds;

@@ -306,9 +306,16 @@ public sealed class CurrencyExchangeModule : IModule
             $"0x02e9 {orders.Count} Currency Exchange orders");
     }
 
+    static readonly string[] CurrencyExchangeFeeInputs = ["base_fee", "gold_fee", "items_per_gold"];
+
     /// <summary>The table's fee by the option: gold per item, or for a cheap item items per gold, which a dearer fee makes fewer.</summary>
-    static uint FeeOf(ExchangeItems.Row row) =>
-        (uint)Math.Max(1, Math.Round(row.ItemsPerGold ? row.Fee / Math.Max(Options.GoldFee, .01) : row.Fee * Options.GoldFee));
+    static uint FeeOf(ExchangeItems.Row row)
+    {
+        uint code = (uint)Math.Max(1, Math.Round(row.ItemsPerGold ? row.Fee / Math.Max(Options.GoldFee, .01) : row.Fee * Options.GoldFee));
+        return !Quantities.HasOverrides ? code
+            : (uint)Math.Clamp(Quantities.OfDouble("currency_exchange_gold_fee", code, CurrencyExchangeFeeInputs,
+                [row.Fee, Options.GoldFee, row.ItemsPerGold ? 1 : 0]), 1, uint.MaxValue);
+    }
 
     Task SendFee(IPlayer player, uint item) => ItemsOf(player).ByHash.TryGetValue(item, out var row)
         ? player.Send(Wire.Fee(item, FeeOf(row), row.ItemsPerGold), $"0x02f7 gold fee of {row.Id}: {FeeOf(row)}") : Task.CompletedTask;

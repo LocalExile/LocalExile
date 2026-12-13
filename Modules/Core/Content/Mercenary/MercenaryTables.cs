@@ -427,15 +427,21 @@ public static class MercenaryTables
     }
 
     /// <summary>Retail-calibrated wager gold cost for a mercenary duel (deducted on duel start, refunded on win).</summary>
+    static readonly string[] MercenaryWagerGoldCostInputs = ["base_cost", "infamous", "wager_pct"];
+
     public static uint WagerGoldCost(byte level, bool infamous, int wagerAmountPlusPct = 0)
     {
         int lvl = Math.Clamp((int)level, 1, 100);
-        double cost = lvl <= 24 ? 20 + lvl * 3.5
+        double baseCost = lvl <= 24 ? 20 + lvl * 3.5
             : lvl <= 68 ? 100 + (lvl - 24) * 16.0
             : 800 + Math.Pow(lvl - 68, 1.55) * 45.0;
+        double cost = baseCost;
         if (infamous) cost *= 1.5;
         cost *= Math.Max(0.0, 1.0 + wagerAmountPlusPct / 100.0);
-        return (uint)Math.Max(10, Math.Round(cost / 10.0) * 10);
+        uint code = (uint)Math.Max(10, Math.Round(cost / 10.0) * 10);
+        return !Quantities.HasOverrides ? code
+            : (uint)Math.Clamp(Quantities.OfDouble("mercenary_wager_gold_cost", code, MercenaryWagerGoldCostInputs,
+                [baseCost, infamous ? 1 : 0, wagerAmountPlusPct]), 10, uint.MaxValue);
     }
 
     /// <summary>Retail-calibrated revive gold cost for a dead hired mercenary.</summary>

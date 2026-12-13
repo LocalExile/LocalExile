@@ -323,12 +323,16 @@ static class LegionDomain
                     if (stat.Min != 0) sum[stat.Id] = sum.GetValueOrDefault(stat.Id) + stat.Min;
     }
 
+    static readonly string[] LegionDomainTimerInputs = ["base_sec", "bonus_sec"];
+
     /// <summary>Domain timer length in seconds: 15 s base + map_legion_endless_mode_+_s (60 s per emblem -> 135..315 s).</summary>
     public static double TimerSecondsFor(IReadOnlyDictionary<uint, int> stats, int factionCount)
     {
         int bonus = stats.GetValueOrDefault(Stat.MapLegionEndlessModePlusS);
         if (bonus <= 0) bonus = Math.Clamp(factionCount, 2, 5) * 60;
-        return Math.Max(30.0, BaseTimerSeconds + bonus);
+        double code = Math.Max(30.0, BaseTimerSeconds + bonus);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("legion_domain_timer_sec", code, LegionDomainTimerInputs, [BaseTimerSeconds, bonus]);
     }
 
     /// <summary>GUESS, to check in the client: the stacks of the per-revival stats stop at this many revivals (the tables give no cap; uncapped, a

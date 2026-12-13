@@ -13,7 +13,8 @@ public sealed class MonsterPoisons
         FasterInputs = ["faster_poison", "faster_ailments"],
         EffectiveUntilInputs = ["now", "seconds", "expiry_rate"],
         SegmentMitigatedInputs = ["sum_dps", "factor"],
-        RemainingDamageInputs = ["dps", "until", "at", "expiry_rate"];
+        RemainingDamageInputs = ["dps", "until", "at", "expiry_rate"],
+        BeastProjectileChanceInputs = ["raw_chance"];
 
     double expiryRate = 1;
     public void SetExpiryRate(double now, double rate)
@@ -121,8 +122,11 @@ public sealed class MonsterPoisons
             int chance = (int)Math.Clamp((long)rawChance + chaosChance, 0, 100);
             if (Quantities.HasOverrides)
                 chance = (int)Math.Clamp(Quantities.Of("poison_chance_clamped", chance, ChanceInputs, [rawChance, chaosChance]), 0, 100);
-            int projectileChance = projectileAttack
-                ? Math.Clamp(get(Stat.ProjectileAttacksChanceToPoisonOnHitPctIfYouHaveBeastMinion), 0, 100) : 0;
+            int rawBeastChance = projectileAttack ? get(Stat.ProjectileAttacksChanceToPoisonOnHitPctIfYouHaveBeastMinion) : 0;
+            int projectileChance = projectileAttack ? Math.Clamp(rawBeastChance, 0, 100) : 0;
+            if (projectileAttack && Quantities.HasOverrides)
+                projectileChance = (int)Math.Clamp(Quantities.Of("poison_beast_projectile_chance_clamped",
+                    projectileChance, BeastProjectileChanceInputs, [rawBeastChance]), 0, 100);
             var duration = new DurationInputs(get(Stat.BasePoisonDurationPlusPct), get(Stat.PoisonDurationPlusPct),
                 get(Stat.BaseAllAilmentDurationPlusPct), additionalDurationPct, faster, MonsterIgnites.DurationMultiplier(get),
                 get(Stat.ActiveSkillPoisonDurationPlusPctFinal), get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently));

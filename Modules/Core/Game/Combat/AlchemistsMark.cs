@@ -17,6 +17,7 @@ public static partial class Game
     }
 
     static readonly RuleTable<Player, AlchemistMarkCooldowns> AlchemistMarkTimers = new();
+    static readonly string[] AlchemistsMarkGroundDpsInputs = ["ailment_dps", "mark_pct"];
 
     sealed class NonUniqueFlaskChargeCooldown
     {
@@ -105,8 +106,13 @@ public static partial class Game
         if (strongest <= 0) return;
         ready = now + 1;
         var at = target.Walk.Position(now);
+        double markPct = mark.Stats.GetValueOrDefault(stat);
+        double groundDps = strongest * markPct / 100d;
+        if (Quantities.HasOverrides)
+            groundDps = Quantities.OfDouble("alchemists_mark_ground_dps", groundDps,
+                AlchemistsMarkGroundDpsInputs, [strongest, markPct]);
         ProjectilesFor(player).PlaceDamageGround(new(at.X, at.Y), ground.Radius, ground.Seconds, type,
-            strongest * mark.Stats.GetValueOrDefault(stat) / 100d, ProjectileRuntime.Time(now),
+            groundDps, ProjectileRuntime.Time(now),
             fire ? ground.FireArt : ground.CausticArt, loot: KillLootSupport.Read(mark.Stats));
     }
 }

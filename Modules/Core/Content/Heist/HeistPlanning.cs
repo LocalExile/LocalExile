@@ -14,6 +14,7 @@ public static class HeistPlanning
     public const byte MissionUi = 0x34;
     public const byte BlueprintUi = 0x35;
     public const byte NpcInventoryUi = 0x36;
+    static readonly string[] HeistRevealCostInputs = ["base_cost", "discount"];
 
     static readonly HashSet<string> HeistEquipmentClasses = new(StringComparer.Ordinal)
     {
@@ -91,6 +92,9 @@ public static class HeistPlanning
             }
 
             markerCost = Math.Max(1, baseCost * (100 - discount) / 100);
+            if (Quantities.HasOverrides)
+                markerCost = (int)Math.Clamp(Quantities.Of("heist_reveal_marker_cost", markerCost,
+                    HeistRevealCostInputs, [baseCost, discount]), 1, int.MaxValue);
             if (!TryComputeMarkerSplit(items, coinHash, markerCost, out int fromMain, out int fromLocker))
             {
                 failure = $"Requires {markerCost} Rogue's Markers to reveal this detail.";

@@ -13,6 +13,8 @@ namespace GameServer.Modules.Settlers.MapOres;
 /// </summary>
 public static class SettlersRefinersBargain
 {
+    static readonly string[] HarvestCropBargainInputs = ["lifeforce", "pct"];
+
     static readonly VillageResourceKind[] Crops =
     [
         VillageResourceKind.Wheat,
@@ -68,6 +70,9 @@ public static class SettlersRefinersBargain
         if (pct <= 0) pct = 250;
 
         long amount = Math.Max(1L, (long)Math.Round(lifeforceAmount * (pct / 100.0)));
+        if (Quantities.HasOverrides)
+            amount = (long)Math.Clamp(Quantities.Of("harvest_crop_bargain_amount", amount,
+                HarvestCropBargainInputs, [lifeforceAmount, pct]), 1, long.MaxValue);
         var crop = Crops[AreaRng(player).Next(Crops.Length)];
         VillageResourceHooks.GrantResource(player, crop, amount, "refiners-bargain:harvest");
     }

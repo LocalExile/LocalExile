@@ -109,6 +109,7 @@ public static partial class Game
     }
 
     static readonly string[] PartyMonsterLifeInputs = ["players", "rarity", "per_player"];
+    static readonly string[] PartyItemQuantityInputs = ["extra_players", "per_player"];
 
     public static int PartyMonsterLife(Player player, MonsterRarity rarity)
     {
@@ -135,6 +136,10 @@ public static partial class Game
         int extra = EffectiveExtraPartyPlayers(player, killAt);
         if (extra <= 0) return PartyFactors.Solo;
         double perPlayer = LeagueFor(player).HardMode ? PartyConstants.QtyHardMode : PartyConstants.QtyNormal;
-        return new(1.0 + extra * Math.Max(0.0, perPlayer), 1.0 + extra, 1.0 + extra * PartyUniquePerPlayer);
+        double qtyFactor = 1.0 + extra * Math.Max(0.0, perPlayer);
+        if (Quantities.HasOverrides)
+            qtyFactor = Quantities.OfDouble("party_item_quantity_factor", qtyFactor, PartyItemQuantityInputs,
+                [extra, perPlayer], LeagueFor(player));
+        return new(qtyFactor, 1.0 + extra, 1.0 + extra * PartyUniquePerPlayer);
     }
 }

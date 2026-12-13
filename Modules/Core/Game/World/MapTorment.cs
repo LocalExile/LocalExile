@@ -35,6 +35,8 @@ public static partial class MapTorment
     // cooldown 5000 ms).
     const double TaperSeconds = 15, PauseEvery = 5;
     const int TouchLimit = 50, TaperPct = 90, PerTouchPct = 5;
+    static readonly string[] TormentTaperInputs = ["taper_pct", "left"];
+    static readonly string[] TormentTouchInputs = ["per_touch", "touches"];
     // Our own values: neither the client's tables nor poewiki give them (the spirits' AI is a server file, .ais).
     const double ActiveSeconds = 20, PauseSeconds = 1, SeekRange = 45, ContactRange = 6, ReorderSeconds = 0.75;
 
@@ -306,9 +308,17 @@ public static partial class MapTorment
     {
         double left = s.State == SpiritState.Waiting ? 1 : Math.Max(0, 1 - s.Active / TaperSeconds);
         int less = -(int)Math.Round(TaperPct * left);
+        int touchPct = PerTouchPct * s.Touches;
+        if (Quantities.HasOverrides)
+        {
+            less = (int)Math.Clamp(Math.Round(Quantities.OfDouble("torment_spirit_taper_less_pct", less,
+                TormentTaperInputs, [TaperPct, left])), int.MinValue, int.MaxValue);
+            touchPct = (int)Math.Clamp(Quantities.Of("torment_spirit_touch_damage_taken_pct", touchPct,
+                TormentTouchInputs, [PerTouchPct, s.Touches]), int.MinValue, int.MaxValue);
+        }
         if (less * 1000 + s.Touches == s.Taper) return;
         s.Taper = less * 1000 + s.Touches;
-        m.SetTemporaryStats(TaperKey, new Dictionary<uint, int> { [TaperStat] = less, [Stat.BaseDamageTakenPlusPct] = PerTouchPct * s.Touches });
+        m.SetTemporaryStats(TaperKey, new Dictionary<uint, int> { [TaperStat] = less, [Stat.BaseDamageTakenPlusPct] = touchPct });
     }
 
     public static async Task Tick(Player player, double seconds)

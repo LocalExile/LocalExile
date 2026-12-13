@@ -19,12 +19,20 @@ public static class GroveCrops
 
     /// <summary>The number of crop pairs: 3 or 4 at equal odds, one more at the additional plot chance, plus the flat
     /// additional plots, at most <paramref name="sites"/>.</summary>
+    static readonly string[] HarvestPlotPairCountInputs = ["pairs", "extra", "sites"];
+    static readonly string[] HarvestTierSeedChanceInputs = ["base_permyriad", "inc_pct", "flat_pct"];
+    static readonly string[] HarvestSeedColourWeightInputs = ["weight_pct"];
+
     public static int Pairs(Random random, HarvestStats stats, int sites)
     {
         int pairs = 3 + random.Next(2);
         if (random.Next(100) < stats.AdditionalPlotChance) pairs++;
-        pairs += Math.Max(0, stats.AdditionalPlots);
-        return Math.Clamp(pairs, 0, sites);
+        int extra = Math.Max(0, stats.AdditionalPlots);
+        pairs += extra;
+        int code = Math.Clamp(pairs, 0, sites);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("harvest_plot_pair_count", code,
+                HarvestPlotPairCountInputs, [pairs - extra, extra, sites]), 0, sites);
     }
 
     /// <summary>The two colours of a pair. Each crop's colour is weighted 1 × (1 + its plot chance / 100), at least 0;
@@ -37,6 +45,12 @@ public static class GroveCrops
             Math.Max(0, 1 + stats.GreenWeight / 100.0),
             Math.Max(0, 1 + stats.BlueWeight / 100.0),
         ];
+        if (Quantities.HasOverrides)
+        {
+            weights[0] = Math.Max(0, Quantities.OfDouble("harvest_seed_colour_weight", weights[0], HarvestSeedColourWeightInputs, [stats.RedWeight]));
+            weights[1] = Math.Max(0, Quantities.OfDouble("harvest_seed_colour_weight", weights[1], HarvestSeedColourWeightInputs, [stats.GreenWeight]));
+            weights[2] = Math.Max(0, Quantities.OfDouble("harvest_seed_colour_weight", weights[2], HarvestSeedColourWeightInputs, [stats.BlueWeight]));
+        }
         double total = weights.Sum();
         int Pick()
         {
@@ -73,8 +87,16 @@ public static class GroveCrops
         var tiers = new int[5];
         int Rolls(int rolls) => seeds == SeedsPerCrop ? rolls : (int)Math.Round((double)rolls * seeds / SeedsPerCrop);
         double t4 = level.Tier4 / 10000.0 * Math.Max(0, 1 + stats.Tier4ChanceIncrease / 100.0) + stats.Tier4FlatChance / 100.0;
+        double t3 = level.Tier3Chance / 10000.0 * Math.Max(0, 1 + stats.Tier3ChanceIncrease / 100.0);
+        if (Quantities.HasOverrides)
+        {
+            t4 = Quantities.OfDouble("harvest_tier_seed_chance", t4, HarvestTierSeedChanceInputs,
+                [level.Tier4, stats.Tier4ChanceIncrease, stats.Tier4FlatChance]);
+            t3 = Quantities.OfDouble("harvest_tier_seed_chance", t3, HarvestTierSeedChanceInputs,
+                [level.Tier3Chance, stats.Tier3ChanceIncrease, 0]);
+        }
         tiers[4] = random.NextDouble() < t4 ? 1 : 0;
-        tiers[3] = Binomial(random, Rolls(level.Tier3Rolls), level.Tier3Chance / 10000.0 * Math.Max(0, 1 + stats.Tier3ChanceIncrease / 100.0));
+        tiers[3] = Binomial(random, Rolls(level.Tier3Rolls), t3);
         tiers[2] = Binomial(random, Rolls(level.Tier2Rolls), level.Tier2Chance / 10000.0);
         tiers[3] = Math.Min(tiers[3], seeds - tiers[4]);
         tiers[2] = Math.Min(tiers[2], seeds - tiers[4] - tiers[3]);

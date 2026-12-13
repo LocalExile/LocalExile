@@ -8,6 +8,8 @@ public static partial class Game
     // Threshold: the highest share that applies to this hit, in percent (0: no culling). RecoverLifePct: the support's
     // quality, "Recover (0-2)% of Life when Supported Skills Cull an Enemy". NormalMagicThreshold: Cull the Weak's share,
     // which only normal and magic enemies are culled at. CannotKill: Pacifism, whose hits leave the enemy at 1 Life.
+    static readonly string[] CullingStrikeThresholdInputs = ["max_life", "cull_pct"];
+
     public readonly record struct Cull(int Threshold, int RecoverLifePct, int NormalMagicThreshold = 0, bool CannotKill = false)
     {
         public bool AgainstBleedingWithWeapon { get; init; }
@@ -106,7 +108,18 @@ public static partial class Game
         m.Overkill = beforeHit > 0 && hit.Life == 0
             ? (int)Math.Clamp((long)damage - beforeHit, 0, int.MaxValue) : 0;
         if (threshold == 0 || hit.Life == 0 || hit.StageStarts || m.StageRunning || m.Invulnerable
-            || hit.Life * 100L > m.MaxLife * (long)threshold || m.Mods.Effects[Stat.ImmuneToCullingStrike] != 0) return Complete(hit);
+            || m.Mods.Effects[Stat.ImmuneToCullingStrike] != 0) return Complete(hit);
+        if (!Quantities.HasOverrides)
+        {
+            if (hit.Life * 100L > m.MaxLife * (long)threshold) return Complete(hit);
+        }
+        else
+        {
+            long cullLife = (long)(m.MaxLife * (long)Math.Clamp(threshold, 0, 100) / 100L);
+            cullLife = (long)Math.Clamp(Quantities.Of("culling_strike_life_threshold", cullLife,
+                CullingStrikeThresholdInputs, [m.MaxLife, threshold]), 0, long.MaxValue);
+            if (hit.Life > cullLife) return Complete(hit);
+        }
         m.Life = hit.Life;
         hit = TakeOwnerDamageLocked(player, m, (int)hit.Life, rampageSource, playerStats, deferLifeLoss: true);
         if (hit.Life == 0)

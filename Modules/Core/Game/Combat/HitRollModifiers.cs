@@ -22,6 +22,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public int ExtraChaos100Chance { get; init; }
     public int ElementalExtraRolls { get; init; }
     public bool NonCritLightningLucky { get; init; }
+    static readonly string[] InvertElementalResInputs = ["effective_res", "invert"];
 
     public static HitRollModifiers From(Func<uint, int> get) => From(null, get);
 
@@ -346,6 +347,12 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
             var r = resistance(type);
             int effective = DamageModel.Capped(r.Value, r.Maximum);
             if (invert && DamageTypes.IsElemental(type)) effective = -effective;
+            if (Quantities.HasOverrides && DamageTypes.IsElemental(type))
+            {
+                int rawCapped = DamageModel.Capped(r.Value, r.Maximum);
+                effective = (int)Math.Clamp(Quantities.Of("elemental_resistance_inverted", effective,
+                    InvertElementalResInputs, [rawCapped, invert ? 1 : 0]), int.MinValue, int.MaxValue);
+            }
             effective -= r.Penetration;
             return new(DamageModel.MitigateBy(range.Min, effective), DamageModel.MitigateBy(range.Max, effective));
         });

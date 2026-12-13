@@ -20,6 +20,7 @@ public static partial class Game
     }
 
     static readonly RuleTable<Player, BloodState> Blood = new();
+    static readonly string[] CorruptedBloodOnHitDpsInputs = ["phys_per_min", "hit_min", "hit_max", "avg_hit_pct_per_min"];
 
     /// <summary>The Corrupted Blood a monster skill applies, from its stats: <see cref="CorruptedBloodOnHit.From"/>'s reader,
     /// plus the stack count the blood-projectile family leaves out. Those rows (EssenceBloodProjectileNova — Greed's essence
@@ -43,6 +44,9 @@ public static partial class Game
             || Get(Stat.BaseCannotBeDamaged) != 0) return;
         double dps = skill.PhysicalPerMinute / 60d
             + (hit.MinTotal + hit.MaxTotal) * .5 * skill.AverageHitPercentPerMinute / 6000d;
+        if (Quantities.HasOverrides)
+            dps = Quantities.OfDouble("corrupted_blood_on_hit_dps", dps, CorruptedBloodOnHitDpsInputs,
+                [skill.PhysicalPerMinute, hit.MinTotal, hit.MaxTotal, skill.AverageHitPercentPerMinute]);
         if (dps <= 0 || RandomRolls.Chance(Get(Stat.AvoidCorruptedBloodPctChance), 100, player.IncomingHitRandom)) return;
         var state = Blood.GetValue(player, _ => new());
         state.Settle(now, GuardDamageOverTime(player, DamageType.Physical));
