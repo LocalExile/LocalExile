@@ -85,9 +85,15 @@ public static partial class Game
     public static async Task Emerge(Player player, uint id,
         SpawnedMonster m, (int X, int Y) at, double seconds)
     {
-        if (Emerges.SkillId is not ushort skill || m.Variety is not { } v) return;
+        if (m.Variety is not { } v) return;
         try
         {
+            if (DropBearAmbush.IsUrsa(v) && m.Kit.FirstOrDefault(entry => entry.Effect == DropBearAmbush.Effect) is { } fall)
+            {
+                await DropBearAmbush.Fall(player, id, m, fall.Attack, at, seconds);
+                return;
+            }
+            if (Emerges.SkillId is not ushort skill) return;
             int index = v.ComponentsOrBase.ToList().IndexOf("Transitionable");
             byte state = MonsterEmerge.RisenState(v);
             var seq = m.NextSequence();

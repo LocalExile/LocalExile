@@ -719,6 +719,7 @@ public static partial class Game
         // A monster that rises from the ground starts waiting to rise, unless it was kept after rising (MonsterEmerge.cs).
         var emerge = Emerges.Kind(variety, rarity);
         bool waits = emerge != EmergeKind.None && (unrisen ?? true);
+        bool dropBear = DropBearAmbush.IsUrsa(variety) && !friendly;
         // Its mods (MonsterMods.cs): the kept ones, else rolled for its rarity. They set its life, hit, speed and defences.
         bool freshMods = mods is null || revivedFrom is not null;
         if (mods is null || (revivedFrom is null && (!friendly || ownedSkills is null)))
@@ -1226,9 +1227,11 @@ public static partial class Game
                 KitSource = !refreshKit ? null : fromOrdinaryKit ? new(effect, null, DamagePacket.Empty, 0, null)
                     : new(effect, attack, baseDamage, swing, nativeStats),
                 OwnedSkillEffects = ownKit ? kit.Select(k => k.Effect).ToArray() : null,
-                SkillIds = skillIds, Hostile = !friendly, Variety = variety, Level = level, Rarity = rarity, Movement = movement,
+                SkillIds = skillIds, Hostile = !friendly, Level = level, Rarity = rarity, Movement = movement,
+                // The native Transitionable makes this actor collidable once its descent completes.
+                Variety = dropBear ? variety with { PositionedBlocking = true } : variety,
                 Scripted = scripted || !friendly && atlas,
-                NonBlocking = nonBlocking || noBodyUntilReleased,
+                NonBlocking = nonBlocking || noBodyUntilReleased || (dropBear && waits),
                 AlliedMinion = isAlliedMinion,
                 OwnerId = isAlliedMinion ? player.Id : null,
                 Life = initialLife, Stage = stageSkill is null ? null : stage, States = monster.StateMachine,

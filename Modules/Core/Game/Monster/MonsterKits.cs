@@ -301,6 +301,12 @@ public static class MonsterKits
                     catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
                 continue;
             }
+            if (DropBearAmbush.Handles(variety, effect))
+            {
+                var fall = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                primaries.Add((2, new MonsterKitSkill(effect, fall with { Effect = effect }, 0) { ContinuationOnly = true }));
+                continue;
+            }
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
 
             if (DefiledExtractorSawblade.Handles(variety, effect))

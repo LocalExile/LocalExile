@@ -691,6 +691,12 @@ public static class BossKits
                 kit.Add(new(effect, SinPurgerGroundBeams.Build(player, variety, level, id), cooldown));
                 continue;
             }
+            if (DropBearAmbush.Handles(variety, effect))
+            {
+                var fall = AttackFor(player, variety, level, effect, id) with { Effect = effect };
+                kit.Add(new(effect, modifiers is null ? fall : ScaleAttack(fall), 0) { ContinuationOnly = true });
+                continue;
+            }
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
             {
                 if (player.Layout.Id != "MapWorldsHydra") continue;
