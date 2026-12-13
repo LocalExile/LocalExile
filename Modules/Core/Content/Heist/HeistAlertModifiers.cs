@@ -24,14 +24,15 @@ static class HeistAlertModifiers
 
     public static bool Loaded(Player p) => Current.TryGetValue(p, out var e) && e.Instance == p.Instance;
 
-    public static async Task Apply(Player p, HeistContractPlan? plan, HeistMissionController.MissionState? state)
+    public static async Task Apply(Player p, HeistContractPlan? plan, HeistMissionController.MissionState? state,
+        Dictionary<uint, int>? mapGear = null)
     {
-        if (!Update(p, plan, state)) return;
+        if (!Update(p, plan, state, mapGear)) return;
         RecomputePoolsAndSpeed(p);
         await WorldOf(p).RefreshStats();
     }
 
-    static bool Update(Player p, HeistContractPlan? plan, HeistMissionController.MissionState? state)
+    static bool Update(Player p, HeistContractPlan? plan, HeistMissionController.MissionState? state, Dictionary<uint, int>? mapGear)
     {
         int quarters = (int)(4 * (state?.AlertLevel ?? 0));
         int wing = plan?.WingIndex ?? -1;
@@ -39,7 +40,7 @@ static class HeistAlertModifiers
         Current.TryGetValue(p, out var old);
         bool same = old is not null && old.Instance == p.Instance && old.Wing == wing && old.Escaping == escaping;
         if (same && old!.Quarters == quarters) return false;
-        var gear = plan is null ? null : same ? old!.Gear : HeistCrew.Combat(p, plan, escaping);
+        var gear = plan is null ? mapGear : same ? old!.Gear : HeistCrew.Combat(p, plan, escaping);
         var mods = MapRunOf(p)?.Mods;
         int Get(uint stat) => quarters == 0 ? 0 : quarters * (mods?.Get(stat) ?? 0);
         var next = new Effects(p.Instance, quarters,

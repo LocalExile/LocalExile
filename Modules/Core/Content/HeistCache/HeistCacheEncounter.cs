@@ -249,6 +249,11 @@ public sealed class HeistCacheEncounter
             box.Stage = "open";
             opened = state.Boxes.Count(b => b.Stage == "open");
             Save(player, state);
+            // The Heist module's instance runner handles The Dutiful Soldier.
+            // Publish the first site under the same gate, even if its opener disconnects.
+            if (opened == 1 && MapRunOf(player) is { Atlas: true }
+                && player.Instance.KeptAreaStats?.GetValueOrDefault(Stat.MapHeistHuckSpawnsFromSmugglersCache) > 0)
+                player.Instance.ContentState.TryAdd("HeistCache.First", $"{box.Cell.X},{box.Cell.Y},{box.Level}");
             // The icon's index in the type's component list (6 is InteractionAction: the client crashed with a
             // Buffer Underflow on the click).
             int miIdx = QuestObjectTypes.Find(HeistCacheTables.Path)?.Components.ToList().IndexOf("MinimapIcon") ?? -1;

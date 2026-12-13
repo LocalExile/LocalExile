@@ -28,6 +28,8 @@ static partial class HeistWingGuards
     public static void Register(IModuleContext module)
     {
         module.Lifetime.Own(MonsterKitHooks.AddEffectFilter(AllowEffect));
+        GameEvents.MapOpening.Add(module.Manifest.Id, PrepareSoldier);
+        GameEvents.AreaTick.Add(module.Manifest.Id, SoldierTick);
         GameEvents.Experience.Add(module.Manifest.Id, gain =>
         {
             if (!HeistTables.MissionAreaHashes.Contains(gain.Player.Layout.Hash)
@@ -354,8 +356,15 @@ static partial class HeistWingGuards
             if (skills.FindByRow((ushort)(0x4000 + kit.Length), execute, skills.MonsterEffectLevel(execute, level)) is { } finish)
                 actor = [.. BossKits.SkillsOf(player, type, level, kit), finish];
         }
-        var at = player.Layout.Near(player.Walk.Position(AreaTime(player)));
-        await SpawnMonster(player, type, level, MonsterRarity.Normal, at.X, at.Y, friendly: true, unrisen: false,
+        await SpawnRogue(player, slot, type, level, gear, kit, player.Walk.Position(AreaTime(player)), actor);
+    }
+
+    static Task<uint> SpawnRogue(Player player, string slot, MonsterCatalog.Variety type, byte level,
+        Dictionary<uint, int> gear, MonsterKitSkill[] kit, (int X, int Y) site, IReadOnlyList<GrantedSkill>? actor = null)
+    {
+        var instance = player.Instance;
+        var at = player.Layout.Near(site);
+        return SpawnMonster(player, type, level, MonsterRarity.Normal, at.X, at.Y, friendly: true, unrisen: false,
             instanceOwned: true, nonBlocking: true, ownedCurrent: () => ReferenceEquals(instance, player.Instance),
             ownedAdmission: () => instance.SetState(slot),
             owned: (id, m) =>
@@ -555,8 +564,8 @@ static partial class HeistWingGuards
         public readonly ConcurrentDictionary<uint, Guard> Roster = new();
         public Guard[][]? Waves;
         public int Next;
-        public double Remaining, Walk, Refresh, NextBuff, NextVisual;
-        public bool Reverse, Casting, Recovered, Posted, Alerted;
+        public double Remaining, Walk, Refresh, NextVisual;
+        public bool Reverse, Recovered, Posted, Alerted;
         public Support[]? Crew;
     }
 

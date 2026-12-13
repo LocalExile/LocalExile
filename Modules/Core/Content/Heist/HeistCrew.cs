@@ -13,11 +13,14 @@ static class HeistCrew
     static readonly JsonSerializerOptions Json = new() { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() };
     static readonly ConditionalWeakTable<MapDevice.Run, Dictionary<byte, Dictionary<uint, int>>> Stats = new();
 
-    public static void Capture(Player p, HeistContractPlan plan, Dictionary<string, string> ticket)
+    public static void Capture(Player p, HeistContractPlan plan, Dictionary<string, string> ticket) =>
+        Capture(p, plan.Wings.SelectMany(w => w.Wing.Crew).Distinct(), ticket);
+
+    public static void Capture(Player p, IEnumerable<byte> hired, Dictionary<string, string> ticket)
     {
         var crew = new Dictionary<byte, Dictionary<uint, int>>();
         var perks = ClientTables.Table("HeistNPCStats");
-        foreach (byte rogue in plan.Wings.SelectMany(w => w.Wing.Crew).Distinct())
+        foreach (byte rogue in hired)
         {
             if (rogue >= InstanceHeist.RogueCount) continue;
             var items = ItemsOf(p).Items((byte)(HeistTables.FirstNpcEquipmentRow + rogue));
@@ -55,7 +58,7 @@ static class HeistCrew
         return total;
     }
 
-    static Dictionary<byte, Dictionary<uint, int>> Snapshot(MapDevice.Run run) =>
+    internal static Dictionary<byte, Dictionary<uint, int>> Snapshot(MapDevice.Run run) =>
         Stats.GetValue(run, r => r.ContentData?.GetValueOrDefault(Key) is { } data
             ? JsonSerializer.Deserialize<Dictionary<byte, Dictionary<uint, int>>>(data, Json) ?? [] : []);
 
@@ -68,12 +71,15 @@ static class HeistCrew
 
     // Project the signed equipment once on entry or lockdown. A player's
     // bonuses combine distinct hires. A rogue only gets their own equipment.
-    public static Dictionary<uint, int> Combat(Player p, HeistContractPlan plan, bool escaping, byte? hired = null)
+    public static Dictionary<uint, int> Combat(Player p, HeistContractPlan plan, bool escaping, byte? hired = null) =>
+        MapRunOf(p) is { } run ? Combat(run, plan.Wing.Crew.Distinct(), escaping, hired) : [];
+
+    // No infiltration or escape in an Atlas map. Keep both sets of Heist-only conditions off.
+    public static Dictionary<uint, int> Combat(MapDevice.Run run, IEnumerable<byte> crew, bool? escaping, byte? hired = null)
     {
         var result = new Dictionary<uint, int>();
-        if (MapRunOf(p) is not { } run) return result;
         var snapshot = Snapshot(run);
-        foreach (byte rogue in plan.Wing.Crew.Distinct())
+        foreach (byte rogue in crew)
         {
             if (hired.HasValue && rogue != hired || !snapshot.TryGetValue(rogue, out var source)) continue;
             foreach (var (key, amount) in source)
@@ -107,10 +113,10 @@ static class HeistCrew
                     case Stat.PlayerAndMinionLifeRegenerationRatePerMinutePct:
                         Both(Stat.LifeRegenerationRatePerMinutePct, Stat.MinionLifeRegenerationRatePerMinutePct); break;
                     case Stat.PlayerAndMinionManaRegenerationRatePlusPct: Add(Stat.ManaRegenerationRatePlusPct); break;
-                    case Stat.DamagePlusPctWhileNotEscapingHeist when !escaping: Add(Stat.DamagePlusPct); break;
-                    case Stat.CriticalStrikeChancePlusPctWhileNotEscapingHeist when !escaping: Add(Stat.CriticalStrikeChancePlusPct); break;
-                    case Stat.CriticalStrikeMultiplierPlusWhileNotEscapingHeist when !escaping: Add(Stat.BaseCriticalStrikeMultiplierPlus); break;
-                    case Stat.MovementSpeedPlusPctWhileNotEscapingHeist when !escaping: Add(Stat.BaseMovementVelocityPlusPct); break;
+                    case Stat.DamagePlusPctWhileNotEscapingHeist when escaping == false: Add(Stat.DamagePlusPct); break;
+                    case Stat.CriticalStrikeChancePlusPctWhileNotEscapingHeist when escaping == false: Add(Stat.CriticalStrikeChancePlusPct); break;
+                    case Stat.CriticalStrikeMultiplierPlusWhileNotEscapingHeist when escaping == false: Add(Stat.BaseCriticalStrikeMultiplierPlus); break;
+                    case Stat.MovementSpeedPlusPctWhileNotEscapingHeist when escaping == false: Add(Stat.BaseMovementVelocityPlusPct); break;
                     case Stat.DamagePlusPct or Stat.SpellDamagePlusPct or Stat.MeleeDamagePlusPct or Stat.ProjectileAttackDamagePlusPct
                         or Stat.ChargesGainedPlusPct or Stat.CriticalStrikeChancePlusPct or Stat.DamageVsEnemiesOnFullLifePlusPct:
                         Add(key);

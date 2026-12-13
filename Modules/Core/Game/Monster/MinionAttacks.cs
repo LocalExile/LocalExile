@@ -45,6 +45,8 @@ public static partial class Game
         if (target.MaxLife > 0 && target.Life >= target.MaxLife)
             increased += gear.GetValueOrDefault(Stat.DamageVsEnemiesOnFullLifePlusPct);
         if (increased != 0) hit = hit.Scale(Math.Max(0, 1 + increased / 100d));
+        if (target.Rarity == MonsterRarity.Unique && gear.TryGetValue(Stat.MasterDamagePlusPctFinalVsUniqueMonsters, out int final))
+            hit = hit.Scale(Math.Max(0, 1 + final / 100d));
         return MonsterModHit(source, hit.Roll(random), target.Life, target.MaxLife, random, out critical,
             () => target.Effects.NoExtraCriticalDamage ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
             now, cannotCrit: target.Effects.CannotBeCrit || MonsterAttackCannotCrit(player, source, attack),
@@ -55,6 +57,16 @@ public static partial class Game
     // player) plus the target's body.
     static double MinionReach(MonsterAttack a, SpawnedMonster target) => a.Range + Math.Max(0, LivingCollision.Size(target));
 
+    // An instance ally can be escorting a different party member from the
+    // one stepping its AI. Do not retain a departed connection in the area.
+    static readonly RuleTable<SpawnedMonster, WeakReference<Player>> AllyLeaders = new();
+
+    public static void SetAllyLeader(SpawnedMonster ally, Player leader)
+    {
+        if (!AllyLeaders.TryGetValue(ally, out var current)) AllyLeaders.Add(ally, new(leader));
+        else if (!current.TryGetTarget(out var previous) || previous != leader) current.SetTarget(leader);
+    }
+
     /// <summary>
     /// The monster a fighting minion goes for this AI step: the living hostile one nearest it within its aggro range, of it
     /// and of the player (it does not leave him for a distant pack), one a minion may target (MinionMayTarget: a lurking one is). Null when there is none or the
@@ -63,7 +75,14 @@ public static partial class Game
     public static MinionTarget? MinionTargetLocked(Player player, uint id, SpawnedMonster m, (int X, int Y) at,
         (int X, int Y) playerAt, double now)
     {
-        if (m.Attack is not { } a || player.PlayerLife == 0) return null;
+        if (m.Attack is not { } a) return null;
+        if (m.AlliedFighter && AllyLeaders.TryGetValue(m, out var escort))
+        {
+            if (!escort.TryGetTarget(out var leader) || leader.Closed || leader.LeavingArea
+                || leader.Instance != player.Instance || leader.PlayerLife == 0) return null;
+            playerAt = leader.Walk.Position(now);
+        }
+        else if (player.PlayerLife == 0) return null;
         MinionTarget? best = null;
         var beast = player.Beasts.Active;
         var stats = beast?.Id == id && ReferenceEquals(beast.Monster, m) ? beast.SkillStats : null;
