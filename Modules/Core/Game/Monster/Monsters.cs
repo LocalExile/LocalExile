@@ -2888,6 +2888,11 @@ public static partial class Game
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (UsesPitCrystalBreath(m.Variety, a.Effect))
+        {
+            await RunPitCrystalBreath(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
+            return false;
+        }
         if (UsesBreachSpikerBarrage(m.Variety, a.Effect))
         {
             LaunchBreachSpikerBarrage(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);

@@ -328,8 +328,17 @@ public static class MonsterKits
             bool comboParent = effect != MonsterSkills.BramblebackEnrage && MonsterCombos.HasCombo(catalog, variety, effect);
             if (variety.Row == 10457 && effect is 12764 or 12765
                 || variety.Row == 10470 && effect == 12781
+                || variety.Row == 10675 && effect is 7728 or 7729
                 || variety.Row == 10450 && effect == 12732
                 || variety.Row == 10468 && effect is 12779 or 12780) continue;
+            if (UsesPitCrystalBreath(variety, effect))
+            {
+                var breath = BossKits.AttackFor(player, variety, level, effect, 0x4000) with
+                    { Effect = effect, Seconds = 2, Ranged = true, Range = 45, StationaryAttack = true };
+                primaries.Add((2, new MonsterKitSkill(effect, breath,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                continue;
+            }
             if (UsesBreachDemonFlame(variety, effect) || UsesBreachDemonFireballs(variety, effect))
             {
                 var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
