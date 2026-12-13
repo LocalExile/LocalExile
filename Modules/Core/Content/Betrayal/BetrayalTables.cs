@@ -38,7 +38,7 @@ public static class BetrayalTables
 
     internal static int MoreLife(int level) => lifeScaling.GetValueOrDefault(level);
     static (ushort NpcRow, ushort AudioRow)? junArrivalFort, junArrivalCart, junArrivalIntervention, junGenericIntro,
-        junChoicesCart, junChoicesLab, junChoicesIntervention, junInterrogate;
+        junChoicesCart, junChoicesLab, junChoicesIntervention, junInterrogate, lostConvoy, lostEvidence;
     static Dictionary<(int TargetRow, int Cue), DialogueEntry[]> dialogue = [];
 
     /// <summary>The CoreLeagues row of Betrayal, looked up by its Id (a bit of MapDisableLeagues).</summary>
@@ -59,6 +59,13 @@ public static class BetrayalTables
     public static (ushort NpcRow, ushort AudioRow)? JunChoicesCartAudio => junChoicesCart;
     public static (ushort NpcRow, ushort AudioRow)? JunChoicesInterventionAudio => junChoicesIntervention;
     public static (ushort NpcRow, ushort AudioRow)? JunInterrogateAudio => junInterrogate;
+
+    internal static (ushort NpcRow, ushort AudioRow)? FailureLine(Job job) => job switch
+    {
+        Job.Transportation => lostConvoy,
+        Job.Research => lostEvidence,
+        _ => null,
+    };
 
     /// <summary>Reads the module's tables; called from the module's <c>Load</c>.</summary>
     public static void LoadGameData()
@@ -108,11 +115,12 @@ public static class BetrayalTables
             .Where(row => row.IntOrNull("Level") is > 0)
             .ToDictionary(row => row.Int("Level"), row => row.Int("MoreLife"));
         junArrivalFort = junArrivalCart = junArrivalIntervention = junGenericIntro = null;
+        lostConvoy = lostEvidence = null;
         junChoicesCart = junChoicesLab = junChoicesIntervention = junInterrogate = null;
         foreach (var r in ClientTables.TableOrEmpty("NPCTextAudio"))
         {
             string? id = r.TextOrNull("Id");
-            if (id is not ("JunOrtoiCloseToFort" or "JunOrtoiOnCompletionLab"
+            if (id is not ("JunOrtoiCloseToFort" or "JunOrtoiOnCompletionLab" or "JunOrtoiOnFailureLab" or "JunOrtoiOnFailureCart"
                 or "JunOrtoiCloseToCart" or "JunOrtoiAssassinationOngoingArrival" or "JunOrtoiGenericMissionIntro"
                 or "JunOrtoiOnCompletionCart" or "JunOrtoiAssassinationOverArrival" or "JunOrtoiIfRelease"))
                 continue;
@@ -121,6 +129,8 @@ public static class BetrayalTables
             var entry = ((ushort)npcs[0], (ushort)r.Index);
             switch (id)
             {
+                case "JunOrtoiOnFailureLab": lostEvidence = entry; break;
+                case "JunOrtoiOnFailureCart": lostConvoy = entry; break;
                 case "JunOrtoiCloseToFort": junArrivalFort = entry; break;
                 case "JunOrtoiOnCompletionLab": junChoicesLab = entry; break;
                 case "JunOrtoiCloseToCart": junArrivalCart = entry; break;

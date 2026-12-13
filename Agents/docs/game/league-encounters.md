@@ -393,7 +393,9 @@ eight-second evidence pulses and one surviving cache requirement. Carts follow w
 their three positions, staying put without a route. Cart speed and escape distance are estimates.
 On a live party join eight seconds into a Dunes convoy, the client needed the remaining travel after
 the create frame. Replaying a retained MoveTo sent the guest back to the original cart position.
-A failed encounter leaves no choices.
+A failed field encounter leaves no choices. Keep it ticking until every removal and the party's tracker
+updates finish. A lost convoy or laboratory gets Jun's failure line (2160 or 2163). An unavailable
+primary member instead fails the job silently.
 
 The Conduit's Arc has zero chains and contacts at 366 ms. Stormcell's pulse uses the cast contact
 plus GeometryAttack 101's 750 ms delay. The Fabricator's grenade carries the separate explosion

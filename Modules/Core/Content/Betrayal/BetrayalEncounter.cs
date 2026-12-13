@@ -507,6 +507,11 @@ public sealed partial class BetrayalEncounter
         }
         finally
         {
+            // A declined spawn or an interrupted introduction has no actor to finish
+            // the job. Let the area runner retire it after this gate is released.
+            if (before == BetrayalRun.Stage.Waiting && !live.Reinforcement
+                && live.Run is { Current: BetrayalRun.Stage.Fight, Member: 0, Plan: { Raid: null, MastermindStage: 0 } })
+                player.Instance.ContentState.TryAdd(FailedKey, NoActor);
             if (hadTimers || before != live.Run.Current || callout != live.Callout) Persist(player, live);
             live.Gate.Release();
         }
@@ -654,6 +659,7 @@ public sealed partial class BetrayalEncounter
         if (run.Member == 0)
         {
             Console.WriteLine($"[betrayal] {plan.Member.Id} (variety {plan.Member.Variety}) cannot be written; the mission ends");
+            if (!live.Reinforcement && plan.Raid == null) return voiceAt;
             run.Advance(BetrayalRun.Stage.Fight);
             run.Advance(BetrayalRun.Stage.Defeated);
             // No Advance(Chosen) here: Leave performs the Chosen -> Done transition, and advancing past it first
@@ -1147,6 +1153,11 @@ public sealed partial class BetrayalEncounter
     {
         var run = live.Run;
         if (!run.Advance(BetrayalRun.Stage.Chosen)) return;
+        await RemoveDeparting(player, run);
+    }
+
+    static async Task RemoveDeparting(Player player, BetrayalRun run, bool failed = false)
+    {
         if (run.Member != 0)
         {
             await CloseTalk(player, run.Member, run.Plan.Member.Id);
@@ -1162,6 +1173,12 @@ public sealed partial class BetrayalEncounter
             }
             player.Instance.World.MonsterOrigins.TryRemove(run.Member, out _);
             await SendWorldRemoval(player, run.Member, $"0x02bd member 0x{run.Member:x} leaves");
+            // Only a successful departure keeps its member id for MissionComplete.
+            if (failed)
+            {
+                run.Member = 0;
+                run.MemberBody = null;
+            }
         }
         if (run.Jun != 0)
         {
@@ -1172,10 +1189,19 @@ public sealed partial class BetrayalEncounter
             // duplicate SendWorldRemoval for the same id (review #1379 point 2).
             run.Jun = 0;
         }
-        foreach (uint cart in run.Carts) await SendWorldRemoval(player, cart, $"0x02bd cart 0x{cart:x}");
-        foreach (uint spawner in run.Spawners) await SendWorldRemoval(player, spawner, $"0x02bd assassination portal 0x{spawner:x}");
-        run.Spawners.Clear();
-        run.Carts.Clear();
+        // If a send fails, only the unsent ids should survive in the next snapshot.
+        while (run.Carts.Count != 0)
+        {
+            uint cart = run.Carts[0];
+            await SendWorldRemoval(player, cart, $"0x02bd cart 0x{cart:x}");
+            run.Carts.RemoveAt(0);
+        }
+        while (run.Spawners.Count != 0)
+        {
+            uint spawner = run.Spawners[0];
+            await SendWorldRemoval(player, spawner, $"0x02bd assassination portal 0x{spawner:x}");
+            run.Spawners.RemoveAt(0);
+        }
     }
 
     // ---- the kills -----------------------------------------------------------------------------------------------
@@ -1200,7 +1226,11 @@ public sealed partial class BetrayalEncounter
         kill.Later(async () =>
         {
             await live.Gate.WaitAsync();
-            try { if (live.Run.Advance(BetrayalRun.Stage.Fight)) await Defeat(kill.Player, live, body); }
+            try
+            {
+                if (!kill.Player.Instance.ContentState.ContainsKey(FailedKey) && live.Run.Advance(BetrayalRun.Stage.Fight))
+                    await Defeat(kill.Player, live, body);
+            }
             finally { Persist(kill.Player, live); live.Gate.Release(); }
         });
     }
