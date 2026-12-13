@@ -192,7 +192,8 @@ public sealed partial class UltimatumModule
         var objective = live.Run.Objective;
         var s = objective?.State;
         await PlayerOf(p).Send(InstanceUltimatum.RuneArrows(s?.Kind == UltimatumObjective.Kind.Conquer
-            && live.Run.Current == UltimatumRun.Stage.Fighting ? [.. s.Circles.Where(c => c.Seconds < s.Target).Select(c => ((uint)c.X, (uint)c.Y))] : []));
+            && live.Run.Current == UltimatumRun.Stage.Fighting && Active(p, live)
+                ? [.. s.Circles.Where(c => c.Seconds < s.Target).Select(c => ((uint)c.X, (uint)c.Y))] : []));
     }
 
     async Task PublishProgress(Player p, Live live)
@@ -202,7 +203,7 @@ public sealed partial class UltimatumModule
             await ShowObjectives(peer, live);
             await Progress(peer, live);
             if (live.Run.Current == UltimatumRun.Stage.Fighting && ObjectiveKind(live) == UltimatumObjective.Kind.Survival)
-                await PlayerOf(peer).Send(Choices(live, Active(peer, live) ? CombatStage : 0));
+                await PlayerOf(peer).Send(Choices(live, Active(peer, live) ? CombatStage : ClosedStage));
         }
     }
 
