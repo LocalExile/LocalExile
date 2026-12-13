@@ -205,6 +205,8 @@ public static partial class Game
             player.RecentEvents.Record(StatConditions.TakenSavageHit, now);
             OpenRetaliationWindows(player, blocked: false, now);
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.SavageHit);
+            RecoverBloodPhylacteryOnSavageHitLocked(player, stats);
+            ConsumeSpiritChargesOnSavageHitLocked(player, stats, now);
         }
         ChargesWhenHit(player, blocked, spell, critical, attacker, stats, now, attacker?.ObjectId ?? 0,
             attack && !projectile, Math.Max(0, physicalDamage), suppressed);

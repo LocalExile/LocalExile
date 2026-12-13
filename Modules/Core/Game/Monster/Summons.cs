@@ -24,6 +24,7 @@ public static partial class Game
         LoadAnimatedGuardianPanelSlots();
         LoadSpectreChildrenData();
         LoadSpectreConstructs();
+        LoadAbyssalVarieties();
         LoadSpectrePassiveAuras();
         LoadVaalAnimatedWeaponPool();
     }

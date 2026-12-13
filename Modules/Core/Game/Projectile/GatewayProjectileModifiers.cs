@@ -26,6 +26,8 @@ public static class GatewayProjectileModifiers
         }
         int pierce = skillPierce + Math.Max(get(Stat.ProjectileNumberOfTargetsToPierce), get(Stat.ProjectileBaseNumberOfTargetsToPierce));
         if (attack) pierce += Math.Max(get(Stat.ArrowNumberOfTargetsToPierce), get(Stat.ArrowBaseNumberOfTargetsToPierce));
+        if (get(Stat.QuiverProjectilesPierce1AdditionalTarget) != 0) pierce += 1;
+        if (get(Stat.QuiverProjectilesPierce2AdditionalTargets) != 0) pierce += 2;
         if (get(Stat.AlwaysPierce) != 0 || get(Stat.VirtualAlwaysPierce) != 0
             || attack && (get(Stat.ArrowsAlwaysPierce) != 0 || get(Stat.BaseArrowsAlwaysPierce) != 0)) pierce = -1;
         int chains = Math.Max(get(Stat.NumberOfChains), get(Stat.VirtualNumberOfChainsForProjectiles))

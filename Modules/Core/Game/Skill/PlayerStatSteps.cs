@@ -294,6 +294,8 @@ public static partial class Game
                     stats[NonInstantAttackMore] = (int)Math.Clamp((long)attackMorePerCast * casts.Total, -100, 30);
                 if (casts.Expiry is double pastCast) StatsChangeIn(pastCast - now);
             }
+            ApplyCombatNotablePlayerStats(player, stats, now);
+            ApplyUniqueKeystonePlayerStats(player, stats, now);
             // The pools carry these two bonuses (BuildPoolsFor), and ClassAttributes overwrites both increases with the
             // pools' own. When a window opens or closes, ClassAttributes rebuilds the pools (PlayerEvasion reaches
             // EnsureConditionalItemPools); the new pools mark the Pools input, so the panel follows on the next stat step.

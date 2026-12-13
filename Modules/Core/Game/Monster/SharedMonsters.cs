@@ -189,7 +189,11 @@ public static partial class Game
         {
             var p = framePlayers[i];
             if (!p.Closed && !p.LeavingArea && p.Connection.PlayerSent)
-                positions[count++] = p.Walk.Position(now);
+            {
+                var at = p.Walk.Position(now);
+                positions[count++] = at;
+                StepGroundView(p, at);
+            }
         }
         if (count == 0) return;
         StepAreaWake(view, positions[..count], now);

@@ -13,6 +13,8 @@ public static partial class Game
         public void Dispose() => GemSources.Value = outer;
     }
     static readonly AsyncLocal<GemSourceScope?> GemSources = new();
+    static readonly string[] EffectiveGemLevelInputs = ["total_level", "max_level"];
+    static readonly string[] ActiveGemQualityBonusInputs = ["all_quality", "minion_quality"];
     // Read raw sources rather than CharacterPlayerStats: reservation/pool calculations can already be resolving
     // this skill. A native developer replacement wins over the aggregate source, without feeding a derived level back.
     public static int EffectiveGemLevel(Player player, GameServer.Core.Protocol.Instance.Item gem, int supportedBonus)
@@ -49,7 +51,10 @@ public static partial class Game
         }
         if (SkillGemLevel.HasElementalTag(skills, type.Row, variant))
             bonus += Get(info.IsSupport ? SkillGemLevel.ElementalSupportGems : SkillGemLevel.ElementalSkillGems);
-        return (int)Math.Clamp(bonus, 1, SkillGemLevel.MaxEffectiveLevel);
+        int code = (int)Math.Clamp(bonus, 1, SkillGemLevel.MaxEffectiveLevel);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("effective_gem_level", code, EffectiveGemLevelInputs,
+                [bonus, SkillGemLevel.MaxEffectiveLevel], LeagueFor(player)), 1, SkillGemLevel.MaxEffectiveLevel);
     }
 
     // The attribute gem-level stat for a SkillGems GemColour (Active gems only: support gems have their own).
@@ -62,8 +67,12 @@ public static partial class Game
         if (items.ByHash(gem.TypeHash) is not { } type || items.Gem(type) is not { IsSupport: false, Variants.Count: > 0 } info) return 0;
         int quality = RawGemStat(player, SkillGemLevel.AllSkillGemQuality);
         int variant = info.Variant(gem.GemVariant).Index;
-        return !SkillsFor(player).FamilyStatRaises(Stat.LocalSocketedMinionGemLevelPlus, type.Row, variant) ? quality
-            : ActorScale.Saturate((long)quality + RawGemStat(player, Stat.MinionSkillGemQualityPlus));
+        int minionQuality = !SkillsFor(player).FamilyStatRaises(Stat.LocalSocketedMinionGemLevelPlus, type.Row, variant)
+            ? 0 : RawGemStat(player, Stat.MinionSkillGemQualityPlus);
+        int code = ActorScale.Saturate((long)quality + minionQuality);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("active_gem_quality_bonus", code, ActiveGemQualityBonusInputs,
+                [quality, minionQuality], LeagueFor(player)), int.MinValue, int.MaxValue);
     }
 
     public static int RawGemStat(Player player, uint stat) => RawGemStats(player).GetValueOrDefault(stat);

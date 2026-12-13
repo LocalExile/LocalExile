@@ -738,7 +738,8 @@ public static partial class Game
                 var profile = webs > 0 || !added.IsZero
                     ? Profile(blinded ? additionalIncreased : 0, webs, added)
                     : blinded ? blindedProfile : normalProfile;
-                if (MonsterBlocks(m, AreaRng(player), spell: true)) continue;
+                int blockedPct = MonsterBlocks(m, AreaRng(player), spell: true) ? MonsterBlockedDamagePct(m) : -1;
+                if (blockedPct == 0) continue;
                 var targetRoll = damageRoll.Against(m, hitAt);
                 var rolled = targetRoll.RollBeforeCritical(profile.Hit, AreaRng(player), criticalDoubleDamage, out var lightningLuck);
                 bool twiceCritical = false;
@@ -754,6 +755,11 @@ public static partial class Game
                 if (critical) damage = DamageModel.CriticalDamage(damage,
                     BifurcatedCriticalMultiplier(CriticalMultiplierOn(m, multiplier, hitAt, playerStats, own), twiceCritical));
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, hitAt, damage, takenRules);
+                if (blockedPct > 0)
+                {
+                    ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, hitAt, skillStats: own);
+                    continue;
+                }
                 var stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, own);
                 var applied = ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, critical: critical, breakdown: mitigated);
                 if (applied is not null) ApplyMonsterReflectToPlayerLocked(player, id, m, mitigated, damage,

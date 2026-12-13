@@ -85,7 +85,7 @@ public static class InstanceSocial
     public const int PartyAcceptLength = 6;
     public static uint ReadPartyAccept(ReadOnlySpan<byte> m) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m[2..]);
 
-    /// <summary>C→S 0x96 (6 bytes): "Leave Party": u32 BE the party id (live 2026-10-29: 0x101).</summary>
+    /// <summary>C→S 0x96 (6 bytes): leave a party or decline its invitation (0x140284150 / 0x140a9a780). Wire: u32 BE party id.</summary>
     public const ushort PartyLeaveId = 0x96;
     public const int PartyLeaveLength = 6;
 
@@ -200,9 +200,8 @@ public static class InstanceSocial
     public const ushort KnownPlayerId = 0xa7, ForgetPlayerId = 0xa8, PartyInfoId = 0xa9;
 
     /// <summary>S→C 0x231 (class 0x1435ca0c8, read 0x141f9d510): u16 monster life percent, u8 players in the area, u8
-    /// player scaling. The session handler (0x142159988) sets them at +0xd110 (players), +0xd10c (life) and +0xd108
-    /// (scaling) and fires the event the party panel's bonus icons listen to (0x14023d460 → 0x14023d610 → 0x14023bbc0: the
-    /// loot icon with 2 players or more, the monster life icon above 100). Being checked live (2026-11-04).</summary>
+    /// downscaled player level (zero clears it). The session handler (0x142159988) sets them at +0xd110 (players), +0xd10c
+    /// (life) and +0xd108 (level); 0x14023bbc0 exposes the level to the party modifier tooltip.</summary>
     public const ushort PartyModifiersId = 0x231;
     public static byte[] PartyModifiers(ushort monsterLife, byte players, byte scaling) =>
         new LoginWriter().U16(PartyModifiersId).U16(monsterLife).U8(players).U8(scaling).ToArray();

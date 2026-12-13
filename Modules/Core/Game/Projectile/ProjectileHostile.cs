@@ -266,18 +266,33 @@ public static partial class Game
         {
             int shock = SkillStat(Stat.ShockedGroundBaseMagnitudeOverride) is > 0 and var magnitude ? magnitude : 15;
             var groundStats = new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPctFromShock] = shock };
-            var marker = new ProjectileProfile(projectile.Metadata)
-                { HideVisual = true, DirectDamage = false, Speed = 1, Range = .01 };
+            profile = LeaveGroundDuringFlight(profile, shockGround.ArtCells, at =>
+                PlaceHostileGround(player, id, shockGround, groundStats, at, shockGround.ArtCells, groundMs / 1000d));
+        }
+        bool hellionSpark = m.Variety?.Row == 8552 && nativeEffect == 955;
+        if (hellionSpark
+            && SkillStat(Stat.ProjectilesDropGroundFire) != 0
+            && SkillStat(Stat.BaseProjectileGroundEffectDuration) is > 0 and var fireMs
+            && GroundKindOf("Fire", SkillStat(Stat.GroundFireArtVariation)) is { ArtCells: > 0 } fire)
+        {
+            int fireDamage = SkillStat(Stat.ProjectileSkillDotGroundFireAreaDamagePerMinute);
+            if (fireDamage <= 0) fireDamage = SkillStat(Stat.BaseProjectileSkillDotGroundFireAreaDamagePerMinute);
+            var groundStats = new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = fireDamage };
+            if (fireDamage > 0)
+                profile = LeaveGroundDuringFlight(profile, fire.ArtCells, at =>
+                    CurrentGameWork && session.Active && !player.LeavingArea && player.PendingTransfer is null
+                        ? PlaceHostileGround(player, id, fire, groundStats, at, fire.ArtCells, fireMs / 1000d)
+                        : Task.CompletedTask);
+        }
+        if (hellionSpark && SkillStat(Stat.BaseSkillEffectDuration) is > 0 and var sparkMs)
+        {
+            double duration = sparkMs / 1000d;
             profile = profile with
             {
-                TravelEmission = new(marker,
-                    Interval: Math.Max(1, ProjectileRuntime.Time(shockGround.ArtCells / speed)))
-                {
-                    ChildPayload = parent => parent is HostileProjectileOffense source
-                        ? source with { OnEnd = at => PlaceHostileGround(player, id, shockGround, groundStats, at,
-                            shockGround.ArtCells, groundMs / 1000d) }
-                        : parent,
-                },
+                Legs = index => new SparkLegs(sequence, index, id, duration,
+                    SkillStat(Stat.SparkRandomDurationPct), speed),
+                LegLeash = 150,
+                HideVisual = false, DirectDamage = false,
             };
         }
         int secondFormCritical = SkillStat(Stat.IceSpearSecondFormCriticalStrikeChancePlusPct);
@@ -373,6 +388,63 @@ public static partial class Game
 
     static readonly HashSet<ProjectileEndReason> ImpactReasons =
         [ProjectileEndReason.Enemy, ProjectileEndReason.Terrain, ProjectileEndReason.Distance, ProjectileEndReason.Lifetime];
+
+    static bool StagedMortar(SpawnedMonster monster, MonsterAttack attack) =>
+        (monster.Variety?.Row, attack.Effect) is (8543, 4514) or (8546, 11204) or (7723, 10688);
+
+    // Each connection simulates its own player. Mirror a piercing arrow without
+    // drawing it twice. For mortars use the actual area event, so a late arrival
+    // can be hit and the same projectile modifiers apply to each player.
+    static void ShareStagedProjectile(ProjectileSession source, ProjectileUse use, HostileProjectileOffense shot,
+        ProjectileEvent? landing = null)
+    {
+        var player = source.Player;
+        if (player.Instance is not { } instance || instance.PlayersSnapshot.Length < 2) return;
+        long at = landing?.At ?? source.Runtime.Now;
+        foreach (var peer in instance.PlayersSnapshot)
+        {
+            if (peer == player || !StagedAttack.Eligible(peer, instance) || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
+                continue;
+            InArea(peer, _area => _ = AsPlayer(peer, updates, () =>
+            {
+                bool Current() => StagedAttack.Eligible(peer, instance) && MonsterPresent(peer, shot.MonsterId, shot.Monster)
+                    && !StagedAttack.HeldGeneral(shot.Monster);
+                if (!Current()) return Task.CompletedTask;
+                var other = ProjectilesFor(peer);
+                other.ScheduleContact(at, Current, () =>
+                {
+                    if (landing is not null)
+                    {
+                        foreach (var actor in other.ActorsNear(landing.Position, landing.Radius + 2, at))
+                            if (actor.Team != use.Team && (actor.Position(at) - landing.Position).Length <= landing.Radius + actor.Radius)
+                                HostileHit(other, new(landing.Projectile, actor.Key, at, landing.Stage!, landing.Position)
+                                    { IsArea = true }, shot);
+                        return;
+                    }
+                    var key = other.ActorKey(shot.MonsterId, shot.Monster);
+                    other.Runtime.Release(use with
+                    {
+                        Owner = key, Emitter = key, TargetPierce = null,
+                        Profile = use.Profile with { HideVisual = true },
+                        Payload = shot with { Presentation = null, OnEnd = null },
+                    });
+                });
+                return Task.CompletedTask;
+            }));
+        }
+    }
+
+    static ProjectileProfile LeaveGroundDuringFlight(ProjectileProfile profile, double spacing, Func<(int X, int Y), Task> place)
+    {
+        var marker = new ProjectileProfile(profile.Id) { HideVisual = true, DirectDamage = false, Speed = 1, Range = .01 };
+        return profile with
+        {
+            TravelEmission = new(marker, Interval: Math.Max(1, ProjectileRuntime.Time(spacing / profile.Speed)))
+            {
+                ChildPayload = parent => parent is HostileProjectileOffense shot ? shot with { OnEnd = place } : parent,
+            },
+        };
+    }
 
     /// <summary>The flight the server simulates for a monster's shot. A lobbed shot's range is its landing distance; a
     /// straight one flies <paramref name="straightRange"/> cells. A mortar attack the client draws (its record carries the
@@ -539,6 +611,9 @@ public static partial class Game
     public static ProjectileHitResult HostileHit(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot)
     {
         var player = session.Player;
+        if ((shot.Monster.Variety?.Row == 7723 || StagedMortar(shot.Monster, shot.Attack))
+            && (!MonsterPresent(player, shot.MonsterId, shot.Monster) || StagedAttack.HeldGeneral(shot.Monster)
+                || player.Paused || player.Immune)) return ProjectileHitResult.Miss;
         if (OwnedFighter(player, contact.Target.Id) is { } golem)
         {
             bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster,
@@ -583,6 +658,8 @@ public static partial class Game
         if (player.PlayerLife == 0 || InGracePeriod(player)) return ProjectileHitResult.Miss;
         var outcome = CommitHostilePlayerHitLocked(session, contact, shot);
         if (outcome is null) return ProjectileHitResult.Miss;
+        if (!outcome.Blocked && player.PlayerLife > 0)
+            LioneyeRetractArrows.Attach(player, shot, contact);
         session.World(shot.MonsterId, outcome.HitPacket, $"0x01af monster 0x{shot.MonsterId:x} projectile hit on the player ({shot.Label})");
         session.Enqueue(() => PresentMonsterHit(player, shot.MonsterId, outcome));
         return outcome.Blocked ? ProjectileHitResult.Blocked : ProjectileHitResult.Hit;

@@ -151,6 +151,7 @@ public sealed partial class DeepwaterModule : IModule
         module.Lifetime.Own(new UnloadCleanup(() =>
         {
             _states.Clear();
+            foreach (var (instance, run) in _runs) DeepwaterLanterns.UnloadTransfer(instance, run);
             _runs.Clear();
             _plans.Clear();
             _hubOwners.Clear();
@@ -189,6 +190,7 @@ public sealed partial class DeepwaterModule : IModule
             if (isEncounter)
             {
                 bool isController = false;
+                bool isOwner = false;
                 bool isEnded = false;
                 if (player.Instance is { } instance)
                 {
@@ -197,34 +199,23 @@ public sealed partial class DeepwaterModule : IModule
                         if (_runs.TryGetValue(instance, out var existing))
                         {
                             isEnded = existing.Phase == DeepwaterRun.RunPhase.Ended;
-                            isController = !isEnded
-                                && modPlayer.Character.Equals(existing.Controller, StringComparison.OrdinalIgnoreCase);
+                            isController = !isEnded && existing.ControlsLanterns(modPlayer.Character);
+                            isOwner = !isEnded && modPlayer.Character.Equals(existing.Owner, StringComparison.OrdinalIgnoreCase);
                         }
                         else
                         {
                             string expectedOwner = PlanOf(instance.Map)?.Owner ?? modPlayer.Character;
-                            isController = modPlayer.Character.Equals(expectedOwner, StringComparison.OrdinalIgnoreCase);
+                            isController = isOwner = modPlayer.Character.Equals(expectedOwner, StringComparison.OrdinalIgnoreCase);
                         }
                     }
                 }
-                if (isController)
-                {
-                    player.Character.QuestFlags.Add(DeepwaterConstants.LanternController);
-                    player.Character.QuestFlags.Add(DeepwaterConstants.MapOwner);
-                }
-                else
-                {
-                    bool removedLantern = player.Character.QuestFlags.Remove(DeepwaterConstants.LanternController);
-                    bool keepDeckOwner = isEnded && HubOwner(player);
-                    bool removedMapOwner = !keepDeckOwner && player.Character.QuestFlags.Remove(DeepwaterConstants.MapOwner);
-                    if (removedLantern || removedMapOwner)
-                    {
-                        var removed = new List<string>(2);
-                        if (removedLantern) removed.Add(DeepwaterConstants.LanternController);
-                        if (removedMapOwner) removed.Add(DeepwaterConstants.MapOwner);
-                        CharacterSaves.ChangeQuestFlags(CharacterName(player), removed, on: false);
-                    }
-                }
+                var removed = new List<string>(2);
+                if (isController) player.Character.QuestFlags.Add(DeepwaterConstants.LanternController);
+                else if (player.Character.QuestFlags.Remove(DeepwaterConstants.LanternController)) removed.Add(DeepwaterConstants.LanternController);
+                if (isOwner) player.Character.QuestFlags.Add(DeepwaterConstants.MapOwner);
+                else if (!(isEnded && HubOwner(player)) && player.Character.QuestFlags.Remove(DeepwaterConstants.MapOwner))
+                    removed.Add(DeepwaterConstants.MapOwner);
+                if (removed.Count > 0) CharacterSaves.ChangeQuestFlags(CharacterName(player), removed, on: false);
                 if (DeepwaterRuleset.Row is { } rules)
                     result.Add(($"0x001f ruleset DeepwaterRules (row {rules})", InstanceProtocol.AddRuleset(rules)));
             }
@@ -384,7 +375,7 @@ public sealed partial class DeepwaterModule : IModule
                 state.SameInstanceReload = !transfer.New
                     && transfer.Area == player.Layout.Hash
                     && (transfer.Instance == player.InstanceNumber || transfer.Instance == 0);
-            // Leaving a run any way but the Bathysphere ends it as a failure, except a same-instance reload (e.g., choosing a Bloodline).
+            // Same-instance reloads (e.g. choosing a Bloodline) keep their controller and pending lanterns.
             if (state.SameInstanceReload && player.LeavingArea) return;
             state.SameInstanceReload = false;
             if (RunOf(player) is { Phase: not DeepwaterRun.RunPhase.Ended }) await RunFailed(module, player, $"left ({reason})");
@@ -486,7 +477,8 @@ public sealed partial class DeepwaterModule : IModule
         GameEvents.ObjectUse.Add(id, async (player, use, at) =>
         {
             if (IsOnDeck(player) && DeepwaterProgression.PickHubStash(player, use.TargetId)) return false;
-            if (RunOf(player) is { } run && (await DeepwaterLoot.Use(module, player, run, use, at)
+            if (RunOf(player) is { } run && (await DeepwaterLanterns.ClaimTransfer(player, run, use, at)
+                || await DeepwaterLoot.Use(module, player, run, use, at)
                 || await DeepwaterExtraction.Use(module, player, run, use, at)
                 || await DeepwaterVelka.Use(module, player, run, use, at))) return true;
             if (await DeepwaterEncounters.Use(module, player, use, at) || await UseDeck(module, player, use, at)) return true;

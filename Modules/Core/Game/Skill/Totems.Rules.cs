@@ -1351,7 +1351,8 @@ public static partial class Game
                 hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, caster, ownerAttack: false);
                 if (!m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) return;
             }
-            if (MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, attacker: caster)) return;
+            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, attacker: caster) ? MonsterBlockedDamagePct(m) : -1;
+            if (blockedPct == 0) return;
             var addedPhysical = PoachersAddedPhysical(m, now);
             var hitInputs = ResolveRandomElementInputs(inputs, AreaRng(player));
             var contactHit = hit;
@@ -1386,6 +1387,12 @@ public static partial class Game
             int criticalMultiplier = crit ? CriticalMultiplierOn(m, sourceMultiplier, now, caster, skill.Stats) : 100;
             if (crit) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(criticalMultiplier, twiceCritical));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: !attack, now, damage, takenRules);
+            if (blockedPct > 0)
+            {
+                ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, allyAt: totem.At,
+                    cannotKill: skill.Stats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0, byMinion: true, byTotem: true, skillStats: skill.Stats);
+                return;
+            }
             int directDamage = damage;
             bool canLeech = skill.Stats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0;
             DamagePacket? takenForLeech = canLeech && directDamage > 0

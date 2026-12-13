@@ -5,6 +5,8 @@ using GameServer.Core.Protocol.Instance;
 // stats, so the server owns the kill and the death goes out the usual way.
 public static partial class Game
 {
+    static readonly string[] CullingStrikeThresholdInputs = ["max_life", "cull_pct"];
+
     // Threshold: the highest share that applies to this hit, in percent (0: no culling). RecoverLifePct: the support's
     // quality, "Recover (0-2)% of Life when Supported Skills Cull an Enemy". NormalMagicThreshold: Cull the Weak's share,
     // which only normal and magic enemies are culled at. CannotKill: Pacifism, whose hits leave the enemy at 1 Life.
@@ -119,10 +121,14 @@ public static partial class Game
         // The direct hit's excess feeds overkill effects; a subsequent cull contributes no overkill.
         m.Overkill = beforeHit > 0 && hit.Life == 0
             ? (int)Math.Clamp((long)damage - beforeHit, 0, int.MaxValue) : 0;
-        if (threshold == 0 || hit.Life == 0 || hit.StageStarts || m.StageRunning || m.Invulnerable
-            || hit.Life * 100L > m.MaxLife * (long)threshold || m.Mods.Effects[Stat.ImmuneToCullingStrike] != 0) return Complete(hit);
+        if (threshold <= 0 || hit.Life == 0 || hit.StageStarts || m.StageRunning || m.Invulnerable) return Complete(hit);
+        long cullLife = m.MaxLife * (long)threshold / 100;
+        if (Quantities.HasOverrides)
+            cullLife = (long)Math.Clamp(Quantities.Of("culling_strike_life_threshold", cullLife,
+                CullingStrikeThresholdInputs, [m.MaxLife, threshold], LeagueFor(player)), 0, m.MaxLife);
+        if (hit.Life > cullLife || m.Mods.Effects[Stat.ImmuneToCullingStrike] != 0) return Complete(hit);
         m.Life = hit.Life;
-        hit = TakeOwnerDamageLocked(player, m, (int)hit.Life, rampageSource, playerStats, deferLifeLoss: true);
+        hit = TakeOwnerDamageLocked(player, m, (int)Math.Min(int.MaxValue, hit.Life), rampageSource, playerStats, deferLifeLoss: true);
         if (hit.Life == 0)
             player.Frames.Area?.Life.Changed(m.ObjectId, InstanceProtocol.LifeReasonCull);
         if (hit.Life == 0 && m.Hostile)

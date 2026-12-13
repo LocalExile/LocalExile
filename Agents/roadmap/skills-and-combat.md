@@ -38,6 +38,10 @@ Each needs its sources, consumers and lifecycle traced; no completion follows fr
 matching source name.
 The issue #75 native matrices were run on the source LocalExile revisions, not repeated on this port.
 
+- Verify Bound Flesh and Hale Negator on the same Savage Hit, Soul Harvest timing, nearby ally thresholds and
+  Omniscience gear swaps on both client builds. Check combat stat CPU time with the same equipment before and after.
+- Measure Explosive Toad leap timing and acquisition range. Check its native animation, Blood Barrier display and
+  hit ordering for the eight-item Corruption’s Embrace threshold.
 - Verify Kalisa’s Grace, damage per 500 maximum Mana and Evasion-based block recovery in the live client.
 - **Accuracy and criticals:** review the remaining ordinary-bow snapshots and special repeats, complete the remaining
   accuracy conditions, correct off-hand sources and publish all chance/always-hit rows; dual-hand, multi-hit and
@@ -91,7 +95,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     the off hand's own stun threshold reduction and weapon-family modifiers; a wand beside a melee weapon (the default
     attack keeps the main hand); both-hand skills' on-hit locals and ailments from the off hand; Varunastra's hand
     eligibility; a live check that the server's hand matches the client's swing.
-  - Passive, Atlas and item pool formulas still need verified callers and parity with overrides on and off.
+  - Verify remaining passive and item pool formulas with overrides on and off, plus Atlas map rolls in co-op.
 - **Done when:** life, mana, attributes, resistances and their derived values come from the server's own calculation
   (Characters.dat base values, level, items, passives) and are sent in the Stats component.
   Open beyond that: own-item percentage retention, cascading equipment, passive refunds and swaps natively; Power of

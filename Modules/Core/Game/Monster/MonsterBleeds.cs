@@ -107,6 +107,7 @@ public static partial class Game
         {
             Loot = KillLootSupport.Read(get),
             AggravateOlderThanMs = aggravateOlderMs,
+            DoubleDamageChance = Math.Clamp(Local(Stat.LocalChanceForBleedingDamagePlus100PctFinalInflictedWithThisWeapon), 0, 100),
         };
     }
 
@@ -212,6 +213,8 @@ public static partial class Game
         int chance = ActorScale.Saturate((long)(critical ? settings.CriticalChance : settings.Chance)
             + extraChance + target.Effects[Stat.ReceiveBleedingChancePctWhenHitByAttack]);
         if (!RandomRolls.Chance(chance, 100, player.IgniteRandom)) return null;
+        if (settings.DoubleDamageChance > 0 && RandomRolls.Chance(settings.DoubleDamageChance, 100, player.IgniteRandom))
+            settings = settings.ScaleDamage(2.0);
         var e = target.Mods.Effects;
         if (!target.Bleeds.TryApply(settings with { Chance = 100 }, critical, now, e[Stat.AvoidBleedPct] + e[Stat.BaseAvoidBleedPct],
                 e[Stat.ImmuneToBleeding] != 0 || e[Stat.CannotGainBleeding] != 0 || e[Stat.BaseCannotGainBleeding] != 0,

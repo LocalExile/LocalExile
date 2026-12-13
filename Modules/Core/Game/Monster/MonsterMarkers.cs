@@ -36,15 +36,16 @@ public static partial class Game
         }
     }
 
-    static async Task PlaceMonsterMarker(Player player, uint id, SpawnedMonster m, MonsterAttack a,
-        MonsterDelayedStrike strike, (int X, int Y) aim)
+    internal static async Task PlaceMonsterMarker(Player player, uint id, SpawnedMonster m, MonsterAttack a,
+        MonsterDelayedStrike strike, (int X, int Y) aim, int? action = null)
     {
         if (a.Effect is not int effect) return;
         uint placed = 0;
         await SendWorldBatch(player, [], admission =>
         {
             var markers = MonsterMarkers.GetOrCreateValue(player.Area);
-            if (!MonsterPresent(player, id, m)) return null;
+            if (action is int generation ? !MonsterActionCurrent(player, id, m, generation)
+                : !MonsterPresent(player, id, m)) return null;
             double now = AreaTime(player);
             uint marker = player.TakeObjectId();
             var payload = a with { Strike = null };
@@ -142,7 +143,7 @@ public static partial class Game
 
     static Task StrikeMarker(Player peer, GameArea area, MonsterPlacedObjects.Marker marker)
     {
-        bool Owner() => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, area)
+        bool Owner() => !peer.Closed && !peer.LeavingArea && peer.PendingTransfer is null && ReferenceEquals(peer.Area, area)
             && MarkerOwnerPresent(area, marker);
         if (!Owner() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
             return Task.CompletedTask;
@@ -152,7 +153,7 @@ public static partial class Game
 
     static bool MarkerOwnerPresent(GameArea area, MonsterPlacedObjects.Marker marker) =>
         ReferenceEquals(area.Monsters.GetValueOrDefault(marker.Owner), marker.Monster)
-        && !marker.Monster.Dead && marker.Monster.Life > 0;
+        && !marker.Monster.Dead && marker.Monster.Life > 0 && !StagedAttack.HeldGeneral(marker.Monster);
     static (int X, int Y)? MonsterMarkerPulseTarget(Player player, MonsterPlacedObjects.Marker marker, double now)
     {
         if (InGracePeriod(player)) return null;

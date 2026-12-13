@@ -40,17 +40,51 @@ public static partial class Game
         if (InAreaFrame(player) && player.Instance.Ground.Origin(id) is (var by, false))
         {
             if (by is Player owner && GroundItemPresentation(owner, id, justDropped, item, includeWake: false) is { } create)
-                ShowPrivateItem(owner, id, create, log);
+                ShowGroundItemFor(owner, id, create, log);
             return Task.CompletedTask;
         }
         return SendWorldCreate(player, id, () => GroundItemPresentation(player, id, justDropped, item, includeWake: false),
             log, wake: true);
     }
 
-    static void ShowPrivateItem(Player owner, uint id, byte[] create, string? log)
+    static void ShowGroundItemFor(Player viewer, uint id, byte[] create, string? log)
     {
-        owner.Area.Delta.Add(id, create, log, AreaDelta.Kind.Create, only: owner);
-        owner.Area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), null, only: owner);
+        viewer.Area.Delta.Add(id, create, log, AreaDelta.Kind.Create, only: viewer);
+        viewer.Area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), null, only: viewer);
+    }
+
+    static readonly Store<InstanceState, List<(uint Id, WorldItemObject Item, bool Show)>> GroundChanges = new();
+
+    // LeaveWakeZone stops updates but leaves clickable labels behind. Retire only this client's copy.
+    // The instance, other viewers and the shared entry replay keep the original ground object.
+    internal static void StepGroundView(Player player, (int X, int Y) at)
+    {
+        // The wake pass can run before Joining replays this player's objects.
+        if (!CurrentGameWork || player.Frames.WaitingFirstFrame(player)
+            || (GameEvents.LootAllowed.Any && !GameEvents.AllowsLoot(player))) return;
+        var area = player.Area;
+        var ground = player.Instance.Ground;
+        if (!GroundChanges.TryGetValue(player.Instance, out var changes))
+            changes = GroundChanges.GetOrCreateValue(player.Instance);
+        changes.Clear();
+        var centre = (TileOf(at.X) * TileSize + TileSize / 2, TileOf(at.Y) * TileSize + TileSize / 2);
+        ground.CollectViewChanges(player, centre, RelevanceTileRadius * TileSize + TileSize / 2, changes);
+        foreach (var (id, item, show) in changes)
+        {
+            // Chests can reserve a drop before the opening animation finishes. A viewer-only create
+            // before the shared create would register this player as the item's sole recipient.
+            if (!area.Objects.Has(id) && area.Delta.ViewerOf(id, player) is null)
+                ground.DeferViewChange(player, id, show);
+            else if (!show)
+                area.Delta.HideFor(id, player, $"hide distant ground item 0x{id:x}");
+            else if (!area.Delta.HasCreateFor(id, player))
+            {
+                if (GroundItemPresentation(player, id, justDropped: false, item, includeWake: false) is { } create)
+                    ShowGroundItemFor(player, id, create, $"restore nearby ground item 0x{id:x}");
+                else
+                    ground.DeferViewChange(player, id, show);
+            }
+        }
     }
 
     // What lies on the instance's ground when a player enters: all of it for everyone when the player's entry generated the
@@ -68,10 +102,12 @@ public static partial class Game
         foreach (var (id, item) in ground.All())
         {
             var (by, shared) = ground.Origin(id);
+            if (shared ? !generated || player.Area.Objects.Has(id)
+                : !ReferenceEquals(by, player) || player.Area.Delta.ViewerOf(id, player) is not null) continue;
             var create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath),
                 GroundBlob(player, id, item, justDropped: false), headerU32: uint.MaxValue);
-            if (!shared) { if (ReferenceEquals(by, player)) ShowPrivateItem(player, id, create, null); }
-            else if (generated)
+            if (!shared) ShowGroundItemFor(player, id, create, null);
+            else
             {
                 player.Area.Delta.Add(id, create, null, AreaDelta.Kind.Create);
                 player.Area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id));

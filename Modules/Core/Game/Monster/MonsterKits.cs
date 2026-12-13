@@ -67,6 +67,8 @@ public static class MonsterKits
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id))
             return true;
         if (MonsterCandidateCues.IsInternalPayload(variety, effect)) return true;
+        if (variety.Row == 8552 && effect == 955) return true;
+        if (effect == MonsterSkills.BramblebackEnrage) return variety.Row != MonsterSkills.Brambleback;
         if (comboParent && MonsterCandidateCues.IsDisgustVomit(variety, effect)) return false;
         if (effect == BossKits.GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || effect != EyeSpawnerFleshCall && BossKits.IsDamageTakenTrigger(catalog, effect)
             || catalog.IsAura(effect) && !MonsterSkills.TemporaryExileAura(effect)
@@ -77,6 +79,7 @@ public static class MonsterKits
         // Skip skills flagged skill_unusable (they are script/death-only), combo parents included.
         if (catalog.EffectStats(effect, 1).Any(s => s.Item1 == Stat.SkillUnusable && s.Item2 != 0))
             return true;
+        if (effect == MapVaultMechanism.DelayedBlastEffect && MapVaultMechanism.HasHidePair(variety)) return true;
         if (id == "DelayedBlastSpectre" || MonsterDirectedAttacks.Handles(effect))
             return false;
         // A bound EmptyAction* combo parent is a castable combo opener; one without a combo plays as it did before.
@@ -241,6 +244,12 @@ public static class MonsterKits
         };
     }
 
+    internal static double NativeCooldown(Player player, int effect, byte level)
+    {
+        var catalog = SkillsFor(player);
+        return catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d;
+    }
+
     static CachedKit BuildTemplate(Player player, SkillCatalog catalog, MonsterCatalog.Variety variety, byte level)
     {
         var effects = variety.GrantedEffects;
@@ -270,7 +279,57 @@ public static class MonsterKits
         {
             if (!seen.Add(effect)) continue;
             string? id = catalog.EffectId(effect);
-            bool comboParent = MonsterCombos.HasCombo(catalog, variety, effect);
+            bool comboParent = effect != MonsterSkills.BramblebackEnrage && MonsterCombos.HasCombo(catalog, variety, effect);
+            if (HarvestChieftainStrike.Handles(variety, effect))
+            {
+                if (HarvestChieftainStrike.Build(player, variety, level, effect) is { } strike)
+                    primaries.Add((1, strike));
+                continue;
+            }
+            if (HarvestSquidBarrage.Handles(variety, effect))
+            {
+                if (HarvestSquidBarrage.Build(player, variety, level, effect) is { } barrage)
+                    primaries.Add((1, barrage));
+                continue;
+            }
+            if (HarvestHatchlingBurrow.Handles(variety, effect))
+            {
+                primaries.Add((1, HarvestHatchlingBurrow.Build(player, variety, level, effect)));
+                continue;
+            }
+            if (HarvestHoundBreath.Handles(variety, effect))
+            {
+                primaries.Add((1, HarvestHoundBreath.Build(player, variety, level, effect)));
+                continue;
+            }
+            if (HarvestSpikebackBarrage.Handles(variety, effect))
+            {
+                if (HarvestSpikebackBarrage.Build(player, variety, level, effect) is { } spike)
+                    primaries.Add((1, spike));
+                continue;
+            }
+            if (HarvestVultureSwarm.Handles(variety, effect))
+            {
+                if (effect == HarvestVultureSwarm.Cast)
+                    primaries.Add((1, HarvestVultureSwarm.Build(player, variety, level)));
+                continue;
+            }
+            if (HarvestDevourerRing.Handles(variety, effect))
+            {
+                if (HarvestDevourerRing.Build(player, variety, level, effect) is { } ring)
+                    primaries.Add((1, ring));
+                continue;
+            }
+            if (HarvestIguanaBreath.Handles(variety, effect))
+            {
+                primaries.Add((1, HarvestIguanaBreath.Build(player, variety, level, effect)));
+                continue;
+            }
+            if (HarvestLanternSporeBlast.Handles(variety, effect))
+            {
+                primaries.Add((1, HarvestLanternSporeBlast.Build(player, variety, level, effect)));
+                continue;
+            }
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
 
             if (DefiledExtractorSawblade.Handles(variety, effect))
@@ -322,7 +381,8 @@ public static class MonsterKits
                         built = built with { AreaRadius = areaR };
                     else if (id is not null && id.Contains("LeapSlam", StringComparison.Ordinal))
                         built = built with { AreaRadius = 15 };
-                    cooldown = Math.Max(cooldown, 5.0);
+                    if (effect != MonsterSkills.BramblebackEnragedLeap || variety.Row != MonsterSkills.Brambleback)
+                        cooldown = Math.Max(cooldown, 5.0);
                 }
                 else if (use.Shape == MonsterSkillShape.Corpse)
                 {
@@ -350,11 +410,12 @@ public static class MonsterKits
             // 2. Direct offensive / summon / trap / totem skills
             if (MonsterSkills.IsCorpseSkill(effect)) continue;
             if (!(catalog.IsAttack(effect) || catalog.IsSpell(effect) || catalog.IsProjectile(effect))
-                && effect != BossSummons.SummonEyeEffect) continue;
+                && effect is not (BossSummons.SummonEyeEffect or ParasiteTreeSummonEffect)) continue;
 
             int lvl = catalog.MaxLevelAt(effect, level);
             double cd = catalog.CooldownMs(effect, lvl) / 1000d;
             var rawAttack = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
+            if (effect == ParasiteTreeSummonEffect && rawAttack.Summon is null) continue;
             if (rawAttack.Damage.IsZero && rawAttack.Projectile is null && rawAttack.Summon is null && rawAttack.Ground is null
                 && MonsterCombos.GeometryTriggerChildEffect(catalog, effect) is int geoChild)
             {
@@ -387,7 +448,8 @@ public static class MonsterKits
                 shaped = effect == BossSummons.SummonEyeEffect
                     ? rawAttack with { Range = Math.Max(rawAttack.Range, Math.Min(variety.AggroRange, 45)) }
                     : rawAttack;
-                cd = Math.Max(cd, Math.Max(rawAttack.Summon.CooldownSeconds, 6.0));
+                cd = Math.Max(cd, rawAttack.Summon.CooldownSeconds);
+                if (effect != ParasiteTreeSummonEffect) cd = Math.Max(cd, 6.0);
             }
             else
             {
@@ -573,7 +635,8 @@ public static class MonsterKits
             string? id = catalog.EffectId(effect);
             bool daemon = daemonEffects.Contains(effect);
             bool maliceDeath = MonsterCandidateCues.IsMaliceDeathPayload(variety, effect);
-            bool castsOnDeath = daemon || maliceDeath || catalog.CastsOnDeath(effect);
+            bool hellionSpark = variety.Row == 8552 && effect == 955;
+            bool castsOnDeath = hellionSpark || daemon || maliceDeath || catalog.CastsOnDeath(effect);
             bool kamikaze = !castsOnDeath && IsKamikazeSuicideEffect(id);
             if (!castsOnDeath && !kamikaze) continue;
             if (id is null || id.Contains("Beacon", StringComparison.Ordinal)
@@ -620,7 +683,7 @@ public static class MonsterKits
                 (list ??= []).Add(new DeathSkillSpec(effect, attack, null, kRadius, null, null, false, 100));
                 continue;
             }
-            int chancePct = daemon || maliceDeath ? 100 : Math.Clamp(Math.Max(Get(Stat.CastOnDeathPct), Get(Stat.AttackOnDeathPct)), 1, 100);
+            int chancePct = hellionSpark || daemon || maliceDeath ? 100 : Math.Clamp(Math.Max(Get(Stat.CastOnDeathPct), Get(Stat.AttackOnDeathPct)), 1, 100);
             if (deathSummon)
             {
                 var summon = id == ParasiteSwarmEffect
@@ -642,6 +705,8 @@ public static class MonsterKits
             bool isNova = stats.GetValueOrDefault(Stat.ProjectilesNova) != 0 || id.Contains("Nova", StringComparison.Ordinal);
             SkillCatalog.MonsterProjectileInfo? proj = catalog.MonsterProjectile(effect, includeWeaponAttacks: true)
                 ?? BossKits.ArtShot(catalog, effect, level);
+            if (hellionSpark && catalog.Projectile("Metadata/Projectiles/HarvestHellionDeathSpark") is { } spark)
+                proj = new(spark.Id, spark.Speed, false, catalog.ProjectileContactCells(spark.Id) ?? 2);
             if (proj is not null)
             {
                 int count = Get(Stat.NumberOfProjectilesOverride) is > 0 and var fixedCount ? fixedCount
@@ -653,7 +718,7 @@ public static class MonsterKits
                     Variation = 0, // Detached server-created projectiles must be drawn by the server (HideVisual = false).
                     SpellMortarRow = 0,
                 };
-                if (attack.Damage.IsZero)
+                if (!hellionSpark && attack.Damage.IsZero)
                 {
                     var (min, max) = Monsters.BaseDamage(variety, level) ?? (1, 1);
                     int more = Get(Stat.ActiveSkillDamagePlusPctFinal);

@@ -454,6 +454,9 @@ public static class AtlasKeystoneMechanics
         }
     }
 
+    static readonly string[] PackedEnergyVeinBonusInputs = ["per_vein", "stacks"];
+    static readonly string[] SulphiteInfusionBossGrantInputs = ["tier", "white_val", "yellow_val", "red_val"];
+
     /// <summary>Sulphite Intoxication (BuffDefinitions 1725) lasts through death. Reuse the
     /// character's instance count on re-entry without granting another stack.</summary>
     public static void ShowPackedWithEnergy(Player player)
@@ -475,9 +478,17 @@ public static class AtlasKeystoneMechanics
         lock (map) stacks = map.TryGetValue(charName, out var st) ? st.VeinsMined : 0;
         if (stacks <= 0) return sources;
 
-        int maxRes = mods.Get(Stat.MapAdditionalMaximumAllElementalResistancesPctPerSulphiteVeinMined) * stacks;
-        int dmg = mods.Get(Stat.MapDamagePlusPctPerSulphiteVeinMined) * stacks;
-        int spd = mods.Get(Stat.MapMovementVelocityPlusPctPerSulphiteVeinMined) * stacks;
+        int Bonus(uint stat)
+        {
+            int perVein = mods.Get(stat);
+            int code = perVein * stacks;
+            return perVein == 0 || !Quantities.HasOverrides ? code
+                : (int)Math.Clamp(Quantities.Of("packed_energy_vein_bonus", code,
+                    PackedEnergyVeinBonusInputs, [perVein, stacks], LeagueFor(player)), int.MinValue, int.MaxValue);
+        }
+        int maxRes = Bonus(Stat.MapAdditionalMaximumAllElementalResistancesPctPerSulphiteVeinMined);
+        int dmg = Bonus(Stat.MapDamagePlusPctPerSulphiteVeinMined);
+        int spd = Bonus(Stat.MapMovementVelocityPlusPctPerSulphiteVeinMined);
         if (maxRes != 0)
         {
             sources[Stat.BaseMaximumFireDamageResistancePct] = sources.GetValueOrDefault(Stat.BaseMaximumFireDamageResistancePct) + maxRes;
@@ -490,13 +501,22 @@ public static class AtlasKeystoneMechanics
     }
 
     /// <summary>Computes <c>Sulphite Infusion</c> bonus Sulphite granted on defeating a map boss by tier.</summary>
-    public static int SulphiteInfusionYield(int mapTier, IReadOnlyDictionary<uint, int> stats) => mapTier switch
+    public static int SulphiteInfusionYield(int mapTier, IReadOnlyDictionary<uint, int> stats)
     {
-        >= 1 and <= 5 => Math.Max(0, stats.GetValueOrDefault(Stat.MapSulphitePlusOnDefeatingMapBossWhite)),
-        >= 6 and <= 10 => Math.Max(0, stats.GetValueOrDefault(Stat.MapSulphitePlusOnDefeatingMapBossYellow)),
-        >= 11 => Math.Max(0, stats.GetValueOrDefault(Stat.MapSulphitePlusOnDefeatingMapBossRed)),
-        _ => 0,
-    };
+        int whiteVal = stats.GetValueOrDefault(Stat.MapSulphitePlusOnDefeatingMapBossWhite);
+        int yellowVal = stats.GetValueOrDefault(Stat.MapSulphitePlusOnDefeatingMapBossYellow);
+        int redVal = stats.GetValueOrDefault(Stat.MapSulphitePlusOnDefeatingMapBossRed);
+        int code = mapTier switch
+        {
+            >= 1 and <= 5 => Math.Max(0, whiteVal),
+            >= 6 and <= 10 => Math.Max(0, yellowVal),
+            >= 11 => Math.Max(0, redVal),
+            _ => 0,
+        };
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("sulphite_infusion_boss_grant", code,
+                SulphiteInfusionBossGrantInputs, [mapTier, whiteVal, yellowVal, redVal]), 0, int.MaxValue);
+    }
 
     /// <summary>Applies Atlas Scarab weights/multipliers and Map Boss extra drops (<c>GameEvents.Drops</c>).</summary>
     public static void OnDrops(DropRoll drop) => ApplyDrops(drop, Random.Shared);
