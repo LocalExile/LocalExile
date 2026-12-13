@@ -201,13 +201,13 @@ public static class BossKits
         if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.VineTrap
             || NamharimAttacks.IsAmbush(variety, effect) || NamharimAttacks.IsProwl(variety, effect)) return true;
         if (JanaarAttacks.IsDash(variety, effect) || JanaarAttacks.IsScreech(variety, effect)) return true;
-        if (variety.Row == 8697 && effect is 10193 or 1863) return effect == 10193;
-        if (variety.Row == 8720 && (effect is >= 8628 and <= 8637 or 7239 or 9720)) return effect != 7239;
-        if (variety.Row == 8700 && effect is 9866 or 7234 or 11773) return effect == 9866;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
         // Blink Arrow supports ground targeting as well as allies. Jeinei aims it at a walkable cell.
         if (effect is 4308 or 4316) return true;
         if (variety.Row == 6207 && effect == 5940) return true;
+        if (variety.Row == 8697 && effect is 10193 or 1863) return effect == 10193;
+        if (variety.Row == 8720 && (effect is >= 8628 and <= 8637 or 7239 or 9720)) return effect != 7239;
+        if (variety.Row == 8700 && effect is 9866 or 7234 or 11773) return effect == 9866;
         if (IsTravelSpin(variety, effect)) return true;
         if (variety.Row == 4557 && effect == 4256) return true;
         if (effect == ExileFrostWallEffect) return true;
@@ -953,6 +953,12 @@ public static class BossKits
             bool keepsDefault = kit.Count == 0 && defaultAttack is not null && !(unique && built.Summon is not null);
             var attack = (keepsDefault
                 ? defaultAttack! with { SkillId = id } : built) with { Effect = effect };
+            var resolvedUse = unique && !IsStagedCast(variety, effect) ? MonsterSkills.UseOf(catalog, effect, level) : null;
+            if (resolvedUse is null && unique && keepUnshaped && catalog.HasType(effect, "Mark"))
+            {
+                var markStats = GolemData.Skill(catalog, effect, level).Stats;
+                resolvedUse = new MonsterSkillUse(MonsterSkillShape.Curse, 0, 10.0, markStats);
+            }
             if (IsTravelSpin(variety, effect))
             {
                 int durationMs = GolemData.Skill(catalog, effect, level).Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
@@ -964,12 +970,6 @@ public static class BossKits
                     AreaRadius = AreaRadius(catalog, effect, level) ?? 12,
                 }), cooldown > 0 ? cooldown : 6));
                 continue;
-            }
-            var resolvedUse = unique && !IsStagedCast(variety, effect) ? MonsterSkills.UseOf(catalog, effect, level) : null;
-            if (resolvedUse is null && unique && keepUnshaped && catalog.HasType(effect, "Mark"))
-            {
-                var markStats = GolemData.Skill(catalog, effect, level).Stats;
-                resolvedUse = new MonsterSkillUse(MonsterSkillShape.Curse, 0, 10.0, markStats);
             }
             if (SareshPhase.Continuation(variety, effect))
             {
@@ -1629,14 +1629,14 @@ public static class BossKits
         if (variety.Row == 2445 && effect == 925
             && catalog.Projectile("Metadata/Projectiles/SkeletonSpark") is { } skeletonSpark)
         {
-            var shot = new SkillCatalog.MonsterProjectileInfo(skeletonSpark.Id, skeletonSpark.Speed, false,
+            var nativeShot = new SkillCatalog.MonsterProjectileInfo(skeletonSpark.Id, skeletonSpark.Speed, false,
                 catalog.ProjectileContactCells(skeletonSpark.Id) ?? 2)
             {
                 AnimationKey = "SpellProjectileLightning", FallbackAnimationKey = "SpellProjectile",
                 Count = 1 + Math.Max(0, Get(Stat.NumberOfAdditionalProjectiles)), SpreadRadians = Math.PI / 5,
             };
-            return attack with { Ranged = true, Range = Math.Max(attack.Range, 40), Projectile = shot,
-                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shot) };
+            return attack with { Ranged = true, Range = Math.Max(attack.Range, 40), Projectile = nativeShot,
+                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, nativeShot) };
         }
         if (variety.Row == 5993 && effect == 6004)
         {
@@ -1664,23 +1664,23 @@ public static class BossKits
         if (variety.Row == 1572 && effect == 2297
             && catalog.Projectile("Metadata/Projectiles/FlameBreathFlying") is { } croakerShot)
         {
-            var shot = new SkillCatalog.MonsterProjectileInfo(croakerShot.Id, croakerShot.Speed, false,
+            var nativeShot = new SkillCatalog.MonsterProjectileInfo(croakerShot.Id, croakerShot.Speed, false,
                 catalog.ProjectileContactCells(croakerShot.Id) ?? 2) { AnimationKey = "SpellProjectileFire" };
             double impactRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: true);
             double groundRadius = SkillArea.Radius(Get(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), Get, spell: true);
             return attack with
             {
-                Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = shot, AreaRadius = impactRadius,
-                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shot),
+                Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = nativeShot, AreaRadius = impactRadius,
+                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, nativeShot),
                 Ground = SkillGround(kind, groundSpec, ActionClasses.GroundAt.ProjectileEnd, Get, names, groundRadius, spell: true),
             };
         }
         if (IsMonsterFuseArrow(variety, effect) && catalog.Projectile(FuseArrowProjectile) is { } fuseArrow)
         {
-            var shot = new SkillCatalog.MonsterProjectileInfo(fuseArrow.Id, fuseArrow.Speed, false,
+            var nativeShot = new SkillCatalog.MonsterProjectileInfo(fuseArrow.Id, fuseArrow.Speed, false,
                 catalog.ProjectileContactCells(fuseArrow.Id) ?? 2) { AnimationKey = "Bow" };
-            return attack with { Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = shot,
-                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shot) };
+            return attack with { Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = nativeShot,
+                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, nativeShot) };
         }
         bool trapped = nativeTrap || catalog.HasType(effect, "Trapped") || Get(Stat.BaseSkillIsTrapped) != 0;
         if (trapped && !setOff)

@@ -37,7 +37,7 @@ public static partial class Game
         var payload = attack with
         {
             Damage = attack.Damage.Scale(Math.Max(0, 1 + Get(Stat.ActiveSkillProjectileDamagePlusPctFinal) / 100d)),
-            CannotBeEvaded = attack.CannotBeEvaded || outcome is not null,
+            GuaranteedAccuracy = outcome is not null,
             Range = 40,
             Projectile = shot,
             Ranged = true,

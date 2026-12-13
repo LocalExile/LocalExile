@@ -87,11 +87,11 @@ public static partial class Game
         bool toruulThrow = grantedEffect is int throwEffect && IsToruulSpectralThrow(throwEffect);
         var skill = grantedEffect is int sourceEffect ? NativeMonsterSkillStats(SkillsFor(player), sourceEffect, m.Level) : null;
         int SkillStat(uint key) => NativeMonsterStat(skill, key);
-        // The sequential barrage already spent its volley budget on individual scheduled releases.
-        bool singleRelease = projectile.Count == 1 && a.Projectile is { Count: > 1 }
-            && grantedEffect is int barrage && BossMoves.IsSequentialBarrage(SkillsFor(player), barrage);
         bool sandSpitterSweep = grantedEffect == SandSpitterColdBarrage && a.Release?.Clip == "spray";
-        int count = singleRelease || sandSpitterSweep || m.Variety?.Row == 6688 && grantedEffect == SiloGasMortar ? 1 : MonsterVolleyCount(m, projectile.Count, skill);
+        // The sequential barrage already spent its volley budget on individual scheduled releases.
+        bool singleRelease = sandSpitterSweep || projectile.Count == 1 && a.Projectile is { Count: > 1 }
+            && grantedEffect is int barrage && BossMoves.IsSequentialBarrage(SkillsFor(player), barrage);
+        int count = singleRelease || m.Variety?.Row == 6688 && grantedEffect == SiloGasMortar ? 1 : MonsterVolleyCount(m, projectile.Count, skill);
         if (count != projectile.Count) projectile = projectile with { Count = count };
         int EffectStat(uint id) => effects[id];
         int nativeEffect = grantedEffect ?? -1;
@@ -944,6 +944,7 @@ public static partial class Game
             return ProjectileHitResult.Miss;
         }
         if (player.PlayerLife == 0 || InGracePeriod(player)) return ProjectileHitResult.Miss;
+        if (shot.ExcludedReceiver == player.Id) return ProjectileHitResult.Miss;
         var outcome = CommitHostilePlayerHitLocked(session, contact, shot);
         if (outcome is null) return ProjectileHitResult.Miss;
         if (!outcome.Blocked)
@@ -951,12 +952,12 @@ public static partial class Game
             HostileLightningArrowContact(session, contact, shot);
             if (player.PlayerLife > 0) LioneyeRetractArrows.Attach(player, shot, contact);
         }
+        session.World(shot.MonsterId, outcome.HitPacket, $"0x01af monster 0x{shot.MonsterId:x} projectile hit on the player ({shot.Label})");
+        session.Enqueue(() => PresentMonsterHit(player, shot.MonsterId, outcome));
         if (!outcome.Blocked)
             AttachMonsterFuseArrow(session, shot, contact);
         if (!outcome.Blocked && player.PlayerLife > 0)
             session.AttachHostileSnare(contact, shot);
-        session.World(shot.MonsterId, outcome.HitPacket, $"0x01af monster 0x{shot.MonsterId:x} projectile hit on the player ({shot.Label})");
-        session.Enqueue(() => PresentMonsterHit(player, shot.MonsterId, outcome));
         return outcome.Blocked ? ProjectileHitResult.Blocked : ProjectileHitResult.Hit;
     }
 

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net.Sockets;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.Diagnostics;
@@ -2684,6 +2685,7 @@ public static partial class Game
                 aim = beamAim = ExpeditionScytheLanding(player, m, from, playerAt);
                 aimedObject = null;
             }
+            byte[]? stopTeleport = null;
             if (!area && a.ArcMinionVarietyHash != 0)
             {
                 arcMinion = player.Area.MonstersNear(from, a.Range)
@@ -2697,7 +2699,6 @@ public static partial class Game
                     aim = minion.Walk.Position(startedAt);
                 }
             }
-            byte[]? stopTeleport = null;
             if (a.StationaryAttack)
             {
                 bool wasMoving = m.Walk.Moving(now) || m.Walk.Moving(startedAt)
@@ -3656,7 +3657,7 @@ public static partial class Game
         var push = BossKits.AttackFor(player, variety, monster.Level, 7224, cast.SkillId) with
         {
             Effect = 7224, Projectile = null,
-            AreaCone = new(direction.X, direction.Y, 0, Knockback: true),
+            KnockbackDirection = direction,
         };
         var geometry = ClientTables.TableOrNull("GeometryAttack")?.Row(669);
         double radius = (geometry?.Int("__col6") ?? 14) * monster.Effects.AreaScaleFactor;
@@ -3678,7 +3679,7 @@ public static partial class Game
                 if (!Present()) return;
                 await Task.WhenAll(AreaPlayers(player).Select(peer => ArenaHazards.Hit(peer, id, monster, push,
                     target => Dist(target, point) <= 5 || Dist(target, previous) <= 5, Present,
-                    firstContact: target => contacts.TryAdd(target, 0))));
+                    minionFactor: 1, actorSource: true, affectsMinions: true, contact: target => contacts.TryAdd(target, 0))));
             });
         }
         SendAfter(player, duration, () => ReferenceEquals(player.Area, area)
@@ -4615,7 +4616,7 @@ public static partial class Game
         // indefinitely). A new counter starts after 3.33 s without an attack.
         int hitChance = AttackHitChanceAgainstPlayer(player, id, m, stats, now, projectile, !a.Ranged && !a.Spell,
             attackHit, out bool cannotEvade, out int monsterAccuracy, out int evasion);
-        if (attackHit && !cannotEvade && EvadesLocked(player, hitChance, now))
+        if (attackHit && !a.GuaranteedAccuracy && !cannotEvade && EvadesLocked(player, hitChance, now))
         {
             if (ServerTrace.Combat)
                 Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) evaded: accuracy {monsterAccuracy} " +
@@ -5122,7 +5123,8 @@ public static partial class Game
         byte hitKind = 0x03, hitAngle = HitAngle(here.X - from.X, here.Y - from.Y);
         SpawnedMonster.NativeKnockback? knockback = null;
         var direction = a.KnockbackDirection;
-        var pushStats = !blocked && life > 0 && !player.Immune && m.Variety?.Row == 8681 && a.Effect is (534 or 540 or 11666) and int pushEffect
+        var pushStats = !blocked && life > 0 && !player.Immune && a.Effect is int pushEffect
+            && (m.Variety?.Row, pushEffect) is (8681, 534 or 540 or 11666) or (8720, 7224)
             ? NativeMonsterSkillStats(SkillsFor(player), pushEffect, m.Level) : null;
         bool guaranteedPush = NativeMonsterStat(pushStats, Stat.GlobalKnockback) != 0;
         if (!blocked && life > 0 && (direction is not null && pushStats is not null || guaranteedPush) && StatOf(Stat.CannotBeKnockedBack) <= 0)
