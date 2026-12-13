@@ -201,6 +201,7 @@ public static class BossKits
         if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.VineTrap
             || NamharimAttacks.IsAmbush(variety, effect) || NamharimAttacks.IsProwl(variety, effect)) return true;
         if (JanaarAttacks.IsDash(variety, effect) || JanaarAttacks.IsScreech(variety, effect)) return true;
+        if (variety.Row == 8700 && effect is 9866 or 7234 or 11773) return effect == 9866;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
         // Blink Arrow supports ground targeting as well as allies. Jeinei aims it at a walkable cell.
         if (effect is 4308 or 4316) return true;
@@ -1599,6 +1600,8 @@ public static class BossKits
         bool nativeTrap = Get(Stat.IsTrap) != 0;
         string? effectId = catalog.EffectId(effect);
         var groundSpec = ActionGround(effectId, kind);
+        if (variety.Row == 8700 && effect == 9866)
+            return attack with { Ranged = true, Range = Math.Max(attack.Range, 55), Projectile = null };
         if (variety.Row == 2445 && effect == 925
             && catalog.Projectile("Metadata/Projectiles/SkeletonSpark") is { } skeletonSpark)
         {

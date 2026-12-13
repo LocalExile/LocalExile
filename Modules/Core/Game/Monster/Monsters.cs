@@ -3248,6 +3248,11 @@ public static partial class Game
             ReleaseExilePerforate(player, id, m, a, action, beamAim, seq);
             return false;
         }
+        if (m.Variety is { Row: 8700 } sapling && a.Effect == 9866)
+        {
+            await PlaceIceSaplingRunes(player, id, m, sapling, a, areaAim);
+            return false;
+        }
         if (a.Strike is { } strike)
         {
             if (m.Variety?.Row == 5993 && a.Effect == 6004)
@@ -3445,6 +3450,28 @@ public static partial class Game
     /// <c>.act</c>: <c>spawn</c>, its doors opening and shutting).</summary>
     public const byte SummonAnimation = 22;
     const byte DwellerSummonAnimation = 62; // Animation.dat Taunt, assigned by EASDwellerSummon.
+
+    static async Task PlaceIceSaplingRunes(Player player, uint id, SpawnedMonster monster, MonsterCatalog.Variety variety,
+        MonsterAttack cast, (int X, int Y) aim)
+    {
+        const string artRoot = "Metadata/Effects/Spells/monsters_effects/forbidden_woods/ice_sapling_trio/";
+        const double detonation = 2, aftershockDelay = .5;
+        int count = Math.Clamp(ClientTables.TableOrNull("SpawnObject")?.Row(73)?.Int("__col3") ?? 4, 1, 12);
+        var geometry = ClientTables.TableOrNull("GeometryAttack");
+        double scale = monster.Effects.AreaScaleFactor;
+        var burst = BossKits.AttackFor(player, variety, monster.Level, 7234, cast.SkillId) with
+            { Effect = 7234, Projectile = null, AreaRadius = (geometry?.Row(666)?.Int("__col6") ?? 20) * scale };
+        var aftershock = BossKits.AttackFor(player, variety, monster.Level, 11773, cast.SkillId) with
+            { Effect = 11773, Projectile = null, AreaRadius = (geometry?.Row(700)?.Int("__col6") ?? 36) * scale };
+        var candidates = BossMoves.StrikeSpots(aim, count * 2, 23, AreaRng(player), player.Layout, player.Barrier);
+        foreach (var spot in candidates.Prepend(aim).Distinct().Take(count))
+        {
+            await PlaceMonsterMarker(player, id, monster, burst,
+                new(detonation, artRoot + "iceRune.ao", artRoot + "iceRuneExplode.ao", 1, false), spot);
+            await PlaceMonsterMarker(player, id, monster, aftershock,
+                new(detonation + aftershockDelay, null, null, 0, false), spot);
+        }
+    }
 
     internal const int DwellerGroundSlamEffect = 12112;
 
