@@ -262,13 +262,7 @@ sealed class DungeonLayout(TerrainCache files, LevelRandom rng, List<string> not
         SpecialRooms();
         if (pool is not null)
         {
-            if (pool.Rows.Any(r => r.Oversize))
-            {
-                // Telepad injectors (+0x178) need a separate, queued subgraph.
-                if (roomSet.All.Any(r => r.Tag.StartsWith("telepad_injector", StringComparison.Ordinal)))
-                    throw new NotSupportedException("oversize extra features in telepad injector subgraphs are not ported");
-                if (parentIsFirst) InjectOversize();
-            }
+            if (parentIsFirst && pool.Rows.Any(r => r.Oversize)) InjectOversize();
             Inject();
             ShrineRooms();
         }
