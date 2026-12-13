@@ -23,6 +23,8 @@ public sealed class PlayerElementalAilments
         public int IgniteDurationPlusPct { get; init; }
         public int FreezeDurationPlusPct { get; init; }
         public int ShockEffectPlusPct { get; init; }
+        public int MinimumChill { get; init; }
+        public int MinimumShock { get; init; }
         /// <summary>Monster-specific ignite final multiplier (<c>monster_ignite_damage_+%_final</c>, Monster.ot -72).
         /// Null defaults to <see cref="MonsterModEffects.InnateIgniteDamageFinalPct"/> (-72).</summary>
         public int? MonsterIgniteDamageFinalPct { get; init; }
@@ -381,7 +383,7 @@ public sealed class PlayerElementalAilments
             if (hasOverrides)
                 chillMod = Quantities.OfDouble("player_ailment_chill_mod", chillMod, s_playerAilmentChillModInputs,
                     [chillSelfPct, settings.ChillEffectFinalPct]);
-            double chill = Math.Min(30, Math.Floor(50 * Math.Pow(chilling, .4) * chillMod));
+            double chill = MonsterElementalAilments.Effectiveness(chilling, 1, chillMod, 30, settings.MinimumChill);
             if (chill >= 5) Add(Kind.Chill, chill, 2 * SourceFactor(Stat.ActiveSkillChillDurationPlusPctFinal));
             if (!settings.NeverFreeze && (forced || RandomRolls.Chance(settings.FreezeChance, 100, random)))
                 Add(Kind.Freeze, 100, Math.Min(3, 6 * freeze) * SourceFactor(Stat.ActiveSkillFreezeDurationPlusPctFinal)
@@ -394,7 +396,7 @@ public sealed class PlayerElementalAilments
             if (hasOverrides)
                 shockMod = Quantities.OfDouble("player_ailment_shock_mod", shockMod, s_playerAilmentShockModInputs,
                     [shockSelfPct, shockSkillFinalPct]);
-            double shock = Math.Min(50, Math.Floor(50 * Math.Pow(lightning, .4) * shockMod));
+            double shock = MonsterElementalAilments.Effectiveness(lightning, 1, shockMod, 50, settings.MinimumShock);
             if (shock >= 5 && (forced || RandomRolls.Chance(settings.ShockChance, 100, random)))
                 Add(Kind.Shock, shock, 2 * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0));
         }
