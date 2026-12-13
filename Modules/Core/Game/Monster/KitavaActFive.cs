@@ -12,6 +12,9 @@ static class KitavaActFive
     internal const string First = Root + "Kitava1", Second = Root + "Kitava2", Last = Root + "Kitava3", Heart = Root + "KitavaHeart";
     const string Sign = Root + "SignOfPurity/SignOfPurity", Art = "Metadata/Effects/Spells/monsters_effects/act10/Kitava/";
     internal const string Complete = "a5q6-CompletedBoss";
+    const ushort DestroySign = 33034 & 0x3fff, SinPickup = 24199 & 0x3fff; // ActionTypes basic skills
+    // pick_up_Sin_01 on all seven character rigs. Start fading at contact so the screen is black at clip end.
+    const double PickupContact = 5.466, PickupDuration = 5.666;
     static readonly int[] Effects = [6598, 6599, 6600, 6601, 6602, 6590, 6594, 6636, 6638, 6603, 6604, 6619, 6622, 6586];
     static readonly Store<InstanceState, Fight> Fights = new();
     static readonly Store<Player, Exposure> Exposures = new();
@@ -339,7 +342,7 @@ static class KitavaActFive
             }
             if (stage == 7 && now >= deadline)
             {
-                await Basic(c, 33034, now, 7.333, signId);
+                await Basic(c, DestroySign, now, 7.333, signId);
                 await Fx(c, (anchor.X, anchor.Y), Art + "p3_destructionbeam/chargeup_rig.ao", 0, now + 8);
                 stage = 8; deadline = now + 7.333;
                 Console.WriteLine("[Kitava A5] enraged; destroying the Sign of Purity"); return;
@@ -347,7 +350,6 @@ static class KitavaActFive
             if (stage == 8 && now >= deadline)
             {
                 await All(signId, InstanceProtocol.AnimationUpdate(signId, 0, 2, 1));
-                await Fx(c, target.Walk.Position(now), Root + "InnocenceSin/SinFlyAway.ao", 0, now + 2);
                 stage = 9; deadline = now + 1; return;
             }
             if (stage == 9 && now >= deadline)
@@ -417,14 +419,27 @@ static class KitavaActFive
             var point = p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == "Metadata/Terrain/Act5/Area8/Objects/LandingZone");
             if (point is null) return;
             var to = p.Layout.Near((point.X, point.Y));
-            Interlocked.Increment(ref p.ActionCount);
             var targetArea = p.Area;
+            bool Current() => CurrentGameWork && !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && ReferenceEquals(p.Area, targetArea);
+            (int X, int Y) at;
+            using (ProjectileMutation(p))
+            {
+                now = Math.Max(now, ProjectileWorldTime(p));
+                Interlocked.Increment(ref p.ActionCount);
+                at = p.Walk.Cancel(now);
+                p.Walk.BlockMovementUntil(now + PickupDuration, now);
+                p.LockstepBusyUntil = Math.Max(p.LockstepBusyUntil, now + PickupDuration);
+            }
+            // SinPickup belongs to the player actor (Character.ot), including each party member in the arena.
+            await SendWorldRecords(p, p.Id, () => [
+                InstanceProtocol.ActionStarted(p.Id, at.X, at.Y, at.X, at.Y, SinPickup, p.NextActionSequence(), 0x0408),
+                InstanceProtocol.ActionEnded(p.Id)], "[Kitava A5] SinPickup", still: Current);
             _ = AreaFrames.Start(async () =>
             {
                 try
                 {
-                    await FadeTeleportPlayer(p, to, "Kitava A5 Sin rescue",
-                        still: () => CurrentGameWork && ReferenceEquals(p.Area, targetArea));
+                    await AreaDelay(p, PickupContact);
+                    if (Current()) await FadeTeleportPlayer(p, to, "Kitava A5 Sin rescue", still: Current);
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
             });
