@@ -860,10 +860,12 @@ public static partial class Game
             for (int i = 0; i < totems.Count; i++)
                 if (totems[i].Alive(clock)) InOrder(result, TotemActor(totems[i]));
             if (Player.PlayerLife > 0)
-                InOrder(result, playerActor ??= new(new(Player.Id, epoch), 1,
-                    t => Vector(Player.Walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), 0)
-                    { Size = LivingCollision.PlayerSize, InsideEndpoints = (from, until) => InsideEndpoints(Player.Walk, from, until) });
+                InOrder(result, PlayerActor());
         }
+
+        ProjectileActor PlayerActor() => playerActor ??= new(new(Player.Id, epoch), 1,
+            t => Vector(Player.Walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), 0)
+            { Size = LivingCollision.PlayerSize, InsideEndpoints = (from, until) => InsideEndpoints(Player.Walk, from, until) };
 
         public ProjectileActor? Actor(ProjectileActorKey key, long at)
         {
@@ -872,11 +874,7 @@ public static partial class Game
             if (waterSphere is { } sphere && sphere.Actor!.Key == key && at < sphere.Until)
                 return sphere.Actor;
             if (key.Id == Player.Id && key.Generation == epoch)
-                return Player.PlayerLife > 0
-                    ? playerActor ??= new(new(Player.Id, epoch), 1,
-                        t => Vector(Player.Walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), 0)
-                        { Size = LivingCollision.PlayerSize }
-                    : null;
+                return Player.PlayerLife > 0 ? PlayerActor() : null;
             var totems = Player.Totems.All;
             double clock = AreaTime(Player);
             for (int i = 0; i < totems.Count; i++)
