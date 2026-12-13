@@ -55,16 +55,31 @@ internal static partial class Safehouses
 
     static async Task<bool> OpenField(Player p, Raid raid, ushort area, Gate[] positions)
     {
-        var state = p.Instance.ContentState;
+        var instance = p.Instance;
+        var state = instance.ContentState;
         var field = new Field(raid, CharacterName(p), positions);
-        if (!state.TryAdd(FieldKey, JsonSerializer.Serialize(field))) return false;
-        foreach (var g in positions)
+        // Reserve the slot without advertising usable entrances until all six creates
+        // are admitted. A failed opening returns the previous raid claim to the board.
+        if (!state.TryAdd(FieldKey, JsonSerializer.Serialize(field with { Gates = [] }))) return false;
+        int created = 0;
+        try
         {
-            var obj = new MapPortalObject(g.X, g.Y, -1, MapPortalType, Open: 1, Rotation: p.PortalRotationRadians);
-            await SendWorldCreate(p, g.Id, () => BetrayalWire.Create(g.Id, MapPortalObject.MetadataPath, obj.Blob()),
-                $"0x02bb {raid.Job} portal at ({g.X}, {g.Y})", wake: true, awaitBirth: false);
+            foreach (var g in positions)
+            {
+                var obj = new MapPortalObject(g.X, g.Y, -1, MapPortalType, Open: 1, Rotation: p.PortalRotationRadians);
+                if (!await SendWorldCreate(p, g.Id, () => BetrayalWire.Create(g.Id, MapPortalObject.MetadataPath, obj.Blob()),
+                    $"0x02bb {raid.Job} portal at ({g.X}, {g.Y})", wake: true, awaitBirth: false)) break;
+                created++;
+            }
         }
-        foreach (var peer in p.Instance.PlayersExcept(p.Id).Prepend(p).Where(c => !c.Closed && !c.LeavingArea)) ListField(peer, field, area);
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+        if (created != positions.Length)
+        {
+            await RetireField(p, instance, positions);
+            return false;
+        }
+        state[FieldKey] = JsonSerializer.Serialize(field);
+        foreach (var peer in instance.PlayersExcept(p.Id).Prepend(p).Where(c => !c.Closed && !c.LeavingArea)) ListField(peer, field, area);
         return true;
     }
 
@@ -76,12 +91,28 @@ internal static partial class Safehouses
     }
 
     const string Spent = FieldKey + ".spent.";
+    static async Task RetireField(Player p, InstanceState instance, Gate[] gates)
+    {
+        instance.ContentState.TryRemove(FieldKey, out _);
+        foreach (var g in gates) instance.ContentState[Spent + g.Id] = "1";
+        if (LiveAreaPlayer(p, instance) is { } viewer) await ClearSpent(viewer);
+    }
+
     static async Task ClearSpent(Player p)
     {
         var state = p.Instance.ContentState;
         foreach (var key in state.Keys.Where(k => k.StartsWith(Spent, StringComparison.Ordinal)))
-            if (uint.TryParse(key[Spent.Length..], out uint id) && state.TryRemove(key, out _) && p.Area.Objects.Has(id))
-                await SendWorldRemoval(p, id, "0x02bd spent safehouse portal");
+            if (uint.TryParse(key[Spent.Length..], out uint id) && state.TryRemove(key, out _))
+            {
+                if (p.Area.Owned && p.Area.Delta.HasCreateFor(id, p))
+                    p.Area.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
+                else if (p.Area.Objects.Has(id))
+                {
+                    try { await SendWorldRemoval(p, id, "0x02bd spent safehouse portal"); }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+                    if (p.Area.Objects.Has(id)) state[key] = "1"; // retry on the next entry
+                }
+            }
     }
 
     // Done is invoked after Auth answers. Keep the entrance on refusal, and bind every remaining
@@ -121,8 +152,7 @@ internal static partial class Safehouses
             if (!OwnsClaim() || p.Closed || p.LeavingArea || p.Instance != instance) return true;
             if (expired)
             {
-                foreach (var g in current.Gates) await SendWorldRemoval(p, g.Id, "0x02bd expired safehouse portal");
-                state.TryRemove(FieldKey, out _);
+                await RetireField(p, instance, current.Gates);
                 await PlayerOf(p).Tell("The instance does not exist.");
                 return true;
             }
