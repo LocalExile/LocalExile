@@ -427,7 +427,13 @@ public static class MonsterCombos
                     }
                     var hookOcc = new Dictionary<string, int>(StringComparer.Ordinal);
                     var hookEvents = new List<ResolvedComboEvent>();
-                    foreach (var ev in pi.CombatEvents)
+                    // A clip's movement can also trigger a bound child. Keep the displacement
+                    // on the control so the child doesn't apply it again as an origin offset.
+                    IEnumerable<SkillCatalog.ClipNamedEvent> triggers = pi.CombatEvents;
+                    if (byEvent.ContainsKey("move"))
+                        triggers = triggers.Concat(pi.Controls.Where(c => c.Kind == "MoveEventType")
+                            .Select(c => new SkillCatalog.ClipNamedEvent("move", c.Ms, null)));
+                    foreach (var ev in triggers)
                     {
                         string en = NormalizeEventName(ev.Name);
                         if (!byEvent.TryGetValue(en, out var bList)) continue;

@@ -31,6 +31,21 @@ Part of [Status](../Status.md); what to build next in this area is in
   Automated tests cover raw rows/costs, every supported operation family, payment, insufficient funds and save
   rollback; station, window and the request were confirmed live.
   See [21](../docs/protocol/21-hideouts.md), Horticrafting Station.
+- Atlas passives (3.29.3d) affect Abyss families, pit rewards, density, experience and Depths, Bestiary family rolls,
+  modifiers and altar consumption, extra Heist caches, contract jobs and targets, and Ultimatum waves and rewards.
+  Guarded Hoards spawns sulphite guards and The Price of Progress resolves Doomed Spirits at mortar impact.
+  Trial of Glory can upgrade the shared offering. Grasp the Past applies Lucky to Memory Strand counts.
+  Vaal side areas can roll Alluring, stronger bosses and duplicate vessel rewards. Lucid Dreams removes
+  corruption and random mods. The opener can craft an unvisited entrance and its roll survives re-entry.
+  In 3.29.3d a Chance Orb made Bane of Chaos. Atziri's vessel awarded The Adorned.
+  Cache contracts, blueprints and Whakano’s stock use the client’s per-job minimum levels.
+  The Dutiful Soldier brings Huck to the first cache even when a guest opens it. Two clients verified the same
+  companion, encounter blockers, Faith in Arms and the map's Memory Influence density in T16 Dunes.
+  Regular contracts, story contracts and Grand Heists run through hiring, infiltration, lockdown and extraction.
+  Each revealed wing keeps its own crew, rewards and alert. A shared wing paid each player once.
+  Two 3.29.3d clients cleared all six story finales. Kurai executed either surviving twin, including after a reload.
+  The Trialmaster base chance is estimated at 3% in level 81+ areas. All four Ruin tiers select guard families
+  by seed. Six guards use special attacks, with dagger stacks inferred from the two Ruin clone strikes.
 - Generic 3.29 maps, first slice (2026-10-27): `MapKeyTierN` items serialize their MapKey component and `/item Map
   (Tier N)` creates one; the map device accepts them and uses `MapKeys.dat` for the tier. The native hideout Atlas
   window (S→C 0x7b kind 0x2b) shows the four starting layouts; a node click (C→S 0x00e7) selects one and Activate opens
@@ -161,7 +176,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - On entry, the map device drops expired runs before showing portals to owners or guests (live check pending).
 
 - Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.
-- Ultimatum: trials, hazards, Inscription and Tower of Ordeals. [Details](../docs/game/league-encounters.md#ultimatum).
+- [Ultimatum](../docs/game/league-encounters.md#ultimatum) has party voting and personal rewards. Two clients verified
+  Inscribed trials in Utzaal, stake recovery, owner departure and shared rune capture through a reload.
+  Live Tower of Ordeals combat covered both time stops and the shrine phase. Probes covered all 18 reward categories.
 - Ritual favours match retail curve (tier-1 at 0/4, 100% at 3/4), 39–46 offers (cost floor 29), and
   `PlaySoundEffect` 249 (`RitualPurchase`) on purchase (offline verified; live check pending).
 - Map Device scarabs skip the top (map) slot, and go back to the inventory beside a set that opens its area without a
@@ -194,13 +211,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   Labyrinth (`labyrinth_a11`) are implemented. Eldritch Altars broadcast live `AreaStats` (`0x019d`), Eldritch 28-map
   witnessing advances on first influenced pack engagement (`0x01a3`), `Portals` (`0x008f`) carries all five header
   fields, and socketed voidstones emit `0x01a5` before `0x01a3` on entry (offline verified).
-- Atlas anomalies: a T16+ map (also Nightmare, Guardian, Vaal Temple) on a normal node in a Voidstone quadrant
-  manifests that quadrant's anomalies, 5% each (our policy), open without an item at level 83 with the T16 tier
-  block. Entering removes a normal anomaly for the run owner. River's End and Forgotten Shrine stay
-  until their reward is taken (owner online). The Caravan Syndicate Hideout opened at level 83 in 3.29.3d after
-  the Gateway retried a failed seed. Both clients saw the encounter clear after all 200 monsters, including distant
-  packs. Mansion still has no playable layout. Manor Foyer offers and Court of Chaos troves remain open.
-  See [maps](../docs/game/maps.md#atlas-anomalies).
+- Normal Atlas nodes with a socketed Voidstone can reveal anomalies in their quadrant from T16 (including
+  Nightmare, Guardian and Vaal Temple). Each rolls 5% independently. The opener can run them at level 83
+  without a map item. Most consume on entry. River's End, Forgotten Shrine, Gambling District and Manor
+  Foyer wait for a reward decision from the owner. Cadiro retains the same offer after closing and reopening.
+  Planned Heist generates a Mansion wing. The Caravan Syndicate Hideout retried a failed seed and both clients
+  saw it clear after all 200 monsters, including distant packs. See [maps](../docs/game/maps.md#atlas-anomalies).
 - Vaal Temple Map: 10 extra Vaal Vessels (three normal guard packs each, no side-area boss), corrupted drops. The
   corruption implicits add one Exquisite Vessel with rolled `ChestSupporterVaal` mods and corrupt unique drops.
   See [21](../docs/protocol/21-hideouts.md).
@@ -209,9 +225,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Guild hideouts (`0x7b` `0x22` arg 1, `0x1f2`/`0x1f5` guild bit, `0x254` bit 15, `Hideout2`): offline verified.
 - Smuggler's Caches in maps: area modifiers can add caches, scale Rogue Markers and Blueprint chances as caches open,
   and drop fully revealed Blueprints. Open caches stay open on re-entry.
-- Rogue Harbour: NPCs and stashes at the room's cells; Heist screens open (0x34, 0x35, 0x36), no contract start yet.
+- Rogue Harbour supports rogue recruitment, equipment, blueprint reveals and crew planning. Adiyah charges
+  once on entry. Faustus buys secured targets. The Catch unlocks the trinket slot in a Grand Heist.
+  A 3.29.3d party entered through the same portal, used rogue jobs and extracted with separate XP awards.
 - Tier 17 Marked for Death follows rare/unique kills; monster impales detonate on the fifth stack (checked offline).
-- Rogue Harbour: PlanningNPCs, 0x27c/0x164, 0x279/0x27d–0x27f planning ([21](../docs/protocol/21-hideouts.md)).
 - Map Delirium Mirror: native fog, reward bars, extra Atlas completion reward types, all five scarabs, Mania
   depth/counter growth, Paranoia types, Neuroses bosses/kill types, Delusions found-map enchants, shared reload/reentry
   and single payout ([boundaries](../docs/game/league-encounters.md#delirium-scarabs)).
@@ -472,6 +489,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Live overlap escape and released-floor checks passed for all nine functional hideout objects.
   A player overlapping terrain or stationary objects is moved to a nearby clear cell after edits and during ticks.
   The map-device underfoot escape and walking through its released old position were verified in the client.
+  Default devices use their template location or nearby clear floor if the waypoint blocks a portal or button.
   Extracted AO hull radii cover small and large map devices; persistence and clearance have automated coverage.
   Map-device, Nessa and stash movement/rotation and reconnect persistence were verified in the real client.
   The Decorations panel loads its list in the owner's hideout (0x21 own-hideout bit; it stayed on "Loading…" without it,

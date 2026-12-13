@@ -12,6 +12,7 @@ static class DivinationBlueprintRewards
         var rewards = ClientTables.Table("HeistChestRewardTypes");
         var rooms = rewards.Select((r, row) => (Row: row, Min: r.Int("MinLevel"), Max: r.Int("MaxLevel"),
             Weight: r.Int("Weight"), Jobs: r.Ints("HeistJobsKey").ToHashSet())).ToArray();
+        var tiers = HeistJobTiers.At(83);
         var wings = new List<HeistWing>();
         for (int i = 0, count = random.Next(3, 5); i < count; i++)
         {
@@ -30,7 +31,9 @@ static class DivinationBlueprintRewards
             // Escape routes share the same native room list and reveal bit.
             int escape = Enumerable.Range(0, rewards.Count).First(r => rewards[r].Text("Id") == "EscapeRoom");
             revealed.Add(new((byte)escape, true)); revealed.Add(new((byte)escape, true));
-            wings.Add(new(true, [.. pickedJobs.Select((j, n) => new HeistJob((byte)j, n == 0 ? (byte)5 : (byte)random.Next(1, 6)))],
+            var requirements = HeistJobTiers.RollWing(pickedJobs, tiers, random, firstAtMaximum: true);
+            if (requirements is null) return null;
+            wings.Add(new(true, requirements,
                 [0xff, 0xff, 0xff], revealed));
         }
         return item with { ItemLevel = 83, HeistBlueprint = new((uint)random.NextInt64(1, (long)uint.MaxValue + 1), 83, 1, false, wings) };

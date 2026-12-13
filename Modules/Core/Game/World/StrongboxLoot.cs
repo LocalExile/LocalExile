@@ -76,6 +76,44 @@ public static class StrongboxLoot
         return loaded;
     }
 
+    internal static void AddCards(ItemCatalog catalog, int level, Random rng, List<ItemDrops.Drop> result,
+        int count, Func<CardReward, bool> wanted)
+    {
+        if (count <= 0) return;
+        var pool = CardRewards().Where(wanted).Select(r => catalog.Find(r.Card))
+            .OfType<ItemCatalog.BaseType>().Where(t => t.Supported && t.DropLevel <= level).ToArray();
+        if (pool.Length == 0) return;
+        var weights = DropDataProvider.Default.Current.ItemWeights;
+        var weighted = new List<(ItemCatalog.BaseType Type, double Weight)>(pool.Length);
+        double total = 0;
+        foreach (var card in pool)
+        {
+            if (weights.TryGetValue(("card", card.Id), out var row) && row is { Enabled: true, Weight: > 0 })
+            {
+                weighted.Add((card, row.Weight));
+                total += row.Weight;
+            }
+        }
+        for (int i = 0; i < count; i++)
+        {
+            ItemCatalog.BaseType type;
+            if (total > 0)
+            {
+                double roll = rng.NextDouble() * total;
+                type = weighted[^1].Type;
+                for (int j = 0; j < weighted.Count; j++)
+                {
+                    if ((roll -= weighted[j].Weight) < 0) { type = weighted[j].Type; break; }
+                }
+            }
+            else
+            {
+                type = pool[rng.Next(pool.Length)];
+            }
+            result.Add(new(ItemCatalog.Create(type) with { StackSize = 1 }, type));
+        }
+    }
+
     /// <param name="corrupted">The box is corrupted (a Vaal Orb, <c>map_strongboxes_are_corrupted</c>): its non-stackable
     /// contents roll Vaal corruption outcomes (including white sockets, Vaal implicits, bricked rares with a 1/144
     /// corrupted 6-link chance on eligible 6-socket bases, corrupted maps, and corrupted/Vaal gems).</param>
@@ -181,9 +219,9 @@ public static class StrongboxLoot
         for (int i = 0; i < boxStat("chest_drop_additional_rare_maraketh_weapons"); i++)
             if (Equipment(Bases(t => t.Components.Contains("Weapon") && t.Tags.Contains("maraketh")), ItemRarity.Rare) is { } d) result.Add(d);
         // Diviner's suffixes: cards whose reward is a unique item, a corrupted item, or currency (divination_card_rewards).
-        AddCards(boxStat("chest_drop_additional_unique_item_divination_cards"), r => r.Kind == "unique");
-        AddCards(boxStat("chest_drop_additional_corrupted_item_divination_cards"), r => r.Corrupted);
-        AddCards(boxStat("chest_drop_additional_currency_item_divination_cards"), r => r.Kind == "currency");
+        AddCards(catalog, level, rng, result, boxStat("chest_drop_additional_unique_item_divination_cards"), r => r.Kind == "unique");
+        AddCards(catalog, level, rng, result, boxStat("chest_drop_additional_corrupted_item_divination_cards"), r => r.Corrupted);
+        AddCards(catalog, level, rng, result, boxStat("chest_drop_additional_currency_item_divination_cards"), r => r.Kind == "currency");
         for (int i = 0; i < boxStat("chest_drop_additional_divination_cards_from_current_world_area"); i++)
         {
             if (RollAreaCard() is { } areaCard) result.Add(areaCard);
@@ -368,43 +406,6 @@ public static class StrongboxLoot
             return new(item with { ItemLevel = (byte)level, Identified = false }, type);
         }
 
-        void AddCards(int count, Func<CardReward, bool> wanted)
-        {
-            if (count <= 0) return;
-            var pool = CardRewards().Where(wanted).Select(r => catalog.Find(r.Card))
-                .OfType<ItemCatalog.BaseType>().Where(t => t.Supported && t.DropLevel <= level).ToArray();
-            if (pool.Length == 0) return;
-            var weights = DropDataProvider.Default.Current.ItemWeights;
-            var weighted = new List<(ItemCatalog.BaseType Type, double Weight)>(pool.Length);
-            double total = 0;
-            foreach (var card in pool)
-            {
-                if (weights.TryGetValue(("card", card.Id), out var row) && row is { Enabled: true, Weight: > 0 })
-                {
-                    weighted.Add((card, row.Weight));
-                    total += row.Weight;
-                }
-            }
-            for (int i = 0; i < count; i++)
-            {
-                ItemCatalog.BaseType type;
-                if (total > 0)
-                {
-                    double roll = rng.NextDouble() * total;
-                    type = weighted[^1].Type;
-                    for (int j = 0; j < weighted.Count; j++)
-                    {
-                        if ((roll -= weighted[j].Weight) < 0) { type = weighted[j].Type; break; }
-                    }
-                }
-                else
-                {
-                    type = pool[rng.Next(pool.Length)];
-                }
-                result.Add(new(ItemCatalog.Create(type) with { StackSize = 1 }, type));
-            }
-        }
-
         // The box kind's own classes, for "additional Unique Items" of its drop pool types.
         bool KindClass(ItemCatalog.BaseType t) => box.Kind switch
         {
@@ -441,7 +442,7 @@ public static class StrongboxLoot
             int mapRarity = stats.Get(global::Stat.MapDroppedMapsRarityPlusPct);
             int uniqueMapPermillage = stats.Get(global::Stat.MapDroppedMapAsRandomUniqueMapPermilliage);
             bool corruptEight = Stat("map_dropped_maps_are_corrupted_with_8_mods") != 0;
-            return drops.Map(level, MonsterRarity.Rare, tier, rng, voidstones: voidstones, chanceFactor: 1000,
+            return drops.Map(MapRunOf(player) is null ? null : stats, RollMapInfluence, level, MonsterRarity.Rare, tier, rng, voidstones: voidstones, chanceFactor: 1000,
                 tierUpgradePermillage: upgrade, increasedRarity: mapRarity, corruptEightMods: corruptEight,
                 nightmareChancePermyriad: 0, elevatedRegion: stats.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant),
                 uniqueMapPermillage: uniqueMapPermillage,

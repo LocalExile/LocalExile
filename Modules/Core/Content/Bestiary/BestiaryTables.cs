@@ -200,7 +200,11 @@ public static partial class BestiaryTables
     public static RedKind DrawRed(IReadOnlyList<RedKind> pool, Random rng, IReadOnlyDictionary<uint, int>? stats)
     {
         if (stats is null) return pool[rng.Next(pool.Count)];
-        long Weight(RedKind kind) => Math.Max(0, 100L + stats.GetValueOrDefault(kind.Family switch
+        // The client has no encounter weights. Natural Selection gives each Bestiary group equal
+        // weight before applying family bonuses, favouring the less represented groups [ESTIMATE].
+        bool natural = stats.GetValueOrDefault(Stat.MapRareBeastsMoreCommon) > 0;
+        long Weight(RedKind kind) => (natural && CaptureOf(kind.Row) is { } capture
+            ? 1000 / groupSizes.GetValueOrDefault(capture.Group, 1) : 1) * Math.Max(0, 100L + stats.GetValueOrDefault(kind.Family switch
         {
             "SeaCreatures" => Stat.MapRedBeastFromDeepChancePlusPct,
             "Mammals" => Stat.MapRedBeastFromWildsChancePlusPct,
@@ -231,6 +235,10 @@ public static partial class BestiaryTables
         var reds = new List<RedKind>();
         for (int i = 0; i < redCount && eligible.Count > 0; i++) reds.Add(DrawRed(eligible, rng, stats));
         var pool = YellowPool(areaId);
+        // Natural Selection says "Beasts", including mission yellows. [ESTIMATE] Flatten the area's
+        // pack weights so a less common eligible variety is as likely as a common one.
+        if (stats?.GetValueOrDefault(Stat.MapRareBeastsMoreCommon) > 0)
+            pool = [.. pool.Select(entry => (entry.Row, 1))];
         int yellow = pool.Count == 0 ? 0 : rng.Next(mission.YellowMin, Math.Max(mission.YellowMin, mission.YellowMax) + 1);
         return reds.Count + yellow == 0 ? null : new(mission, reds, yellow, pool);
     }

@@ -31,6 +31,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     readonly int[] applied = new int[3];
     Charges.Shown[] shown => State.Presented;
     Dictionary<uint, int> observed = [];
+    Dictionary<uint, int>? spare;
     bool observedOnce;
     double lastStep = double.NaN;
     // The gained charges as the session last left them (State.Held): a lower count at the next step is a loss someone
@@ -103,7 +104,11 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     {
         double now = clock?.Invoke() ?? (double.IsNaN(lastStep) ? 0 : lastStep);
         SettleDegeneration(now);
-        var seen = new Dictionary<uint, int>();
+        // A projectile hit can observe all charge stats before the very next hit. Readers
+        // still need the last complete set during the scan, including a nested observation.
+        var seen = spare ?? new Dictionary<uint, int>(observed.Count);
+        spare = null;
+        seen.Clear();
         int Record(uint name) => seen[name] = get(name);
         bool preservedAny = false;
         foreach (var type in Charges.Types)
@@ -138,6 +143,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         Record(Stat.KeystoneQuietMight);
         Record(Stat.KeystoneConduit);
         Record(Stat.EnduranceOnlyConduit);
+        spare = observed;
         observed = seen;
         if (preservedAny) Woken?.Invoke();
     }
