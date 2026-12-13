@@ -220,6 +220,23 @@ internal static class CampaignBossHelpers
         return id;
     }
 
+    // Object endpoints follow their actors. For a rotating ray, update the free endpoint on the same beam.
+    public static async Task<uint> UpdateBeam(Player runner, uint beamId, uint fromId, (int X, int Y) from,
+        uint toId, (int X, int Y) to, ushort row, Func<bool> current)
+    {
+        var beam = new BeamEffectObject(from.X, from.Y, fromId, to.X * BeamEffectObject.WorldPerCell,
+            to.Y * BeamEffectObject.WorldPerCell, toId, row);
+        if (beamId != 0)
+        {
+            await SendWorldRecord(runner, beamId, InstanceEntities.BeamUpdate(beamId, beam), null, still: current);
+            return beamId;
+        }
+        uint id = runner.TakeObjectId();
+        return await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id,
+            InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob()), null,
+            still: current, wake: true, awaitBirth: false) ? id : 0;
+    }
+
     public static async Task ExpireEffects(Player runner, List<TimedEffect> list, double now)
     {
         for (int i = list.Count - 1; i >= 0; i--)
