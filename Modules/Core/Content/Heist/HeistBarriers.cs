@@ -267,7 +267,7 @@ static class HeistBarriers
         await UpdateSeal(p, site, closed ? 0 : 2);
         byte index = (byte)Array.IndexOf(site.Shape.Components, "StateMachine");
         await SendWorldRecord(p, site.Id, InstanceEntities.StateMachineUpdate(site.Id, index, Machine(site.Shape, alarm, closed, blasted)),
-            $"Heist door {site.Id} {(closed ? "closed" : "opened")}{(site.Blocks ? Counts(site) : "")}{(delay > 0 ? $", doorway frees in {delay} ms" : "")}");
+            $"Heist door {site.Id} {(closed ? "closed" : "opened")}{(delay > 0 ? $", doorway frees in {delay} ms" : "")}");
         if (delay > 0) _ = FreeLater(p, p.Instance, site, delay);
     }
 
@@ -314,13 +314,6 @@ static class HeistBarriers
             } : "open";
         return HeistAnimations.EventMs(site.Tile.Model, animation, "remove_blocking")
             ?? HeistAnimations.EventMs(site.Tile.Model, "open", "remove_blocking") ?? 0;
-    }
-
-    static string Counts(Site site)
-    {
-        var (shut, shutSight) = Cells(site, true);
-        var (open, openSight) = Cells(site, false);
-        return $" (walk cells closed {shut.Count}, open {open.Count}, freed {shut.Except(open).Count()}; sight {shutSight.Count}/{openSight.Count})";
     }
 
     public static async Task Lockdown(Player p, HeistContractPlan plan)
