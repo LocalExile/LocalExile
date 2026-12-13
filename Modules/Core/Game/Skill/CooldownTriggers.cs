@@ -464,6 +464,7 @@ public static partial class Game
         uint instantTarget = 0;
         var effect = SkillsFor(player).EffectId(gem.Effect);
         bool warcry = trigger.Row == AutoexertionBuffRow;
+        bool frostblink = IsFrostblinkEffect(effect);
         bool guard = TriggerGuardSpell(player, gem);
         CooldownUseTicket? committedTicket = null;
         Action? release;
@@ -519,7 +520,7 @@ public static partial class Game
             instantTarget = preyId;
             release = () => SignalPreyLocked(player, skillId, gem, preyPos, preyId, now);
         }
-        else if (IsFrostblinkEffect(effect))
+        else if (frostblink)
         {
             var playerStats = CharacterPlayerStats(player);
             if (playerStats.GetValueOrDefault(Stat.YourMovementSkillsAreDisabled) != 0) return;
@@ -596,6 +597,7 @@ public static partial class Game
             state.NextTriggerAt[id] = now + SingleUseCooldown.EffectiveSeconds(supportCooldownMs, recovery, uses: 1);
         }
         ticket.CommitNativeUse(player, skillId);
+        if (frostblink) FinishFrostblinkCooldown(player, skillId, ticket, aim, instantAim);
         release();
         if (!guard)
         {
@@ -603,8 +605,12 @@ public static partial class Game
                 targetObjectId: instantTarget == 0 ? null : instantTarget,
                 sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
                 flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-            session.Enqueue(() => SendWorldRecord(player, player.Id, instant,
-                warcry ? $"0x01ce Autoexertion triggers {effect}" : $"0x01ce Automation triggers {effect}"));
+            // Keep IceDash in the frame whose delimiter the cooldown correction waits for.
+            if (frostblink && player.Connection.LockstepClient && InAreaFrame(player))
+                _ = SendWorldRecord(player, player.Id, instant, $"0x01ce Automation triggers {effect}");
+            else
+                session.Enqueue(() => SendWorldRecord(player, player.Id, instant,
+                    warcry ? $"0x01ce Autoexertion triggers {effect}" : $"0x01ce Automation triggers {effect}"));
         }
         if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
             session.Enqueue(() => SendSkillCost(player, paid.Life, warcry ? "Autoexertion cost" : "Automation cost"));

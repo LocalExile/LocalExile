@@ -2324,14 +2324,7 @@ public static partial class Game
                     if (!player.Connection.LockstepClient && player.Walk.ArrivesAt > acceptedAt)
                         BlinkWalks.AddOrUpdate(player, new(epoch, player.ActionCount, System.Diagnostics.Stopwatch.GetTimestamp(), rawAim));
                     player.Walk.Teleport(to.X, to.Y, acceptedAt);
-                    if (cooldownUse is { CooldownReset: false, State: { } cooldown })
-                    {
-                        double now = AreaTime(player);
-                        cooldown.ApplyUseRecoveryBonus(now, cooldownUse.UseVersion,
-                            FrostblinkRecoveryBonus(player, skillId, gem.Effect, from, to));
-                        player.SkillReadyAt[CooldownKey(player, gem.Effect, skillId)] = now + cooldown.RemainingSeconds;
-                    }
-                    if (cooldownUse is { } blink) DeferFrostblinkRefresh(player, blink);
+                    if (cooldownUse is { } blink) FinishFrostblinkCooldown(player, skillId, blink, from, to);
                     ChargesOnSkillUse(player, gem.Effect, false, to, skillId);
                     PhaseRunOnSkillUse(player, skillId);
                     WitheringStepOnSkillUse(player, skillId);
@@ -2362,6 +2355,19 @@ public static partial class Game
     // Only the Move actually emitted after IceDash in this frame can interrupt its cooldown sweep.
     sealed record PendingBlink(long Frame, CooldownUseTicket Use);
     static readonly RuleTable<Player, PendingBlink> PendingBlinks = new();
+
+    static void FinishFrostblinkCooldown(Player player, ushort skillId, CooldownUseTicket blink,
+        (int X, int Y) from, (int X, int Y) to)
+    {
+        if (blink is { CooldownReset: false, State: { } cooldown })
+        {
+            double now = AreaTime(player);
+            cooldown.ApplyUseRecoveryBonus(now, blink.UseVersion,
+                FrostblinkRecoveryBonus(player, skillId, blink.Effect, from, to));
+            player.SkillReadyAt[CooldownKey(player, blink.Effect, skillId)] = now + cooldown.RemainingSeconds;
+        }
+        DeferFrostblinkRefresh(player, blink);
+    }
 
     static void DeferFrostblinkRefresh(Player player, CooldownUseTicket blink)
     {
