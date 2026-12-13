@@ -8,7 +8,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Eldritch pinnacle-presence implicits on player equipment apply within 80 cells of a living hostile pinnacle boss,
   and fifth-slot flask lockout blocks using a flask in slot 5 (verified live).
 - The Burden of Shadows drains Life while equipped after area entry protection ends.
-- Ground items belong to the area instance and stay across logouts, disconnects and crashes; drops play native audio.
+- Ground items survive logouts, disconnects and crashes. Nearby labels return without replaying drop sounds.
   Docs: [13](../docs/protocol/13-items.md) §5.
 - Life and mana flasks: recovery over time, flask mods, queueing, full-pool refusal and the drinking sound.
   Docs: [13](../docs/protocol/13-items.md) §8.
@@ -47,6 +47,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Filled Coffins serialize the [NecropolisCorpse component](../docs/protocol/13-items.md#2-the-item-data).
 - Retail 3.29 loot parity, checked live (maps, strongboxes, chests, party, Valdo, T17): separate player, area, party
   and monster quantity/rarity buckets, over-level penalty, tiered unique pools, boss pools and future league reward
   pools; party allocation modes (0x99, 0x2bb owner). Non-unique map drops are reserved for the map opener while
@@ -134,6 +135,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Every client unique has a definition (from Path of Building, or the PoE wiki for those it lacks) but the maps,
   watchstones and the six unique Heist contracts. Uber Maven can drop Impossible Escape with a random keystone.
   The four Primordial Fragments drop from Uber Exarch, Uber Eater, Uber Maven and Uber Uber Elder.
+  Place Absorption, Decay, Potential and Consumption left to right in a bag or personal grid stash to form The Utmost.
   Docs: [13](../docs/protocol/13-items.md) §2e, §8a.
 - Ruthless items, flasks, drops and vendors. Docs: [league modes](../docs/game/league-modes.md).
 - Essence crafting. Docs: [13](../docs/protocol/13-items.md), "Essence crafting".
@@ -226,11 +228,12 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Refracting Fog** (Delirium module; live 2026-12-10: usage can keep the current item's theme): rerolls a cluster
   jewel's small-passive theme among its size's themes, keeping its mods and passive count.
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
-- **Veiled Chaos/Exalted Orb and Jun's Unveiling** (live 2026-12-04): the orbs add a Veiled prefix or suffix to rare
+- **Veiled Chaos/Exalted Orb and Jun's Unveiling** (live 2026-12-12): the orbs add a Veiled prefix or suffix to rare
   items of classes with ItemClasses `CanHaveVeiledMods` (the Exalted one refuses an item that has one), only where
   Betrayal is loaded (`VeiledOrbs`); Jun's "Unveil Items" opens her window (0x7b kind 0x21), where Unveil (C→S 0x243 →
   S→C 0x244, choice in C→S 0x245, shared with the Divine Font) offers three domain-28 mods drawn from the veiled mod's
   seed and teaches their Jun bench crafts (`Unveiling` in the Betrayal module).
+  Right-clicking a veiled item also opens the window and puts the item in the slot. Offers survive module reload.
   Corrupted and mirrored items are refused.
 - **Orb of Dominance** (live 2026-11-29): on influenced armour one influenced mod leaves and another goes a tier up,
   the top tier to its Elevated mod, by the client's InfluenceModUpgrades table (`OrbOfDominance` in the Core Game

@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace GameServer.Core.Projectiles;
 
 /// <summary>A deterministic connection/instance-owned combat simulator. The caller serializes all access.
@@ -8,6 +10,9 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
 
     public const long QuantaPerSecond = 120000, TickQuanta = 4000;
     readonly SortedDictionary<long, ProjectileEntity> projectiles = [];
+    // Movement has no callbacks or ordering constraints. A dense list avoids walking the id tree or
+    // copying the heap's (flight, time, id) entries for every flight at every contact in ReadyToRun builds.
+    readonly List<ProjectileEntity> moving = [];
     readonly PriorityQueue<Action, (long At, long Order)> scheduled = new();
     readonly ProjectileHitLedger ledger = new();
     readonly Dictionary<long, ProjectileEntity> pendingAreas = [];
@@ -178,6 +183,9 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         var p = new ProjectileEntity(++sequence, useId, emission, parent, use, position, direction, Now)
             { VolleyIndex = index, HasSplit = split || continuing?.HasSplit == true };
         projectiles.Add(p.Id, p);
+        p.MoveIndex = moving.Count;
+        moving.Add(p);
+        if (activeSearch is { TrackFlights: true } search) search.Pending.Add(p);
         if (continuing is { } previous)
         {
             // Fork and split start a new movement instance: the client caps each instance separately (150 units =
@@ -229,6 +237,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         if (until < Now) throw new ArgumentOutOfRangeException(nameof(until));
         terrainEpoch++;
         var search = Interlocked.Exchange(ref spareSearch, null) ?? new ContactSearch();
+        var outer = activeSearch;
+        activeSearch = search;
         try
         {
             while (true)
@@ -247,37 +257,35 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 }
                 long horizon = Math.Min(until, (Now / TickQuanta + 1) * TickQuanta);
                 if (scheduled.TryPeek(out _, out var next)) horizon = Math.Min(horizon, next.At);
-                var actors = world.Actors(Now, horizon);
+                var actors = search.Actors(world, Now, horizon);
                 // Every projectile used to sort the same actors and evaluate their walks repeatedly.
                 // This snapshot lasts only until the next contact/scheduled callback: deaths, new actors
                 // and motion changes from a hit are read again on the very next simulation iteration.
-                if (search.Take(actors, Now, horizon, IndexActorsFrom)) contactEpoch++;
-                Contact? first = null;
-                foreach (var p in projectiles.Values)
-                {
-                    var candidate = NextContact(p, horizon, search);
-                    if (candidate is { } c && (first is null || c.CompareTo(first.Value) < 0)) first = c;
-                }
+                bool track = KeepContacts && projectiles.Count >= 8
+                    && Interactions.Count == 0 && areaInteractions is not { Count: > 0 };
+                if (search.Take(actors, Now, horizon, IndexActorsFrom, track, terrainEpoch)) contactEpoch++;
+                Contact? first = FirstContact(horizon, search);
                 // The upper bound is inclusive: another flight may have a contact at the same instant.
                 if (first is null && Now == until) break;
                 long at = first?.At ?? horizon;
-                double seconds = (at - Now) / (double)QuantaPerSecond;
-                foreach (var p in projectiles.Values)
+                // Contacts sharing a quantum still resolve one at a time, but no flight moves between them.
+                if (at != Now)
                 {
-                    if (p.WaitUntil > Now) continue;
-                    double distance = Math.Min(p.Remaining, TravelDistance(p, seconds));
-                    p.Speed += seconds * p.Profile.Acceleration;
-                    p.Position += p.Direction * distance;
-                    p.Remaining -= distance;
-                    p.Distance += distance;
+                    double seconds = (at - Now) / (double)QuantaPerSecond;
+                    foreach (var p in moving) Move(p, Now, seconds);
+                    Now = at;
                 }
-                Now = at;
-                if (first is { } contact) Resolve(contact, actors);
+                if (first is { } contact)
+                {
+                    Resolve(contact, actors);
+                    if (track && projectiles.ContainsKey(contact.Projectile.Id)) search.Pending.Add(contact.Projectile);
+                }
             }
         }
         finally
         {
             contactEpoch++;
+            activeSearch = outer;
             search.Release();
             spareSearch = search;
         }
@@ -318,15 +326,76 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
 
     readonly record struct ActorMotion(ProjectileActor Actor, ProjectileVector From, ProjectileVector To);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    static void Move(ProjectileEntity p, long now, double seconds)
+    {
+        if (p.WaitUntil > now) return;
+        double distance = Math.Min(p.Remaining, TravelDistance(p, seconds));
+        p.Speed += seconds * p.Acceleration;
+        p.Position += p.Direction * distance;
+        p.Remaining -= distance;
+        p.Distance += distance;
+    }
+
     static double TravelDistance(ProjectileEntity p, double seconds) =>
-        seconds * (p.Speed + .5 * p.Profile.Acceleration * seconds);
+        seconds * (p.Speed + .5 * p.Acceleration * seconds);
 
     static double TravelSeconds(ProjectileEntity p, double distance) =>
-        p.Profile.Acceleration == 0 ? distance / p.Speed
-            : 2 * distance / (p.Speed + Math.Sqrt(p.Speed * p.Speed + 2 * p.Profile.Acceleration * distance));
+        p.Acceleration == 0 ? distance / p.Speed
+            : 2 * distance / (p.Speed + Math.Sqrt(p.Speed * p.Speed + 2 * p.Acceleration * distance));
+
+    // A step commits just one contact. Search changed flights first, then only the flights that can still beat
+    // or tie the best time. A deferred time never decides a contact: the winning sweep always uses this step.
+    Contact? FirstContact(long horizon, ContactSearch search)
+    {
+        Contact? first = null;
+        if (!search.TrackFlights)
+        {
+            foreach (var p in projectiles.Values) Check(p);
+            return first;
+        }
+        search.Prepare(projectiles, Now);
+        var pending = search.Pending;
+        var deferred = search.Deferred;
+        foreach (var p in pending) Check(p);
+        while (deferred.TryPeek(out _, out var next) && (first is null || next.At < first.Value.At
+            || next.At == first.Value.At && next.Id < first.Value.Projectile.Id))
+        {
+            var p = deferred.Dequeue();
+            pending.Add(p);
+            Check(p);
+        }
+        // Leave flights without a useful bound in the next step's scan. Resolve puts the winner back if it lives.
+        for (int i = pending.Count - 1; i >= 0; i--)
+        {
+            var p = pending[i];
+            if (p != first?.Projectile)
+            {
+                if (p.SweepFrom < Now) continue;
+                deferred.Enqueue(p, (p.SweepFrom, p.Id));
+            }
+            pending[i] = pending[^1];
+            pending.RemoveAt(pending.Count - 1);
+        }
+        return first;
+
+        void Check(ProjectileEntity p)
+        {
+            // An immediate contact already beats any higher id. A repeating flight still has to
+            // forget actors it has left, even if it cannot win this step.
+            if (search.TrackFlights && first is { } winner && winner.At == Now && winner.Projectile.Id < p.Id
+                && DirectHitRule(p).Repeat == ProjectileRepeat.Once)
+            {
+                p.SweepFrom = Now;
+                return;
+            }
+            if (NextContact(p, horizon, search) is { } c && (first is null || c.CompareTo(first.Value) < 0)) first = c;
+        }
+    }
 
     Contact? NextContact(ProjectileEntity p, long horizon, ContactSearch search)
     {
+        p.SweepFrom = -1;
         long actorHorizon = horizon;
         var fork = p.WaitUntil > Now ? null : ForkContact(p, horizon);
         if (fork is { } timedFork) horizon = timedFork.At;
@@ -343,7 +412,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         else if (best is { End: ProjectileEndReason.Landing } && p.Phase > 0)
             best = best.Value with { End = ProjectileEndReason.Returned };
         double stepSeconds = (end - Now) / (double)QuantaPerSecond;
-        double distance = Math.Min(p.Remaining, p.Profile.Acceleration == 0 ? p.Speed * (end - Now) / QuantaPerSecond
+        double distance = Math.Min(p.Remaining, p.Acceleration == 0 ? p.Speed * (end - Now) / QuantaPerSecond
             : TravelDistance(p, stepSeconds));
         var to = p.Position + p.Direction * distance;
         if (best is { End: ProjectileEndReason.Fork, TerrainPoint: { } forkAt })
@@ -351,9 +420,9 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             to = forkAt;
             distance = (to - p.Position).Length;
         }
-        double travelSeconds = p.Profile.Acceleration == 0 ? stepSeconds : Math.Min(stepSeconds, TravelSeconds(p, distance));
-        var curve = p.Direction * (.5 * p.Profile.Acceleration * travelSeconds * travelSeconds);
-        long TimeAtDistanceFraction(double fraction) => Now + (long)Math.Ceiling(p.Profile.Acceleration == 0
+        double travelSeconds = p.Acceleration == 0 ? stepSeconds : Math.Min(stepSeconds, TravelSeconds(p, distance));
+        var curve = p.Direction * (.5 * p.Acceleration * travelSeconds * travelSeconds);
+        long TimeAtDistanceFraction(double fraction) => Now + (long)Math.Ceiling(p.Acceleration == 0
             ? (end - Now) * fraction : TravelSeconds(p, distance * fraction) * QuantaPerSecond);
         if (!(p.Phase > 0 && p.Profile.IgnoreTerrainOnReturn) && TraceFlightCached(p, p.Position, to) is { } wall)
         {
@@ -399,9 +468,15 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         Contact? hit = null;
         int met = -1;
         // With the actor where it is at the horizon (or still at its start), a contact needs the actor near the path:
-        // only those are looked at, in the same order (ContactSearch). A flight that ends between the two asks each
-        // actor where it is then, which can be off the straight line: it scans them all, every step.
+        // only those are looked at, in the same order (ContactSearch). For an earlier end, include
+        // any actor that may leave its box and only defer if all its bounds hold.
         bool straight = end == actorHorizon || end == Now;
+        // A range end rounded up to this horizon can fall a quantum earlier after another move.
+        bool bounded = straight && end != rangeEnd || search.CanBoundShortFlights();
+        bool bound = search.TrackFlights && bounded && p.Acceleration == 0
+            && (best is null || best.Value.End is ProjectileEndReason.Distance or ProjectileEndReason.Lifetime)
+            && directRule.Repeat == ProjectileRepeat.Once;
+        double earliest = 1;
         if (straight && KeepContacts && p.ContactEpoch == contactEpoch && p.ContactEnd == end && p.ContactFrom == p.Position && p.ContactTo == to)
         {
             // Worked out in an earlier step of this instant, and nothing it came from has changed (contactEpoch).
@@ -409,13 +484,19 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         }
         else
         {
-            if (straight && search.Near(p.Position, to, cells is int most ? most + search.MaxSize + .5 : p.Profile.Radius + search.MaxRadius, out var near))
+            double reach = cells is int most ? most + search.MaxSize + .5 : p.Profile.Radius + search.MaxRadius;
+            if (search.Near(p.Position, to, reach, !straight, out var near))
             {
                 ForgetLeft(p, search, cells, directRule);
                 foreach (int i in near) Sweep(i);
             }
             else
                 for (int i = 0; i < search.Count; i++) Sweep(i);
+            if (bound)
+            {
+                p.SweepFrom = Now + Math.Max(0, (long)Math.Floor((end - Now) * earliest) - 1);
+                if (!straight) { p.ContactTo = to; p.ContactEpoch = -1; }
+            }
             if (straight)
                 (p.ContactEpoch, p.ContactEnd, p.ContactFrom, p.ContactTo, p.ContactIndex, p.ContactAt) =
                     (contactEpoch, end, p.Position, to, met, hit?.At ?? 0);
@@ -438,12 +519,26 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 && (cells is null ? gap.Length : Math.Max(Math.Abs(gap.X), Math.Abs(gap.Y))) > reach + .001)
                 p.Contacts.Remove(actor.Key);
             if (p.Contacts.Contains(actor.Key)) return;
+            if (bound)
+            {
+                double entry = cells is null && sweep.From == sweep.To
+                    ? ProjectileGeometry.Contact(gap, to - sweep.To, reach + ContactSearch.Slack) ?? double.PositiveInfinity
+                    : ContactSearch.Earliest(p.Position, to, in sweep, reach);
+                if (entry < earliest)
+                {
+                    // This emission has already hit the actor. A Once rule cannot reopen while the
+                    // flight lives, even when many sibling arrows still overlap the same target.
+                    if (skipDenied && !ledger.CanHit(directRule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId,
+                        p.Phase, "direct", actor.Key, Now, p.CreatedAt, directRule)) return;
+                    earliest = entry;
+                }
+            }
             // Near expiry/range ends can precede horizon; use that exact walk position, not an
             // interpolation across a bend in the actor's path.
             var endPosition = end == actorHorizon ? sweep.To : end == Now ? sweep.From : actor.Position(end);
             var endGap = to - endPosition;
             long at;
-            if (p.Profile.Acceleration > 0 && stepSeconds > 0 && endPosition != sweep.From)
+            if (p.Acceleration > 0 && stepSeconds > 0 && endPosition != sweep.From)
             {
                 var actorTravel = (endPosition - sweep.From) * (travelSeconds / stepSeconds);
                 var linear = to - p.Position - curve - actorTravel;
@@ -495,6 +590,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     {
         var p = c.Projectile;
         p.ContactEpoch = -1;
+        p.SweepFrom = -1;
         if (c.TerrainPoint is { } point)
         {
             // Contact time is quantized upward, but geometry must stay on the surface. Otherwise
@@ -793,7 +889,14 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             Publish(ProjectileEventKind.Redirect, p);
             return;
         }
-        if (projectiles.Remove(p.Id)) removals++;
+        if (projectiles.Remove(p.Id))
+        {
+            removals++;
+            var last = moving[^1];
+            moving[p.MoveIndex] = last;
+            last.MoveIndex = p.MoveIndex;
+            moving.RemoveAt(moving.Count - 1);
+        }
         world.Publish(new(ProjectileEventKind.End, p, Now, p.Position, reason) { HitTarget = hitTarget });
     }
 

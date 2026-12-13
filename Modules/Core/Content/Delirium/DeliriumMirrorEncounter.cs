@@ -151,6 +151,8 @@ public sealed class DeliriumMirrorEncounter
             return outer > inner && dist <= outer && dist >= inner;
         }
 
+        static readonly string[] FogDepthInputs = ["dist", "dist_scale", "outer_elapsed"];
+
         public int DepthAt(int x, int y)
         {
             if (Stage != MirrorStage.Active) return 0;
@@ -158,7 +160,9 @@ public sealed class DeliriumMirrorEncounter
             float dx = x - MirrorX, dy = y - MirrorY;
             float dist = MathF.Sqrt(dx * dx + dy * dy);
             float distScale = DoubleDistanceScaling ? 2f : 1f;
-            return Math.Clamp((int)MathF.Round(dist * distScale / 3.2f) + (int)(OuterElapsed * 0.5f), 5, 100);
+            int code = Math.Clamp((int)MathF.Round(dist * distScale / 3.2f) + (int)(OuterElapsed * 0.5f), 5, 100);
+            return !Quantities.HasOverrides ? code
+                : (int)Math.Clamp(Quantities.OfDouble("delirium_fog_depth_pct", code, FogDepthInputs, [dist, distScale, OuterElapsed]), 5, 100);
         }
 
         public int GoalForTile(int index)
@@ -319,7 +323,7 @@ public sealed class DeliriumMirrorEncounter
             var rng = new Random(AreaPopulation.PopulationSeed(request.Area, request.Seed) ^ 0x44656c69);
             if (LeagueChances.Current.Count(id, LeagueChances.Delirium, rng, alternate: request.HardMode,
                 increased: S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? -100 : S(Stat.MapLeagueBaseChancePlusPctFinal),
-                added: S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapAfflictionEncounterAdditionalChancePct),
+                added: AdditionalLeagueChance(id, LeagueChances.Delirium, stats, S(Stat.MapAfflictionEncounterAdditionalChancePct)),
                 encounterIncrease: S(Stat.MapAfflictionEncounterChancePlusPct)) <= 0) return null;
         }
         return [(plugin, [0])];

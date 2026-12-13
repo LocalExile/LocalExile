@@ -372,6 +372,31 @@ public sealed class PlayerWalk
     /// <summary>The walker's cell at <paramref name="now"/> (seconds, any monotonic clock).</summary>
     public (int X, int Y) Position(double now) => At(Frame(now), out _);
 
+    /// <summary>Whether positions between these instants stay inside their endpoints' box.
+    /// A path can turn back, so check the intermediate walked cells as well as segment boundaries.</summary>
+    public bool InsideEndpoints(double from, double until)
+    {
+        var walk = _segments;
+        if (walk.Count == 0) return true;
+        double start = Frame(from), end = Frame(until);
+        if (start == end || start >= walk[^1].End) return true;
+        var a = At(start, out _);
+        var b = At(end, out _);
+        bool Inside((int X, int Y) p) => p.X >= Math.Min(a.X, b.X) && p.X <= Math.Max(a.X, b.X)
+            && p.Y >= Math.Min(a.Y, b.Y) && p.Y <= Math.Max(a.Y, b.Y);
+        foreach (var segment in walk)
+        {
+            if (segment.End <= start) continue;
+            int first = (int)Math.Max(0, (start - segment.T0) / segment.Step);
+            if (first == 0 && !Inside(segment.From)) return false;
+            int last = (int)Math.Min(segment.Cells.Length, (end - segment.T0) / segment.Step);
+            for (int i = Math.Max(0, first - 1); i < last; i++)
+                if (!Inside(segment.Cells[i])) return false;
+            if (segment.End >= end) break;
+        }
+        return true;
+    }
+
     /// <summary>Facing of the path piece at this cell, or the last known facing when standing.</summary>
     public (int X, int Y) Facing(double now) => PathFacing(Frame(now));
 
@@ -471,6 +496,9 @@ public sealed class PlayerWalk
     /// <summary>A new walk order at <paramref name="now"/> (a Move click, C→S 0x25). Returns where the walker is now
     /// (what the echo must report).</summary>
     public (int X, int Y) Order(int targetX, int targetY, double now) => Walk((targetX, targetY), 0, -1, now);
+
+    public (int X, int Y) Order(int targetX, int targetY, double now, IReadOnlyList<ClientPathfinder.Blocker> bodies) =>
+        Walk((targetX, targetY), 0, -1, now, snapshot: bodies);
 
     /// <summary>Puts the walker at a cell (a teleport, e.g. S→C 0x1b7): no walk in progress.</summary>
     public void Teleport(int x, int y, double now) => Put(x, y, now, displaced: true);
@@ -712,7 +740,7 @@ public sealed class PlayerWalk
     }
 
     private (int X, int Y) Walk((int X, int Y) target, int maxRange, int tolerance, double now, int precision = 1,
-        bool walkGrid = false)
+        bool walkGrid = false, IReadOnlyList<ClientPathfinder.Blocker>? snapshot = null)
     {
         now = Frame(now);
         var here = At(now, out double fraction);
@@ -721,7 +749,7 @@ public sealed class PlayerWalk
             Teleport(here.X, here.Y, now);
             return here;
         }
-        var bodies = _blockers();
+        var bodies = snapshot ?? _blockers();
         _precision = precision;
         _onGround = walkGrid;
         var grid = Grid;

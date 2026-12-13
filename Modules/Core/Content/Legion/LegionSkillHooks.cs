@@ -113,6 +113,7 @@ static class LegionSkillHooks
         // Templar Sergeant & Cardinal Sanctus Vox (7783)
         Bind("EmptyActionLegionTemplarDash",
             ("bolt", "LegionTemplarShieldShards"),
+            ("move", "LegionTemplarSergeantDash"),
             ("shieldbash", "LegionTemplarDashImpact"));
         Bind("EmptyActionLegionTemplarGeneralComboDash",
             ("left", "LegionTemplarGeneralSwipeLeft"),

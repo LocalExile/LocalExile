@@ -638,11 +638,24 @@ public static partial class Game
 
     static int ExposureRoll(Func<uint, int> get, DamageType type, bool withType, Random random, int skillChance)
     {
-        string e = type.ToString().ToLowerInvariant();
-        int chance = ActorScale.Saturate((long)get(Stat.Of($"base_inflict_{e}_exposure_on_hit_%_chance")) + skillChance
-            + (withType ? get(Stat.Of($"chance_to_inflict_{e}_exposure_on_hit_with_{e}_damage_%")) : 0));
+        // Each hit checks all three elements, even with no elemental damage. Custom callers can
+        // still name other damage types, whose server-only keys are resolved on the original reads.
+        var (chanceKey, damageKey, magnitudeKey) = type switch
+        {
+            DamageType.Fire => (Stat.BaseInflictFireExposureOnHitPctChance,
+                Stat.ChanceToInflictFireExposureOnHitWithFireDamagePct, Stat.FireExposureOnHitMagnitude),
+            DamageType.Cold => (Stat.BaseInflictColdExposureOnHitPctChance,
+                Stat.ChanceToInflictColdExposureOnHitWithColdDamagePct, Stat.ColdExposureOnHitMagnitude),
+            DamageType.Lightning => (Stat.BaseInflictLightningExposureOnHitPctChance,
+                Stat.ChanceToInflictLightningExposureOnHitWithLightningDamagePct, Stat.LightningExposureOnHitMagnitude),
+            _ => default,
+        };
+        string? e = chanceKey == 0 ? type.ToString().ToLowerInvariant() : null;
+        int chance = ActorScale.Saturate((long)get(e is null ? chanceKey : Stat.Of($"base_inflict_{e}_exposure_on_hit_%_chance"))
+            + skillChance + (withType ? get(e is null ? damageKey : Stat.Of($"chance_to_inflict_{e}_exposure_on_hit_with_{e}_damage_%")) : 0));
         bool rolled = get(Stat.InflictAllExposureOnHit) != 0 || RandomRolls.Chance(chance, 100, random);
-        int magnitude = Math.Min(rolled ? DefaultExposure : 0, get(Stat.Of($"{e}_exposure_on_hit_magnitude")));
+        int magnitude = Math.Min(rolled ? DefaultExposure : 0,
+            get(e is null ? magnitudeKey : Stat.Of($"{e}_exposure_on_hit_magnitude")));
         return magnitude >= 0 ? 0 : InflictedExposure(get, type, magnitude);
     }
 
@@ -759,6 +772,7 @@ public static partial class Game
     public const double WitheredPct = 6;
     public const int WitheredMaxStacks = 15;
     public const ushort WitheredBuffRow = 506;
+    static readonly string[] WitheredStackChaosInputs = ["base_pct", "effect_inc_pct"];
 
     public static double WitherDurationSeconds(double baseSeconds, Func<uint, int> get) =>
         baseSeconds / Math.Max(0.01, 1 + get(Stat.WitherExpireSpeedPlusPct) / 100.0);
@@ -892,7 +906,11 @@ public static partial class Game
         if (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) != 0 && m.MaxLife > 0 && m.Life < m.MaxLife) return;
         seconds *= Math.Max(0, 1 + m.Effects[Stat.SelfWitherDurationPlusPct] / 100d);
         if (seconds <= 0) return;
-        double pct = WitheredPct * Math.Max(0, 1 + get(Stat.WitheredEffectPlusPct) / 100.0);
+        int effectIncPct = get(Stat.WitheredEffectPlusPct);
+        double pct = WitheredPct * Math.Max(0, 1 + effectIncPct / 100.0);
+        if (Quantities.HasOverrides)
+            pct = Quantities.OfDouble("withered_stack_chaos_taken_pct", pct, WitheredStackChaosInputs,
+                [WitheredPct, effectIncPct]);
         int resistances = applyResistances ? Math.Min(0, get(Stat.EnemiesYouWitherHaveAllResistancesPct)) : 0;
         PruneTimedWitherLocked(m, now);
         if (random is not null && RandomRolls.Chance(get(Stat.ApplyMaximumWitherStacksPctChanceWhenYouApplyWithered), 100, random))

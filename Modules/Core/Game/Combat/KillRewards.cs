@@ -332,6 +332,7 @@ public static partial class Game
                 characterLevel: player.Pools.Level,
                 areaLevel: areaLevel, weights: modded?.Weights, context: killContext,
                 equipmentLevelBonus: Math.Max(0, m.Mods.Effects[Stat.MonsterDropHigherLevelGear] - ItemDrops.ItemLevelBonus(m.Rarity))
+                    + Math.Max(0, mapMods?.Get(Stat.MapMonsterDropHigherLevelGear) ?? 0)
                     // "Final Boss drops higher Level Items" (Olmec's Sanctum: +4 item level).
                     + (mapMods?.Get(Stat.DisplayMapFinalBossDropsHigherLevelGear) is > 0 and var higher && IsMapBoss(player, m) ? higher : 0),
                 secondaryCardArea: map?.Area.SecondaryDivinationCardArea, categoryMultipliers: catMults,
@@ -396,7 +397,8 @@ public static partial class Game
         if (MapBeyond.CorruptsDrops(player, m.Variety?.Id)) CorruptDrops(player, drops, 100, rng);
         else
         {
-            int corruptionChance = Math.Max(0, m.Effects[Stat.MonsterAllDroppedItemsAreCorruptedPct]);
+            int corruptionChance = m.Effects[Stat.DroppedItemsAreCorrupted] > 0 || lootStats.GetValueOrDefault(Stat.PlayerFoundItemsAreCorrupted) > 0
+                ? 100 : Math.Max(0, m.Effects[Stat.MonsterAllDroppedItemsAreCorruptedPct]);
             if (mapMods is not null)
             {
                 int mapCorruption = m.Rarity switch

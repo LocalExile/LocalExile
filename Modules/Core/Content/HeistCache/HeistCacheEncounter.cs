@@ -93,43 +93,47 @@ public sealed class HeistCacheEncounter
             state.Placed = true;
             var stats = player.Instance.AreaStats(() => AreaLeagueStats(player));
             int S(uint name) => stats.GetValueOrDefault(name);
+            // CoreLeagues[19].ForcedSpawnStat sets the base count even when Straight and Narrow blocks the roll.
+            long forced = Math.Max(0, S(Stat.MapSpawnHeistSmugglersCache)) + (long)Math.Max(0, S(Stat.MapSpawnXAdditionalHeistSmugglersCaches));
+            bool disabled = S(Stat.MapDisableHeistFromChance) > 0;
             if ((S(Stat.MapDisableLeagues) & (1 << LeagueChances.Heist)) != 0 || S(Stat.AtlasKeystoneNoExtraContent) > 0 || S(Stat.MapNukeEverything) > 0
-                || S(Stat.MapAreaUnderlevelled) > 0 || S(Stat.MapDisableHeistFromChance) > 0)
+                || S(Stat.MapAreaUnderlevelled) > 0 || disabled && forced == 0)
             { state.Why = "disabled by the map's stats"; return; }
             // The encounter's own draws, apart from the packs' (the same instance gets the same caches). When the map
             // zeroes the base chance, only the added chance rolls: the base is scaled to nothing, not the whole roll.
             var rng = new Random(area.Seed ^ 0x48656973);
             bool hardMode = player.LeagueModule?.HardMode == true;
-            int count = LeagueChances.Current.Count(layout.Id, LeagueChances.Heist, rng, alternate: hardMode,
+            int count = disabled ? 0 : LeagueChances.Current.Count(layout.Id, LeagueChances.Heist, rng, alternate: hardMode,
                 increased: S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? -100 : S(Stat.MapLeagueBaseChancePlusPctFinal),
-                added: S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapSmugglersCacheAdditionalChancePct),
+                added: AdditionalLeagueChance(layout.Id, LeagueChances.Heist, stats, S(Stat.MapSmugglersCacheAdditionalChancePct)),
                 encounterIncrease: S(Stat.MapHeistSmugglersCacheEncounterChancePlusPct));
             if (!MapDevices.IsMapArea(layout.Hash) && layout.Id == RampartsAreaId
                 && !player.Character.QuestFlags.Contains(RampartsCacheFlag))
                 count = Math.Max(count, 1);
-            if (count > 0 && RandomRolls.Chance(S(Stat.MapHeistSpawn6AdditionalSmugglersCachesChancePct), 100, rng))
-                count += 6;
+            if (forced + count > 0)
+            {
+                if (RandomRolls.Chance(S(Stat.MapHeistSpawn6AdditionalSmugglersCachesChancePct), 100, rng)) count += 6;
+                if (RandomRolls.Chance(S(Stat.MapHeistSpawnAdditionalSmugglersCacheChancePct), 100, rng)) count++;
+                count = ActorScale.Saturate(forced + count);
+            }
             state.Why = $"league roll Heist {count}";
             if (count <= 0) return;
-            await PlaceBoxes(player, area.Level, area.Taken, count, rng, state);
+            await PlaceBoxes(area, count, rng, state);
             Console.WriteLine($"[heist-cache] {layout.Id}: {state.Why}, {state.Boxes.Count} placed");
         }
         finally { state.Gate.Release(); }
     }
 
     /// <summary>Place <paramref name="count"/> caches in this instance, on the encounter's own draws.</summary>
-    internal async Task PlaceBoxes(Player player, byte level, IReadOnlyList<(int X, int Y)> taken, int count, Random rng, State state)
+    async Task PlaceBoxes(AreaPopulated area, int count, Random rng, State state)
     {
-        var layout = player.Layout;
-        var takenCells = taken.ToList();
-        var transitions = layout.AreaTransitions.Select(t => (t.Transition.GridX, t.Transition.GridY)).ToList();
+        var player = area.Player;
+        var takenCells = area.Taken.ToList();
         for (int i = 0; i < count; i++)
         {
-            if (AreaPopulation.EncounterSpot(layout.GridW, layout.GridH, layout.Walkable!, (layout.SpawnX, layout.SpawnY),
-                    transitions, takenCells, rng, HeistCacheTables.PlaceApart,
-                    featureAreas: layout.Level?.FeatureAreas) is not { } cell) break;
+            if (AreaPopulation.EncounterSpot(area, takenCells, rng, HeistCacheTables.PlaceApart) is not { } cell) break;
             takenCells.Add(cell);
-            var box = new Box { Cell = cell, Level = level };
+            var box = new Box { Cell = cell, Level = area.Level };
             state.Boxes.Add(box);
             await Present(player, box);
             Save(player, state);
@@ -250,6 +254,11 @@ public sealed class HeistCacheEncounter
             box.Stage = "open";
             opened = state.Boxes.Count(b => b.Stage == "open");
             Save(player, state);
+            // The Heist module's instance runner handles The Dutiful Soldier.
+            // Publish the first site under the same gate, even if its opener disconnects.
+            if (opened == 1 && MapRunOf(player) is { Atlas: true }
+                && player.Instance.KeptAreaStats?.GetValueOrDefault(Stat.MapHeistHuckSpawnsFromSmugglersCache) > 0)
+                player.Instance.ContentState.TryAdd("HeistCache.First", $"{box.Cell.X},{box.Cell.Y},{box.Level}");
             // The icon's index in the type's component list (6 is InteractionAction: the client crashed with a
             // Buffer Underflow on the click).
             int miIdx = QuestObjectTypes.Find(HeistCacheTables.Path)?.Components.ToList().IndexOf("MinimapIcon") ?? -1;
@@ -318,11 +327,8 @@ public sealed class HeistCacheEncounter
 
         // 2. Contracts (DropLevel <= areaLevel, L48-60+; scaled by Atlas map_heist_contract_item_drop_chance_+% and league rules).
         double leagueScale = Math.Max(0, LeagueFor(player).Rules.ItemDropMultiplier);
-        var contracts = catalog.All
-            .Where(t => t.Class == "HeistContract" && t.Supported && t.DropLevel <= level
-                && !t.Id.Contains("/QuestContracts/", StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-        if (contracts.Length > 0)
+        var contracts = new HeistContractDrops(catalog, level, isCampaign ? null : stats);
+        if (contracts.Count > 0)
         {
             double contractScale = Math.Max(0, 100 + stats.GetValueOrDefault(Stat.MapHeistContractItemDropChancePlusPct)) / 100.0 * leagueScale;
             double expected = (rng.Next(100) < ContractDoubleChance.Value ? 2.0 : 1.0) * contractScale;
@@ -330,17 +336,15 @@ public sealed class HeistCacheEncounter
             int contractCount = (int)Math.Floor(expected) + (contractScale != 1.0 && rng.NextDouble() < expected - Math.Floor(expected) ? 1 : 0);
             for (int i = 0; i < contractCount; i++)
             {
-                var cType = contracts[rng.Next(contracts.Length)];
-                var item = ItemCatalog.Create(cType) with { ItemLevel = (byte)level };
-                item = RollHeistItemRarity(item, rolls, rng);
-                drops.Add(new(item, cType));
+                if (contracts.Roll(rng) is { } drop)
+                    drops.Add(drop with { Item = RollHeistItemRarity(drop.Item, rolls, rng) });
             }
         }
 
         // 3. Blueprints (DropLevel <= areaLevel, L50+; scaled by Atlas map_heist_blueprint_drop_chance_+% and league rules).
         if (level >= 50)
         {
-            int bpChance = (int)(contracts.Length > 0 ? BlueprintChanceWithContracts.Value : BlueprintChanceNoContracts.Value);
+            int bpChance = (int)(contracts.Count > 0 ? BlueprintChanceWithContracts.Value : BlueprintChanceNoContracts.Value);
             long increasedChance = isCampaign ? 0
                 : (long)stats.GetValueOrDefault(Stat.MapHeistBlueprintDropChancePlusPct)
                     + stats.GetValueOrDefault(Stat.MapSmugglersCacheBlueprintDropChancePlusPct)
@@ -358,7 +362,7 @@ public sealed class HeistCacheEncounter
                     var bpType = blueprints[rng.Next(blueprints.Length)];
                     bool fullyRevealed = !isCampaign
                         && RandomRolls.Chance(stats.GetValueOrDefault(Stat.MapBlueprintDropRevealedChancePct), 100, rng);
-                    if (BuildBlueprint(bpType, level, hardMode, rng, fullyRevealed) is { } bpItem)
+                    if (HeistBlueprintRolls.Drop(bpType, level, hardMode, rng, fullyRevealed) is { } bpItem)
                     {
                         bpItem = RollHeistItemRarity(bpItem, rolls, rng);
                         if (!isCampaign && RandomRolls.Chance(stats.GetValueOrDefault(
@@ -374,12 +378,13 @@ public sealed class HeistCacheEncounter
             && !player.Character.QuestFlags.Contains(RampartsCacheFlag))
             await SetQuestFlags(player, [RampartsCacheFlag]);
 
+        GameEvents.RunChestDrops(player, "heist_cache", HeistCacheTables.Path, drops);
         var placed = new List<(uint Id, WorldItemObject Ground, string Log)>();
         foreach (var drop in ItemDrops.Stacked(drops))
         {
             var at = player.Layout.Near((box.Cell.X + rng.Next(-4, 5), box.Cell.Y + rng.Next(-4, 5)));
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
-            uint id = player.Instance.Ground.Add(ground, player);
+            uint id = player.Instance.Ground.Add(ground, player, shared: drop.Type.Quest is null);
             placed.Add((id, ground, $"Smuggler's Cache drops {drop.Type.Name}"));
         }
         return placed;
@@ -405,69 +410,5 @@ public sealed class HeistCacheEncounter
     {
         var pool = BlueprintRewardImplicits.Select(mods.ById).OfType<ModCatalog.Mod>().ToArray();
         return pool.Length == 0 ? item : item with { Mods = [.. item.Mods, pool[rng.Next(pool.Length)].Roll(ModSection.Implicit, rng)] };
-    }
-
-    static Item? BuildBlueprint(ItemCatalog.BaseType type, int areaLevel, bool hardMode, Random rng, bool fullyRevealed)
-    {
-        if (!ClientTables.Has("HeistAreas") || !ClientTables.Has("HeistChestRewardTypes")) return null;
-        var areas = ClientTables.Table("HeistAreas").Where(r => r.IntOrNull("Blueprint_BaseItemTypesKey") == type.Row).ToArray();
-        if (areas.Length == 0) return null;
-        var jobs = areas[0].Ints("HeistJobsKeys").Where(j => j is >= 0 and < 255).ToArray();
-        if (jobs.Length == 0) return null;
-        var rewards = ClientTables.Table("HeistChestRewardTypes");
-        int escape = -1;
-        var rooms = new List<(int Row, int Min, int Max, int Weight, HashSet<int> Jobs)>();
-        for (int row = 0; row < rewards.Count; row++)
-        {
-            var r = rewards[row];
-            string rid = r.Text("Id") ?? "";
-            if (rid == "EscapeRoom") { escape = row; continue; }
-            if (!hardMode && rid.StartsWith("HardMode", StringComparison.OrdinalIgnoreCase)) continue;
-            int weight = r.IntOrNull("Weight") ?? 0;
-            if (weight <= 0 || row >= 128) continue;
-            rooms.Add((row, r.IntOrNull("MinLevel") ?? 0, r.IntOrNull("MaxLevel") ?? 100, weight, r.Ints("HeistJobsKey").ToHashSet()));
-        }
-        if (escape < 0 || escape >= 128) return null;
-
-        byte bpLevel = (byte)Math.Clamp(areaLevel, 50, 83);
-        int maxJobLevel = Math.Clamp((bpLevel - 40) / 10 + 1, 1, 5);
-        int wingCount = rng.Next(3, 5);
-        var wings = new List<HeistWing>(wingCount);
-        for (int w = 0; w < wingCount; w++)
-        {
-            bool revealed = fullyRevealed || w == 0;
-            int jobCount = Math.Min(jobs.Length, rng.Next(2, 4));
-            var pickedJobs = jobs.OrderBy(_ => rng.Next()).Take(jobCount).ToArray();
-            var allowed = rooms.Where(r => r.Min <= bpLevel && r.Max >= bpLevel && r.Jobs.Overlaps(pickedJobs)).ToArray();
-            if (allowed.Length == 0) allowed = rooms.Where(r => r.Min <= bpLevel && r.Max >= bpLevel).ToArray();
-            if (allowed.Length == 0) return null;
-
-            int totalWeight = allowed.Sum(r => r.Weight);
-            int roomCount = rng.Next(3, 7);
-            var wingRooms = new List<HeistRoom>(roomCount + 2);
-            for (int r = 0; r < roomCount; r++)
-            {
-                int draw = rng.Next(totalWeight);
-                var selected = allowed[^1];
-                foreach (var candidate in allowed)
-                    if ((draw -= candidate.Weight) < 0) { selected = candidate; break; }
-                wingRooms.Add(new((byte)selected.Row, fullyRevealed || revealed && r < 2));
-            }
-            wingRooms.Add(new((byte)escape, revealed));
-            wingRooms.Add(new((byte)escape, fullyRevealed));
-
-            wings.Add(new(
-                revealed,
-                [.. pickedJobs.Select(j => new HeistJob((byte)j, (byte)rng.Next(1, maxJobLevel + 1)))],
-                [.. Enumerable.Repeat((byte)0xff, jobCount)],
-                wingRooms));
-        }
-
-        uint seed = (uint)rng.NextInt64(1, (long)uint.MaxValue + 1);
-        return ItemCatalog.Create(type) with
-        {
-            ItemLevel = bpLevel,
-            HeistBlueprint = new HeistBlueprintState(seed, bpLevel, 1, false, wings),
-        };
     }
 }

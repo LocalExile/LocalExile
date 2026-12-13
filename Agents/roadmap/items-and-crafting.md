@@ -14,6 +14,7 @@ Corruption are gone since 3.27: Vaal Orbs corrupt imprisoned monsters instead.)
 
 ### Items: mods, rarity, using flasks and currency
 
+- Verify the Filled Coffin tooltip with a real client after stash and trade transfers.
 - Check map ownership after reconnects in shared map subareas.
 - Future item triggers can reuse the [world rule engine](../docs/dev/combat-effect-rules.md) built for kill/block
   recovery and losses, on-block buffs/debuffs, Onslaught, nearby-enemy kill buffs, granted marks and Svalinn.
@@ -25,6 +26,7 @@ Corruption are gone since 3.27: Vaal Orbs corrupt imprisoned monsters instead.)
   See 13-items.md, "Jeweller's Orb" for the requested local rules and remaining exact-game behaviour.
 - **Orb of Fusing:** normal/Shift handling and link-only rerolls are implemented and verified live.
   Exact link probabilities, quality scaling and special item overrides remain open (13-items.md, "Orb of Fusing").
+- Ground labels use the area's 21×21-tile relevance square per viewer. The exact retail cutoff for items is unverified.
 - **Known:** items serialize, move, socket and drop ([13](../docs/protocol/13-items.md));
   rarity, implicits and every mod list are sent and saved (13 §2a);
   magic and rare items roll, drop unidentified and a Scroll of Wisdom identifies them (13 §2b);
@@ -49,7 +51,6 @@ Corruption are gone since 3.27: Vaal Orbs corrupt imprisoned monsters instead.)
   uniques and The Eternal Struggle lack their random implicits; uniques with a choice of variants are one fixed choice, and the variable mods of the 34 uniques the
   generator lists stay out, `{crafted}` lines too (Cinderswallow Urn's enchant-like rolls).
   Doryani's Delusion's generated variants are its corrupted ones.
-  Combining the four Primordial Fragments into The Utmost is still missing.
   poedb differs from PoB's current variant on the base of Twyzel, Replica Twyzel, Kitava's Feast and Dissolution of the
   Flesh, and on Timetwist's roll and Night's Hold's corruption; PoB is kept, and none was seen in the client.
   Divine and Blessed Orbs find a unique by its name and base, so an item with no matching definition rerolls in Mods.dat.

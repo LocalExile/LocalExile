@@ -91,7 +91,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     the off hand's own stun threshold reduction and weapon-family modifiers; a wand beside a melee weapon (the default
     attack keeps the main hand); both-hand skills' on-hit locals and ailments from the off hand; Varunastra's hand
     eligibility; a live check that the server's hand matches the client's swing.
-  - Passive, Atlas and item pool formulas still need verified callers and parity with overrides on and off.
+  - Verify remaining passive and item pool formulas with overrides on and off, plus Atlas map rolls in co-op.
 - **Done when:** life, mana, attributes, resistances and their derived values come from the server's own calculation
   (Characters.dat base values, level, items, passives) and are sent in the Stats component.
   Open beyond that: own-item percentage retention, cascading equipment, passive refunds and swaps natively; Power of
@@ -201,6 +201,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 - **Known:** the [framework](../docs/game/projectile-framework.md) owns production routing and the only simulator;
   [registered skills](../docs/game/projectile-skills.md) add special behaviour.
 - **Open:**
+  - Returning Tornado Shot ran within budget in the paced double-Legion Dunes run. A forced 1.55 s catch-up
+    still spends hundreds of milliseconds resolving simultaneous hits. The reporter's exact save is unavailable (#2134).
   - Remaining intrinsic attack repeats; per-skill duration before the 150-cell cap and a
     native check of the continuation boundary; the action-speed/Tailwind contract (#246).
   - Combat body geometry: actor positions use integer walk estimates and Gateway actor radii are zero, so area

@@ -292,7 +292,14 @@ public sealed partial class PlayerInventories
 
     /// <summary>A stack that reached its max becomes its full-stack item (one of it, same id and cell).</summary>
     public static InventoryItem Completed(InventoryItem it, Shape shape) =>
-        shape.FullStack is { } full && shape.MaxStack > 1 && it.Item.StackSize >= shape.MaxStack ? it with { Item = full() } : it;
+        shape.FullStack is { } full && shape.MaxStack > 1 && it.Item.StackSize >= shape.MaxStack ? it with { Item = Combine(it.Item, full) } : it;
+
+    // A completed stack inherits the pieces' mark. Treat their mark alone as stackable data
+    // so a new drop can grow another stolen stack but cannot contaminate an ordinary one.
+    static Item Combine(Item pieces, Func<Item> full) => full().WithStolen(pieces.Stolen);
+
+    static bool Stackable(Item item) => item.MercenaryContract is null && !HasSocketedGem(item)
+        && (item.ContentData is not { Count: > 0 } data || data.Count == 1 && item.Stolen);
 
     /// <summary>The held item went to <see cref="Row"/> as <see cref="Placed"/>; <see cref="Displaced"/> (the one it was
     /// dropped on) is now held, unless it was locked mercenary gear replaced in-place, in which case it is discarded and
@@ -345,10 +352,9 @@ public sealed partial class PlayerInventories
             // PlaceCore's own checks, changing nothing: what it would swap out, before its stack rules.
             if (PlaceCore(row, x, y, shapeOf, out _, expandedAllowed: true, preview: true) is not { Displaced: { } under, Held: var held }) return null;
             if (one && held.Item.StackSize > 1) return null;
-            return under.Item.TypeHash == held.Item.TypeHash && shapeOf(held.Item) is { MaxStack: > 1 } shape
-                && held.Item.MercenaryContract is null && under.Item.MercenaryContract is null
-                && held.Item.ContentData is not { Count: > 0 } && under.Item.ContentData is not { Count: > 0 }
-                && !HasSocketedGem(held.Item) && !HasSocketedGem(under.Item)
+            return under.Item.TypeHash == held.Item.TypeHash && under.Item.Stolen == held.Item.Stolen
+                && shapeOf(held.Item) is { MaxStack: > 1 } shape
+                && Stackable(held.Item) && Stackable(under.Item)
                 && under.Item.StackSize < shape.MaxStack
                 && CanMergeNotes(under.Item.Note, held.Item.Note) ? null : under;
         }
@@ -424,11 +430,11 @@ public sealed partial class PlayerInventories
                 inTheWay = [.. ItemsIn(row).Where(i => shapeOf(i.Item) is { } s && i.X < x + shape.Width && x < i.X + s.Width && i.Y < y + shape.Height && y < i.Y + s.Height)];
             }
             if (inTheWay.Count > 1) { why = $"{inTheWay.Count} items in the way"; return null; }
+            if (inTheWay.Any(i => i.Item.Reservation is not null)) { why = "item is reserved"; return null; }
             if (inTheWay.Any(i => _offered.ContainsKey(i.Id))) { why = "an item offered for sale is in the way"; return null; }
             bool canMerge = inTheWay is [var mergeTarget] && mergeTarget.Item.TypeHash == held.Item.TypeHash
-                && held.Item.MercenaryContract is null && mergeTarget.Item.MercenaryContract is null
-                && held.Item.ContentData is not { Count: > 0 } && mergeTarget.Item.ContentData is not { Count: > 0 }
-                && !HasSocketedGem(held.Item) && !HasSocketedGem(mergeTarget.Item)
+                && mergeTarget.Item.Stolen == held.Item.Stolen
+                && Stackable(held.Item) && Stackable(mergeTarget.Item)
                 && shape.MaxStack > 1 && mergeTarget.Item.StackSize < shape.MaxStack
                 && CanMergeNotes(mergeTarget.Item.Note, held.Item.Note);
             if (!allowDisplace && inTheWay.Count > 0 && !canMerge) { why = "cell is occupied"; return null; }
@@ -658,6 +664,7 @@ public sealed partial class PlayerInventories
         held = incoming is null ? cursor[0] : new InventoryItem(0, 0, 0, incoming);
         var heldShape = shapeOf(held.Item);
         var heldClass = heldShape?.Class;
+        if (held.Item.Stolen || item.Item.Stolen) { why = "contraband cannot be modified"; return false; }
         if (item.Item.MercenaryLocked) { why = "locked mercenary gear cannot be modified"; return false; }
         if (socket < 0 || socket >= item.Item.Sockets.Count) { why = "no such socket"; return false; }
         var sockets = item.Item.Sockets.ToList();
@@ -779,6 +786,7 @@ public sealed partial class PlayerInventories
         changed = default!;
         if (ItemsIn(Cursor).Count > 0) { why = "something is held"; return false; }
         if (item.Item.MercenaryLocked) { why = "locked mercenary gear cannot be modified"; return false; }
+        if (item.Item.Stolen) { why = "contraband cannot be modified"; return false; }
         if (socket < 0 || socket >= item.Item.Sockets.Count || item.Item.Sockets[socket].Gem is not { } found)
         { why = "no gem in that socket"; return false; }
         gem = found;
@@ -1043,6 +1051,41 @@ public sealed partial class PlayerInventories
         return null;
     }
 
+    /// <summary>Exchange unchanged single-cell inputs for one item at the first input's cell in a single save.</summary>
+    public InventoryItem? CombineCells(byte row, InventoryItem[] inputs, Item result, Func<Item, Shape?> shapeOf)
+    {
+        if (!CanCombineCells(inputs, result, shapeOf)) return null;
+        InventoryItem? added;
+        lock (_lock)
+        {
+            if (row is not (MainInventory or ExpandedInventory) || !_items.TryGetValue(row, out var items)
+                || inputs.Any(i => _offered.ContainsKey(i.Id))) return null;
+            added = CombineCells(items, inputs, result, ref _nextItemId);
+        }
+        if (added is not null) Persist();
+        return added;
+    }
+
+    // Resolve shapes outside the container lock. Items are immutable and their references are rechecked inside.
+    internal static bool CanCombineCells(InventoryItem[] inputs, Item result, Func<Item, Shape?> shapeOf) =>
+        inputs.Length >= 2 && inputs.DistinctBy(i => i.Id).Count() == inputs.Length
+        && inputs.DistinctBy(i => (i.X, i.Y)).Count() == inputs.Length
+        && result.StackSize == 1 && shapeOf(result) is { Width: 1, Height: 1 }
+        && inputs.All(i => i.Item is { StackSize: 1, MercenaryLocked: false, Stolen: false, Reservation: null,
+                SkinTransferSource: null, OriginalItem: null, MercenaryContract: null }
+            && !HasSocketedGem(i.Item) && shapeOf(i.Item) is { Width: 1, Height: 1 });
+
+    internal static InventoryItem? CombineCells(List<InventoryItem> items, InventoryItem[] inputs, Item result, ref uint nextId)
+    {
+        foreach (var input in inputs)
+            if (!items.Any(i => ReferenceEquals(i, input))) return null;
+
+        var added = new InventoryItem(nextId++, inputs[0].X, inputs[0].Y, result);
+        foreach (var input in inputs) items.Remove(input);
+        items.Add(added);
+        return added;
+    }
+
     /// <summary>Removes every item from <paramref name="row"/> in one save, returning the removed item ids.</summary>
     public IReadOnlyList<uint> ClearRow(byte row)
     {
@@ -1101,7 +1144,7 @@ public sealed partial class PlayerInventories
             if (ItemsIn(preferred).FirstOrDefault(i => i.Id == itemId) is { } inPreferred) { from = preferred; item = inPreferred; }
             else if (ItemsIn(alternate).FirstOrDefault(i => i.Id == itemId) is { } inAlternate) { from = alternate; item = inAlternate; }
             else return null;
-            if (shapeOf(item.Item) is not { } shape) return null;
+            if (item.Item.Stolen || shapeOf(item.Item) is not { } shape) return null;
             var targetList = ItemsIn(targetRow);
             MercenarySlotSpec? chosen = null;
             bool chosenEmpty = false;
@@ -1376,6 +1419,7 @@ public sealed partial class PlayerInventories
             if (at < 0) { why = "no such item"; return null; }
             if (_offered.ContainsKey(itemId)) { why = "offered for sale"; return null; }
             var stack = items[at];
+            if (stack.Item.Reservation is not null) { why = "item is reserved"; return null; }
             if (stack.Item.MercenaryLocked) { why = "locked mercenary gear cannot be split"; return null; }
             if (amount < 1 || amount >= stack.Item.StackSize) { why = $"cannot split {amount} off a stack of {stack.Item.StackSize}"; return null; }
             items[at] = stack with { Item = stack.Item with { StackSize = (ushort)(stack.Item.StackSize - amount) } };
@@ -1441,7 +1485,7 @@ public sealed partial class PlayerInventories
         {
             var items = ItemsIn(row);
             for (int i = 0; i < items.Count; i++)
-                if (!items[i].Item.Identified && !_offered.ContainsKey(items[i].Id) && items[i].Item.Components.Contains("Mods"))
+                if (!items[i].Item.Identified && !items[i].Item.Stolen && !_offered.ContainsKey(items[i].Id) && items[i].Item.Components.Contains("Mods"))
                     identified.Add(items[i] = items[i] with { Item = items[i].Item with { Identified = true } });
         }
         if (identified.Count > 0) Persist();
@@ -1458,7 +1502,7 @@ public sealed partial class PlayerInventories
             if (_offered.ContainsKey(itemId)) return null;
             var items = ItemsIn(row);
             int at = items.FindIndex(i => i.Id == itemId);
-            if (at < 0) return null;
+            if (at < 0 || items[at].Item.Reservation is not null) return null;
             if (size <= 0) items.RemoveAt(at);
             else result = items[at] = items[at] with { Item = items[at].Item with { StackSize = (ushort)size } };
         }
@@ -1559,10 +1603,9 @@ public sealed partial class PlayerInventories
         var changed = new List<InventoryItem>();
         var added = new List<InventoryItem>();
         var gone = new List<uint>();
-        if (max > 1 && item.MercenaryContract is null && item.ContentData is not { Count: > 0 })
-            foreach (var s in items.Where(i => !_offered.ContainsKey(i.Id) && i.Item.MercenaryContract is null
-                         && i.Item.ContentData is not { Count: > 0 } && !HasSocketedGem(i.Item) && i.Item.TypeHash == item.TypeHash
-                         && i.Item.StackSize < max && CanMergeNotes(i.Item.Note, item.Note))
+        if (max > 1 && Stackable(item))
+            foreach (var s in items.Where(i => !_offered.ContainsKey(i.Id) && i.Item.TypeHash == item.TypeHash && Stackable(i.Item)
+                         && i.Item.Stolen == item.Stolen && i.Item.StackSize < max && CanMergeNotes(i.Item.Note, item.Note))
                          .OrderBy(i => string.Equals(i.Item.Note, item.Note, StringComparison.Ordinal) ? 0 : 1)
                          .ThenByDescending(i => i.Item.StackSize).ToList())
             {
@@ -1580,7 +1623,7 @@ public sealed partial class PlayerInventories
                 int at = items.IndexOf(s);
                 if (grown.Item.StackSize == max && shape.FullStack is { } complete)
                 {
-                    var full = complete();
+                    var full = Combine(item, complete);
                     if (FoldFull(items, full, shapeOf, changed, added))
                     {
                         items.RemoveAt(at);
@@ -1597,7 +1640,7 @@ public sealed partial class PlayerInventories
             int take = Math.Min(left, max);
             // A whole group can go directly onto an existing stack even in a full grid, including during
             // StackAcross's first pass. Only allocate a cell and an id for an item that needs its own slot.
-            var full = max > 1 && take == max ? shape.FullStack?.Invoke() : null;
+            var full = max > 1 && take == max && shape.FullStack is { } make ? Combine(item, make) : null;
             if (full is null || !FoldFull(items, full, shapeOf, changed, added))
             {
                 if (stacksOnly || FreeCellIn(row, items, shape.Width, shape.Height, shapeOf) is not { } cell) break;
@@ -1621,7 +1664,8 @@ public sealed partial class PlayerInventories
         int fullMax = shapeOf(full)?.MaxStack ?? 1;
         if (fullMax <= 1) return false;
         var onto = items.Where(i => !_offered.ContainsKey(i.Id) && i.Item.TypeHash == full.TypeHash && i.Item.StackSize < fullMax
-                && i.Item.MercenaryContract is null && i.Item.ContentData is not { Count: > 0 } && !HasSocketedGem(i.Item)
+                && i.Item.Stolen == full.Stolen
+                && Stackable(i.Item)
                 && string.IsNullOrEmpty(i.Item.Note))
             .OrderByDescending(i => i.Item.StackSize).FirstOrDefault();
         if (onto is null) return false;
@@ -1675,7 +1719,7 @@ public sealed partial class PlayerInventories
             var inputs = ItemsIn(inputRow);
             var outputs = ItemsIn(outputRow);
             if (first.Id == second.Id || outputs.Count != 0 || _offered.ContainsKey(first.Id) || _offered.ContainsKey(second.Id)
-                || !inputs.Contains(first) || !inputs.Contains(second)) return false;
+                || first.Item.Stolen || second.Item.Stolen || !inputs.Contains(first) || !inputs.Contains(second)) return false;
             inputs.Remove(first);
             inputs.Remove(second);
             if (result is not null)
@@ -1697,13 +1741,28 @@ public sealed partial class PlayerInventories
         return result;
     }
 
-    InventoryItem? RemoveCore(byte row, uint itemId)
+    /// <summary>As Remove for each id, with one inventory save. Returns only items actually taken.</summary>
+    public IReadOnlyList<(byte Row, InventoryItem Item)> RemoveMany(ReadOnlySpan<(byte Row, uint Id)> ids) =>
+        RemoveMany(ids, includeReserved: false);
+
+    public IReadOnlyList<(byte Row, InventoryItem Item)> RemoveMany(ReadOnlySpan<(byte Row, uint Id)> ids, bool includeReserved)
+    {
+        List<(byte, InventoryItem)> taken = [];
+        lock (_lock)
+            foreach (var (row, id) in ids)
+                if (RemoveCore(row, id, includeReserved) is { } it) taken.Add((row, it));
+        if (taken.Count > 0) Persist();
+        return taken;
+    }
+
+    InventoryItem? RemoveCore(byte row, uint itemId, bool includeReserved = false)
     {
         lock (_lock)
         {
             if (_offered.ContainsKey(itemId)) return null;   // stays where it is until the sale ends (Sell, TakeBack)
             if (!_items.TryGetValue(row, out var l) || l.FindIndex(i => i.Id == itemId) is var at && at < 0) return null;
             var it = l[at];
+            if (!includeReserved && it.Item.Reservation is not null) return null;
             l.RemoveAt(at);
             if (row == Cursor) _heldFrom = null;
             return it;
@@ -1723,6 +1782,7 @@ public sealed partial class PlayerInventories
             int at = list.FindIndex(i => i.Id == itemId);
             if (at < 0 || _offered.ContainsKey(itemId)) return null;
             var it = list[at];
+            if (it.Item.Stolen) return null;
             if (it.Item.StackSize > 1)
             {
                 var left = it with { Item = it.Item with { StackSize = (ushort)(it.Item.StackSize - 1) } };
@@ -1742,22 +1802,22 @@ public sealed partial class PlayerInventories
     /// <summary>What <see cref="Pay"/> changed in the row: emptied stacks (ids), and stacks left smaller (same ids).</summary>
     public sealed record Payment(IReadOnlyList<uint> Removed, IReadOnlyList<InventoryItem> Changed);
 
+    /// <summary>How many of an item type are available to spend (excluding stolen items and sale offers).</summary>
+    public int Count(byte row, uint typeHash)
+    {
+        lock (_lock) return ItemsIn(row).Where(i => i.Item.TypeHash == typeHash && !i.Item.Stolen && !_offered.ContainsKey(i.Id)).Sum(i => (int)i.Item.StackSize);
+    }
+
     /// <summary>
     /// Takes <paramref name="amount"/> of the item type <paramref name="typeHash"/> from the stacks in <paramref name="row"/>
     /// (smallest stacks first), in one step and one save. Null (nothing changes) when the row holds fewer.
     /// </summary>
-    /// <summary>How many of an item type the row's stacks hold (not counting items offered for sale).</summary>
-    public int Count(byte row, uint typeHash)
-    {
-        lock (_lock) return ItemsIn(row).Where(i => i.Item.TypeHash == typeHash && !_offered.ContainsKey(i.Id)).Sum(i => (int)i.Item.StackSize);
-    }
-
     public Payment? Pay(byte row, uint typeHash, int amount)
     {
         Payment payment;
         lock (_lock)
         {
-            var stacks = ItemsIn(row).Where(i => i.Item.TypeHash == typeHash && !_offered.ContainsKey(i.Id)).OrderBy(i => i.Item.StackSize).ToList();
+            var stacks = ItemsIn(row).Where(i => i.Item.TypeHash == typeHash && !i.Item.Stolen && !_offered.ContainsKey(i.Id)).OrderBy(i => i.Item.StackSize).ToList();
             if (stacks.Sum(i => (int)i.Item.StackSize) < amount) return null;
             var removed = new List<uint>();
             var changed = new List<InventoryItem>();
@@ -1927,7 +1987,7 @@ public sealed partial class PlayerInventories
         lock (_lock)
         {
             if (IsMercenaryRow(row) || _offered.ContainsKey(itemId) || ItemsIn(row).FirstOrDefault(i => i.Id == itemId) is not { } it
-                || it.Item.MercenaryLocked || it.Item.SkinTransferSource is not null || it.Item.Sockets.Any(s => s.Gem is not null)) return null;
+                || it.Item.Stolen || it.Item.MercenaryLocked || it.Item.SkinTransferSource is not null || it.Item.Sockets.Any(s => s.Gem is not null)) return null;
             if (row == Cursor)
             {
                 var shape = shapeOf(it.Item) ?? new(1, 1, "");
@@ -2032,18 +2092,28 @@ public sealed partial class PlayerInventories
     /// <summary>A player trade completed: every offered item is gone and <paramref name="received"/> goes into the main
     /// inventory, in one save. Unlike <see cref="Sell(IReadOnlyList{Item}, Func{Item, Shape?})"/> either side may be
     /// empty. Null (nothing changes) when the received items do not fit.</summary>
-    public Stacking? Exchange(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf)
+    public Stacking? Exchange(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf) =>
+        Receive(received, shapeOf, trade: true);
+
+    /// <summary>Stack the entire batch in the main inventory, or change nothing. Offered items stay reserved.</summary>
+    public Stacking? TryReceive(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf) =>
+        Receive(received, shapeOf, trade: false);
+
+    Stacking? Receive(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf, bool trade)
     {
         Stacking result;
         lock (_lock)
         {
             uint probe = _nextItemId;
-            var before = ItemsIn(MainInventory).Where(i => !_offered.ContainsKey(i.Id)).ToList();
+            var before = ItemsIn(MainInventory).Where(i => !trade || !_offered.ContainsKey(i.Id)).ToList();
             var after = before.ToList();
             foreach (var item in received)
                 if (item.StackSize > 0 && StackInto(MainInventory, after, item, shapeOf, ref probe).Left > 0) return null;
-            foreach (var items in _items.Values) items.RemoveAll(i => _offered.ContainsKey(i.Id));
-            _offered.Clear();
+            if (trade)
+            {
+                foreach (var items in _items.Values) items.RemoveAll(i => _offered.ContainsKey(i.Id));
+                _offered.Clear();
+            }
             _items[MainInventory] = after;
             _nextItemId = probe;
             var old = before.ToDictionary(i => i.Id);

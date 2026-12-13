@@ -250,7 +250,9 @@ public static class BossKits
 
     internal static bool IsLeapDamagePayload(string id, int effect) =>
         id.StartsWith("GA", StringComparison.Ordinal) && id.Contains("Leap", StringComparison.Ordinal)
-        && id.EndsWith("Damage", StringComparison.Ordinal) && SkillCatalog.ActionTypeId(effect) == "GeometryAttack";
+        // GemFrogLeapSlam pairs with GAGemFrogLeapSlam. Playing the latter alone asks the frog for GroundSlam.
+        && (id.EndsWith("Damage", StringComparison.Ordinal) || id == "GAGemFrogLeapSlam")
+        && SkillCatalog.ActionTypeId(effect) == "GeometryAttack";
 
     static bool CellsGhostBrutus(MonsterCatalog.Variety variety, int effect) =>
         variety.Row == 6171 && effect == 8514;
@@ -878,7 +880,8 @@ public static class BossKits
         return true;
     }
 
-    static MonsterAttack ApplyNativeConversion(MonsterAttack action)
+    // Raw AttackFor payloads used by scripted encounters bypass the normal kit conversion.
+    public static MonsterAttack ApplyNativeConversion(MonsterAttack action)
     {
         if (action.SkillPhysicalToFire == 0 && action.SkillPhysicalToCold == 0 && action.SkillPhysicalToLightning == 0)
             return action;
@@ -952,6 +955,8 @@ public static class BossKits
         var catalog = SkillsFor(player);
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
+        if (variety.Row == TempleQueen.Row && TempleQueen.Shape(player, variety, effect, level, attack, Get) is { } queen)
+            return queen;
         if (Game.DefiledExtractorSawblade.Handles(variety, effect))
             return Game.DefiledExtractorSawblade.Build(player, variety, level, attack);
         if (variety.Row is 5312 or 5313 && effect == 6655 && catalog.Projectile("Metadata/Projectiles/MatriarchFireMortar1") is { } fireMortar)
@@ -1523,7 +1528,11 @@ public static class BossKits
             return new(cls.Id, cls.Speed, false, cls.CollisionRadius) { Count = Math.Max(1, count), SpreadRadians = nova ? Math.Tau : Math.PI / 6 };
         if (catalog.VariationProjectileInfo(effect) is { } variation)
             return variation with { Count = Math.Max(1, count), SpreadRadians = nova ? Math.Tau : (variation.SpreadRadians > 0 ? variation.SpreadRadians : Math.PI / 6) };
-        if ((catalog.SkillArtProjectile(effect) ?? catalog.SharedProjectile(effect)) is not { } art)
+        // Ordinary bow attacks use arrow_projectile_variation on default_ranged
+        // even when the effect has no skill_art_variation (e.g. MeleeTora).
+        var arrowArt = Get(Stat.ArrowProjectileVariation) is > 0 and var variant
+            ? catalog.SkillArtProjectile(effect, variant: variant) : null;
+        if ((arrowArt ?? catalog.SkillArtProjectile(effect) ?? catalog.SharedProjectile(effect)) is not { } art)
         {
             if (effect != MonsterSplitArrow || catalog.Projectile("Metadata/Projectiles/SplitArrowDefault") is not { } arrow)
                 return null;
@@ -1538,6 +1547,16 @@ public static class BossKits
     /// speed and collision radius; null for a class that names none.</summary>
     static (string Id, int Speed, int CollisionRadius)? ClassProjectile(SkillCatalog catalog, int effect, Func<uint, int> get)
     {
+        // Geometry actions select their projectile by SkillID. Sharing by action class
+        // can otherwise give a shield throw an unrelated spike.
+        if (SkillCatalog.ActionTypeId(effect) is "GeometryProjectiles" or "GeometryProjectilesAttack"
+            && ClientTables.TableOrNull("GeometryProjectiles") is { } shapes)
+            foreach (var shape in shapes.By("Id")[catalog.BehaviourVariation(effect)])
+                if (shape.IntOrNull("Projectile") is int index
+                    && ClientTables.TableOrNull("Projectiles")?.Row(index) is { } projectile
+                    && projectile.TextOrNull("Id") is { } id && catalog.Projectile(id) is { } typed)
+                    return (typed.Id, typed.Speed, projectile.IntOrNull("CollisionRadius") ?? 1);
+
         // skill_art_variation is the effect's own column (SkillCatalog.ArtVariation), not one of its stats.
         int Art(uint key) => key == Stat.SkillArtVariation && get(key) == 0 ? catalog.ArtVariation(effect) : get(key);
         if (ActionClasses.OfEffect(effect)?.Projectile is not { } pick || catalog.Projectile(pick(Art)) is not { } row) return null;
@@ -1606,6 +1625,8 @@ public static class BossKits
             var entry = monster.Kit[i];
             if (entry.Attack.SkillId == attack.SkillId)
             {
+                // A stance change can retire the selected slot during a walk-up.
+                if (entry.ContinuationOnly) return false;
                 if (entry.CooldownSeconds <= 0) return true;
                 if (monster.KitReadyAt.GetValueOrDefault(entry.Effect) > now) return false;
                 if (entry.CooldownGroup > 0 && monster.KitCooldownGroupReadyAt is { } grp
@@ -1834,7 +1855,7 @@ public static class BossKits
         // in its reach (respecting MinRange so it is not consumed while out of range or point-blank).
         MonsterKitSkill? opener = null;
         for (int i = 0; i < count; i++)
-            if (kit[i].IsTeleport) { opener = kit[i]; break; }
+            if (kit[i] is { IsTeleport: true, ContinuationOnly: false }) { opener = kit[i]; break; }
         if (opener is null)
         {
             state.OpenWithTeleport = false;
@@ -1865,7 +1886,7 @@ public static class BossKits
 
         // A ranged default attack comes in a burst (Merveil, the Siren's Ice Spears follow one another): once begun it
         // is used again until the burst is full, then the list takes its turns.
-        if (kit[0] is { CooldownSeconds: 0, IsBarrage: false, Attack: { Ranged: true, Use: null, Summon: null } first }
+        if (kit[0] is { ContinuationOnly: false, CooldownSeconds: 0, IsBarrage: false, Attack: { Ranged: true, Use: null, Summon: null } first }
             && !IsBlockedRanged(first, context.RangedBlocked)
             && first.Range >= context.Distance
             && context.Distance >= kit[0].MinRange
@@ -2001,7 +2022,7 @@ public static class BossKits
         for (int i = 0; i < monster.Kit.Count; i++)
         {
             var k = monster.Kit[i];
-            if (!k.Attack.Ranged && !k.Attack.Spell && k.CooldownSeconds == 0 && !k.Attack.Damage.IsZero
+            if (!k.ContinuationOnly && !k.Attack.Ranged && !k.Attack.Spell && k.CooldownSeconds == 0 && !k.Attack.Damage.IsZero
                 && k.Attack.Use is null && k.Attack.Summon is null && !MonsterCandidateCues.IsPayloadOnly(monster.Variety, k.Effect))
             {
                 melee = k;
@@ -2016,7 +2037,7 @@ public static class BossKits
         for (int i = 0; i < monster.Kit.Count; i++)
         {
             var k = monster.Kit[i];
-            if (!ReferenceEquals(k, melee) && k.Attack.Range >= distance && k.Attack.Use is null
+            if (!k.ContinuationOnly && !ReferenceEquals(k, melee) && k.Attack.Range >= distance && k.Attack.Use is null
                 && !MonsterCandidateCues.IsPayloadOnly(monster.Variety, k.Effect))
             {
                 hasOtherInReach = true;
@@ -2099,8 +2120,7 @@ public static class BossKits
             }
             anyAllowed ??= atk;
         }
-        return anyNoCooldown ?? anyMelee ?? anyBlockedNoCooldown ?? anyMinRangeOkSoonest ?? anySoonest ?? anyAllowed
-            ?? (MonsterCandidateCues.IsPayloadOnly(monster.Variety, kit[0].Effect) ? null : kit[0].Attack);
+        return anyNoCooldown ?? anyMelee ?? anyBlockedNoCooldown ?? anyMinRangeOkSoonest ?? anySoonest ?? anyAllowed;
     }
 
     /// <summary>Records the swing just ordered: the skill it used goes on cooldown, and even one without a cooldown

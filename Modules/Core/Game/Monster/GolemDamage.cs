@@ -431,7 +431,7 @@ public static partial class Game
         if (!area && !attack.Ranged && !attack.Spell && !attack.Secondary)
             ArmYorishiIcePrison(player, attacker, source, attack, m.Walk.Position(now));
         StealChargesOnMonsterHitLocked(player, attacker, source, g, now, random);
-        GainMonsterHitChargesLocked(player.Area, attacker, source, now, random);
+        GainMonsterHitChargesLocked(player.Area, attacker, source, now, random, attack.Spell);
         double leechScale = mitigated.MinTotal > 0 ? damageAfterInterception / mitigated.MinTotal : 0;
         double physTaken = mitigated[DamageType.Physical].Min * leechScale;
         double fireTaken = mitigated[DamageType.Fire].Min * leechScale;

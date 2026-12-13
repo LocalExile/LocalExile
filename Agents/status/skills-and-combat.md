@@ -227,7 +227,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Hexproof hexes use zero effect with shared curse slots; SkillDotMore, exposure, blockable reflect, and totems run.
 - Opt-in compiled quantity formulas (`Formula`, `Quantities`, `CoreQuantities`, `fx_quantities`) preserve retail C#
   defaults under `formula = 'code'` and allow league-scoped runtime and `ModFxData` JSON overrides with `float32`,
-  `cbrt`, IEEE-754 double division, and bounded parser depth (499 live formulas across Core, Player, Combat, Content,
+  `cbrt`, IEEE-754 double division, and bounded parser depth (562 live formulas across Core, Player, Combat, Content,
   Monsters, Items, Flasks, Skills, and Game modules).
 - Audited modifier tables (`fx_modifiers`, `fx_aliases`, `fx_per_attribute`, `fx_item_local`, `fx_skill_stats`,
   `fx_aura_effects`, `fx_rules`) and league-scoped `ModFxData` overlays drive conditional stats, charge scaling, aura
@@ -970,6 +970,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Critical strikes. Docs: [11](../docs/protocol/11-skills.md) Â§5.
 - Overcapped-resistance modifiers. Docs: [11](../docs/protocol/11-skills.md) Â§4, Â§5 and Â§12.
 - Projectiles: release, contact, lockstep client shots and monster mortars.
+  Dense volleys defer repeat sweeps until a possible contact. Returning Tornado Shot at 10 and 20 releases/s
+  in a live double-Legion Dunes fixture took 17.7 and 27.9 ms per full frame at p95. Seventy simultaneous
+  releases peaked at 189 ms. Paired offline replays preserved hit order and damage (#2134).
+  Geometry projectiles use the skill variation. All 103 effects matched the client projectile, speed and radius.
   Docs: [framework](../docs/game/projectile-framework.md), [11](../docs/protocol/11-skills.md) Â§6 and Â§10.
 - Combat: server-side damage, monster AI and player hit recovery. Real and synthetic enemy hits share recent-hit,
   attack/spell block, suppression, charge and automatic-flask event bookkeeping.

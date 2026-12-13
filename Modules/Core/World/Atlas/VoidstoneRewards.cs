@@ -20,16 +20,13 @@ internal static class VoidstoneRewards
             || ValdoMaps.InValdoMap(player)
             || !(run.Mods.ContentFlags.Contains(MapInfluence.OriginatorVoidstoneRewards)
                 || player.Character.LeagueQuestFlags.Contains(MemoryTears.LqfDreadDefeated))) return;
+        var mods = global::Game.MapModsOf(player) ?? run.Mods;
+        double chancePct = OriginatorStrandDrops.ChancePct(MemoryStrandsChancePct, mods);
+        int lucky = mods.Get(Stat.MapZanaInfluenceEquipmentItemLuckyChancePct);
         roll.Changes.Add((drop, random) =>
-        {
-            var type = drop.Type;
-            bool equipment = type.Components.Contains("Weapon") || type.Components.Contains("Armour")
-                || type.Class is "Amulet" or "Ring" or "Belt" or "Quiver";
-            return equipment && drop.Item.Rarity != ItemRarity.Unique && !drop.Item.Corrupted
-                && drop.Item.MemoryStrands == 0 && random.Next(100) < MemoryStrandsChancePct
-                ? [drop with { Item = drop.Item with { MemoryStrands = (byte)random.Next(1, 4) } }]
-                : [drop];
-        });
+            drop.Item.MemoryStrands == 0 && OriginatorStrandDrops.Eligible(drop) && random.NextDouble() * 100 < chancePct
+                ? [drop with { Item = drop.Item with { MemoryStrands = global::Game.RollMemoryStrands(random, lucky) } }]
+                : [drop]);
     }
 
     internal static async Task FinalBoss(Player player, MonsterInfo monster, AtlasProgress.Node node, bool witnessed)

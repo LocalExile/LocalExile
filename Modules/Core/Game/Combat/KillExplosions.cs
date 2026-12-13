@@ -150,12 +150,16 @@ public static partial class Game
     internal static DamagePacket OriathExplosionPacket(uint maximumLife, DamageType element,
         IReadOnlyDictionary<uint, int> player) => SecondaryKillExplosionPacket(maximumLife, element, 10, player);
 
+    static readonly string[] SecondaryKillExplosionInputs = ["max_life", "life_pct"];
+
     internal static DamagePacket SecondaryKillExplosionPacket(uint maximumLife, DamageType type, long percent,
         IReadOnlyDictionary<uint, int> player, DamageConversion? conversion = null)
     {
         if (percent <= 0 || maximumLife == 0) return DamagePacket.Empty;
         int Get(uint key) => player.GetValueOrDefault(key);
         double raw = (double)maximumLife * percent / 100;
+        if (Quantities.HasOverrides)
+            raw = Quantities.OfDouble("secondary_kill_explosion_base", raw, SecondaryKillExplosionInputs, [maximumLife, percent]);
         return PlayerHitDamage.Resolve(DamagePacket.Of(type, raw, raw), Get,
             conversion ?? DamageStats.Conversion(player, Stats, attack: null), spell: false, area: true, secondary: true);
     }
@@ -628,7 +632,7 @@ public static partial class Game
 
     // Removes a shared area effect after its lifetime without leaking into a different area or leaving stale creates
     // in area.Objects if the caster disconnects or transitions while co-op peers remain or someone re-enters later.
-    static void RemoveSharedEffectAfter(Player player, GameArea area, InstanceState? instance, int epoch, uint effectId,
+    public static void RemoveSharedEffectAfter(Player player, GameArea area, InstanceState? instance, int epoch, uint effectId,
         double seconds) =>
         SendAfter(player, seconds, async () =>
         {

@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Login;
 
 namespace GameServer.Core.Protocol.Instance;
@@ -200,12 +202,40 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// wire and forbids removing, splitting, socketing or crafting the item (only in-place replacement is allowed).</summary>
     public bool MercenaryLocked { get; init; }
 
+    /// <summary>The persistent stolen state (ClientStrings ItemPopupStolen, ItemErrorStolenFromHeist).
+    /// Unlike a temporary header override, this travels with the item through saves, splits and stack upgrades.</summary>
+    public bool Stolen => ContentData?.ContainsKey(StolenKey) == true;
+    const string StolenKey = "Stolen";
+
+    /// <summary>An optional claim that keeps a stolen item in its current slot until released.</summary>
+    public string? Reservation => ContentData?.GetValueOrDefault(ReservationKey);
+    const string ReservationKey = "ItemReservation";
+
+    public Item WithStolen(bool value) => WithStolen(value, null);
+
+    public Item WithStolen(bool value, string? reservation)
+    {
+        if (value == Stolen && (reservation is null || Reservation == reservation)) return this;
+        var data = ContentData is null ? [] : new Dictionary<string, string>(ContentData, StringComparer.Ordinal);
+        if (value)
+        {
+            data[StolenKey] = "1";
+            if (reservation is not null) data[ReservationKey] = reservation;
+        }
+        else
+        {
+            data.Remove(StolenKey);
+            data.Remove(ReservationKey);
+        }
+        return this with { ContentData = data.Count > 0 ? data : null, RequiredLevel = RequiredLevel };
+    }
+
     /// <summary>The u16 after the type hash (reader 0x1421f2d00): bit 0 → item +0x28; bit 1 → +0x29, which keeps the item
     /// out of every inventory but InventoryIdKey 0 and 0x41 and is required for 0x41 (0x141d65f80); bit 2 → +0x2a, with
     /// bit 1 the tooltip's second marker icon (0x140c998a0); bit 3 → +0x2b, refused in every inventory; bit 4 the
-    /// constructor argument; bits 5-8 → +0x2d, +0x2c, +0x2e, +0x2f. Bit 9 (a u64 follows) is never sent. <b>Not saved</b>:
-    /// a feature that sets it keeps its own record of the items and clears or re-sets the bits itself after a reload.</summary>
-    public ushort HeaderFlags { get; init; }
+    /// constructor argument; bits 5-8 → +0x2d, +0x2c, +0x2e, +0x2f. Bit 9 (a u64 follows) is never sent. Explicit overrides are transient.
+    /// The persisted <see cref="Stolen"/> state supplies bit 1 again after a reload.</summary>
+    public ushort HeaderFlags { get => (ushort)(field | (Stolen ? 2 : 0)); init; }
 
     /// <summary>Hinekora's Lock: the item is in the foreseeing state. Sent as the Mods component's flag bit 8
     /// (0x0100); the client reads it at item +0x2c0 and shows the purple glow and the Lock tooltip text.</summary>
@@ -231,12 +261,19 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public string? CustomName { get; init; }
 
     /// <summary>Server-side data a module or mod keeps with this item: what an item needs to remember beyond its mods,
-    /// keyed by the owner. Saved with the item. Sent to the client only as the SanctumKey and CocoonedItem components' bytes
-    /// (<see cref="SanctumKeyContentKey"/>, <see cref="CocoonedItemContentKey"/>).</summary>
+    /// keyed by the owner. Saved with the item. Only the component-specific writers below send their own stored bytes.</summary>
     public IReadOnlyDictionary<string, string>? ContentData { get; init => field = Owned.StringMap(value); }
 
     /// <summary>The MapKey component's optional fields (<see cref="MapKeyData"/>); null for a plain map key.</summary>
     public MapKeyData? MapKey { get; init; }
+
+    /// <summary>Unsigned contract, component 153 (writer 0x1424ac540, reader 0x1424ac770). The module saves
+    /// the seed, area level, objective, job and crew counts, job pairs and crew rows as one hex blob.</summary>
+    public const string HeistContractContentKey = "HeistContract";
+
+    /// <summary>HeistObjective (writer 0x1424f06a0, reader 0x1424f0710). Hex-encoded u8 +0x18 and
+    /// little-endian i16 +0x1c in ContentData. The constructor 0x1424f0620 clears both fields.</summary>
+    public const string HeistObjectiveContentKey = "HeistObjective";
 
     /// <summary><see cref="ContentData"/> key holding the SanctumKey component's bytes (hex), as the module that owns the
     /// item wrote them; absent: an empty component.</summary>
@@ -255,6 +292,28 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// u32 +0x1c, u32 +0x20, u32 the original unique's Words HASH32, u32 +0x24, u16 its ItemVisualIdentity HASH16.</summary>
     public const int CocoonedItemEmptySize = 20;
 
+    /// <summary><see cref="ContentData"/> key holding the NecropolisCorpse component's raw 4-byte wire payload (hex),
+    /// used when structured <c>necropolis.*</c> keys are absent; absent or malformed: zero variety/mod with
+    /// <see cref="ItemLevel"/>.</summary>
+    public const string NecropolisCorpseContentKey = "NecropolisCorpse";
+
+    /// <summary>The NecropolisCorpse component (168, Filled Coffin; write 0x1424fec70, read 0x1424fed20 → 0x1424d8770):
+    /// 4-byte little-endian payload (u16 MonsterVarieties HASH16, u8 corpse level, u8 NecropolisCraftingMods.__col1).</summary>
+    public const int NecropolisCorpseSize = 4;
+
+    /// <summary><see cref="ContentData"/> key holding the corpse's <c>MonsterVarieties.HASH16</c> (decimal).</summary>
+    public const string NecropolisMonsterVarietyHash16Key = "necropolis.monster_variety_hash16";
+
+    /// <summary><see cref="ContentData"/> key holding the corpse level (decimal byte; falls back to <see cref="ItemLevel"/>).</summary>
+    public const string NecropolisCorpseLevelKey = "necropolis.corpse_level";
+
+    /// <summary><see cref="ContentData"/> key holding <c>NecropolisCraftingMods.__col1</c> (decimal byte).</summary>
+    public const string NecropolisCraftingModKey = "necropolis.crafting_mod_key";
+
+    /// <summary>Legacy <see cref="ContentData"/> key holding the <c>NecropolisCraftingMods</c> row index (decimal),
+    /// mapped to <c>__col1</c> when <see cref="NecropolisCraftingModKey"/> is absent or malformed.</summary>
+    public const string NecropolisCraftingModRowKey = "necropolis.crafting_mod_row";
+
     /// <summary>A vendor price: (item type hash, amount) entries, Base flag bit 7 (17-npcs.md §5). Empty for items not
     /// in a shop.</summary>
     public IReadOnlyList<(uint TypeHash, uint Amount)> Price { get; init => field = Owned.List(value); } = [];
@@ -266,10 +325,10 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     static readonly uint[] TrailingU16 = [0x192c7aab, 0x365f206a, 0x503da850, 0x9aff2df6];
 
     /// <summary>Components whose slot 5 reads nothing (their vtables' slot 5 is the bare `ret` 0x1400f1180).</summary>
-    public static readonly HashSet<string> NoData = ["LocalStats", "AttributeRequirements", "Weapon", "Usable", "Flask", "Quest", "Shield", "RenderItem"];
+    public static readonly HashSet<string> NoData = ["LocalStats", "AttributeRequirements", "Weapon", "Usable", "Flask", "Quest", "Shield", "RenderItem", "HeistEquipment"];
 
     /// <summary>Components <see cref="Payload"/> can write.</summary>
-    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "Imprint", "CapturedMonster", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey", "CocoonedItem"];
+    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "Imprint", "CapturedMonster", "HeistObjective", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey", "CocoonedItem", NecropolisCorpseContentKey];
 
     /// <summary>The character level the item requires, sent in the Mods component (+0x2bc). The client keeps the byte
     /// it receives (it only recomputes it, 0x1421e6d40, when an item's mods change on its side) and shows it in the
@@ -311,6 +370,23 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// sets <c>GemFlags</c> bit 4 <c>0x10</c> when non-zero, e.g. Imbued gems).</summary>
     public ushort SupportGemIndex { get; init; }
 
+    // Legacy Maps with no intrinsic tier need the creation tier on the wire. Without it the
+    // client looks up tier 0 in MapTiers and displays monster level 1 (3.29.3d 0x1423fa520).
+    static readonly ConditionalWeakTable<object, Dictionary<uint, byte>> LegacyMapTiers = new();
+
+    static Dictionary<uint, byte> LoadLegacyMapTiers(object _)
+    {
+        var result = new Dictionary<uint, byte>();
+        var maps = ClientTables.TableOrEmpty("Maps");
+        var bases = ClientTables.TableOrEmpty("BaseItemTypes");
+        foreach (var row in ClientTables.TableOrEmpty("MapCreationInformation"))
+            if (row.IntOrNull("MapsKey") is int index && maps.Row(index) is { } map && map.IntOrNull("Tier") == 0
+                && map.IntOrNull("BaseItemTypesKey") is int item && bases.Row(item)?.UIntOrNull("HASH32") is uint hash
+                && row.IntOrNull("Tier") is int tier && tier is > 0 and <= byte.MaxValue)
+                result.TryAdd(hash, (byte)tier);
+        return result;
+    }
+
     sealed record UniqueFlavourCache(object TableKey, Dictionary<ushort, ushort> Map);
     static volatile UniqueFlavourCache? _uniqueFlavourByVisual;
 
@@ -349,7 +425,35 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
         return cached.Map.GetValueOrDefault(visualIdentity);
     }
 
+    // A bare contract has no safe default objective or job. Keep it out of generic base-type rolls.
     public static bool CanSerialize(IEnumerable<string> components) => components.All(Supported.Contains);
+
+    /// <summary>Whether supplying the contract component would complete this base.</summary>
+    public static bool CanSerializeContract(IReadOnlyList<string> components) =>
+        components.Contains("HeistContract") && components.All(c => c == "HeistContract" || Supported.Contains(c));
+
+    /// <summary>A validated copy of the HeistContract component, including its job and crew rows.</summary>
+    public byte[]? ContractBytes()
+    {
+        const int header = 8, maxBytes = header + 2 * byte.MaxValue + byte.MaxValue;
+        if (ContentData?.GetValueOrDefault(HeistContractContentKey) is not { } hex
+            || hex.Length < 2 * (header + 2) || hex.Length > 2 * maxBytes
+            || (hex.Length & 1) != 0 || !hex.All(char.IsAsciiHexDigit)) return null;
+        byte[] bytes = Convert.FromHexString(hex);
+        int jobs = bytes[6], crew = bytes[7];
+        if (jobs == 0 || bytes.Length != header + 2 * jobs + crew || bytes[4] == 0
+            || bytes[5] >= ClientTables.TableOrEmpty("HeistObjectives").Count) return null;
+        int jobRows = ClientTables.TableOrEmpty("HeistJobs").Count;
+        for (int i = 0; i < jobs; i++)
+            if (bytes[header + 2 * i] >= jobRows || bytes[header + 2 * i + 1] == 0) return null;
+        if (crew > 0)
+        {
+            int rogues = ClientTables.TableOrEmpty("HeistNPCs").Count;
+            for (int i = 0; i < crew; i++)
+                if (bytes[header + 2 * jobs + i] >= rogues) return null;
+        }
+        return bytes;
+    }
 
     /// <summary>
     /// The item data the reader 0x1421f2d00 takes (all little-endian: it reads with memcpy): u32 type hash, u16 flags
@@ -358,7 +462,8 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// </summary>
     public byte[] Payload()
     {
-        if (!CanSerialize(Components)) throw new ArgumentException($"unsupported item components: {string.Join(", ", Components.Where(c => !Supported.Contains(c)))}");
+        if (!CanSerialize(Components) && !CanSerializeContract(Components))
+            throw new ArgumentException($"unsupported item components: {string.Join(", ", Components.Where(c => !Supported.Contains(c)))}");
         ushort headerFlags = (ushort)((HeaderFlags | (MercenaryLocked ? MercenaryLockedHeaderFlag : 0)) & 0x01ff);
         var w = new BlobWriter().U32(TypeHash).U16(headerFlags);
         foreach (string c in Components)
@@ -445,9 +550,12 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 case "Tincture": w.U8((byte)(TinctureActive ? 1 : 0)); break;
                 case "ScryingOrb": w.U16(ScryingAreaHash ?? 0); break; // WorldAreas HASH16, 0x14250a320
                 case "Stack": w.U16(StackSize); break;                // 0x1423fb5f0
-                // 0x1423fa9d0 (write 0x1423fa920): u8 +0x19, u8 +0x18, u8 flag (1: a u32 HASH32 follows, looked up in a
-                // table; stored at +0x20). Zeros: the map's tier and area come from Maps.dat by its type.
-                case "Map": w.U8(0).U8(0).U8(0); break;
+                // 0x1423fa9d0 (write 0x1423fa920): tier override enabled (+0x19), tier (+0x18),
+                // optional HASH32 present (+0x20). With no override 0x1423fa030 reads Maps.Tier.
+                case "Map":
+                    byte tier = LegacyMapTiers.GetValue(ClientTables.CacheKey, LoadLegacyMapTiers).GetValueOrDefault(TypeHash);
+                    w.U8((byte)(tier == 0 ? 0 : 1)).U8(tier).U8(0);
+                    break;
                 // MapKey 0x1424b5290 reads a flag byte, then optional u32/u16/u8. The generic map base already names its
                 // tier; 0 sends no overrides.
                 case "MapKey":
@@ -456,6 +564,16 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                     if (key?.RewardWord is uint word) w.U32(word);
                     if (key?.Area is ushort keyArea) w.U16(keyArea);
                     if (key?.Extra is byte extra) w.U8(extra);
+                    break;
+                case "HeistContract":
+                    w.Bytes(ContractBytes() ?? throw new ArgumentException("Missing or invalid HeistContract data"));
+                    break;
+                case "HeistObjective":
+                    if (ContentData?.GetValueOrDefault(HeistObjectiveContentKey) is { Length: 6 } objective
+                        && objective.All(char.IsAsciiHexDigit))
+                        w.Bytes(Convert.FromHexString(objective));
+                    else
+                        w.U8(0).U16(0);
                     break;
                 case "HeistBlueprint":
                     (HeistBlueprint ?? new HeistBlueprintState(0, 1, 1, false, [])).Write(w);
@@ -504,6 +622,9 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                     else
                         w.Bytes(new byte[CocoonedItemEmptySize]);
                     break;
+                case NecropolisCorpseContentKey:
+                    WriteNecropolisCorpse(w);
+                    break;
                 // 0x1424755d0: i32 experience (-1: one level over the cap), u32 +0x3c the variant (the copy 0x142476520
                 // checks it against the GemVariants count and sets +0x10 bit 5 when it is not 0), u8 +0x10, u16 +0x40 an
                 // IndexableSupportGems index (0: none; 0x142476520 sets +0x10 bit 4 when non-zero).
@@ -534,6 +655,36 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
         }
         if (Array.IndexOf(TrailingU16, TypeHash) >= 0) w.U16(1);
         return w.ToArray();
+    }
+
+    void WriteNecropolisCorpse(BlobWriter w)
+    {
+        bool hasStructured = ContentData is { } cd && (cd.ContainsKey(NecropolisMonsterVarietyHash16Key)
+            || cd.ContainsKey(NecropolisCorpseLevelKey) || cd.ContainsKey(NecropolisCraftingModKey)
+            || cd.ContainsKey(NecropolisCraftingModRowKey));
+        if (!hasStructured && ContentData?.GetValueOrDefault(NecropolisCorpseContentKey) is { Length: NecropolisCorpseSize * 2 } corpseHex
+            && corpseHex.All(char.IsAsciiHexDigit))
+        {
+            w.Bytes(Convert.FromHexString(corpseHex));
+            return;
+        }
+
+        ushort varietyHash = ContentData?.GetValueOrDefault(NecropolisMonsterVarietyHash16Key) is { } vhText
+            && ushort.TryParse(vhText, NumberStyles.Integer, CultureInfo.InvariantCulture, out ushort vh)
+            ? vh : (ushort)0;
+        byte corpseLevel = ContentData?.GetValueOrDefault(NecropolisCorpseLevelKey) is { } lvlText
+            && byte.TryParse(lvlText, NumberStyles.Integer, CultureInfo.InvariantCulture, out byte lvl)
+            ? lvl : ItemLevel;
+        byte modKey = 0;
+        if (ContentData?.GetValueOrDefault(NecropolisCraftingModKey) is { } mkText
+            && byte.TryParse(mkText, NumberStyles.Integer, CultureInfo.InvariantCulture, out byte mk))
+            modKey = mk;
+        else if (ContentData?.GetValueOrDefault(NecropolisCraftingModRowKey) is { } mrText
+            && int.TryParse(mrText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int row)
+            && ClientTables.TableOrNull("NecropolisCraftingMods")?.Row(row)?.LongOrNull("__col1") is long key
+            && key is >= 0 and <= byte.MaxValue)
+            modKey = (byte)key;
+        w.U16(varietyHash).U8(corpseLevel).U8(modKey);
     }
 
     /// <summary>
