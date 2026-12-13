@@ -735,8 +735,8 @@ public static partial class Game
         return capped ? 0 : rate;
     }
 
-    // Divine Shield: "3% of Physical Damage prevented from Hits Recently (past 4 s) is Regenerated as Energy Shield
-    // per second". Shares the exact prevented-physical calculation of Untiring (PreventedDamage.cs) over a 4 s window.
+    // Divine Shield and Bound by Destiny both regenerate Energy Shield from recently prevented physical damage.
+    // Share the prevented-physical calculation of Untiring (PreventedDamage.cs) over a 4 s window.
     public const double DivineShieldWindowSeconds = 4.0;
     public const double DivineShieldRatePerSecond = 0.03;
 
@@ -771,16 +771,18 @@ public static partial class Game
     public static void RecordDivineShieldPreventedLocked(Player player, double now, double amount,
         IReadOnlyDictionary<uint, int> stats)
     {
-        if (amount <= 0 || stats.GetValueOrDefault(Stat.KeystoneDivineShield) == 0) return;
+        if (amount <= 0 || (stats.GetValueOrDefault(Stat.KeystoneDivineShield) == 0
+            && stats.GetValueOrDefault(Stat.GainPermilliageTotalPhysDamagePreventedRecentlyAsEsRegenPerSec) <= 0)) return;
         DivineShieldStates.GetValue(player, static _ => new()).Add(now, amount);
     }
 
     public static double TakeDivineShieldPreventedLocked(Player player, double from, double now, Func<uint, int> get)
     {
         if (!DivineShieldStates.TryGetValue(player, out var state)) return 0;
-        if (get(Stat.KeystoneDivineShield) == 0) { state.Clear(); return 0; }
-        double perSecond = DivineShieldRatePerSecond * EnergyShield.RegenerationMultiplier(get);
-        return state.Take(from, now, perSecond);
+        double perSecond = (get(Stat.KeystoneDivineShield) != 0 ? DivineShieldRatePerSecond : 0)
+            + Math.Max(0, get(Stat.GainPermilliageTotalPhysDamagePreventedRecentlyAsEsRegenPerSec)) / 1000d;
+        if (perSecond <= 0) { state.Clear(); return 0; }
+        return state.Take(from, now, perSecond * EnergyShield.RegenerationMultiplier(get));
     }
 
     public static void ClearDivineShield(Player player)
