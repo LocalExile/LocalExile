@@ -208,7 +208,7 @@ public sealed partial class BestiaryEncounter
         var player = area.Player;
         if (stopped || !AllowsRandomLeagueEncounters(player)) return;
         var layout = player.Layout;
-        if (player.Instance is not { } instance || layout.Walkable is not { } walkable) return;
+        if (player.Instance is not { } instance || layout.Walkable is null) return;
         if (LiveOf(player) is not null) return;
         var rng = new Random(area.Seed ^ 0x42657374);
         var stats = AreaLeagueStats(player);
@@ -225,16 +225,11 @@ public sealed partial class BestiaryEncounter
         if (!guaranteedIntro && !campaignRoll && !Rolled(layout.Id, stats, isMap, rng, hardMode, forced)) return;
         if (BestiaryTables.PlanFor(layout.Id, area.Level, rng, stats) is not { } plan) return;
         var taken = area.Taken.ToList();
-        var arrival = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY));
         (int X, int Y)? Spot()
         {
-            for (int tries = 0; tries < 8; tries++)
-            {
-                if (AreaPopulation.EncounterSpot(area, taken, rng) is not { } at) return null;
-                taken.Add(at);
-                if (arrival is null || arrival[at.Y * layout.GridW + at.X]) return at;
-            }
-            return null;
+            if (AreaPopulation.EncounterSpot(area, taken, rng) is not { } at) return null;
+            taken.Add(at);
+            return at;
         }
         var run = new BestiaryRun { MissionId = plan.Mission.Id, Level = area.Level };
         var live = new Live(run, rng) { StayAfterMission = stats.GetValueOrDefault(Stat.MapEinharIgnoresMissionCompletion) > 0 };

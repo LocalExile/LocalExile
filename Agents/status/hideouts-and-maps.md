@@ -310,6 +310,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   ([encounters](../docs/game/league-encounters.md)); remaining families still report provider diagnostics.
   Resplendent Tempests and Wildwood Wisps apply typed effects and rewards; unexported curves use replica balance.
   Terrors' boss kit skills inherit map damage, speed, projectile and area modifiers alongside their default attacks.
+  Bestiary, Betrayal and Incursion use the shared encounter sites already checked for reachability from the map entrance.
   Bestiary captures persist per account and league; mission identities and claims survive module reload, and Einhar
   missions drive the native HUD tracker (`S→C 0x015f` `NonQuestTrackerRecord`, entry and capture count verified live).
   Mission beasts cannot die: their life stops at 1, they are held, and 1.8 s later the capture, harpoon and loot come
