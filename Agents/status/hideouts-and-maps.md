@@ -113,8 +113,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: Gateway (`UsePortalScroll`, `UseMapReturnPortal`).
   Docs: [21](../docs/protocol/21-hideouts.md) §5.
 - Hideouts and progression unlocks (2026-11-29): fresh accounts start with zero pre-granted quest flags or league quest
-  flags (no World panel hub pins, no hideout, no crafting recipes beyond the 15 defaults, no Map Device, and Scion locked
-  until freed in Act 3 Upper Sceptre of God via `Account.ScionUnlocked` / login `0x04 Flags0` bit 0). Personal hideout
+  flags (no World panel hub pins, no hideout, no crafting recipes beyond the 15 defaults, no Map Device).
+  Scion is playable from the first login. Freeing her in Act 3 still grants the achievement. Personal hideout
   access unlocks account-wide via Act 2 *"Safe and Sound"* (`hideout1`: clear `HideoutForest_Claim` in The Dread Thicket
   and talk to Helena), and the 29 discoverable gameplay hideouts (`UnlockMtx IS NULL`) unlock account-wide when cleared;
   the 75 MTX hideouts become selectable only after unlocking a personal hideout (`0x01f6` still always sent, empty when
