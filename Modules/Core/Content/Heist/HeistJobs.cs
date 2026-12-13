@@ -19,17 +19,30 @@ static class HeistJobs
     // The rogue need not be damageable. Only a real hit while working can
     // reset progress. The original order remains active so clearing the guards
     // lets the same hire finish without a second request or charge.
+    // A hit stuns the rogue, which cancels the client's HeistLockPick action:
+    // its progress drops and the bar drains (0x1404cbeb0). The work starts
+    // over from zero after the recovery, because a new action always runs
+    // the full time (0x141af4920); hits during recovery extend it.
     internal sealed class Work(double duration, int avoid, Random random)
     {
+        // Estimated: the 350 ms base stun recovery (PlayerHitRecovery); the
+        // rogue's own stun duration modifiers are not modelled.
+        public const double Recovery = .35;
+        public bool Started { get; private set; }
         public double Starts { get; private set; } = double.PositiveInfinity;
         public double Ends => Starts + duration;
         public int Restarts { get; private set; }
-        public void Start(double now) => Starts = now;
+
+        public void Start(double now)
+        {
+            Starts = now;
+            Started = true;
+        }
 
         public void Contact(double at)
         {
-            if (at < Starts || at >= Ends || avoid > 0 && random.Next(100) < avoid) return;
-            Starts = at;
+            if (!Started || at >= Ends || avoid > 0 && random.Next(100) < avoid) return;
+            Starts = Math.Max(Starts, at + Recovery);
             Restarts++;
         }
     }
@@ -44,7 +57,7 @@ static class HeistJobs
         public readonly Func<Player, Task> Complete = complete;
         public double BusyUntil;
         public IDisposable? Watch;
-        public bool Acting;
+        public bool Acting, Stunned;
         public int Shown;
         public int Size, Tries;
         public (int X, int Y) Stand;
@@ -164,7 +177,7 @@ static class HeistJobs
         {
             var p = order.Leader;
             bool stuck = false;
-            if (now < order.Progress.Starts)
+            if (!order.Progress.Started)
             {
                 if (now < order.Retry) continue;
                 stuck = ++order.Tries > 8 || p.Instance != runner.Instance || p.Closed || p.LeavingArea || p.PlayerLife == 0;
@@ -176,6 +189,7 @@ static class HeistJobs
                     continue;
                 }
             }
+            else if (order.Watch is null && now < order.Progress.Starts) continue;
             // The rogue keeps working while the player fights or walks elsewhere in the
             // instance, as long as the player stays in the run (Estimated: retail rogues
             // finish a job without the player beside them).
@@ -203,11 +217,21 @@ static class HeistJobs
                     string? name = ClientTables.Table("HeistJobs")[order.Job].Text("Name");
                     await PlayerOf(p).Tell($"{ally.Variety?.Name} is performing {name}.");
                 }
-                // A hit that interrupts the work restarts the timer. The client's
-                // bar runs from the action, so the action restarts with it.
+                // A hit stuns the rogue (TakeHit cancels the client's action and
+                // drains its bar); the action starts over when the recovery ends.
                 else if (order.Acting && order.Shown != order.Progress.Restarts)
                 {
-                    await SendWorldRecord(runner, id, InstanceProtocol.ActionEnded(id), $"Heist rogue 0x{id:x} is interrupted");
+                    order.Shown = order.Progress.Restarts;
+                    order.Stunned = true;
+                    float left = (float)Math.Max(order.Progress.Starts - now, 0);
+                    // 0x1ac alone stops nothing but settles the client's pending-action count.
+                    await SendWorldRecord(runner, id,
+                        [.. InstanceProtocol.ActionEnded(id), .. InstanceProtocol.ActorAnimation(id, left, PlayerHitRecovery.TakeHitAnimation)],
+                        $"Heist rogue 0x{id:x} is interrupted for {left:0.00}s");
+                }
+                else if (order.Stunned && now >= order.Progress.Starts)
+                {
+                    order.Stunned = false;
                     await Act(runner, id, ally, order, now);
                 }
                 continue;
