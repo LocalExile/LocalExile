@@ -1588,6 +1588,7 @@ public static partial class Game
                     ReflectAttackSelfHitLocked(Player, player, at, shot.SkillStats, critical, monster: target, projectile: isProjectileHit);
             }
             bool froze = false;
+            int ignitedBleedChance = IgnitedBleedChance(target, at, shot.WeaponLocal);
             bool preCursed = target.HasCurses && target.Curses.HasActive(at);
             string who = shot.FromTotem ? CombatActors.Totem
                 : shot.FromMine ? CombatActors.Mine
@@ -1671,7 +1672,7 @@ public static partial class Game
                     BleedReflected(shot.ActualCaster is null ? player : CharacterPlayerStats(Player)), playerAilmentOwned,
                     playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,
                     attackHit: shot.DirectAttackContact, ownHit: ownHit, impaleToken: impaleToken,
-                    weaponLocal: shot.WeaponLocal);
+                    ignitedBleedChance: ignitedBleedChance);
             if (shot.ActualCaster is null)
                 RageOnHitWithWeaponLocked(Player, attack: !shot.Spell, melee: false, critical,
                     shot.FromTrapOrMine || shot.FromTotem ? null : shot.WeaponClass, shot.SkillStats,

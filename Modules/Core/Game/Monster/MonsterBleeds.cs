@@ -172,6 +172,11 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect = false, bool physicalHit = true) =>
         BleedOnHitLocked(player, id, target, settings, critical, now, reflect, playerOwned: true, physicalHit: physicalHit);
 
+    // A hit cannot satisfy its own "against Ignited Enemies" condition.
+    static int IgnitedBleedChance(SpawnedMonster target, double now, IReadOnlyDictionary<uint, int>? local) =>
+        local?.GetValueOrDefault(Stat.LocalChanceBleedOnHitPctVsIgnitedEnemies) is > 0 and var chance
+            && target.Ignites.IgnitedAt(now) ? Math.Min(100, chance) : 0;
+
     internal static List<byte[]>? BleedOnHitLocked(Player player, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool physicalHit, bool attackHit) =>
         BleedOnHitLocked(player, id, target, settings, critical, now, reflect, playerOwned: true,
@@ -181,7 +186,7 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, bool exerted = false,
-        bool? ownHit = null, ulong impaleToken = 0, IReadOnlyDictionary<uint, int>? weaponLocal = null)
+        bool? ownHit = null, ulong impaleToken = 0, int ignitedBleedChance = 0)
     {
         if (target.Invulnerable || LabyrinthTrials.BleedingBuffRow is not ushort row) return null;
         // Elemental Overload: the ailment is not from a critical strike, so it rolls the hit's chance and aggravate.
@@ -207,9 +212,7 @@ public static partial class Game
                 extraChance = 25L * ((long)stats.GetValueOrDefault(Stat.AttacksChanceToBleed25PctVsCursedEnemies)
                     + (skillStats?.GetValueOrDefault(Stat.AttacksChanceToBleed25PctVsCursedEnemies) ?? 0));
         }
-        if (attackHit && weaponLocal?.GetValueOrDefault(Stat.LocalChanceBleedOnHitPctVsIgnitedEnemies) is int ignitedBleed and > 0
-            && target.Ignites.IgnitedAt(now))
-            extraChance += Math.Clamp(ignitedBleed, 0, 100);
+        if (attackHit) extraChance += ignitedBleedChance;
         int chance = ActorScale.Saturate((long)(critical ? settings.CriticalChance : settings.Chance)
             + extraChance + target.Effects[Stat.ReceiveBleedingChancePctWhenHitByAttack]);
         if (!RandomRolls.Chance(chance, 100, player.IgniteRandom)) return null;
@@ -288,11 +291,11 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, bool? ownHit = null,
-        ulong impaleToken = 0, IReadOnlyDictionary<uint, int>? weaponLocal = null)
+        ulong impaleToken = 0, int ignitedBleedChance = 0)
     {
         if (BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect, playerOwned,
             playerStats, skillStats, cursedBeforeHit, physicalHit, attackHit, ownHit: ownHit, impaleToken: impaleToken,
-            weaponLocal: weaponLocal)
+            ignitedBleedChance: ignitedBleedChance)
             is { Count: > 0 } packets)
             QueueDotBuff(session, packets, BleedingLog(id, target, critical, now));
     }

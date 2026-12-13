@@ -566,6 +566,7 @@ public static partial class Game
                     ? RepeatAilment(SupportedIgnite(player, skillId, spell: false, playerStats, swingWeapon, exertedIncreased,
                         capturedInputs: resolvedMain), ailmentMore)
                     : ignite;
+                int ignitedBleedChance = IgnitedBleedChance(m, now, swingWeapon?.LocalSources);
                 if (m.Life > 0 && hitIgnite.CanIgnite(rolled) && IgniteOnHitLocked(player, id, m, hitIgnite, critical, now, attackGains: attackAilmentGains) is { } ignitePackets)
                     (ignited, igniteLog) = (ignitePackets, IgnitedLog(id, m, critical, now));
                 bool physicalHit = rolled[DamageType.Physical].Max > 0;
@@ -573,7 +574,7 @@ public static partial class Game
                         || totalExertWarcries > 0 && MasteryMechanics.ExertedAggravateChance(playerStats, skillStats) > 0)
                     && BleedOnHitLocked(player, id, m, bleed, critical, now, BleedReflected(playerStats), playerOwned: true,
                         playerStats: playerStats, skillStats: skillStats, physicalHit: physicalHit, attackHit: true,
-                        exerted: totalExertWarcries > 0, impaleToken: impaleToken, weaponLocal: swingWeapon?.LocalSources) is { } cut)
+                        exerted: totalExertWarcries > 0, impaleToken: impaleToken, ignitedBleedChance: ignitedBleedChance) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(id, m, critical, now));
                 if (hit.StageStarts)
                 {

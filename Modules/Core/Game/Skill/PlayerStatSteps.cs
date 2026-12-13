@@ -214,7 +214,8 @@ public static partial class Game
             MasteryMechanics.ApplyManaModifiersToShockEffect(stats);
             ApplyUniqueTriggerPlayerStats(player, stats, now);
             ApplyUniqueHitPlayerStats(player, stats, now);
-            ApplyExtendedCombatPlayerStats(player, stats, now);
+            if (TauntedKillDefence(player, stats, now) is not 0 and var taunted)
+                AddTo(stats, Stat.EvasionAndPhysicalDamageReductionRatingPlusPct, taunted);
             if (GetIn(stats, Stat.EsRegenerationPerMinutePctWhileStationary) is int stationaryRegen and not 0
                 && !player.Walk.Moving(now))
                 AddTo(stats, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, stationaryRegen);

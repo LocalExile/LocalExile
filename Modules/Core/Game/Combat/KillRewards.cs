@@ -419,7 +419,7 @@ public static partial class Game
             for (int i = 0; i < drops.Count; i++)
                 if (drops[i].Item is { Rarity: ItemRarity.Magic, Identified: false } magic)
                     drops[i] = drops[i] with { Item = magic with { Identified = true } };
-        ApplyMapDropTransforms(mapMods, ItemsFor(player), drops, rng);
+        ApplyMapDropTransforms(mapMods, player, drops, rng);
         var stacked = ItemDrops.Stacked(drops);
         if (!award || modded is null) return stacked;
         if (modded.HasPlacing)

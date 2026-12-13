@@ -71,6 +71,9 @@ public static partial class Game
     /// <summary>Notable: Regenerate #% of Energy Shield over 1 second when Stunned.</summary>
     internal static void RecordUniqueTriggerStunnedLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now)
     {
+        if (stats.GetValueOrDefault(Stat.SpellDamagePlusPctFinalIfYouHaveBeenStunnedWhileCastingRecently) != 0
+            && InSpellCast(player, now))
+            RecordUniqueHitPlayerStunnedWhileCastingLocked(player, now);
         int pct = stats.GetValueOrDefault(Stat.RegeneratePctEnergyShieldOver1SecondWhenStunned);
         if (pct <= 0 || player.EnergyShield.Maximum == 0) return;
         var st = UniqueTriggerStateOf(player);

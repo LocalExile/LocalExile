@@ -1051,6 +1051,7 @@ public static partial class Game
                 ReportMonsterHitLocked(player, targetId, m, damage, damage - directDamage, initialChaosDamage,
                     lifeBefore, shieldBefore, critical, directPlayerHit: true, reflected: false, contactAt,
                     breakdown: defaultTaken);
+                int ignitedBleedChance = IgnitedBleedChance(m, at, weapon.LocalSources);
                 bool preCursed = m.HasCurses && m.Curses.HasActive(at);
                 AilmentsOnHitLocked(player, targetId, m, mitigated, spell: false, critical, criticalMultiplier, playerStats,
                     WithWeaponHandDebuffStats(ownPenetration, playerStats, weapon.LocalSources, offHand: hand == AttackHand.Off,
@@ -1078,7 +1079,7 @@ public static partial class Game
                     && BleedOnHitLocked(player, targetId, m, prehit.Bleed, critical, at,
                         BleedReflected(playerStats), playerOwned: true, playerStats: playerStats, skillStats: ownPenetration,
                         cursedBeforeHit: preCursed, physicalHit: physicalBleedHit, attackHit: true, exerted: defaultTotalWarcries > 0,
-                        impaleToken: impaled ? m.Impale.LastStoredToken : 0, weaponLocal: weapon.LocalSources) is { } cut)
+                        impaleToken: impaled ? m.Impale.LastStoredToken : 0, ignitedBleedChance: ignitedBleedChance) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(targetId, m, critical, at));
                 TriggerElementalRelicLocked(player, m, hit: damage > 0, killed: life == 0);
                 if (!isSplash)
@@ -2577,9 +2578,8 @@ public static partial class Game
             var (artVariation, hideVisual, sourceVisual, buffVisual) =
                 ReservationCosmeticVisuals(player, skillId, effectId, hasSource);
             var casterStats = CharacterStatSources(player).Stats;
-            bool bannerFree = !context.Life && BannerReservesNoMana(effectId, casterStats);
             var aura = new AuraCatalog.Aura(skillId, effect, effectId, name, player.NextBuff++,
-                AuraCatalog.BuffRow(effectId, stance), bannerFree ? 0 : reservation.ManaFlat, bannerFree ? 0 : reservation.ManaPercent,
+                AuraCatalog.BuffRow(effectId, stance), reservation.ManaFlat, reservation.ManaPercent,
                 Level: level, Quality: quality, LifeFlat: reservation.LifeFlat, LifePercent: reservation.LifePercent,
                 SourceBuff: hasSource ? player.NextBuff++ : null,
                 WornGrant: supported.WornGrant,
@@ -4769,6 +4769,7 @@ public static partial class Game
         Trace($"accepted ({seconds:0.###} s, {Get(WardBreakEffects.StunRecoverySource)}% Life over one second)");
         player.LastStunnedOrBlockedStunAt = now;
         player.RecentEvents.Record(StatConditions.BeenStunned, now);
+        RecordUniqueTriggerStunnedLocked(player, stats, now);
         player.WardBreak.Stunned(now, PanelStats.ZealotsOath(Get) ? player.Pools.EnergyShield : player.PlayerMaxLife,
             Get(WardBreakEffects.StunRecoverySource));
         if (Get(Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou) is > 0 and var adrenalinePer100)

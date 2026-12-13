@@ -1068,7 +1068,8 @@ public static partial class Game
                 if (player.RuleAilments.RemoveActive((int)ailment.Kind, now))
                     MarkPlayerAlternateAilmentStats(player, ailment.Kind);
         }
-        if (owned)
+        if (owned && (!spell && playerStats.GetValueOrDefault(Stat.AttacksCorrosionOnHitPct) > 0
+            || critical && playerStats.GetValueOrDefault(Stat.InflictMalignantMadnessOnCriticalStrikePct) > 0))
             UniqueEffectsOnHit(player, m, playerStats, !spell && (defaultWeaponAttack
                 || sourceEffect >= 0 && SkillsFor(player).IsAttack(sourceEffect)), critical, now, random);
         if (playerAilmentOwned && alternate.Count != 0) GainHeraldHivePressureLocked(player, alternate.Count);

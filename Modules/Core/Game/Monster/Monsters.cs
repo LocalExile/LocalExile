@@ -4499,8 +4499,6 @@ public static partial class Game
             if (Get(Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou) is > 0 and var adrenalinePer100)
                 AdrenalineOnStunnedLocked(player, now, seconds, adrenalinePer100);
             RecordUniqueTriggerStunnedLocked(player, stats, now);
-            if (Get(Stat.SpellDamagePlusPctFinalIfYouHaveBeenStunnedWhileCastingRecently) != 0 && InSpellCast(player, now))
-                RecordUniqueHitPlayerStunnedWhileCastingLocked(player, now);
             stunnedNearby = StunNearbyEnemiesWhenStunnedLocked(player, now, Get(Stat.StunNearbyEnemiesWhenStunnedChancePct));
         }
         bool uninterruptible = ActiveSkillCannotBeInterrupted(player, now);

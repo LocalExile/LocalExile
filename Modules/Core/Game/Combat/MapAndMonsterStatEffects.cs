@@ -39,7 +39,7 @@ public static partial class Game
         return factor;
     }
 
-    internal static void ApplyMapDropTransforms(MapMods? mapMods, ItemCatalog catalog, List<ItemDrops.Drop> drops, Random rng)
+    internal static void ApplyMapDropTransforms(MapMods? mapMods, Player player, List<ItemDrops.Drop> drops, Random rng)
     {
         if (mapMods is null || drops.Count == 0) return;
         bool equipIdentified = mapMods.Get(Stat.MapEquipmentDropsIdentified) != 0;
@@ -49,7 +49,7 @@ public static partial class Game
         if (!equipIdentified && plusOneIlvlPct == 0 && alchToChaosPct == 0 && corruptRareMapsPct == 0) return;
 
         ItemCatalog.BaseType? chaosType = alchToChaosPct > 0
-            ? catalog.Find("Metadata/Items/Currency/CurrencyRerollRare") : null;
+            ? ItemsFor(player).ById("Metadata/Items/Currency/CurrencyRerollRare") : null;
 
         for (int i = 0; i < drops.Count; i++)
         {
@@ -57,7 +57,7 @@ public static partial class Game
             if (chaosType is { Supported: true } && drop.Type.Id == "Metadata/Items/Currency/CurrencyUpgradeToRare"
                 && RandomRolls.Chance(alchToChaosPct, 100, rng))
             {
-                drop = drop with { Type = chaosType, Item = ItemCatalog.Create(chaosType) with
+                drop = drop with { Type = chaosType, Item = ItemCatalog.Create(chaosType, random: rng) with
                 {
                     StackSize = drop.Item.StackSize,
                     ItemLevel = drop.Item.ItemLevel,
@@ -77,7 +77,8 @@ public static partial class Game
                 && drop.Item.Rarity == ItemRarity.Rare
                 && RandomRolls.Chance(corruptRareMapsPct, 100, rng))
             {
-                drop = drop with { Item = drop.Item with { Corrupted = true } };
+                drop = CorruptOneDrop(ItemsFor(player), RollsFor(player), UniquesFor(player), MapDevices,
+                    DropsFor(player).UniqueWeight, drop, rng);
             }
             drops[i] = drop;
         }

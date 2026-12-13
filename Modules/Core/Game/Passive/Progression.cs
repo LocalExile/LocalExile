@@ -2135,6 +2135,9 @@ public static partial class Game
                 run(player, sources, attributes.Value);
             }
         }
+        int taunted = TauntedKillDefence(player, sources, conditionalNow);
+        ConditionalItemPools.GetOrCreateValue(player).AppliedTauntedKill = taunted;
+        if (taunted != 0) GolemAdd(sources, Stat.EvasionAndPhysicalDamageReductionRatingPlusPct, taunted);
         int stationaryArmour = StationaryArmour(player, sources, AreaTime(player));
         ConditionalItemPools.GetOrCreateValue(player).AppliedStationaryArmour = stationaryArmour;
         if (stationaryArmour != 0)

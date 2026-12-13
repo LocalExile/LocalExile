@@ -1020,6 +1020,7 @@ public static partial class Game
                         CaptureAttackKillExplosionLocked(m, playerStats,
                             wand: snap.SweepWeaponClass == "Wand" || snap.SecondSweepWeaponClass == "Wand");
                 }
+                int ignitedBleedChance = IgnitedBleedChance(m, at, snap.WeaponLocal);
                 bool preCursed = m.HasCurses && m.Curses.HasActive(at);
                 AilmentsOnHitLocked(player, id, m, mitigated, state.Spell, critical, multiplier, playerStats, snap.AilmentSkillStats, at,
                     AreaRng(player), sourceEffect: gem.Effect, reflected: state.OwnerContact ? state.Reflected : null,
@@ -1067,7 +1068,7 @@ public static partial class Game
                         BleedReflected(playerStats), playerOwned: state.OwnerContact, playerStats: playerStats,
                         skillStats: skillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,
                         attackHit: true, exerted: snap.TotalExertWarcries > 0, impaleToken: impaleToken,
-                        weaponLocal: snap.WeaponLocal) is { } cut)
+                        ignitedBleedChance: ignitedBleedChance) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(id, m, critical, at));
                 if (victim == 0 && hex is not null)
                 {

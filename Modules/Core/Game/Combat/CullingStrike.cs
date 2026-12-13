@@ -51,7 +51,7 @@ public static partial class Game
             return threshold == 0 && normalMagic == 0 && !cannotKill && !critical ? default
                 : new Cull(threshold, Get(Stat.RecoverPctMaximumLifeOnCull), normalMagic, cannotKill)
                 {
-                    CriticalStrike = critical,
+                    CriticalStrike = critical && weaponHit,
                     GrantPowerChargeOnCull = skill?.GetValueOrDefault(Stat.PowerSiphonFireAtAllTargets) > 0,
                 };
         }

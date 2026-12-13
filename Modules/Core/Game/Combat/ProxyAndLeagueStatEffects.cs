@@ -11,22 +11,23 @@ public static partial class Game
     internal static void RecordTauntedKillLocked(Player player, double now) =>
         player.RecentEvents.Record(KilledTauntedEnemyEvent, now);
 
-    internal static void ApplyExtendedCombatPlayerStats(Player player, StatMap stats, double now)
-    {
-        if (stats.GetValueOrDefault(Stat.ArmourAndEvasionRatingPlusPctIfKilledATauntedEnemyRecently) is int tauntDef and not 0
-            && player.RecentEvents.Happened(KilledTauntedEnemyEvent, now))
-            AddTo(stats, Stat.EvasionAndPhysicalDamageReductionRatingPlusPct, tauntDef);
-    }
+    static int TauntedKillDefence(Player player, IReadOnlyDictionary<uint, int>? stats, double now) =>
+        stats?.GetValueOrDefault(Stat.ArmourAndEvasionRatingPlusPctIfKilledATauntedEnemyRecently) is int bonus and not 0
+            && player.RecentEvents.Happened(KilledTauntedEnemyEvent, now) ? bonus : 0;
 
     internal static void ApplyExtendedResistanceAndBlockStats(Player player, StatMap stats, int blockChance)
     {
-        int fireRes = Math.Clamp(Resistance(player, DamageType.Fire), 0, MaxResistance(player, DamageType.Fire));
-        int coldRes = Math.Clamp(Resistance(player, DamageType.Cold), 0, MaxResistance(player, DamageType.Cold));
+        int fireAbove75 = stats.GetValueOrDefault(Stat.FireDamagePlusPctPerFireResistanceAbove75);
+        int coldAbove75 = stats.GetValueOrDefault(Stat.ColdDamagePlusPctPerColdResistanceAbove75);
 
-        if (stats.GetValueOrDefault(Stat.FireDamagePlusPctPerFireResistanceAbove75) is int fireAbove75 and not 0 && fireRes > 75)
-            AddTo(stats, Stat.FireDamagePlusPct, (long)fireAbove75 * (fireRes - 75));
-        if (stats.GetValueOrDefault(Stat.ColdDamagePlusPctPerColdResistanceAbove75) is int coldAbove75 and not 0 && coldRes > 75)
-            AddTo(stats, Stat.ColdDamagePlusPct, (long)coldAbove75 * (coldRes - 75));
+        if (fireAbove75 != 0 || coldAbove75 != 0)
+        {
+            int Above75(DamageType type) => Math.Max(75, Math.Min(Resistance(player, type), MaxResistance(player, type))) - 75;
+            if (fireAbove75 != 0) AddTo(stats, Stat.FireDamagePlusPct, (long)fireAbove75 * Above75(DamageType.Fire));
+            if (coldAbove75 != 0) AddTo(stats, Stat.ColdDamagePlusPct, (long)coldAbove75 * Above75(DamageType.Cold));
+            double now = AreaTime(player);
+            if (player.RuleAilments.NextExpiry((int)AlternateKind.Scorch, now) is double expiry) StatsChangeIn(expiry - now);
+        }
         if (stats.GetValueOrDefault(Stat.ColdDamagePlusPctPer1PctBlockChance) is int coldPerBlock and not 0 && blockChance > 0)
             AddTo(stats, Stat.ColdDamagePlusPct, (long)coldPerBlock * blockChance);
     }
@@ -40,14 +41,10 @@ public static partial class Game
             (long)stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct) + (long)perGreen * greenSkillGems);
     }
 
-    internal static int ExtraBannerReservationEfficiency(string effect, Func<uint, int> get, bool life) =>
-        !life && effect is "WarBanner" or "DefianceBanner" or "DreadBanner"
-            ? -get(Stat.BannerManaReservationPlusPct)
-            : 0;
-
-    internal static bool BannerReservesNoMana(string effect, IReadOnlyDictionary<uint, int> stats) =>
-        effect is "WarBanner" or "DefianceBanner" or "DreadBanner"
-        && stats.GetValueOrDefault(Stat.BannerSkillsReserveNoMana) != 0;
+    internal static decimal BannerManaFactor(string effect, Func<uint, int> get) =>
+        effect is not ("WarBanner" or "DefianceBanner" or "DreadBanner") ? 1m
+            : get(Stat.BannerSkillsReserveNoMana) != 0 ? 0m
+            : Math.Max(0m, 1m + get(Stat.BannerManaReservationPlusPct) / 100m);
 
     internal static int ExtraDominatedLimit(SummonCatalog.Definition definition, IReadOnlyDictionary<uint, int> playerStats) =>
         definition.Family switch
