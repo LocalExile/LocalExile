@@ -204,7 +204,9 @@ public static partial class Game
                     var rolled = (added.IsZero ? hit : Resolve(basis)).Roll(random, rolls.DamageExtraRolls);
                     rolled = WithConditionalSupportDamageLocked(player, own, attack: true, enemy, rolled, now);
                     rolled = rolls.Against(enemy, now).ApplyDamageMultiplier(rolled, random);
-                    bool critical = RollCriticalStrike(player, critChance, own, attack: true, skillRoll: critRoll, playerStats: playerStats);
+                    bool critical = CanCritTarget(enemy, playerStats, now)
+                        && RollCriticalStrike(player, critChance, own, attack: true, skillRoll: critRoll, playerStats: playerStats);
+                    rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
                     bool invert = rolls.InvertsResistance(random, own.GetValueOrDefault(
                         Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
                     var (damage, _, mitigated, takenRules) = ResolveMonsterHit(enemy, rolled, critical, attack: true, now,

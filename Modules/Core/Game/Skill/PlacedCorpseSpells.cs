@@ -176,8 +176,9 @@ public static partial class Game
                 var added = PoachersAddedPhysical(monster, now).Scale(addedEffectiveness);
                 var contact = added.IsZero ? hit : ResolveHit(packet.Add(DamageType.Physical, added));
                 if (contact.IsZero) continue;
-                bool critical = scavenging && RollCriticalStrike(Player, CriticalChanceOn(Player, id, criticalChance, null),
-                    own, attack: false, skillRoll: criticalRoll, playerStats: caster);
+                bool critical = scavenging && CanCritTarget(monster, caster, now)
+                    && RollCriticalStrike(Player, CriticalChanceOn(Player, id, criticalChance, null),
+                        own, attack: false, skillRoll: criticalRoll, playerStats: caster);
                 var rolled = contact.Roll(rng, hitRolls.DamageExtraRolls);
                 if (scavenging)
                 {
@@ -185,6 +186,7 @@ public static partial class Game
                     rolled = WithConditionalSupportDamageLocked(Player, own, attack: false, monster,
                         GameEvents.WithOutgoingDamage(Player, caster, monster, rolled), now);
                 }
+                rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, caster);
                 bool invert = hitRolls.InvertsResistance(rng);
                 var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
                     rolled, critical, attack: false, now, mods, PenetrationAgainst(Player, id, now, penetration),

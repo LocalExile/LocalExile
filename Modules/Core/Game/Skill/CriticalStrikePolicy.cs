@@ -43,13 +43,19 @@ public static class CriticalStrikePolicy
     /// and independent critical confirmation; luck applies only to the critical roll. Spells supply 100% hit chance.
     /// The caller supplies zero critical chance when critical strikes are prohibited.</summary>
     public static double DamageFactor(int chancePerMyriad, int multiplier, int extraRolls = 0, int hitChance = 100)
+        => DamageFactor(null, chancePerMyriad, multiplier, extraRolls, hitChance);
+
+    internal static double DamageFactor(IReadOnlyDictionary<uint, int>? stats, int chancePerMyriad,
+        int multiplier, int extraRolls, int hitChance = 100, bool bifurcate = false)
     {
-        double chance = Math.Clamp(chancePerMyriad, 0, 10_000) / 10_000.0;
-        if (extraRolls > 0) chance = 1 - (1 - chance) * (1 - chance);
-        else if (extraRolls < 0) chance *= chance;
+        double normal = stats is null ? 1 : HitRollModifiers.StrikeDamageFactor(false, stats);
+        double critical = stats is null ? 1 : HitRollModifiers.StrikeDamageFactor(true, stats);
         double landed = Math.Clamp(hitChance, 0, 100) / 100.0;
-        chance *= landed;
-        double code = landed * (1 - chance + chance * Math.Max(0, multiplier) / 100.0);
+        double chance = LuckyChance(chancePerMyriad, extraRolls) * landed;
+        double twice = bifurcate ? chance * chance : 0;
+        if (bifurcate) chance = 1 - (1 - chance) * (1 - chance);
+        double code = landed * ((1 - chance) * normal + critical *
+            (chance * Math.Max(0, multiplier) + twice * Math.Max(0, multiplier - 100d)) / 100d);
         return !Quantities.HasOverrides ? code
             : Math.Max(0, Quantities.OfDouble("crit_damage_factor", code, DamageFactorInputs, [chancePerMyriad, multiplier, extraRolls, hitChance]));
     }
@@ -77,6 +83,28 @@ public static class CriticalStrikePolicy
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.OfDouble("crit_double_critical_chance", code, ChanceBifurcateInputs,
                 [chancePerMyriad, extraRolls, bifurcate ? 1 : 0]), 0, 10_000);
+    }
+
+    // Average the original cast and its repeats. A forced final repeat bypasses luck and the second roll.
+    internal static (int Chance, int Effective, int Twice, double Factor) SpellPanel(IReadOnlyDictionary<uint, int> stats,
+        IReadOnlyDictionary<uint, int> own, int chance, int multiplier, int luck, bool bifurcate, int repeats)
+    {
+        bool Has(uint key) => stats.GetValueOrDefault(key) != 0 || own.GetValueOrDefault(key) != 0;
+        bool finalOnly = Has(Stat.SpellSkillsNeverCritExceptOnFinalRepeat);
+        bool forced = repeats > 0 && Has(Stat.SpellSkillsAlwaysCritOnFinalRepeat)
+            && !Game.CriticalProhibitedBy(stats, attack: false, own);
+        int ordinary = finalOnly ? 0 : chance;
+        int effective = EffectiveChance(ordinary, luck, bifurcate);
+        int twice = DoubleCriticalChance(ordinary, luck, bifurcate);
+        double factor = DamageFactor(stats, ordinary, multiplier, luck, bifurcate: bifurcate);
+        if (repeats <= 0 || !finalOnly && !forced) return (ordinary, effective, twice, factor);
+
+        int Average(int initial, int last) => (int)Math.Round(((double)initial * repeats + last) / (repeats + 1d));
+        int final = forced ? 10_000 : chance;
+        double lastFactor = DamageFactor(stats, final, multiplier, luck, bifurcate: !forced && bifurcate);
+        return (Average(ordinary, final), Average(effective, EffectiveChance(final, luck, bifurcate)),
+            Average(twice, forced ? 0 : DoubleCriticalChance(final, luck, bifurcate)),
+            (factor * repeats + lastFactor) / (repeats + 1d));
     }
 
     static double LuckyChance(int chancePerMyriad, int extraRolls)
