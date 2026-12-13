@@ -2039,18 +2039,6 @@ public static partial class Game
         await SendPlayerEnergyShield(player);
     }
 
-    // [APPARITION-FIX] Cosmetic apparitions set imp_variation (stat 321). The client reads cosmetic art variations from
-    // its own 0x01b3 snapshot, but the normal SendPlayerStatSnapshot gate drops it in town/hideout where picks happen.
-    // Publish one full snapshot without that combat gate so the freshly picked apparition's stat reaches the client.
-    public static Task ForceCosmeticStatSnapshot(Player player) =>
-        player.Closed || player.LeavingArea ? Task.CompletedTask
-        : SendWorldRecords(player, player.Id, () =>
-        {
-            var stats = PublishPlayerStats(player);
-            return stats.Length == 0 ? (byte[][]?)null : [stats];
-        }, "0x01b3 player stats (cosmetic apparition)");
-    // [/APPARITION-FIX]
-
     /// <summary>BuffDefinitions ancestral_slam_big_hit_counter (invisible): the client's Fist of War charge for one
     /// skill.</summary>
     internal const ushort FistOfWarCounterBuffRow = 1553;
