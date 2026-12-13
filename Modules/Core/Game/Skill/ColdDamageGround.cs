@@ -322,15 +322,17 @@ public static partial class Game
         {
             if (ground.Movement is { FollowsOwner: true })
             {
-                ground.Source.ColdSnapEachSecond(area, ground, at);
-                // Vaal Cold Snap's area is around the caster: it moves with them.
+                // Vaal Cold Snap's area is around the caster: move it before testing for nearby enemies.
                 var owner = Vector(ground.Source.Player.Walk.Position(at));
                 var from = ground.CurrentCentre;
-                if ((owner - from).Length < .5) return;
-                ground.CurrentCentre = owner;
-                int ox = (int)Math.Round(owner.X), oy = (int)Math.Round(owner.Y);
-                if (ground.Visual is { } follow && (ox != (int)Math.Round(from.X) || oy != (int)Math.Round(from.Y)))
-                    ground.Source.World(follow.Id, InstanceProtocol.MoveTo(follow.Id, ox, oy, (float)seconds, InstanceProtocol.FollowTerrain));
+                if ((owner - from).Length >= .5)
+                {
+                    ground.CurrentCentre = owner;
+                    int ox = (int)Math.Round(owner.X), oy = (int)Math.Round(owner.Y);
+                    if (ground.Visual is { } follow && (ox != (int)Math.Round(from.X) || oy != (int)Math.Round(from.Y)))
+                        ground.Source.World(follow.Id, InstanceProtocol.MoveTo(follow.Id, ox, oy, (float)seconds, InstanceProtocol.FollowTerrain));
+                }
+                ground.Source.ColdSnapEachSecond(area, ground, at);
                 return;
             }
             if (ground.Movement is not { CellsPerSecond: > 0 } move) return;
