@@ -1081,14 +1081,9 @@ public sealed record BladefallTrarthusState(ushort CostBuff, ushort BladesBuff, 
     public double LifeCostCarry;
     public bool Ended;
     public readonly List<(uint Id, (int X, int Y) At, double Landed, double Gone)> Blades = [];
-    // Its impact bursts still drawn (the trarthan impact effect objects), removed with the skill.
-    public readonly List<uint> Impacts = [];
-    // Those of them the client has actually been given: a burst whose object was never written has nothing to remove.
-    public readonly HashSet<uint> CreatedImpacts = [];
-    // The worn effect's blade sound objects still playing (PresentBladeSound), removed with the skill.
-    public readonly List<uint> Sounds = [];
-    // Those of them the client has actually been given.
-    public readonly HashSet<uint> CreatedSounds = [];
+    public GemSourceLifetimes.SourceLifetime? SourceLifetime;
+    public double PaidUntil, ManaCostCarry;
+    public readonly Queue<(uint Id, double Until)> Impacts = [], Sounds = [];
 }
 
 // The last instance list shown (0xae); 0xaf picks a row of it.

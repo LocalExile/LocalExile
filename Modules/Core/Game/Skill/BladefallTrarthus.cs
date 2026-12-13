@@ -1,8 +1,6 @@
-using System.Net.Sockets;
 using GameServer.Core.Diagnostics;
 using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
-using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
@@ -15,62 +13,110 @@ public static partial class Game
     // while it runs does nothing (no 0x1ce): the original server answered a second press with nothing.
     public static bool IsBladefallTrarthus(int effect) => Skills.EffectId(effect) == BladefallVolleys.EffectId;
 
-    public static async Task<bool> ActivateBladefallTrarthus(Player player, ushort skillId)
+    public static Task<bool> ActivateBladefallTrarthus(Player player, ushort skillId) =>
+        Task.FromResult(TryActivateBladefall(player, skillId, out _));
+
+    // Pay the first recovery interval before recording a manual use. Waiting a timer tick here
+    // races the recovery timer, a second press, and the retirement of the gem or module.
+    static bool TryActivateBladefall(Player player, ushort skillId, out uint paidMana)
     {
-        if (BladefallVolleys.BuffRow(BladefallVolleys.CostBuff) is not ushort costRow
+        paidMana = 0;
+        if (!CurrentGameWork || player.BladefallTrarthus is not null || player.PlayerLife == 0
+            || player.Closed || player.LeavingArea || player.Paused || InTown(player)
+            || BladefallVolleys.BuffRow(BladefallVolleys.CostBuff) is not ushort costRow
             || BladefallVolleys.BuffRow(BladefallVolleys.BladesBuff) is not ushort bladesRow) return false;
         var gem = SupportedSkill(player, skillId);
+        if (!IsBladefallTrarthus(gem.Effect) || IsTotemSkill(player, skillId) || PlacedKind(gem) != (false, false)
+            || CaptureGemSourceLifetimeLocked(player, skillId, gem.Effect) is not { } source
+            || !player.GemSourceLifetimes.IsCurrent(source)) return false;
         int Own(uint k) => gem.Stats.GetValueOrDefault(k);
-        (ushort Id, ushort Action)? icon = SkillsFor(player).ActionHash(gem.Effect) is ushort action ? (skillId, action) : null;
-        BladefallTrarthusState state;
-        if (player.BladefallTrarthus is not null || player.PlayerLife == 0 || player.Closed || player.LeavingArea) return false;
-        var stats = CharacterPlayerStats(player);
-        bool paysLife = Lifetap.ConvertsCostToLife(gem.Stats, stats);
-        bool freeMana = NoManaCostFor(player, ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.NoManaCost) + Own(Stat.NoManaCost)));
-        // Its cost is over time, so an empty pool does not refuse the activation: it runs until a step cannot pay that
-        // cost (Manastorm's sacrifice empties the pool inside this same cast).
-        if (paysLife && player.PlayerLife <= 1) return false;
-        int percent = Own(Stat.BaseManaCostPctPerMinute);
-        int rate = TrarthusCostPerMinute(stats, gem.Stats, percent, paysLife ? player.Pools.Life : player.Pools.Mana);
-
-        if (ServerTrace.Skills && GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId) is { Name: not null } worn)
+        var drain = BladefallDrainFor(player, gem);
+        var session = ProjectilesFor(player);
+        double now = ProjectileWorldTime(player);
+        var state = new BladefallTrarthusState(costRow, bladesRow, skillId)
         {
-            int artVariation = SkillArtVariation(player, worn.Gem);
-            Console.WriteLine($"[gateway] {player.Connection.Remote} Bladefall of Trarthus art variation {artVariation}: "
-                + $"ground blade {(Art.AnimatedRow(BladefallVolleys.GroundBladeArtTable, artVariation) ?? Art.MiscAnimatedRow(BladefallVolleys.GroundBladeArt))?.ToString() ?? "none"}, "
-                + $"sound {(Art.AnimatedRow(BladefallVolleys.GroundBladeSoundTable, artVariation))?.ToString() ?? "none"}, "
-                + $"burst {Art.Animated(ImpactArtTable, artVariation) ?? ImpactArt}");
-        }
-        state = new(player.NextBuff++, player.NextBuff++, skillId)
-        {
-            PaysLife = paysLife, CostPerMinute = rate, ManaCostPctPerMinute = paysLife ? null : percent,
-            ShownManaCostPerMinute = freeMana ? 0 : rate,
-            NextVolley = AreaTime(player) + BladefallVolleySeconds(player, Own),
+            PaysLife = drain.Life, CostPerMinute = drain.Rate,
+            ManaCostPctPerMinute = drain.Life ? null : Own(Stat.BaseManaCostPctPerMinute),
+            ShownManaCostPerMinute = drain.Shown, SourceLifetime = source,
+            NextVolley = now + BladefallVolleySeconds(player, Own), BuffsSetFrame = player.Area.Frame,
+            PaidUntil = now + FrameSeconds,
         };
+        if (!PayBladefallPress(player, state, drain.ShieldFirst, out paidMana)) return false;
         player.BladefallTrarthus = state;
+        session.ActiveBladefall = state;
         player.LingeringBladeSources.Add(state);
-        state.BuffsSetFrame = player.Area.Frame;
-        // The press passes only if the skill pays one whole drain step of its own, decided by the same step and the same
-        // numbers as every step after it (Player.cs): a press can never pass and then end on the next frame. With no
-        // mana to cover it, nothing is sent and nothing of the skill is drawn.
-        await AreaDelay(player, LoopSeconds);
-        if (state.Ended || state.OutOfMana || !ReferenceEquals(player.BladefallTrarthus, state)
-            || player.Closed || player.LeavingArea)
-        {
-            player.BladefallTrarthus = null;
-            state.Ended = true;
-            player.LingeringBladeSources.Remove(state);
-            return false;
-        }
-        // The frame the buffs really go out in: an end in it lets the add leave first (EndBladefallTrarthus).
-        state.BuffsSetFrame = player.Area.Frame;
+        (ushort Id, ushort Action)? icon = SkillsFor(player).ActionHash(gem.Effect) is ushort action ? (skillId, action) : null;
         player.Area.Buffs.Set(player.Id, new(costRow, player.Id, skillId, ActiveSkill: icon, List: [0]));
-        await SendBladefallCost(player, state.PaysLife, !paysLife && freeMana ? 0 : rate);
+        SetBladefallCost(player, state.PaysLife, state.ShownManaCostPerMinute);
         player.Area.Buffs.Set(player.Id, new(bladesRow, player.Id, skillId, ActiveSkill: icon));
-        Note($"{BladefallVolleys.BladesBuff} (BuffDefinitions row {bladesRow}): " +
-            $"a volley every {BladefallVolleySeconds(player, Own) * 1000:0} ms, {state.CostPerMinute / 60.0:0.#} {(state.PaysLife ? "life" : "mana")} per second");
-        _ = RunBladefallTrarthus(player, state);
+        InArea(player, area => { if (!state.Ended) _ = RunBladefallTrarthus(player, state); });
         return true;
+    }
+
+    static (bool Life, bool ShieldFirst, int Rate, int Shown) BladefallDrainFor(Player player, SupportedGem gem)
+    {
+        var stats = CharacterPlayerStats(player);
+        bool life = Lifetap.ConvertsCostToLife(gem.Stats, stats);
+        bool freeMana = !life && NoManaCostFor(player,
+            ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.NoManaCost) + gem.Stats.GetValueOrDefault(Stat.NoManaCost)));
+        int rate = TrarthusCostPerMinute(stats, gem.Stats, gem.Stats.GetValueOrDefault(Stat.BaseManaCostPctPerMinute),
+            life ? player.Pools.Life : player.Pools.Mana);
+        return (life, BladefallShieldFirst(stats, gem.Stats), rate, freeMana ? 0 : rate);
+    }
+
+    static bool CanStartBladefall(Player player, ushort skill)
+    {
+        var gem = SupportedSkill(player, skill);
+        if (IsTotemSkill(player, skill) || PlacedKind(gem) != (false, false)) return true;
+        if (player.BladefallTrarthus is not null || InTown(player)) return false;
+        var drain = BladefallDrainFor(player, gem);
+        return CanPayBladefallPress(player, drain.Life, drain.ShieldFirst, drain.Shown * FrameSeconds / 60);
+    }
+
+    static bool CanPayBladefallPress(Player player, bool life, bool shieldFirst, double due) =>
+        life ? player.PlayerLife > 1 && due < player.PlayerLife - 1
+            : due <= (double)player.PlayerMana + (shieldFirst ? player.EnergyShield.Current : 0);
+
+    static bool BladefallShieldFirst(IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int> own) =>
+        own.GetValueOrDefault(Stat.SpendEnergyShieldForCostsBeforeMana) != 0
+        || stats.GetValueOrDefault(Stat.VirtualSpendEnergyShieldForCostsBeforeMana) != 0
+        || stats.GetValueOrDefault(Stat.KeystoneEldritchBattery) != 0;
+
+    static bool PayBladefallPress(Player player, BladefallTrarthusState state, bool shieldFirst, out uint paidMana)
+    {
+        paidMana = 0;
+        double due = state.ShownManaCostPerMinute * FrameSeconds / 60;
+        if (!CanPayBladefallPress(player, state.PaysLife, shieldFirst, due)) return false;
+        if (state.PaysLife)
+        {
+            uint life = Lifetap.PayOngoingLife(player.PlayerLife, due, ref state.LifeCostCarry, out state.OutOfLife);
+            player.PlayerLife -= life;
+            if (life > 0) player.RecentEvents.Record(StatConditions.SpentLife, ProjectileWorldTime(player));
+            return true;
+        }
+        uint shield = shieldFirst ? player.EnergyShield.Current : 0;
+        // An interval can cost a fraction of a point. Collect the first point now and
+        // credit the excess against later intervals, so even a small paid press counts.
+        paidMana = (uint)BladefallManaDue(player, state, due, shield, press: true);
+        player.PlayerMana -= paidMana;
+        return true;
+    }
+
+    static double BladefallManaDue(Player player, BladefallTrarthusState state, double cost, uint shield, bool press = false)
+    {
+        double due = state.ManaCostCarry + cost;
+        uint whole = (uint)Math.Clamp(Math.Ceiling(due - 1e-9), 0, uint.MaxValue);
+        uint fromShield = Math.Min(whole, shield);
+        // The recovery writer combines fractional mana with regeneration and recoup.
+        // Only the immediate press and shield spends require whole points here.
+        double mana = press ? whole - fromShield : Math.Max(0, due - fromShield);
+        state.ManaCostCarry = due - fromShield - mana;
+        if (fromShield > 0)
+        {
+            player.EnergyShield.Spend(fromShield);
+            player.Frames.Area?.Life.Resend(player);
+        }
+        return mana;
     }
 
     // The shortest gap between two volleys. A mana stacker's frequency (+2% per 100 maximum mana) goes far past the old
@@ -102,92 +148,46 @@ public static partial class Game
     {
         public readonly Dictionary<uint, double> Falling = [];
         public readonly Queue<uint> Lingering = new();
-        // The MiscAnimated row each blade was drawn with: a worn effect's art stays after it lands, the default's goes
-        // back to the object type's own (Landed).
-        public readonly Dictionary<uint, uint> Art = [];
+        // Only default blades return to the object type's own art at landing.
+        public readonly HashSet<uint> Worn = [];
         public int Most = int.MaxValue;
     }
 
-    /// <summary>A blade's burst where it struck (<see cref="ImpactArt"/>), removed once it has played. Called inside
-    /// <see cref="ProjectileSession.ScheduleContact"/> while <see cref="ProjectileMutation"/> holds the runtime.</summary>
-    static void PresentTrarthusImpact(Player player, ProjectileSession session, BladefallTrarthusState state, (int X, int Y) at,
-        string art)
+    // AreaDelta owns both the broadcast and late-join replay. Keep creation, expiry and
+    // retirement on that same frame instead of racing a separate projectile output queue.
+    static void PresentBladeEffect(Player player, BladefallTrarthusState state,
+        Queue<(uint Id, double Until)> effects, uint type, byte[] blob, double now)
     {
-        if (!session.Active || player.LeavingArea) return;
+        if (state.Ended || player.Closed || player.LeavingArea) return;
         uint id = player.TakeObjectId();
-        var effect = new EffectObject(at.X, at.Y, art) { AnimatedFlags = 9, Flags0 = EffectObject.FixedRotation };
-        bool created = false, ended = false;
         player.TrackProjectileObject(id);
-        state.Impacts.Add(id);
-        // Hundreds a second: not logged, and the queue does not wait for each one to be written (nothing after it
-        // depends on it), which had held the blades' hits back by up to a frame per burst.
-        session.Create(id, () =>
-        {
-            if (Volatile.Read(ref ended)) return null;
-            created = true;
-            state.CreatedImpacts.Add(id);
-            return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
-        }, wake: true);
-        session.Runtime.Schedule(session.Runtime.Now + ProjectileRuntime.Time(ImpactArtSeconds), () =>
-        {
-            Volatile.Write(ref ended, true);
-            state.Impacts.Remove(id);
-            state.CreatedImpacts.Remove(id);
-            session.WorldRecords(id, () =>
-            {
-                player.UntrackProjectileObject(id);
-                return created ? [InstanceProtocol.RemoveObject(id)] : null;
-            }, remove: true);
-        });
+        effects.Enqueue((id, now + ImpactArtSeconds));
+        player.Area.Delta.Add(id, InstanceEntities.CreateObject(id, type, blob), null, AreaDelta.Kind.Create);
     }
 
-    /// <summary>How long a blade falls before it lies in the ground: the sound object sent beside a worn effect's
-    /// blade lives only for the fall, then goes.</summary>
-    const double BladeFallSeconds = 1.0;
-
-    /// <summary>An object of its own that plays a worn effect's blade sound where the blade falls
-    /// (<see cref="BladefallVolleys.GroundBladeSoundTable"/>); the blade's art stays its own object's, as before.
-    /// Kept in the state's own sound list, apart from the bursts, so the skill's end removes both. Capped like the
-    /// falling blades (<see cref="MaxFallingBlades"/>): a sound lives for its whole fall while a blade leaves the air
-    /// at its strike, so without the cap a fast volley would leave the client with several times the blades' objects.</summary>
-    static void PresentBladeSound(Player player, ProjectileSession session, BladefallTrarthusState state,
-        (int X, int Y) at, float rotation, uint row)
+    static void ExpireBladeEffects(Player player, Queue<(uint Id, double Until)> effects, double now)
     {
-        if (!session.Active || player.LeavingArea || state.Sounds.Count >= MaxFallingBlades) return;
-        uint id = player.TakeObjectId();
-        var sound = new GroundBladeObject(at.X, at.Y, rotation, row);
-        bool created = false, ended = false;
-        player.TrackProjectileObject(id);
-        state.Sounds.Add(id);
-        session.Create(id, () =>
+        while (effects.TryPeek(out var effect) && effect.Until <= now)
         {
-            if (Volatile.Read(ref ended)) return null;
-            created = true;
-            state.CreatedSounds.Add(id);
-            return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(BladefallVolleys.GroundBlade), sound.Blob());
-        }, wake: true);
-        session.Runtime.Schedule(session.Runtime.Now + ProjectileRuntime.Time(BladeFallSeconds), () =>
-        {
-            Volatile.Write(ref ended, true);
-            state.Sounds.Remove(id);
-            state.CreatedSounds.Remove(id);
-            session.WorldRecords(id, () =>
-            {
-                player.UntrackProjectileObject(id);
-                return created ? [InstanceProtocol.RemoveObject(id)] : null;
-            }, remove: true);
-        });
+            effects.Dequeue();
+            RemoveBladeObject(player, effect.Id);
+        }
+    }
+
+    static void RemoveBladeObject(Player player, uint id)
+    {
+        if (!player.UntrackProjectileObject(id)) return;
+        var area = player.Area;
+        if (area.Owned) area.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
+        else area.Defer(a => a.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id)));
     }
 
     static double BladefallVolleySeconds(Player player, Func<uint, int> own) =>
         Math.Max(MinVolleySeconds, BladefallVolleys.FrequencyMs(own(Stat.BladefallBaseVolleyFrequencyMs),
             own(Stat.BladefallVolleyFrequencyPlusPctPer100MaximumMana), player.Pools.Mana) / 1000.0);
 
-    static Task SendBladefallCost(Player player, bool life, int perMinute)
-    {
-        SetStats(player, player.Id, [(life ? Stat.LifeSpentPerMinute : Stat.ManaSpentPerMinute, perMinute)]);
-        return Task.CompletedTask;
-    }
+    static void SetBladefallCost(Player player, bool life, int perMinute) =>
+        player.Area.Stats.Set(player.Id, life ? Stat.LifeSpentPerMinute : Stat.ManaSpentPerMinute, perMinute);
 
     // Its cost per minute: base_mana_cost_%_per_minute of the pool, then the character's and supported skill's cost
     // modifiers (reduced Mana Cost of Skills, increased Mana Cost, Lifetap, Inspiration, Cost Efficiency), as for any
@@ -226,53 +226,59 @@ public static partial class Game
         if (shown != state.ShownManaCostPerMinute)
         {
             state.ShownManaCostPerMinute = shown;
-            SetStats(player, player.Id, [(Stat.ManaSpentPerMinute, shown)]);
+            SetBladefallCost(player, false, shown);
         }
-        return noManaCost == 0 ? state.CostPerMinute / 60.0 * Math.Max(0, seconds - waivedSeconds) : 0;
+        double cost = noManaCost == 0 ? state.CostPerMinute / 60.0 * Math.Max(0, seconds - waivedSeconds) : 0;
+        return BladefallManaDue(player, state, cost, BladefallShieldFirst(stats, own) ? player.EnergyShield.Current : 0);
     }
 
-    public static async Task EndBladefallTrarthus(Player player, string why)
+    public sealed partial class ProjectileSession
     {
-        BladefallTrarthusState? state;
-        state = player.BladefallTrarthus;
+        internal BladefallTrarthusState? ActiveBladefall;
+
+        // A module unload drops AreaDelay timers without resuming their continuations.
+        void ClearBladefall()
+        {
+            if (ActiveBladefall is { } state) StopBladefall(Player, state);
+            ActiveBladefall = null;
+        }
+    }
+
+    public static Task EndBladefallTrarthus(Player player, string why)
+    {
+        if (player.BladefallTrarthus is { } state)
+        {
+            StopBladefall(player, state);
+            if (ServerTrace.Skills) Note($"Bladefall of Trarthus ends ({why})");
+        }
+        return Task.CompletedTask;
+    }
+
+    static void StopBladefall(Player player, BladefallTrarthusState state)
+    {
+        if (!ReferenceEquals(player.BladefallTrarthus, state)) return;
+        state.Ended = true;
         player.BladefallTrarthus = null;
-        if (state is not null) state.Ended = true;
-        if (state is null) return;
-        // The client starts the toggle's own effect from its press. An end in the frame that set the buffs would leave the
-        // frame's buff map holding the add and the removal together, so it would send neither and the client would keep
-        // showing the skill as active with nothing behind it. Let the add go out first; the removal follows next frame.
-        if (state.BuffsSetFrame == player.Area.Frame && !player.Closed && !player.LeavingArea)
-            await AreaDelay(player, FrameSeconds);
-        if (player.Closed || player.LeavingArea) return;
-        foreach (string buff in (string[])[BladefallVolleys.CostBuff, BladefallVolleys.BladesBuff])
-            if (BladefallVolleys.BuffRow(buff) is ushort row) player.Area.Buffs.Clear(player.Id, row, player.Id);
-        // Its bursts, its blades and the worn effect's blade sounds go with the skill: anything of it that outlives the
-        // skill reads as the skill still running. A burst the client was not given yet is left to the removal it already
-        // has scheduled: that one runs behind its own creation, while one sent here would reach the client before the
-        // object it names.
-        var given = new List<uint>();
-        foreach (uint impact in state.Impacts)
-            if (state.CreatedImpacts.Remove(impact)) given.Add(impact);
-        foreach (uint impact in given)
-        {
-            state.Impacts.Remove(impact);
-            if (player.UntrackProjectileObject(impact)) await Send(player, InstanceProtocol.RemoveObject(impact), null);
-        }
-        var givenSounds = new List<uint>();
-        foreach (uint sound in state.Sounds)
-            if (state.CreatedSounds.Remove(sound)) givenSounds.Add(sound);
-        foreach (uint sound in givenSounds)
-        {
-            state.Sounds.Remove(sound);
-            if (player.UntrackProjectileObject(sound)) await Send(player, InstanceProtocol.RemoveObject(sound), null);
-        }
-        foreach (var blade in state.Blades)
-            if (player.UntrackProjectileObject(blade.Id)) await Send(player, InstanceProtocol.RemoveObject(blade.Id), null);
+        if (player.ProjectileRuntime is { } session && ReferenceEquals(session.ActiveBladefall, state))
+            session.ActiveBladefall = null;
+        player.LingeringBladeSources.Remove(state);
+        foreach (var blade in state.Blades) RemoveBladeObject(player, blade.Id);
         state.Blades.Clear();
-        Note($"Bladefall of Trarthus ends ({why}); buffs after the clear: cost " +
-            $"{(player.Area.Buffs.HasActiveRow(player.Id, state.CostBuff) ? "on" : "off")}, blades " +
-            $"{(player.Area.Buffs.HasActiveRow(player.Id, state.BladesBuff) ? "on" : "off")}");
-        await SendBladefallCost(player, state.PaysLife, 0);
+        ExpireBladeEffects(player, state.Impacts, double.PositiveInfinity);
+        ExpireBladeEffects(player, state.Sounds, double.PositiveInfinity);
+        SetBladefallCost(player, state.PaysLife, 0);
+        void ClearBuffs()
+        {
+            if (player.BladefallTrarthus is not null) return;
+            player.Area.Buffs.Clear(player.Id, state.CostBuff, player.Id);
+            player.Area.Buffs.Clear(player.Id, state.BladesBuff, player.Id);
+        }
+        // Keep a same-frame add visible before clearing it. The deferred clear must survive
+        // timer cancellation on reload and must never clear a replacement activation.
+        if (player.Area.Owned && player.Area.Frame == state.BuffsSetFrame && !player.Closed && !player.LeavingArea
+            && CurrentGameWork && player.ProjectileRuntime is { Active: true })
+            player.Area.Timers.After(player.Area.Frame, 1, _ => ClearBuffs());
+        else ClearBuffs();
     }
 
     static int IndexOfBlade(List<(uint Id, (int X, int Y) At, double Landed, double Gone)> blades, uint id)
@@ -282,13 +288,11 @@ public static partial class Game
         return -1;
     }
 
-    // The volleys while it runs, then the blades' last moments after it ends; the connection's end (an area change)
-    // stops it, as the area's objects go with it.
+    // The projectile session also retires the toggle if its area timers are dropped.
     static async Task RunBladefallTrarthus(Player player,
         BladefallTrarthusState state)
     {
         const double Lands = 1.0;
-        uint defaultBladeRow = Art.MiscAnimatedRow(BladefallVolleys.GroundBladeArt) is int audioRow ? (uint)audioRow : 0;
         var random = AreaRng(player);
         var ground = new GroundBlades();
         var landed = new List<uint>();
@@ -297,11 +301,15 @@ public static partial class Game
         var live = new HashSet<uint>();
         try
         {
-            while (CurrentGameWork && !player.Closed && !player.LeavingArea)
+            while (!state.Ended && CurrentGameWork && !player.Closed && !player.LeavingArea)
             {
                 await WhilePaused(player);
-                if (!CurrentGameWork || player.Closed || player.LeavingArea) break;
+                if (state.Ended || !CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
+                    || state.OutOfLife || state.OutOfMana || state.SourceLifetime is not { } source
+                    || !player.GemSourceLifetimes.IsCurrent(source)) break;
                 double now = AreaTime(player);
+                ExpireBladeEffects(player, state.Impacts, now);
+                ExpireBladeEffects(player, state.Sounds, now);
                 landed.Clear();
                 gone.Clear();
                 struck.Clear();
@@ -314,14 +322,14 @@ public static partial class Game
                         gone.Add(blade.Id);
                         state.Blades.RemoveAt(i);
                         ground.Falling.Remove(blade.Id);
-                        ground.Art.Remove(blade.Id);
+                        ground.Worn.Remove(blade.Id);
                     }
                     else
                     {
                         live.Add(blade.Id);
                         if (blade.Landed > 0 && blade.Landed <= now)
                         {
-                            landed.Add(blade.Id);
+                            if (!ground.Worn.Remove(blade.Id)) landed.Add(blade.Id);
                             state.Blades[i] = (blade.Id, blade.At, 0, blade.Gone);
                         }
                     }
@@ -344,7 +352,7 @@ public static partial class Game
                     if (!live.Remove(oldest)) continue;
                     int at = IndexOfBlade(state.Blades, oldest);
                     if (at >= 0) state.Blades.RemoveAt(at);
-                    ground.Art.Remove(oldest);
+                    ground.Worn.Remove(oldest);
                     gone.Add(oldest);
                     liveLingering--;
                 }
@@ -360,26 +368,23 @@ public static partial class Game
                     }
                 }
                 foreach (uint id in landed)
-                    await Send(player, [], null, atGate: () =>
-                        IndexOfBlade(state.Blades, id) >= 0 && ground.Art.GetValueOrDefault(id) == defaultBladeRow
-                            ? InstanceEntities.ComponentUpdate(id, GroundBladeObject.AnimatedIndex, GroundBladeObject.Landed()) : null);
-                foreach (uint id in gone) await Send(player, InstanceProtocol.RemoveObject(id), null);
-                if (state.Ended || !ReferenceEquals(player.BladefallTrarthus, state))
-                {
-                    if (state.Blades.Count == 0) return;
-                }
-                else if (now >= state.NextVolley)
+                    if (live.Contains(id))
+                        player.Area.Delta.Add(id, InstanceEntities.ComponentUpdate(id, GroundBladeObject.AnimatedIndex,
+                            GroundBladeObject.Landed()));
+                foreach (uint id in gone) RemoveBladeObject(player, id);
+                if (state.Ended || !ReferenceEquals(player.BladefallTrarthus, state)) return;
+                if (now >= state.NextVolley)
                 {
                     // Every volley due since the last step, not just one: at high maximum mana several fall per step.
                     var own = SupportedSkill(player, state.Skill).Stats;
-                    double interval = BladefallVolleySeconds(player, n => n is var k ? own.GetValueOrDefault(k) : 0);
+                    double interval = BladefallVolleySeconds(player, own.GetValueOrDefault);
                     int fired = 0;
                     while (now >= state.NextVolley && fired < MaxVolleysPerStep && CurrentGameWork
                         && ReferenceEquals(player.BladefallTrarthus, state) && !state.Ended)
                     {
                         // Each volley at its own time, not the step's: the volleys of one step land (and hit) spread
                         // over it instead of all at once, so a fast Bladefall hits in a stream rather than in bursts.
-                        await BladefallVolley(player, state, ground, random, Math.Max(now - LoopSeconds, state.NextVolley), Lands);
+                        BladefallVolley(player, state, ground, random, Math.Max(now - LoopSeconds, state.NextVolley), Lands);
                         state.NextVolley += interval;
                         fired++;
                     }
@@ -393,87 +398,36 @@ public static partial class Game
         { if (!player.Closed) Console.WriteLine($"[gateway] {player.Connection.Remote} Bladefall of Trarthus stopped: {ServerLog.Describe(ex)}"); }
         finally
         {
-            if (!CurrentGameWork && !player.Closed && !player.LeavingArea)
-            {
-                if (ReferenceEquals(player.BladefallTrarthus, state))
-                    await EndBladefallTrarthus(player, "module reload");
-                foreach (var blade in state.Blades) player.RetiredCombatObjects.Add(blade.Id);
-                state.Blades.Clear();
-                foreach (uint id in state.Impacts)
-                    if (player.UntrackProjectileObject(id)) player.RetiredCombatObjects.Add(id);
-                state.Impacts.Clear();
-                foreach (uint id in state.Sounds)
-                    if (player.UntrackProjectileObject(id)) player.RetiredCombatObjects.Add(id);
-                state.Sounds.Clear();
-            }
-            // The bursts still playing when the volleys end (a skill that ended out of mana leaves the last ones): its
-            // effect objects go with it, so nothing of the skill is drawn after it stopped.
-            if (!player.Closed && !player.LeavingArea && state.Impacts.Count > 0)
-            {
-                foreach (uint id in state.Impacts)
-                {
-                    if (!player.UntrackProjectileObject(id)) continue;
-                    await Send(player, InstanceProtocol.RemoveObject(id), null);
-                }
-                state.Impacts.Clear();
-                state.CreatedImpacts.Clear();
-            }
-            // The same for the worn effect's blade sounds still playing.
-            if (!player.Closed && !player.LeavingArea && state.Sounds.Count > 0)
-            {
-                foreach (uint id in state.Sounds)
-                {
-                    if (!player.UntrackProjectileObject(id)) continue;
-                    await Send(player, InstanceProtocol.RemoveObject(id), null);
-                }
-                state.Sounds.Clear();
-                state.CreatedSounds.Clear();
-            }
-            player.LingeringBladeSources.Remove(state);
+            StopBladefall(player, state);
         }
     }
 
-    static async Task BladefallVolley(Player player,
+    static void BladefallVolley(Player player,
         BladefallTrarthusState state, GroundBlades ground, Random random, double now, double lands)
     {
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == state.Skill);
-        if (gem.Name is null) { await EndBladefallTrarthus(player, "the gem is gone"); return; }
+        if (gem.Name is null || !IsBladefallTrarthus(gem.Effect) || state.SourceLifetime is not { } sourceLifetime
+            || !GemSourceLifetimeCurrentLocked(player, state.Skill, gem.Effect, sourceLifetime))
+        { StopBladefall(player, state); return; }
         var supported = SupportedSkill(player, state.Skill);
         int Own(uint k) => supported.Stats.GetValueOrDefault(k);
         if (!ReferenceEquals(player.BladefallTrarthus, state)) return;
-        // The skill effect worn in the gem's Cosmetics tab (skill_art_variation) or the gem's own: the ground blades and
-        // the bursts show its art (SkillArtVariations bladefall), the default when none is worn. Read every volley, so a
-        // change made while the skill runs shows on the blades still to fall.
+        // A cosmetic change affects new volleys. In-flight blades retain the captured art.
         int variation = SkillArtVariation(player, gem.Gem);
         if (variation == 0) variation = Own(Stat.SkillArtVariation);
-        // With an effect worn, the blade is drawn with the effect's own art (MiscAnimatedArtVariations
-        // bladefall_ground_blade: 3999 default, 3992 Gold, 3991 Red, 3993-3996 Sawblade, 4042 Illusionist, 5721
-        // VoidEmperor), which has no sound. The same blade's sound is the object its twin row in
-        // bladefall_ground_blade_audio names (7781, 7776, 7775, 7777-7780, 7782, 7783), sent beside it as its own
-        // object (PresentBladeSound). Without an effect it is the default sound object, as the original server sends it,
-        // over the object type's own blade.
-        int? wornBladeRow = variation != 0 ? Art.AnimatedRow(BladefallVolleys.GroundBladeArtTable, variation) : null;
-        uint? bladeRow = (wornBladeRow ?? Art.MiscAnimatedRow(BladefallVolleys.GroundBladeArt)) is int bladeArt ? (uint)bladeArt : null;
-        uint? soundRow = variation != 0 && Art.AnimatedRow(BladefallVolleys.GroundBladeSoundTable, variation) is int bladeSound
-            ? (uint)bladeSound : null;
-        string impactArt = Art.Animated(ImpactArtTable, variation) ?? ImpactArt;
+        var bladeRows = Art.AnimatedRows("bladefall_ground_blade", variation);
+        var soundRows = Art.AnimatedRows("bladefall_ground_blade_audio", variation);
+        bool worn = variation != 0 && bladeRows.Length > 0;
+        int? defaultRow = Art.MiscAnimatedRow(BladefallVolleys.GroundBladeArt);
+        string impactArt = variation == 0 ? ImpactArt : Art.Animated(ImpactArtTable, variation) ?? ImpactArt;
         var at = player.Walk.Position(now);
         int count = Math.Max(0, Own(Stat.BladefallCreateXLingeringBladesPerVolley));
         if (count == 0) return;
-        var sourceLifetime = CaptureGemSourceLifetimeLocked(player, state.Skill, gem.Effect);
-        if (sourceLifetime is null) return;
         var stats = CharacterPlayerStats(player);
         var area = SkillAreaStats(player, supported.Stats, gem.Effect, stats);
         int Area(uint key) => area.GetValueOrDefault(key);
         int volleyRadius = Math.Max(1, SkillArea.Radius(Own(Stat.ActiveSkillBaseAreaOfEffectRadius), Area, spell: true));
         int bladeRadius = Math.Max(1, SkillArea.Radius(Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), Area, spell: true));
-        // The props the volley rains on break: the same set a hit or a landing projectile breaks (GameEvents.BreakablesHit
-        // takes every chest of the breakable tier, crates, pots and urns as well as barrels, and the smashable doors), with
-        // its own line-of-sight check. The area hit's breakables sit at its centre only, and that hit does not run at all
-        // without an enemy within a blade's reach, so a run of volleys broke nothing.
-        if (!state.Ended && !player.Closed && !player.LeavingArea && ReferenceEquals(player.BladefallTrarthus, state))
-            await GameEvents.RunBreakablesHit(player, at, volleyRadius);
-
         bool CanLand((int X, int Y) cell) => player.Layout.WalkableFor(cell.X, cell.Y, 0) && !player.Barrier.Contains(cell);
         var points = player.Area.MonstersNear(at, volleyRadius)
             .Where(entry => ArcProxyTarget(player, entry.Key, entry.Value))
@@ -507,8 +461,24 @@ public static partial class Game
         {
             // A blade that lands after the skill ended still hits (it was in the air at the end), but it no longer plays
             // its burst: the skill is off, and a burst without it reads as the skill still running.
-            if (!state.Ended) foreach (var cell in points) PresentTrarthusImpact(player, session, state, cell, impactArt);
             double impactAt = ProjectileWorldTime(player);
+            // Once at contact, including volleys with no monster target. The shared handler
+            // owns sight, breakable tiers, opened state, loot and party publication.
+            if (CampaignChests.HasBreakables(player))
+                session.Enqueue(() => session.Active && player.PlayerLife > 0 && !sourceLifetime.Retired
+                    ? GameEvents.RunBreakablesHit(player, at, volleyRadius) : Task.CompletedTask);
+            if (!state.Ended) InArea(player, _ =>
+            {
+                if (state.Ended || !session.Active) return;
+                foreach (var cell in points)
+                {
+                    if (state.Impacts.Count >= MaxFallingBlades) break;
+                    var effect = new EffectObject(cell.X, cell.Y, impactArt)
+                        { Awake = true, AnimatedFlags = 9, Flags0 = EffectObject.FixedRotation };
+                    PresentBladeEffect(player, state, state.Impacts, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                        effect.Blob(), impactAt);
+                }
+            });
             var targets = new HashSet<uint>();
             foreach (var cell in points)
                 foreach (var (id, monster) in player.Area.MonstersNear(cell, bladeRadius))
@@ -522,29 +492,31 @@ public static partial class Game
             hit.GetAwaiter().GetResult();
         });
 
-        if (bladeRow is not uint row) return;
+        if (state.Ended || player.Closed || player.LeavingArea || !worn && defaultRow is null) return;
         double lasts = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), stats.GetValueOrDefault, Own);
         ground.Most = Own(Stat.MaximumNumberOfBladesLeftInGround) is int m and > 0 ? m : int.MaxValue;
-        var created = new List<(uint Id, GroundBladeObject Blade)>();
-        // Every blade is drawn falling; the lingering cap is applied as blades strike (RunBladefallTrarthus).
+        // Cosmetic selection must not consume the area's gameplay RNG. Match the same
+        // index in both tables for multi-row variants such as Sawblade.
         for (int i = 0; i < points.Count && ground.Falling.Count < MaxFallingBlades; i++)
         {
             var cell = points[i];
             uint id = player.TakeObjectId();
-            created.Add((id, new GroundBladeObject(cell.X, cell.Y, (float)(random.NextDouble() * Math.Tau), row)));
+            int choice = worn ? i % bladeRows.Length : 0;
+            uint row = (uint)(worn ? bladeRows[choice] : defaultRow!.Value);
+            float rotation = (float)(random.NextDouble() * Math.Tau);
+            var blade = new GroundBladeObject(cell.X, cell.Y, rotation, row);
+            player.TrackProjectileObject(id);
             state.Blades.Add((id, cell, now + lands, now + lasts));
             ground.Falling[id] = strikesAt;
-            ground.Art[id] = row;
-        }
-        foreach (var (id, blade) in created)
-        {
-            await Send(player, [], null, atGate: () =>
-                IndexOfBlade(state.Blades, id) >= 0
-                    ? InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(BladefallVolleys.GroundBlade), blade.Blob())
-                    : null);
-            // The worn effect's blade art carries no sound: the twin row that does falls beside it, at the same spot.
-            if (soundRow is uint sound && IndexOfBlade(state.Blades, id) >= 0)
-                PresentBladeSound(player, session, state, (blade.GridX, blade.GridY), blade.Rotation, sound);
+            if (worn) ground.Worn.Add(id);
+            player.Area.Delta.Add(id, InstanceEntities.CreateObject(id,
+                InstanceEntities.ObjectTypeHash(BladefallVolleys.GroundBlade), blade.Blob()), null, AreaDelta.Kind.Create);
+            if (worn && choice < soundRows.Length && state.Sounds.Count < MaxFallingBlades)
+            {
+                var sound = new GroundBladeObject(cell.X, cell.Y, rotation, (uint)soundRows[choice]);
+                PresentBladeEffect(player, state, state.Sounds, InstanceEntities.ObjectTypeHash(BladefallVolleys.GroundBlade),
+                    sound.Blob(), now);
+            }
         }
     }
 }

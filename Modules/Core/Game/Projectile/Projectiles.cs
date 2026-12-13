@@ -475,6 +475,7 @@ public static partial class Game
             ClearVaalEarthquake();
             ClearBonespires();
             ClearVoidstorms();
+            ClearBladefall();
             ClearProjectileBladeSources();
             ClearBladeVortices();
             ClearPlacedVolatileOrbs();

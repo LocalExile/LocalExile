@@ -1357,9 +1357,6 @@ public static partial class Game
                 if (!PlayerUpdatesCurrent(player, state)) return;
             }
             await SendTemporaryAuraExpiry(player);
-            if (!PlayerUpdatesCurrent(player, state)) return;
-            if (player.BladefallTrarthus is { PaysLife: true, OutOfLife: true })
-                await EndBladefallTrarthus(player, "out of life");
         });
         if (VerifyPresentations)
             EveryAsPlayer(player, PlayerTickMs, () => PlayerUpdatesCurrent(player, state), player =>
@@ -2122,7 +2119,14 @@ public static partial class Game
                     double earnedMana = mana + manaRecovery + leeched.Mana;
                     if (RecoveryStat(Stat.NoManaRecovery) != 0) earnedMana = Math.Min(0, earnedMana);
                     double manaLossPerSecond = PanelStats.ManaLossPerMinute(RecoveryStat, player.Pools.Mana) / 60;
-                    double bladefallMana = BladefallManaSpent(player, seconds, waivedManaSeconds);
+                    double bladefallSeconds = 0;
+                    if (player.BladefallTrarthus is { } activeBlades)
+                    {
+                        if (activeBlades.SourceLifetime is { } source && !player.GemSourceLifetimes.IsCurrent(source))
+                            StopBladefall(player, activeBlades);
+                        else bladefallSeconds = Math.Clamp(now - activeBlades.PaidUntil, 0, seconds);
+                    }
+                    double bladefallMana = BladefallManaSpent(player, bladefallSeconds, waivedManaSeconds);
                     double manaSpent = bladefallMana + tinctureManaDrain + manaLossPerSecond * seconds;
                     double availableManaRecovery = SiphonBlocksManaRecovery(player) || RecoveryStat(Stat.NoManaRecovery) != 0
                         ? 0 : Math.Max(0, earnedMana - manaSpent);
@@ -2152,7 +2156,7 @@ public static partial class Game
                     uint bladefallPayment = 0;
                     if (player.BladefallTrarthus is { PaysLife: true, Ended: false, OutOfLife: false } blades)
                     {
-                        bladefallPayment = Lifetap.PayOngoingLife(lifeAfter, blades.CostPerMinute * seconds / 60,
+                        bladefallPayment = Lifetap.PayOngoingLife(lifeAfter, blades.CostPerMinute * bladefallSeconds / 60,
                             ref blades.LifeCostCarry, out blades.OutOfLife);
                         player.PlayerLife = lifeAfter -= bladefallPayment;
                         if (bladefallPayment > 0) player.RecentEvents.Record(StatConditions.SpentLife, now);
@@ -2227,15 +2231,11 @@ public static partial class Game
                     lifeCommitted = player.PlayerLife;
                     bool survived = CompleteResourceRecoveryLocked(player, recoveryFrom, now, recoveryStats,
                         earnedMana, manaBefore, manaCap, ref manaCarry, manaSpent: manaSpent + agnosticSacrifice,
-                        manaIntegratedBySource: true, lifeRecoveryCover: ailmentCover);
+                        manaIntegratedBySource: true, bladefallMana: bladefallMana, lifeRecoveryCover: ailmentCover);
                     manaRestrictions.ForgetManaRestrictionsThrough(now);
                     lifeAfter = player.PlayerLife;
-                    // Bladefall of Trarthus ends when its mana is gone and the mana coming in does not cover its cost
-                    // for this step. Its own press frame is not judged: Manastorm empties the pool inside that cast, and
-                    // the press was already checked against the mana it had (ActivateBladefallTrarthus).
-                    if (player.BladefallTrarthus is { PaysLife: false, Ended: false } blading
-                        && player.Area.Frame > blading.BuffsSetFrame)
-                        blading.OutOfMana = player.PlayerMana == 0 && earnedMana + 1e-9 < bladefallMana;
+                    if (player.BladefallTrarthus is { } draining && (draining.OutOfMana || draining.OutOfLife))
+                        StopBladefall(player, draining);
                     if (survived) CheckTinctureResourceDeactivationLocked(player, now, recoveryStats, ref deactivatedTinctures);
                     // The once-per-transition Loyalty triggers: Energy Shield Recharge started, Low Life reached.
                     LoyaltyResourceStateLocked(player, recoveryStats, now);

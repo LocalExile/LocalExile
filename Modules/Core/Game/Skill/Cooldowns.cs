@@ -415,6 +415,8 @@ public static partial class Game
             string? effectId = SkillsFor(player).EffectId(effect);
             if (effectId is TwisterEffect or CatStealthCryEffect) return false;
             if (effectId == EnergyBladeEffect && (triggered || !CanUseEnergyBlade(player))) return false;
+            if (effectId == BladefallVolleys.EffectId && skillId is ushort bladefall
+                && !CanStartBladefall(player, bladefall)) return false;
             SingleUseCooldownState? state = null;
             StanceAdmissionPlan? stancePlan = null;
             int key = skillId is ushort requestedKey ? CooldownKey(player, effect, requestedKey)

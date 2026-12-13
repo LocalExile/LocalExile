@@ -392,7 +392,10 @@ public static partial class Game
         if (activated && effect >= 0) BlindOnElementalSkillUseLocked(player, effect, now, raw);
         if (activated && !triggered && effect >= 0 && player.PlayerLife > 0)
         {
-            if (manualSkill is ushort manual) OnManualSpellCastLocked(player, manual, effect, raw, now);
+            // The ongoing toggle only has a paid mana press when the first drain actually
+            // took mana. Preserve other spells' existing manual-cast rules.
+            if (manualSkill is ushort manual && (manaCost > 0 || !IsBladefallTrarthus(effect)))
+                OnManualSpellCastLocked(player, manual, effect, raw, now);
             OnUniqueHitSkillUseLocked(player, manaCost, raw, now);
         }
         ApplySiphoningSkillUseLocked(player, now, raw);
@@ -458,7 +461,7 @@ public static partial class Game
 
     static bool CompleteResourceRecoveryLocked(Player player, double from, double now,
         IReadOnlyDictionary<uint, int> stats, double earnedMana, uint manaBefore, uint manaCap, ref double manaCarry,
-        double manaSpent, bool manaIntegratedBySource = false,
+        double manaSpent, bool manaIntegratedBySource = false, double bladefallMana = 0,
         System.Runtime.CompilerServices.StrongBox<double>? lifeRecoveryCover = null)
     {
         if (player.WitchbaneImmunityUntil is > 0 and var expiry && now >= expiry)
@@ -498,6 +501,10 @@ public static partial class Game
             earnedMana = Math.Min(earnedMana, 0);
             manaCarry = Math.Min(manaCarry, 0);
         }
+        // Decide exhaustion before clamping to zero, including fractional recovery, recoup
+        // and concurrent drains. A pool already at zero need not cause a stat transition.
+        if (bladefallMana > 0 && player.BladefallTrarthus is { PaysLife: false } blades)
+            blades.OutOfMana = player.PlayerMana + manaCarry + earnedMana + recoup + 1e-9 < manaSpent;
         // Advance from live PlayerMana so Chaos DoT Mana-before-Life drain applied above is preserved.
         player.PlayerMana = RecoveryPool.Advance(player.PlayerMana, manaCap, earnedMana + recoup - manaSpent, ref manaCarry);
         if (player.PlayerMana >= manaCap && ResourceEffectsCurrent(player, state)) state.Mana.DiscardRecoveryFraction();
