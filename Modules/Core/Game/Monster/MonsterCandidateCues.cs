@@ -116,6 +116,7 @@ public static class MonsterCandidateCues
         || variety?.Row == 7750 && effect is int arrow && RocMortarMarker.IsPayload(arrow)
         || variety?.Row == 7777 && effect is int beam && SinPurgerGroundBeams.IsPayload(beam)
         || IsDisgustMortar(variety, effect) || IsMaliceDeathPayload(variety, effect)
+        || (variety?.Row == 10658 && effect is Game.PitWalkerDeathMortar or Game.PitWalkerDeathImpact)
         || (effect == 11093 && IsMalice(variety)) // GeometryTrigger 166 dispatches the same death spike.
         // GASanctumVortexImpact and GASanctumVortexDash belong to the vortex.
         // An independent GeometryAttack would request GroundSlam, absent on Lycia.

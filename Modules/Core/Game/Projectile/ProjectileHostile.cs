@@ -1,3 +1,4 @@
+using GameServer.Core;
 using System.Net.Sockets;
 using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Login;
@@ -425,6 +426,17 @@ public static partial class Game
                 HitRule = new(ProjectileHitScope.Projectile),
             };
         }
+        MonsterAttack? walkerImpact = null;
+        if (m.Variety is { Row: 10658 } walker && a.Effect == PitWalkerDeathMortar
+            && ClientTables.TableOrNull("GeometryAttack")?.Row(1319) is { } walkerGeometry)
+        {
+            var hit = BossKits.AttackFor(player, walker, m.Level, PitWalkerDeathImpact, a.SkillId);
+            walkerImpact = hit with { Effect = PitWalkerDeathImpact, Damage = m.Effects.Hit(hit.Damage, m.Level, hit.SkillPhysicalToCold) };
+            profile = profile with
+            {
+                Count = 1, EndArea = new("Abyssal Walker death impact", walkerGeometry.Int("__col6") * effects.AreaScaleFactor),
+            };
+        }
         if (pitSpear)
             profile = profile with { DirectDamage = true, LobbedEnemyContacts = true, StopOnEnemy = true, EndArea = null };
         if (fungoidImpact is { AreaRadius: > 0 })
@@ -467,7 +479,7 @@ public static partial class Game
         return new ProjectileUse(profile, owner, owner, 2, origin, target)
             { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow ? owner : null,
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,
-                Payload = new HostileProjectileOffense(id, m, fungoidImpact ?? a, action, $"{m.Label} {projectile.Metadata}")
+                Payload = new HostileProjectileOffense(id, m, fungoidImpact ?? walkerImpact ?? a, action, $"{m.Label} {projectile.Metadata}")
                     { Presentation = presentation, Sequence = sequence, AreaDamage = coneDamage,
                         MinionDamageFactor = Math.Max(0, 1 + SkillStat(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d),
                         CloseRangePenaltyPct = Math.Clamp(SkillStat(Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange)

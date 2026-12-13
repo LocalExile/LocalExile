@@ -926,6 +926,8 @@ public static class MonsterKits
                     at, fireRadius, fireMs / 1000d);
         }
 
+        if (variety.Row == 10658)
+            await LaunchPitWalkerDeathMortar(player, id, m, at);
         var template = TemplateFor(player, variety, m.Level);
         if (template.DeathSkills.Count == 0) return;
         var instance = player.Instance;
