@@ -36,6 +36,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Valdo map modifier lets monsters petrify players on hit and respects petrification immunity.
 - Seismic Cry and warcries with Debeon's Dirge interrupt and push enemies in the inner half of the taunt radius.
   The inner radius is an estimate.
+- Shattered Chains adds item rarity when Glacial Hammer shatters an enemy.
+- Consecrated Ground from a player wearing the mercenary chaos resistance modifier raises the maximum chaos
+  resistance of the creator and allies on the ground. Overlapping patches grant the strongest bonus.
+- Hired mercenaries clear enemies overlapping their Leap Slam landing before the hit resolves.
 - Black Zenith's socketed projectile spells gain hit damage, shorter skill duration, and an added cooldown.
   Triggered spells respect it, and a direct channel starts recovery when it ends.
 - Soul Splitting grants level 20 Summon Dark Effigy. Casting costs 50% of maximum Life. The effigy scales with the
