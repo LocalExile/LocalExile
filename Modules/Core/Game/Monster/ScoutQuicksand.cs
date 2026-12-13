@@ -18,7 +18,8 @@ internal static class ScoutQuicksand
         var kind = GroundKindOf("Quicksand");
         var catalog = SkillsFor(player);
         double duration = GolemData.Skill(catalog, Sand, scout.Level).Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
-        var at = player.Layout.Near(aim);
+        var at = CampaignBossHelpers.WalkableNear(player, aim);
+        if (!player.Layout.WalkableFor(at.X, at.Y, 0) || player.Barrier.Contains(at)) return;
         if (kind is { ArtCells: > 0 } && duration > 0)
             await PlaceHostileGround(player, id, kind with { BuffRow = 946 }, Slow, at, kind.ArtCells, duration);
         var clip = catalog.MonsterContactPool(scout.Variety!.Id, "snipe")?

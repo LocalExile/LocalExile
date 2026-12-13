@@ -984,7 +984,8 @@ public static partial class Game
     /// <summary>Removes the monster's aura sources from the area when it dies or retires.</summary>
     public static void ClearMonsterAuraCarrier(GameArea area, SpawnedMonster m)
     {
-        if (MonsterCastShields.TryGetValue(area, out var shields) && shields.Remove(m.ObjectId, out var shield))
+        if (MonsterCastShields.TryGetValue(area, out var shields) && shields.TryGetValue(m.ObjectId, out var shield)
+            && ReferenceEquals(shield.Source, m) && shields.Remove(m.ObjectId))
             ClearCastShield(area, m.ObjectId, shield);
         if (!MonsterAuraStates.TryGetValue(m, out var state)) return;
         if (state.BannerArea is not null) ClearEmpireBanner(area, m, state);

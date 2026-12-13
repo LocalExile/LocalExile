@@ -49,7 +49,7 @@ static class NapuatziSpectralVipers
                 && MonsterPresent(p, id, boss) && !StagedAttack.HeldGeneral(boss);
             var viewer = Present(player) ? player : instance.PlayersExcept(player.Id).FirstOrDefault(Present);
             return viewer is not null && viewer.Layout.WalkableFor(at.X, at.Y, 0) && !viewer.Barrier.Contains(at)
-                ? MonsterSummon(viewer, id, boss, vipers, at) : Task.CompletedTask;
+                ? MonsterSummon(viewer, id, boss, vipers, at, onSpawn: null, exactAim: true) : Task.CompletedTask;
         }
     }
 }
