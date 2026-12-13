@@ -4808,6 +4808,7 @@ public static partial class Game
         }
         if (!blocked && player.PlayerLife > 0)
             IncomingImpaleContactLocked(player, id, m, attackHit, rolled[DamageType.Physical].Min, now, here, stats);
+        RecoverOnReachingLowLifeLocked(player, (uint)lifeBefore, stats);
         uint life = player.PlayerLife;
         RageWhenHitLocked(player);
         int blindChance = m.Effects[Stat.GlobalChanceToBlindOnHitPct] + a.BlindChance;

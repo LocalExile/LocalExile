@@ -2236,7 +2236,12 @@ public static partial class Game
                     lifeAfter = player.PlayerLife;
                     if (player.BladefallTrarthus is { } draining && (draining.OutOfMana || draining.OutOfLife))
                         StopBladefall(player, draining);
-                    if (survived) CheckTinctureResourceDeactivationLocked(player, now, recoveryStats, ref deactivatedTinctures);
+                    if (survived)
+                    {
+                        RecoverOnReachingLowLifeLocked(player, lifeBefore, recoveryStats);
+                        lifeAfter = player.PlayerLife;
+                        CheckTinctureResourceDeactivationLocked(player, now, recoveryStats, ref deactivatedTinctures);
+                    }
                     // The once-per-transition Loyalty triggers: Energy Shield Recharge started, Low Life reached.
                     LoyaltyResourceStateLocked(player, recoveryStats, now);
                     if (!survived)

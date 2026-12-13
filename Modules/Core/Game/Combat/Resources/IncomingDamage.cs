@@ -3,6 +3,21 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    static void RecoverOnReachingLowLifeLocked(Player player, uint previousLife, IReadOnlyDictionary<uint, int> stats)
+    {
+        int chance = stats.GetValueOrDefault(Stat.ChancePctToReturnToFullLifeOnReachingLowLife);
+        if (chance <= 0 || player.PlayerLife == 0 || player.PlayerLife >= previousLife) return;
+        int threshold = LowLifeThresholdPct(stats);
+        if (LowLife.Is(previousLife, player.PlayerMaxLife, threshold)
+            || !LowLife.Is(player.PlayerLife, player.PlayerMaxLife, threshold)
+            || LifeRecovery.NonLeechBlocked(stats.GetValueOrDefault)
+            || !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) return;
+        double carry = 0;
+        player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, player.PlayerMaxLife, ref carry,
+            ceilingPct: PetrifiedBlood.RecoveryCeilingPct(stats.GetValueOrDefault));
+        TrimLeechLocked(player);
+    }
+
     internal static void ApplySelfHitLocked(Player player, DamagePacket hit, double now, bool reflectedPhysical = false,
         bool reflectedElemental = false)
     {
@@ -68,6 +83,7 @@ public static partial class Game
             lifeDamage: toLife, damaged: taken.MaxTotal > 0, enemy: false);
         RecentHitLifeLossOnHitLocked(player, now);
         UnhingedHitRecoveryLocked(player, now, stats);
+        RecoverOnReachingLowLifeLocked(player, (uint)lifeBefore, stats);
         if (player.PlayerLife == 0) { ClearIncomingHitTriggers(player); player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
         RecordHardcoreDeath(player);
     }
