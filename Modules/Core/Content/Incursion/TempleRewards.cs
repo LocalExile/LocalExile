@@ -413,9 +413,15 @@ static class TempleRewards
         }
         if (roll.Monster.VarietyId != Omnitect.Boss) return;
         IncursionRares.Omnitect(roll, run);
-        // At area level 80+ roughly one in 46 belts has two corrupted implicits.
-        // The first implicit also rolls for sources outside the Temple (unique_items).
+        var rng = AreaRng(roll.Player);
         if (level >= 80)
+        {
+            // [ESTIMATE] Roomba, 3.29: 33 Aspects in 315 eligible runs. The Aspect
+            // can accompany any primary drop, including a Vial.
+            if (rng.Next(315) < 33 && UniquesFor(roll.Player).Create("Ambition", rng) is { } aspect)
+                roll.Made.Add(aspect with { ItemLevel = (byte)Math.Min(100, level + 2), Identified = false });
+
+            // About one in 46 belts has two implicits. The first is a property of the unique itself.
             roll.AddTransform(drops =>
             {
                 for (int i = 0; i < drops.Count; i++)
@@ -423,23 +429,23 @@ static class TempleRewards
                     var drop = drops[i];
                     if (drop.Type.Id != "Metadata/Items/Belts/Belt4"
                         || UniquesFor(roll.Player).NameOf(drop.Item) != "String of Servitude") continue;
-                    var rng = AreaRng(roll.Player);
                     if (rng.Next(46) == 0)
                         drops[i] = drop with { Item = VaalCorruption.TwoCorruptedImplicits(
                             ItemsFor(roll.Player), RollsFor(roll.Player), drop.Type, drop.Item, rng) };
                     break;
                 }
             });
+        }
 
+        // [ESTIMATE] One bonus roll. All nine tier-three stats sum to 9932. At a scale of 100000
+        // a typical mix gives a few percent (45/1623 observed). Unlike primary Vials, room bonuses
+        // were also recorded below area level 50 (Roomba 556, 620, 622 and 661).
         const string prefix = "Metadata/Items/Currency/CurrencyIncursionVial";
-
-        // [ESTIMATE] One weighted room roll (all nine tier-three weights total 9932).
-        // An ineligible Vial leaves its interval empty rather than inflating another room's odds.
-        int choice = AreaRng(roll.Player).Next(Math.Max(10000, Vials.Sum(v => run.Mods.Get(v.Stat))));
+        int choice = rng.Next(Math.Max(100000, Vials.Sum(v => run.Mods.Get(v.Stat))));
         foreach (var (stat, suffix) in Vials)
             if ((choice -= run.Mods.Get(stat)) < 0)
             {
-                if (ItemsFor(roll.Player).Find(prefix + suffix) is { Supported: true } type && type.DropLevel <= level)
+                if (ItemsFor(roll.Player).Find(prefix + suffix) is { Supported: true } type)
                     roll.Items.Add(type.Id);
                 return;
             }

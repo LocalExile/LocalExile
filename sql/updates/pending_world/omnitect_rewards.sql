@@ -1,7 +1,7 @@
 -- The primary drop is one belt, flask, amulet, jewel or Vial. Room bonuses roll separately.
 -- 3.29 observations 1439–1760 in "Roomba" (n = 322) agree with the rounded primary shares in
--- https://www.poewiki.net/wiki/The_Vaal_Omnitect for 3.24–3.28. Its conditional Vial weights
--- sum to 99.4 and retain both rare Vials absent from that 3.29 sample.
+-- https://www.poewiki.net/wiki/The_Vaal_Omnitect for 3.24–3.28. Model the conditional Vial
+-- split with Mods 16766–16792 at tier 3 (sum 9932) as in the log, including both rare Vials.
 -- https://docs.google.com/spreadsheets/d/11R83C1Fe88CVMWLRjlfX_IyNcPLSrhkx9HAo6pO2EXU/edit#gid=69235479
 DELETE FROM drop_boss_pools
 WHERE boss_id = 'Metadata/Monsters/LeagueIncursion/VaalSaucerBoss'
@@ -16,15 +16,15 @@ WITH prizes(item_id, kind, weight) AS (
         ('Tempered Flesh', 'unique', 7),
         ('Tempered Spirit', 'unique', 7),
         ('Tempered Mind', 'unique', 7),
-        ('Metadata/Items/Currency/CurrencyIncursionVialBossJewel', 'currency', 9 * 28 / 99.4),
-        ('Metadata/Items/Currency/CurrencyIncursionVialHealing', 'currency', 9 * 17 / 99.4),
-        ('Metadata/Items/Currency/CurrencyIncursionVialLightning', 'currency', 9 * 17 / 99.4),
-        ('Metadata/Items/Currency/CurrencyIncursionVialFire', 'currency', 9 * 17 / 99.4),
-        ('Metadata/Items/Currency/CurrencyIncursionVialTrap', 'currency', 9 * 10 / 99.4),
-        ('Metadata/Items/Currency/CurrencyIncursionVialMinion', 'currency', 9 * 8 / 99.4),
-        ('Metadata/Items/Currency/CurrencyIncursionVialPoison', 'currency', 9 * 2 / 99.4),
-        ('Metadata/Items/Currency/CurrencyIncursionVialBossAmulet', 'currency', 9 * 0.2 / 99.4),
-        ('Metadata/Items/Currency/CurrencyIncursionVialBossFlask', 'currency', 9 * 0.2 / 99.4)
+        ('Metadata/Items/Currency/CurrencyIncursionVialBossJewel', 'currency', 9.0 * 2815 / 9932),
+        ('Metadata/Items/Currency/CurrencyIncursionVialHealing', 'currency', 9.0 * 1689 / 9932),
+        ('Metadata/Items/Currency/CurrencyIncursionVialLightning', 'currency', 9.0 * 1689 / 9932),
+        ('Metadata/Items/Currency/CurrencyIncursionVialFire', 'currency', 9.0 * 1689 / 9932),
+        ('Metadata/Items/Currency/CurrencyIncursionVialTrap', 'currency', 9.0 * 804 / 9932),
+        ('Metadata/Items/Currency/CurrencyIncursionVialMinion', 'currency', 9.0 * 1005 / 9932),
+        ('Metadata/Items/Currency/CurrencyIncursionVialPoison', 'currency', 9.0 * 201 / 9932),
+        ('Metadata/Items/Currency/CurrencyIncursionVialBossAmulet', 'currency', 9.0 * 20 / 9932),
+        ('Metadata/Items/Currency/CurrencyIncursionVialBossFlask', 'currency', 9.0 * 20 / 9932)
 )
 INSERT INTO drop_boss_pools (boss_id, pool_group, item_id, item_kind, weight_or_chance, confidence, source, notes)
 SELECT 'Metadata/Monsters/LeagueIncursion/VaalSaucerBoss', 'guaranteed_unique', item_id, kind, weight,
