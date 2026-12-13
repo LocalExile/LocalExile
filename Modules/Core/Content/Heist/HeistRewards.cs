@@ -201,6 +201,8 @@ static class HeistRewards
         if (kind == "Replica") return Unique(p, level, rng, true) ?? Unique(p, level, rng, false);
         if (kind == "Uniques") return Unique(p, level, rng, false);
         if (kind == "DivinationCards") return drops.Card(rng, level)?.Item;
+        // A gem chest uses the league drop pool. The SkillGem prefix includes boss-only and retired skills.
+        if (kind == "Gems") return drops.GemDrop(level, rng, context: DropContext.Container(p.Layout.Id))?.Item;
         if (kind == "CurrencyOrScarab")
         {
             if (rng.Next(2) == 0 && drops.Scarab(rng, level) is { } scarab) return scarab.Item;
@@ -223,7 +225,6 @@ static class HeistRewards
             "EnchantWeapon" => t.Components.Contains("Weapon") && ItemDrops.Droppable(t),
             "Enchanted" => (t.Components.Contains("Weapon") || t.Class == "Body Armour") && ItemDrops.Droppable(t),
             "Trinket" => t.Id == "Metadata/Items/Trinkets/Trinket1",
-            "Gems" => t.Id.StartsWith("Metadata/Items/Gems/SkillGem", StringComparison.Ordinal) && ItemDrops.Droppable(t),
             "Maps" => t.Id == map,
             "Gold" or "Perandus" => t.Id == "Metadata/Items/Currency/GoldCoin",
             "Jewellery" => t.Class is "Amulet" or "Belt" or "Ring" && ItemDrops.Droppable(t),
