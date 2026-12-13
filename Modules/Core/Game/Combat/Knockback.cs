@@ -67,7 +67,11 @@ static partial class Game
     /// Monsters lock before damage, with the final skill radius. Only a coincident target uses <paramref name="from"/>
     /// toward <paramref name="landing"/> as its direction; without a nonzero direction it stays in place.</summary>
     public static void LeapSlamDisplaceOccupants(Player player, (int X, int Y) landing, double radius, double now,
-        IReadOnlyDictionary<uint, int>? skill = null, (int X, int Y)? from = null)
+        IReadOnlyDictionary<uint, int>? skill = null, (int X, int Y)? from = null) =>
+        LeapSlamDisplaceOccupants(player, landing, radius, now, from, LivingCollision.PlayerSize);
+
+    public static void LeapSlamDisplaceOccupants(Player player, (int X, int Y) landing, double radius, double now,
+        (int X, int Y)? from, int actorSize)
     {
         if (!(radius > 0) || !double.IsFinite(radius)) return;
         foreach (var m in player.Area.Monsters.Values)
@@ -77,7 +81,7 @@ static partial class Game
             double dx = (double)at.X - landing.X, dy = (double)at.Y - landing.Y;
             double distance = Math.Sqrt(dx * dx + dy * dy);
             int size = Math.Max(0, LivingCollision.Size(m));
-            double separation = LivingCollision.PlayerSize + size + 2;
+            double separation = actorSize + size + 2;
             if (distance > radius || distance >= separation) continue;
             double directionLength = distance;
             if (directionLength == 0)
