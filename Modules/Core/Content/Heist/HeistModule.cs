@@ -212,6 +212,7 @@ public sealed partial class HeistModule : IModule
         });
         GameEvents.ItemUse.Add(id, (player, row, item, type) => UseHeistCoin(module, player, row, item, type));
         GameEvents.ObjectUse.Add(id, UseMarkerPortal);
+        GameEvents.CharacterAtRest.Add(id, ForgetMarkerPortal);
 
         GameEvents.HideoutReady.Add(id, async player =>
         {
