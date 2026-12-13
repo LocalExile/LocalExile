@@ -29,19 +29,30 @@ public static partial class Game
     internal static IEnumerable<MonsterPlacedObjects.Ground> HostileGroundsIn(GameArea area) =>
         HostileGrounds.TryGetValue(area, out var grounds) ? grounds.Values : [];
 
-    internal static void RemoveMemoryGroundsOnUnload()
+    internal static void RemoveHostileGroundsOnUnload()
     {
+        foreach (var (area, burns) in WickerBurns)
+            foreach (uint id in burns.Keys)
+                area.Buffs.Clear(id, RighteousFireBuffRow, id);
         foreach (var (area, grounds) in HostileGrounds)
-        {
-            var sand = grounds.Values.Where(g => g.BuffRow == DistantMemory.QuicksandBuff && g.Drawn);
-            ArenaHazards.RetireObjects(area, [.. sand.Select(g => g.Id)]);
-        }
+            ArenaHazards.RetireObjects(area, [.. grounds.Values.Where(g => g.Drawn).Select(g => g.Id)]);
+
+        // A held ground has no expiry. Remove only the buff instances this module held,
+        // preserving other sources of the same buff on the player.
         foreach (var (player, holders) in GroundHolders)
-            if (holders.ContainsKey(DistantMemory.QuicksandBuff))
+        {
+            if (holders.Count == 0 || !DebuffsOf.TryGetValue(player, out var set)
+                || !ReferenceEquals(set.Area, player.Layout)) continue;
+            for (int i = set.Active.Count - 1; i >= 0; i--)
             {
-                player.Area.Buffs.ClearRow(player.Id, DistantMemory.QuicksandBuff);
-                MarkPlayerStats(player, PlayerStatStep.Sources);
+                var debuff = set.Active[i];
+                if (debuff.Holder is null || !ReferenceEquals(debuff.Holder, holders.GetValueOrDefault(debuff.Row))) continue;
+                ClearPlayerDebuff(player, debuff);
+                set.Active.RemoveAt(i);
             }
+            if (holders.ContainsKey(ShockedGroundBuff)) player.ElementalAilments.GroundShockPct = 0;
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+        }
     }
 
     static Dictionary<string, (ushort Buff, List<(ushort Row, int Variation, int Version, string Art, double ArtRadius)> Art)> GroundTypes = default!;
@@ -89,10 +100,12 @@ public static partial class Game
         if (radius <= 0 || seconds <= 0) return;
         int count = 0;
         uint first = 0;
-        var grounds = HostileGrounds.GetOrCreateValue(player.Area);
+        var area = player.Area;
+        var grounds = HostileGrounds.GetOrCreateValue(area);
         await SendWorldBatch(player, [], admission =>
         {
-            if (player.Closed || player.LeavingArea) return null;
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PendingTransfer is not null
+                || !ReferenceEquals(player.Area, area)) return null;
             double now = AreaTime(player);
             if (player.Area.Monsters.TryGetValue(owner, out var source) && MonsterDamageSuppressed(source, now))
                 stats = stats.Where(s => !GroundDamageStat(s.Key)).ToDictionary();
@@ -382,7 +395,7 @@ public static partial class Game
         WickerBurns.TryGetValue(area, out var wickerBurns);
         EncounterGrounds.TryGetValue(player.Instance, out var shared);
         if ((grounds is null || grounds.IsEmpty) && shared is not { IsEmpty: false } && holders.Count == 0 && !player.InCausticCloud
-            && wickerBurns?.Count is not > 0 && !IsPlayerInHostileSmoke(player) && !HasGroundContact(player, GroundContactSource.MonsterSkill)) return;
+            && wickerBurns is not { IsEmpty: false } && !IsPlayerInHostileSmoke(player) && !HasGroundContact(player, GroundContactSource.MonsterSkill)) return;
         Dictionary<ushort, MonsterPlacedObjects.Ground?> standing = [];
         List<(uint Id, uint Life)>? peerLifeUpdates = null;
         await SendWorldBatch(player, [], admission =>
@@ -409,7 +422,7 @@ public static partial class Game
                     }
                 }
             var playerAt = player.Walk.Position(now);
-            bool exposed = player.PlayerLife > 0 && !InGracePeriod(player);
+            bool exposed = player.PlayerLife > 0 && !player.Immune && player.PendingTransfer is null && !InGracePeriod(player);
             var unaffected = exposed && (grounds is { IsEmpty: false } || shared is { IsEmpty: false }) ? UnaffectedByGround(player) : default;
             ushort fireRow = GroundTypes.GetValueOrDefault("Fire").Buff;
             ushort causticRow = GroundTypes.GetValueOrDefault("CausticCloud").Buff;
@@ -504,7 +517,7 @@ public static partial class Game
         }
         foreach (var (row, ground) in standing)
         {
-            if (!ReferenceEquals(player.Area, area)) break;
+            if (!CurrentGameWork || !ReferenceEquals(player.Area, area) || player.LeavingArea || player.Closed) break;
             var holder = holders.TryGetValue(row, out var h) ? h : holders[row] = new object();
             if (ground is null) { await ReleasePlayerDebuff(player, holder); holders.Remove(row); }
             else await HoldPlayerDebuff(player, holder, row, ground.Owner, ground.Stats);
