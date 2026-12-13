@@ -248,8 +248,9 @@ static class HeistBarriers
         var mission = missions.For(p, plan);
         if (site.Shape.Security && !mission.LockdownFinished) return true;
         if (!await WorldOf(p).WalkUpTo(site.Tile.X, site.Tile.Y, 9, at)) return true;
-        bool Current() => p.Instance == instance && p.PlayerLife > 0 && !p.LeavingArea && !p.Closed
-            && HeistTrip.WingAt(p)?.WingIndex == plan.WingIndex && !instance.HasState(site.Key);
+        // The rogue may finish after the player left the wing; only the click needs them in it.
+        bool Live() => p.Instance == instance && p.PlayerLife > 0 && !p.LeavingArea && !p.Closed && !instance.HasState(site.Key);
+        bool Current() => Live() && HeistTrip.WingAt(p)?.WingIndex == plan.WingIndex;
         if (!Current()) return true;
         if (site.Shape.Job >= 0)
             await HeistJobs.Begin(p, plan, site.Shape.Job, id, site.Tile.X, site.Tile.Y, site.Shape.TimeMs, mission.LockdownFinished, Complete);
@@ -258,7 +259,7 @@ static class HeistBarriers
 
         async Task Complete(Player player)
         {
-            if (!Current() || !instance.SetState(site.Key)) return;
+            if (!Live() || !instance.SetState(site.Key)) return;
             await Update(player, site, mission.LockdownFinished, false);
             if (site.Room > 0) await HeistHazards.DoorOpened(player, site.Wing, site.Room);
             if (site.Shape.Components == Dial)

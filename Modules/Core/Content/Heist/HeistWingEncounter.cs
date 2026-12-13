@@ -380,8 +380,8 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         }
         var mission = missions.For(p, plan);
         int Alarm() => mission.LockdownFinished || HeistExtraction.Taken(p, plan) ? 2 : mission.LockdownActive ? 1 : 0;
-        bool Current() => instance == p.Instance && !p.Closed && !p.LeavingArea && p.PlayerLife > 0
-            && HeistTrip.WingAt(p)?.WingIndex == plan.WingIndex && !instance.HasState(box.Key);
+        bool Live() => instance == p.Instance && !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && !instance.HasState(box.Key);
+        bool Current() => Live() && HeistTrip.WingAt(p)?.WingIndex == plan.WingIndex;
         if (jobRequest && ChestLock(p, plan, box.Display, Alarm()) is null) return true;
         if (!await WorldOf(p).WalkUpTo(box.X, box.Y, 5, at) || !Current()) return true;
         var job = ChestLock(p, plan, box.Display, Alarm());
@@ -395,7 +395,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
             await state.Gate.WaitAsync();
             try
             {
-                if (!Current()) return;
+                if (!Live()) return;
                 int alarm = Alarm();
                 if (alarm == 2 && job?.Charge is null || job != ChestLock(opener, plan, box.Display, alarm)) return;
                 if (job?.Charge is { } charge && !instance.SetState(charge)) return;

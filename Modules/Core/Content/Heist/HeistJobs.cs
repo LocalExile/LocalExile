@@ -31,10 +31,10 @@ static class HeistJobs
         }
     }
 
-    sealed class Order(Player leader, int wing, int job, int level, uint target, Work work, Func<Player, Task> complete)
+    sealed class Order(Player leader, int job, int level, uint target, Work work, Func<Player, Task> complete)
     {
         public readonly Player Leader = leader;
-        public readonly int Wing = wing, Job = job, Tier = level;
+        public readonly int Job = job, Tier = level;
         public readonly uint Target = target;
         public readonly Work Progress = work;
         public readonly Func<Player, Task> Complete = complete;
@@ -83,7 +83,7 @@ static class HeistJobs
             + HeistCrew.Bonus(p, plan, HeistProgress.JobLevelStatFor((byte)job), hired);
         tier = Math.Clamp(tier + Math.Clamp(bonus, 0, 2), 1, 6);
         int avoid = HeistCrew.Bonus(p, plan, Stat.HeistInterruptionResistancePct, hired);
-        var order = new Order(p, plan.WingIndex, job, tier, target, new Work(seconds, avoid, AreaRng(p)), complete);
+        var order = new Order(p, job, tier, target, new Work(seconds, avoid, AreaRng(p)), complete);
         if (!orders.TryAdd(id, order)) return;
         bool sent = false;
         try
@@ -118,8 +118,11 @@ static class HeistJobs
         {
             if (now < order.Progress.Starts) continue;
             var p = order.Leader;
+            // The rogue keeps working while the player fights or walks elsewhere in the
+            // instance, as long as the player stays in the run (Estimated: retail rogues
+            // finish a job without the player beside them).
             bool live = p.Instance == runner.Instance && !p.Closed && !p.LeavingArea && p.PlayerLife != 0
-                && HeistTrip.WingAt(p)?.WingIndex == order.Wing && p.Area.Objects.Has(order.Target);
+                && p.Area.Objects.Has(order.Target);
             if (!runner.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead)
             {
                 if (orders.TryRemove(id, out _))
@@ -129,8 +132,6 @@ static class HeistJobs
                 }
                 continue;
             }
-            // Use the same limit that recalls a rogue to a distant player.
-            if (live && Dist(p.Walk.Position(now), ally.Walk.Position(now)) > 120) live = false;
             if (live && now < order.Progress.Ends)
             {
                 if (ally.BusyUntil == order.BusyUntil && order.BusyUntil != order.Progress.Ends)

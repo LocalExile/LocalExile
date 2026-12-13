@@ -303,8 +303,8 @@ static partial class HeistHazards
         }
         if (!wing.Sites.TryGetValue(id, out var site)) return false;
         var group = site.Group;
-        bool Current() => p.Instance == instance && p.PlayerLife > 0 && !p.LeavingArea && !p.Closed
-            && HeistTrip.WingAt(p)?.WingIndex == plan.WingIndex && group.Active(instance, wing.Alarm);
+        bool Live() => p.Instance == instance && p.PlayerLife > 0 && !p.LeavingArea && !p.Closed && group.Active(instance, wing.Alarm);
+        bool Current() => Live() && HeistTrip.WingAt(p)?.WingIndex == plan.WingIndex;
         if (site.Shape.Control is not { } panel || !Current()
             || !await WorldOf(p).WalkUpTo(site.Tile.X, site.Tile.Y, 9, at) || !Current()) return true;
         if (panel.Job < 0) await Complete(p);
@@ -313,7 +313,7 @@ static partial class HeistHazards
 
         async Task Complete(Player player)
         {
-            if (!Current() || !instance.SetState(group.Key)) return;
+            if (!Live() || !instance.SetState(group.Key)) return;
             await Refresh(player, wing, group);
             if (group.Door >= 0) await HeistBarriers.OpenRelated(player, plan, group.Door);
         }
