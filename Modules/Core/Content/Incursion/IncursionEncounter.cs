@@ -1030,7 +1030,9 @@ public sealed class IncursionEncounter
             async Task<uint> Spawn((MonsterCatalog.Variety Variety, MonsterRarity Rarity, (int X, int Y) Cell, bool Architect, int Row) m)
             {
                 uint id = await SpawnMonster(player, m.Variety, (byte)level, m.Rarity, m.Cell.X, m.Cell.Y,
-                    log: false, alone: false, bulk: true, extraMods: rewards);
+                    log: false, alone: false, bulk: true, extraMods: rewards,
+                    extraStats: m.Architect && pick is not null && IncursionTables.ArchitectIcon(pick, m.Row) is int icon
+                        ? [(Stat.MonsterMinimapIcon, icon)] : null);
                 if (id != 0) lock (live.Spawned) live.Spawned.Add(id);
                 return id;
             }
