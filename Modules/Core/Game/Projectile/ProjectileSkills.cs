@@ -158,7 +158,8 @@ public static partial class Game
         var caster = ProjectileSession.Vector(player.Walk.Position(now));
         var aim = use.Aim - caster;
         var targets = player.Area.Monsters.Values
-            .Where(m => m.Hostile && !m.Dead && m.Life > 0 && m.OwnerId is null && !m.WorldHidden)
+            .Where(m => m.Hostile && !m.Dead && m.Life > 0 && m.OwnerId is null && !m.WorldHidden
+                && !ArenaHazards.Untargetable(player, m))
             .Select(m => ProjectileSession.Vector(m.Walk.Position(now)))
             .Where(at => (at - caster).Length <= use.Profile.Range && (at - caster).X * aim.X + (at - caster).Y * aim.Y >= 0)
             .OrderBy(at => (at - caster).Length).Take(most).Select(at => at - use.Origin).ToArray();
