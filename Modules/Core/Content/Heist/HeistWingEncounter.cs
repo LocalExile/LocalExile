@@ -409,10 +409,37 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
     {
         var instance = p.Instance;
 
-        async Task ShowOpened()
+        var openedIn = p.Area;
+        async Task ShowOpened(HeistExtraction.Acquisition? taken = null)
         {
-            await UpdateCase(p, plan, box, alarm, true);
-            await SendWorldDestroy(p, box.Id, $"Heist opened {box.Display.Type}");
+            bool removed = false;
+            try
+            {
+                if (taken is { } claim)
+                {
+                    await claim.Present(p, plan);
+                    if (plan.Quest is not null) await HeistQuest.Acquired(p, plan);
+                }
+                await UpdateCase(p, plan, box, alarm, true);
+                removed = await SendWorldDestroy(p, box.Id, $"Heist opened {box.Display.Type}");
+            }
+            finally
+            {
+                // The chest was consumed before the first write. A reconnect must
+                // not replay the old display if the opener missed the inventory update.
+                if (!removed)
+                {
+                    if (openedIn.Driven && !openedIn.Owned) openedIn.Defer(Retire);
+                    else Retire(openedIn);
+                }
+            }
+        }
+
+        void Retire(GameArea area)
+        {
+            if (!area.Objects.Has(box.Id)) return;
+            area.Delta.Add(box.Id, InstanceProtocol.DestroyObject(box.Id, InstanceProtocol.WorldOrderKey(box.Id), 0x2000));
+            area.Delta.Add(box.Id, InstanceProtocol.RemoveObject(box.Id), kind: AreaDelta.Kind.Remove);
         }
 
         if (box.Target is { } target)
@@ -436,9 +463,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
             instance.SetState(box.Key);
             try
             {
-                await acquisition.Present(p, plan);
-                if (plan.Quest is not null) await HeistQuest.Acquired(p, plan);
-                await ShowOpened();
+                await ShowOpened(acquisition);
                 string? name = ItemsFor(p).ByHash(target.TypeHash)?.Name;
                 await PlayerOf(p).Tell(avoided ? $"You have taken {name} without triggering lockdown."
                     : $"You have taken {name}. Escape the wing.");
