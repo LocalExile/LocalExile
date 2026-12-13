@@ -322,6 +322,22 @@ public static partial class Game
         return list;
     }
 
+    // The client supplies MapZanaInfluenced's two ranges, but no drop rate. [ESTIMATE]
+    // Apply the Atlas increase to the base chance, before rolling affixes on the new tags.
+    const double MemoryMapChance = .05;
+
+    public static Item RollMapInfluence(ItemCatalog catalog, ItemCatalog.BaseType type, Item item, MapMods area, Random rng)
+    {
+        if (type.Id is not ("Metadata/Items/Maps/MapKeyTier16" or "Metadata/Items/Maps/MapKeyNightmareBoss")
+            || item.Rarity == ItemRarity.Unique || catalog.Mods.ById(OrbOfIntention.MemoryInfluencedImplicit) is not { } influence)
+            return item;
+        foreach (var mod in item.Mods)
+            if (mod.Hash == influence.Hash) return item;
+        double chance = MemoryMapChance * (100L + area.Get(Stat.MapZanaInfluenceMapItemChancePlusPct)) / 100;
+        if (chance <= 0 || rng.NextDouble() >= chance) return item;
+        return item with { Mods = [.. item.Mods, influence.Roll(ModSection.Implicit, rng)] };
+    }
+
     public static ItemDrops.Drop? RollMapDropForKill(Player player, int level, MonsterRarity rarity, int tier,
         Random rng, double chanceFactor) => RollMapDropForKill(player, level, rarity, tier, rng, chanceFactor,
             player.Instance is { } instance ? LootStateOf(instance).Equity : null);
@@ -362,7 +378,7 @@ public static partial class Game
         int mapRarity = mods?.Get(Stat.MapDroppedMapsRarityPlusPct) ?? 0;
         int uniqueMapPermillage = mods?.Get(Stat.MapDroppedMapAsRandomUniqueMapPermilliage) ?? 0;
         bool corruptEightMods = (mods?.Get(Stat.MapDroppedMapsAreCorruptedWith8Mods) ?? 0) > 0;
-        return DropsFor(player).Map(level, rarity, tier, rng, voidstones: voidstones, chanceFactor: chanceFactor,
+        return DropsFor(player).Map(mods, RollMapInfluence, level, rarity, tier, rng, voidstones: voidstones, chanceFactor: chanceFactor,
             tierUpgradePermillage: upgrade, increasedRarity: mapRarity,
             corruptEightMods: corruptEightMods, nightmareChancePermyriad: 0,
             elevatedRegion: mods?.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant) == true,
@@ -508,7 +524,7 @@ public static partial class Game
         var drops = DropsFor(player);
         int tier = MapRunOf(player)?.Area.Tier ?? 0;
         for (int i = mods.Get(Stat.MapDisplayUniqueBossDropsXMaps); i > 0; i--)
-            if (drops.Map(m.Level, MonsterRarity.Unique, Math.Max(1, tier), rng, chanceFactor: 1_000_000) is { } map) yield return map;
+            if (drops.Map(mods, RollMapInfluence, m.Level, MonsterRarity.Unique, Math.Max(1, tier), rng, chanceFactor: 1_000_000) is { } map) yield return map;
         for (int i = mods.Get(Stat.MapDeathAndTaxesBossDropsAdditionalCurrency); i > 0; i--)
             if (drops.CurrencyDrop(m.Level, rng, weights, context) is { } currency) yield return currency;
         if (mods.Get(Stat.MapUniqueBossDropsDivinationCards) > 0 && drops.Card(rng, m.Level, weights, context) is { } card)

@@ -442,7 +442,7 @@ public static class StrongboxLoot
             int mapRarity = stats.Get(global::Stat.MapDroppedMapsRarityPlusPct);
             int uniqueMapPermillage = stats.Get(global::Stat.MapDroppedMapAsRandomUniqueMapPermilliage);
             bool corruptEight = Stat("map_dropped_maps_are_corrupted_with_8_mods") != 0;
-            return drops.Map(level, MonsterRarity.Rare, tier, rng, voidstones: voidstones, chanceFactor: 1000,
+            return drops.Map(MapRunOf(player) is null ? null : stats, RollMapInfluence, level, MonsterRarity.Rare, tier, rng, voidstones: voidstones, chanceFactor: 1000,
                 tierUpgradePermillage: upgrade, increasedRarity: mapRarity, corruptEightMods: corruptEight,
                 nightmareChancePermyriad: 0, elevatedRegion: stats.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant),
                 uniqueMapPermillage: uniqueMapPermillage,

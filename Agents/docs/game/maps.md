@@ -25,9 +25,9 @@ Their item class is `MapKey` (ItemClassCategory 63, which StashtabAffinityByItem
 - **Nightmare Map:** modifiable only with Chaos, Vaal and Delirium Orbs, chisels and Scrolls of Wisdom (client string
   7277); corrupted ones take nothing. Tier 16 maps have a chance to drop as a Nightmare Map when Voidstones are
   socketed into the Atlas. It is the tier-17 map item.
-- **Originator influence:** the `MapZanaInfluenced` implicit (`map_zana_influence`) makes the area "Influenced by the
-  Originator's Memories"; the client shows that line on the map item. The map device does not read this implicit yet,
-  so Nessa's stock only carries the item identity for now.
+- **Originator influence** can roll on non-unique Tier 16 and Nightmare map drops. The two Atlas passives multiply the
+  estimated 5% base chance. The device carries the `MapZanaInfluenced` implicit and its density roll into the area,
+  including on maps from Nessa.
 - **Shaper Guardian Map:** the area is influenced by the Shaper.
 - **Vaal Temple Map:** the area contains 10 additional guarded Vaal Vessels. Obtained by corrupting tier 16 maps
   (~2.25%, rare) or by vendoring five corrupted magic/rare ones of one base into an uncorrupted one.
