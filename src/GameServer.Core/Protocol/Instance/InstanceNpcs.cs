@@ -80,6 +80,10 @@ public static class InstanceNpcs
 
     public const ushort BuyId = 0x88;
 
+    // C→S 0x02d5 (Kirac branch of vendor refresh sender 0x140756560): opcode only.
+    public const ushort KiracRefreshId = 0x02d5;
+    public const int KiracRefreshLength = 2;
+
     /// <summary>C→S 0x88: buy an item from an open shop tab.</summary>
     public sealed record Buy(uint ItemId, uint InventoryId, byte X, byte Y, byte U8, byte Flags, uint Extra);
 

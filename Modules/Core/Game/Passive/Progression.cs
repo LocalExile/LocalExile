@@ -586,9 +586,9 @@ public static partial class Game
         var sourcesKey = new StatSourcesKey([.. nodes], masteries, worn, player.Character.ClassRow, player.God, level ?? player.Pools.Level,
             before, [.. player.Character.ClusterPassives.Order()], player.Character.TattooRevision, [.. exemptions.Order()],
             auraEffects, recentEvents, recentExpiry, maximumPools,
-            conditionFlags, recentAmounts, poisonStacks, ItemsFor(player), RingIds: RingSlotIds(equipment),
+            conditionFlags, recentAmounts, poisonStacks, ItemsFor(player), RingIds: EquipmentSlotIds(equipment, out var handIds),
             WorldRevision: GameData.Current.Revision, FxOverlayRevision: GameData.OverlayRevision,
-            StatConditionsRevision: StatConditions.TableRevision);
+            StatConditionsRevision: StatConditions.TableRevision) { QuantityRevision = Quantities.Version, HandIds = handIds };
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
             && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
             && cached.Key.Matches(sourcesKey)
@@ -1060,6 +1060,11 @@ public static partial class Game
                 passiveAttributes[key] = passiveAttributes.GetValueOrDefault(key) + value;
         foreach (var (key, value) in MasteryCounts.Apply(passives, nodes, tree))
             passiveAttributes[key] = passiveAttributes.GetValueOrDefault(key) + value;
+        Item? omniAmulet = null;
+        foreach (var (row, entry) in equipment)
+            if (row == PlayerInventories.Amulet
+                && PlainItemSum(entry.Item, catalog.Mods).GetValueOrDefault(Stat.ModifiersToAttributesInsteadApplyToAscendance) != 0)
+                omniAmulet = entry.Item;
         var offhand = equipment.FirstOrDefault(e => e.Row == PlayerInventories.Offhand1).Item?.Item;
         var shield = offhand is not null && catalog.ByHash(offhand.TypeHash)?.Class == "Shield" ? offhand : null;
         bool passiveAegis = passives.GetValueOrDefault(Stat.MinionsGetShieldStatsInsteadOfYou) != 0;
@@ -1075,7 +1080,8 @@ public static partial class Game
         StatConditions.Subject ConditionSubject(IReadOnlyDictionary<uint, long> raw, IReadOnlyList<Item>? activeItems = null,
             IReadOnlyCollection<Item>? influencedEquipment = null)
         {
-            var attributes = AttributeInputs(raw).Apply(c.Strength + (player.God ? 1000 : 0),
+            bool converts = omniAmulet is not null && activeItems?.Contains(omniAmulet) == true;
+            var attributes = (converts ? default : AttributeInputs(raw)).Apply(c.Strength + (player.God ? 1000 : 0),
                 c.Dexterity + (player.God ? 1000 : 0), c.Intelligence + (player.God ? 1000 : 0));
             var equipmentValues = EquipmentConditionValues(equipment, catalog, activeItems);
             var itemFlags = QualifiedEquipmentItemFlags(conditionFlags, equipment, catalog, activeItems);
@@ -1248,11 +1254,21 @@ public static partial class Game
                 var ids = active.Select(w => w.Id).ToHashSet();
                 var candidateItems = WithQuiverModifierEffect(AbyssJewels.Sources(active.Select(w => w.Item)
                     .Concat(RingReflections(equipment, i => ids.Contains(i.Id), catalog.Mods)), catalog).ToArray(), catalog, passives);
-                var (str, dex, intel) = AttributeInputs(RawAttributes(candidateItems, resolveForbidden))
+                var raw = RawAttributes(candidateItems, resolveForbidden);
+                int requirement = 0;
+                bool converts = omniAmulet is not null && candidateItems.Contains(omniAmulet);
+                if (converts)
+                {
+                    var values = PlainItemSum(omniAmulet!, catalog.Mods);
+                    var league = LeagueFor(player);
+                    int total = ComputeOmniscienceTotal(raw, values.GetValueOrDefault(Stat.BaseAscendance), league);
+                    requirement = OmniscienceRequirement(total, values.GetValueOrDefault(Stat.AttributeRequirementsCanBeSatisfiedByPctOfAscendance), league);
+                }
+                var (str, dex, intel) = (converts ? default : AttributeInputs(raw))
                     .Apply(c.Strength + god, c.Dexterity + god, c.Intelligence + god);
-                return (RequirementAttribute(player, Stat.Strength, str),
-                    RequirementAttribute(player, Stat.Dexterity, dex),
-                    RequirementAttribute(player, Stat.Intelligence, intel));
+                return (GameEvents.ResolveRequirementAttribute(player, Stat.Strength, Math.Max(str, requirement)),
+                    GameEvents.ResolveRequirementAttribute(player, Stat.Dexterity, Math.Max(dex, requirement)),
+                    GameEvents.ResolveRequirementAttribute(player, Stat.Intelligence, Math.Max(intel, requirement)));
             }
             (inactive, active) = ResolveRestrictedEquipment(qualifying, equipment, level ?? player.Pools.Level,
                 Totals, before, exemptions, catalog.Mods);
@@ -1448,7 +1464,10 @@ public static partial class Game
         EmptySocketPools.ApplyItemSocketScaling(equippedActive, catalog.Mods, sources);
         ApplySocketedGhastlyEyeBonuses(active, catalog, sources);
         int corruptedThreshold = sources.GetValueOrDefault(Stat.HalfPhysicalBypassesEsHalfChaosDamagesEsWhenXCorruptedItemsEquipped);
-        if (corruptedThreshold > 0)
+        bool shepherd = sources.GetValueOrDefault(Stat.KeystoneShepherdOfSoulsIfAtLeast4CorruptedItemsEquipped) != 0;
+        bool everlasting = sources.GetValueOrDefault(Stat.KeystoneEverlastingSacrificeIfAtLeast6CorruptedItemsEquipped) != 0;
+        bool sacrifice = sources.GetValueOrDefault(Stat.KeystoneSacrificeOfBloodIfAtLeast8CorruptedItemsEquipped) != 0;
+        if (corruptedThreshold > 0 || shepherd || everlasting || sacrifice)
         {
             // Passive jewels and module-supplied stat items can grant effects but are not worn equipment.
             int corruptedWorn = 0;
@@ -1456,12 +1475,17 @@ public static partial class Game
             {
                 if (!equipped.Item.Corrupted || inactive.Contains(equipped.Id)) continue;
                 if (row == PlayerInventories.Ring3 && !equipment.Any(entry => entry.Row == row && entry.Item.Id == equipped.Id)) continue;
-                if (++corruptedWorn < corruptedThreshold) continue;
+                corruptedWorn++;
+            }
+            if (shepherd && corruptedWorn >= 4) sources[Stat.KeystoneShepherdOfSouls] = 1;
+            if (everlasting && corruptedWorn >= 6) sources[Stat.KeystoneEverlastingSacrifice] = 1;
+            if (sacrifice && corruptedWorn >= 8) sources[Stat.KeystoneSacrificeOfBlood] = 1;
+            if (corruptedThreshold > 0 && corruptedWorn >= corruptedThreshold)
+            {
                 sources[Stat.PctPhysicalDamageBypassesEnergyShield] = Math.Max(50, sources.GetValueOrDefault(Stat.PctPhysicalDamageBypassesEnergyShield));
                 // The jewel adds to the non-bypass share from equipment and the Energy Shield mastery.
                 sources[Stat.BaseChaosDamageDamagesEnergyShieldPct] = ActorScale.Saturate(
                     50L + sources.GetValueOrDefault(Stat.BaseChaosDamageDamagesEnergyShieldPct));
-                break;
             }
         }
         ApplyItemLocalRows(equipment, inactive, active, catalog.Mods, sources, LeagueFor(player));
@@ -1580,6 +1604,8 @@ public static partial class Game
             sources[Stat.LocalRingAttackSpeedPlusPctFinal] = (int)Math.Round((ringSpeed - 1) * 100, MidpointRounding.AwayFromZero);
         if (ringBurning != 1)
             sources[RingBurningDamageFactorDelta] = ActorScale.Saturate((long)Math.Round((ringBurning - 1) * 1_000_000));
+        if (sources.GetValueOrDefault(Stat.ModifiersToAttributesInsteadApplyToAscendance) != 0)
+            ConvertOmniscience(sources, rawAttributes, LeagueFor(player));
         var attributes = AttributeInputs(rawAttributes);
         var finalAttributes = attributes.Apply(c.Strength + (player.God ? 1000 : 0),
             c.Dexterity + (player.God ? 1000 : 0), c.Intelligence + (player.God ? 1000 : 0));
@@ -1663,6 +1689,20 @@ public static partial class Game
                 sources[Stat.BaseSpellDamagePctSuppressed] = ActorScale.Saturate(
                     sources.GetValueOrDefault(Stat.BaseSpellDamagePctSuppressed) + suppressedHits * suppressEffectPerHit);
         }
+        // These affect the defence pools as well as the panel. Use the same active equipment
+        // and recent-event snapshot as the rest of this cached sum.
+        if (sources.GetValueOrDefault(Stat.ChanceToBlockAttackDamageIfStunnedAnEnemyRecentlyPlusPct) is int block and not 0
+            && recentEvents.Contains(StatConditions.StunnedEnemy))
+            sources[Stat.AdditionalBlockPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.AdditionalBlockPct) + block);
+        if (sources.GetValueOrDefault(Stat.DamageOverTimeMultiplierPlusIfEnemyKilledRecently) is int dot and not 0
+            && recentEvents.Contains(StatConditions.KilledEnemy))
+            sources[Stat.DotMultiplierPlus] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.DotMultiplierPlus) + dot);
+        if (sources.GetValueOrDefault(Stat.SpellSuppressionChancePctPerEquippedDagger) is int perDagger and not 0)
+            foreach (var (row, equipped) in equipment)
+                if (row is PlayerInventories.Weapon1 or PlayerInventories.Offhand1 && !inactive.Contains(equipped.Id)
+                    && catalog.ByHash(equipped.Item.TypeHash)?.Class is "Dagger" or "Rune Dagger")
+                    sources[Stat.BaseSpellSuppressionChancePct] = ActorScale.Saturate(
+                        (long)sources.GetValueOrDefault(Stat.BaseSpellSuppressionChancePct) + perDagger);
         player.StatSourcesCache = new(sourcesKey with { Before = inactive }, new(sources), attributes, inactive, wornItems,
             extraModsRev, grantedPassivesRev, reqAttrRev)
         {
@@ -1787,15 +1827,19 @@ public static partial class Game
         return result;
     }
 
-    static (uint Left, uint Right) RingSlotIds(IReadOnlyList<(byte Row, InventoryItem Item)> equipment)
+    static (uint Left, uint Right) EquipmentSlotIds(IReadOnlyList<(byte Row, InventoryItem Item)> equipment,
+        out (uint Main, uint Off) hands)
     {
         (uint left, uint right) = (0, 0);
+        hands = default;
         for (int i = 0; i < equipment.Count; i++)
         {
             var (row, item) = equipment[i];
             // First per slot: the physical ring comes before any mod-added ring layer.
             if (row == PlayerInventories.Ring1 && left == 0) left = item.Id;
             else if (row == PlayerInventories.Ring2 && right == 0) right = item.Id;
+            else if (row == PlayerInventories.Weapon1 && hands.Main == 0) hands.Main = item.Id;
+            else if (row == PlayerInventories.Offhand1 && hands.Off == 0) hands.Off = item.Id;
         }
         return (left, right);
     }
@@ -1810,7 +1854,10 @@ public static partial class Game
         (uint Left, uint Right) RingIds = default,
         int WorldRevision = 0, long FxOverlayRevision = 0, long StatConditionsRevision = 0)
     {
+        internal int QuantityRevision { get; init; }
+        internal (uint Main, uint Off) HandIds { get; init; }
         public bool Matches(StatSourcesKey o) =>
+            QuantityRevision == o.QuantityRevision &&
             ClassRow == o.ClassRow && God == o.God && Level == o.Level && TattooRevision == o.TattooRevision
             && WorldRevision == o.WorldRevision && FxOverlayRevision == o.FxOverlayRevision
             && StatConditionsRevision == o.StatConditionsRevision
@@ -1820,8 +1867,8 @@ public static partial class Game
             && Worn.Length == o.Worn.Length && Worn.Zip(o.Worn).All(p => p.First.Id == p.Second.Id
                 && p.First.X == p.Second.X && (ReferenceEquals(p.First.Item, p.Second.Item)
                     || Catalog is not null && SameSkillItem(p.First.Item, p.Second.Item, Catalog)))
-            // The slot matters too (ring-slot stats): an item moved Ring1 -> Ring2 keeps its id and X.
-            && RingIds == o.RingIds
+            // Moving a ring or weapon between slots preserves its id and X but changes its conditional stats.
+            && RingIds == o.RingIds && HandIds == o.HandIds
             && (Before ?? new HashSet<uint>()).SetEquals(o.Before ?? new HashSet<uint>())
             && RunItems.AsSpan().SequenceEqual(o.RunItems)
             // A refreshed deadline does not change the resolver's boolean "recently" inputs. Snapshot(now) above
@@ -1840,6 +1887,7 @@ public static partial class Game
             ClassRow != o.ClassRow || God != o.God || Level != o.Level ? "class or level"
             : TattooRevision != o.TattooRevision ? "tattoos"
             : WorldRevision != o.WorldRevision ? "world data"
+            : QuantityRevision != o.QuantityRevision ? "fx quantities"
             : FxOverlayRevision != o.FxOverlayRevision ? "fx overlays"
             : StatConditionsRevision != o.StatConditionsRevision ? "stat conditions"
             : !ReferenceEquals(Catalog, o.Catalog) ? "item catalogue"
@@ -1848,7 +1896,7 @@ public static partial class Game
             : !ClusterPassives.AsSpan().SequenceEqual(o.ClusterPassives) ? "cluster passives"
             : Worn.Length != o.Worn.Length || !Worn.Zip(o.Worn).All(p => p.First.Id == p.Second.Id && p.First.X == p.Second.X
                 && (ReferenceEquals(p.First.Item, p.Second.Item) || Catalog is not null && SameSkillItem(p.First.Item, p.Second.Item, Catalog)))
-                || RingIds != o.RingIds ? "worn items"
+                || RingIds != o.RingIds || HandIds != o.HandIds ? "worn items"
             : !(Before ?? new HashSet<uint>()).SetEquals(o.Before ?? new HashSet<uint>()) ? "inactive items"
             : !RunItems.AsSpan().SequenceEqual(o.RunItems) ? "exempt items"
             : !Auras.SetEquals(o.Auras) ? "auras"

@@ -321,6 +321,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Menagerie's Blood Altar crafts every 3.29 recipe of the game mode from the stored beasts (4 per recipe; extra
   results drop beside the altar), supports manual beast selection (`0x021f`) and Ctrl+click item take/place (`0x00ef`);
   the challenges panel's Bestiary book lists, names, releases and itemises them.
+  Client checks cover Farric Hellion fire spray, the Farric Ursa ambush and Saqawine Retch corpse consumption.
   In Craiceann's Cove the boss burrows between path markers, emerges, roars and summons up to six
   rewardless minions. The encounter shares one cycle across players. Both cave exits notify local gate
   listeners, including cosmetic pets, and share the arena destination pending water barrier calibration.
@@ -429,6 +430,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Horticrafting outcomes) is not in the 3.29 Atlas tree (PassiveSkills 3960 has no graph node).
   The memory-line grove (`HarvestLeagueMemoryLine`, or its room in a map) has five single crops of 45-47 mixed-colour
   seeds; Corpse-Grown (Faridun) seeds replace Tier 3 seeds wherever `map_harvest_%_chance_for_faridun_seed` is granted.
+  Harvest monsters use staged attacks, including Namharim's traps and ambushes and Janaar's dash and screech.
   Tier 4 bosses in the Overgrown Grove also drop Crystallised Rancour (80% ESTIMATED; not checked in the client).
   Tier 4 bosses drop the Sacred Blossom, which opens `HarvestLeagueBoss`: the soul tree starts Oshabi's four colour
   phases (Sacred first) and their adds, the Root Wall cage held by the walls' bodies (sent unblocked); her death sets
@@ -445,8 +447,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   rewards (symbols, rolled drops, splinters, Ruthless scaling), the scarabs and the Atlas passives. The Domain of Timeless Conflict
   follows 3.29: ghosts, revival waves in the control zone, the 100-crystal tracker, the generals' lines and recipe portals. The army
   fills the arena; Aukuna fights mounted and dismounts on the mount's death; Hyrri is her Fish with the rider and water clones;
-  Generals and Sergeants use the S6 combo hooks. Scarab inputs, repeated breakouts and reward drops have native verification;
-  the rest is not checked in the client, and retail reward weights and difficulty need calibration.
+  Lioneye uses delayed volleys, arrow retraction and a fire circle, and Aukuna chains flicker thrusts.
+  Vox shatters shields, Napuatzi sends waves and summons vipers, and Imperial banners buff nearby allies.
+  Generals and Sergeants use the S6 combo hooks. Client checks cover scarabs, breakouts, drops and crystal redemption.
+  Party visuals need live checks. Retail reward weights and difficulty need calibration.
   3.29: Timeless Splinters only from Legion, no Incubators, no Abyss reward icon (not checked in the client).
   3.29: each General can drop its Exceptional gem (3% ESTIMATED); Enshrouding Crystals only from Generals in maps.
   Enshrouded items can charge across Domain runs and yield a Vestigial unique of the same class.

@@ -12,7 +12,7 @@ namespace GameServer.Modules.Deepwater;
 /// counts, size mix, weights and amounts are guesses (marked G) where the client data gives none.</summary>
 internal static class DeepwaterLoot
 {
-    public enum Kind { Node, SunkenLoot, GoldPile, Clam, Bottle, GoldenLantern, SoothingCoral, Kindling, PiratesLocker, DrownedOffering, RotmothersStash, TormentCage, IzaroAltar, TreasureAnchor, Prop }
+    public enum Kind { Node, SunkenLoot, GoldPile, Clam, Bottle, GoldenLantern, SoothingCoral, Kindling, PiratesLocker, DrownedOffering, RotmothersStash, TormentCage, IzaroAltar, TreasureAnchor, Prop, WealthyBarrel }
 
     /// <summary>A node, chest or interactable of the run: its type and place, its object id now (an opened chest is created
     /// again under a new id, as Chest has no update reader), a node's Sulphur, and whether it was collected or used.</summary>
@@ -173,11 +173,20 @@ internal static class DeepwaterLoot
     static Dictionary<int, (int Min, int Max, int Packs)> RoomRanges = [];
     static HashSet<int> SpecialRooms = [];
     static Dictionary<int, int> Balance = [];
+    static List<(string Type, int Weight)> WealthyBarrels = [];
+    static (int Min, int Max, int Radius) WealthyCluster;
+    static Dictionary<string, (int Rarity, int QualityMin, int QualityMax)> WealthyBarrelLoot = [];
 
     public static void LoadGameData()
     {
-        ChestRows = ClientTables.TableOrEmpty("Chests")
-            .Where(r => r.Text("Id") is { } id && id.StartsWith(Chests, StringComparison.Ordinal))
+        var chests = ClientTables.TableOrEmpty("Chests");
+        var cluster = ClientTables.TableOrEmpty("ChestClusters").Where(r => r.Text("Id") == "WealthyBarrels")
+            .Select(r => (ClientRow?)r).FirstOrDefault();
+        var barrelKeys = cluster?.Ints("ChestsKeys") ?? [];
+        var barrelWeights = cluster?.Ints("__col2") ?? [];
+        var barrelRows = chests.Where(r => barrelKeys.Contains(r.Index)).ToDictionary(r => r.Index);
+        ChestRows = chests
+            .Where(r => r.Text("Id") is { } id && (id.StartsWith(Chests, StringComparison.Ordinal) || barrelRows.ContainsKey(r.Index)))
             .ToDictionary(r => r.Text("Id")!, r => (r.IntOrNull("__col7") ?? 0, r.Texts("AOFiles").ToArray(), r.TextOrNull("InheritsFrom")));
 
         var wanted = Nodes.Select(n => n.Type)
@@ -193,6 +202,27 @@ internal static class DeepwaterLoot
             if (!map.ContainsKey(id) && row.InheritsFrom is { Length: > 0 } parent && map.TryGetValue(parent, out var inherited))
                 map[id] = inherited;
         States = map;
+
+        WealthyBarrels = [];
+        WealthyBarrelLoot = [];
+        var mods = ClientTables.TableOrEmpty("Mods");
+        for (int i = 0; i < barrelKeys.Length; i++)
+        {
+            if (!barrelRows.TryGetValue(barrelKeys[i], out var barrelRow) || barrelRow.Text("Id") is not { } type) continue;
+            WealthyBarrels.Add((type, Math.Max(1, barrelWeights.ElementAtOrDefault(i))));
+            int rarity = 0, qualityMin = 0, qualityMax = 0;
+            foreach (int modKey in barrelRow.Ints("ModsKeys"))
+            {
+                if ((uint)modKey >= (uint)mods.Count) continue;
+                var mod = mods[modKey];
+                if (mod.IntOrNull("StatsKey1") is not int key) continue;
+                if ((uint)key + 1 == Stat.ChestItemRarityPlusPct) rarity += mod.Int("Stat1Min");
+                if ((uint)key + 1 == Stat.ChestDroppedItemsHaveQualityPct)
+                    (qualityMin, qualityMax) = (mod.Int("Stat1Min"), mod.Int("Stat1Max"));
+            }
+            WealthyBarrelLoot[type] = (rarity, qualityMin, qualityMax);
+        }
+        WealthyCluster = (cluster?.IntOrNull("__col3") ?? 0, cluster?.IntOrNull("__col4") ?? 0, cluster?.IntOrNull("__col5") ?? 0);
 
         RoomRanges = ClientTables.TableOrEmpty("DeepwaterRooms")
             .ToDictionary(r => r.Index, r => (r.IntOrNull("__col10") ?? 0, r.IntOrNull("__col11") ?? 0, r.IntOrNull("__col8") ?? 0));
@@ -265,6 +295,7 @@ internal static class DeepwaterLoot
         var strongboxes = new List<MapStrongboxes.SpawnRequest>();
         var monoliths = new List<MapEssences.MonolithRequest>();
         var notes = new List<string>();
+        var barrelRequests = new List<(DeepwaterBoard.Cell Cell, int Count)>();
 
         foreach (var o in layout.Level?.RoomObjects ?? [])
         {
@@ -339,6 +370,8 @@ internal static class DeepwaterLoot
             }
             if (cellStats is not null)
             {
+                int barrels = cellStats.GetValueOrDefault(Stat.MapAreaContainsXAdditionalClustersOfWealthyBarrels);
+                if (barrels > 0) barrelRequests.Add((cell, barrels));
                 placedObjects += PlaceFixed(cell, Kind.Bottle, Chests + "BottledItemChest", Math.Clamp(cellStats.GetValueOrDefault(Stat.ChartExtraLostMessages), 0, 10));
                 placedObjects += PlaceFixed(cell, Kind.GoldenLantern, Objects + "DeepwaterGoldenLantern", Math.Clamp(cellStats.GetValueOrDefault(Stat.ChartSpawnGoldenLanterns), 0, 10));
                 placedObjects += PlaceFixed(cell, Kind.PiratesLocker, Chests + "RandomDucatChest", Math.Clamp(cellStats.GetValueOrDefault(Stat.ChartXRandomDucatChests), 0, 10));
@@ -382,6 +415,12 @@ internal static class DeepwaterLoot
             }
             notes.Add($"cell {cell.Index}: {placedNodes}/{nodeCount} nodes (found +{cellFound}%), {placedObjects} objects");
         }
+        var barrelRandom = new Random(seed ^ 0x42415252);
+        foreach (var (cell, requested) in barrelRequests)
+        {
+            int placed = PlaceWealthyBarrelClusters(player, cell, start, taken, things, requested, barrelRandom);
+            notes.Add($"cell {cell.Index}: {placed}/{requested} wealthy barrel clusters");
+        }
         lock (run.Gate)
         {
             run.Things.AddRange(things);
@@ -394,6 +433,46 @@ internal static class DeepwaterLoot
             + "; " + string.Join("; ", notes));
         DeepwaterSpawners.Plan(player, run, log);
         return (strongboxes, monoliths);
+    }
+
+    static int PlaceWealthyBarrelClusters(Player player, DeepwaterBoard.Cell cell, (int X, int Y) start,
+        List<(int X, int Y)> taken, List<Thing> things, int requested, Random random)
+    {
+        var (min, max, radius) = WealthyCluster;
+        if (min <= 0 || max < min || radius <= 0) return 0;
+        var types = WealthyBarrels.Where(e => Info(e.Type) is { } info && info.Components.Contains("Chest")).ToList();
+        if (types.Count == 0) return 0;
+
+        var layout = player.Layout;
+        var centres = new List<(int X, int Y)>();
+        int attempts = Math.Min(requested, 100) * 4;
+        for (int i = 0; i < attempts && centres.Count < requested; i++)
+        {
+            if (Spot(layout, cell, start, taken, 3, 1, random) is not { } centre
+                || centres.Any(other => Near(centre, other, radius))) continue;
+
+            var positions = new List<(int X, int Y)>();
+            int size = random.Next(min, max + 1);
+            for (int j = 0; j < Tries && positions.Count < size; j++)
+            {
+                var at = (X: centre.X + random.Next(-radius, radius + 1), Y: centre.Y + random.Next(-radius, radius + 1));
+                if (!cell.Contains(at) || !Near(at, centre, radius + 1) || Near(at, start, StartClear)
+                    || !layout.WalkableFor(at.X, at.Y, 1) || taken.Any(other => Near(at, other, 3))
+                    || positions.Any(other => Near(at, other, 3))) continue;
+                positions.Add(at);
+            }
+            if (positions.Count < min) continue;
+
+            centres.Add(centre);
+            foreach (var at in positions)
+            {
+                string type = Pick(types, random);
+                things.Add(new Thing { Kind = Kind.WealthyBarrel, Type = type, X = at.X, Y = at.Y, Cell = cell.Index,
+                    Model = ChestRows[type].Models.FirstOrDefault(), Rotation = (float)(random.NextDouble() * Math.Tau), Id = player.TakeObjectId() });
+                taken.Add(at);
+            }
+        }
+        return centres.Count;
     }
 
     // A Chests row's model when the type has none of its own (Gold Pile's four, Sunken Loot's two, Rotmother's Stash).
@@ -469,7 +548,7 @@ internal static class DeepwaterLoot
         if (!await global::Game.SendWorldCreate(modPlayer, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(thing.Type), blob),
             $"0x02bb Allflame {thing.Kind} 0x{id:x} {thing.Type.Split('/')[^1]} at ({thing.X}, {thing.Y}){(thing.Done ? " (used)" : "")}")) return;
         await global::Game.SendWorldRecord(modPlayer, id, InstanceProtocol.EnterWakeZone(id));
-        if (info.Blocking) player.SetObjectBlocker(id, thing.X, thing.Y, Math.Max(1, info.Size), info.ActorOrChest);
+        if (info.Blocking && !(thing.Kind == Kind.WealthyBarrel && thing.Done)) player.SetObjectBlocker(id, thing.X, thing.Y, Math.Max(1, info.Size), info.ActorOrChest);
     }
 
     // The Golden Lantern buff's instance on each connection.
@@ -685,7 +764,7 @@ internal static class DeepwaterLoot
                     await global::Game.SendWorldRemoval(PlayerOf(member), was);
                     await Create(member, thing, thing.Id);
                 });
-                if (info.Blocking)
+                if (info.Blocking && thing.Kind != Kind.WealthyBarrel)
                     foreach (var member in members)
                         member.SetObjectBlocker(thing.Id, thing.X, thing.Y, Math.Max(1, info.Size), info.ActorOrChest);
                 // The loot is the opener's, by character (a same-instance reload replaces the connection): none when they left.
@@ -752,6 +831,27 @@ internal static class DeepwaterLoot
         int level = Math.Clamp(run.Level, 1, 100);
         switch (thing.Kind)
         {
+            case Kind.WealthyBarrel:
+            {
+                var scale = ContainerLoot.Of(player, areaLevel: level, at: (thing.X, thing.Y));
+                var league = LeagueFor(player);
+                var (rarity, qualityMin, qualityMax) = WealthyBarrelLoot[thing.Type];
+                var drops = DropsFor(player).Roll(level, MonsterRarity.Normal, rng,
+                    increasedRarity: scale.IncreasedRarity(rarity),
+                    quantityMultiplier: scale.Quantity() * Math.Max(0, league.Rules.ItemDropMultiplier),
+                    rarityMultiplier: Math.Max(0, league.Rules.EquipmentRarityMultiplier), mapTier: 0, mods: null,
+                    areaId: player.Layout.Id, scarabQuantity: 1, characterLevel: player.Pools.Level, areaLevel: level, weights: null,
+                    context: DropContext.Container(areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode),
+                    equipmentLevelBonus: 0, categoryMultipliers: scale.Categories);
+                var rewards = (qualityMax > 0
+                    ? drops.Select(d => d.Type.Components.Contains("Quality")
+                        ? d with { Item = d.Item with { Quality = (byte)Math.Max(d.Item.Quality, rng.Next(qualityMin, qualityMax + 1)) } }
+                        : d)
+                    : drops).ToList();
+                GameEvents.RunChestDrops(player, "chest", thing.Type, rewards);
+                await Drop(player, thing, ItemDrops.Stacked(rewards));
+                break;
+            }
             case Kind.SunkenLoot:
             {
                 var drops = RollSunkenCurrency(player, level, rng);

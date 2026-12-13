@@ -14,6 +14,8 @@ Overgrown Grove; Oshabi's Sacred Suffering
 ground and vine teleports; the recipes for influences, exchanges, divination cards, gem lenses, corrupted maps and
 enchants.
 
+Harvest attacks need live checks for party telegraphs, Brambleback's enrage duration and the Devourer's emergence radius.
+
 ### Switching hideout templates
 
 - **Known:** Helena now stands to Niko's screen-right and opens HideoutSelectionWindow (0x7b kind 0x22).
@@ -77,10 +79,12 @@ Compare Catarina's life gates, grave groups, rune charge time, pillar width and 
 ### Legion: live-client tuning and Enshrouding Crystals
 
 - **Known:** the monolith, rewards, scarabs, Atlas passives and the Domain of Timeless Conflict are built
-  ([Legion](../docs/game/legion.md)); scarab inputs, breakouts, drops and crystal redemption have native verification.
+  ([Legion](../docs/game/legion.md)). Client checks cover scarab inputs, breakouts, drops and crystal redemption.
+  Earlier logs show Lioneye's volleys and fire circle and Aukuna's thrusts. Party visuals still need verification.
   The Enshrouding Crystals drop from the Generals in maps (no Domain roll); the 3% General gem chance is ESTIMATED.
 - **Start:** close the crystal panel on direct transfers, calibrate power and rarity weights, then
-  faction-vs-faction fighting and Domain rewards.
+  faction-vs-faction fighting and Domain rewards. Verify Legion sequences in parties and tune the estimated
+  Imperial Banner bonuses against retail.
 - **Done when:** the monoliths, scarabs, Domain and crystals match the real client.
 
 ### Hideouts: decorations, editing and the map device

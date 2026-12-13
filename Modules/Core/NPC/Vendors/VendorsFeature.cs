@@ -889,14 +889,17 @@ static class VendorsFeature
     }
 
     internal static async Task OpenNpcShop(Player player, uint npcObject, SpawnedNpc npc, VendorStock.Window? prepared = null,
-        ushort windowKind = 0)
+        ushort windowKind = 0, OpenShop? refreshing = null)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
-        if (player.Sale is not null) await CloseSale(player, accepted: false);
-        await RefreshBenchBalance(player, clear: true);
-        player.BenchOpen = false;
-        player.ModuleWindow = null;
-        player.ModuleWindowAnchor = null;
+        if (refreshing is null)
+        {
+            if (player.Sale is not null) await CloseSale(player, accepted: false);
+            await RefreshBenchBalance(player, clear: true);
+            player.BenchOpen = false;
+            player.ModuleWindow = null;
+            player.ModuleWindowAnchor = null;
+        }
         if (Items.Error is { } error) { Console.WriteLine($"[gateway] {player.Connection.Remote} shop: {error}"); return; }
         var notes = new List<string>();
         var window = prepared ?? BuildWindow(player,npc,notes);
@@ -905,7 +908,13 @@ static class VendorsFeature
         foreach (var n in notes) Console.WriteLine($"[gateway] {player.Connection.Remote} shop {npc.Npc.Name}: {n}");
         // One manager-1 inventory per tab (S→C 0xc0), then 0x8c lists them with their names.
         var ids = tabs.Select((_, i) => NpcShops.FirstTabId + (uint)i).ToList();
-        lock (player.Npcs) player.Shop = new OpenShop(npc, tabs.SelectMany((t, i) => t.Items.Select(item => (Tab: ids[i], Item: item))).ToDictionary(p => p.Item.Id)) { StockKey = window.Key, Finite = window.Finite };
+        var next = new OpenShop(npc, tabs.SelectMany((t, i) => t.Items.Select(item => (Tab: ids[i], Item: item)))
+            .ToDictionary(p => p.Item.Id)) { StockKey = window.Key, Finite = window.Finite };
+        lock (player.Npcs)
+        {
+            if (refreshing is not null && !CurrentShop(player, refreshing, npcObject)) return;
+            player.Shop = next;
+        }
         for (int i = 0; i < tabs.Count; i++)
             await Send(player, InstanceInventories.AddInventory(ids[i], nativeTabs ? NpcShops.NativeTab : NpcShops.Tab,
                 NpcShops.Manager, tabs[i].Items, nativeTabs ? (byte)0x60 : null),
@@ -938,20 +947,51 @@ static class VendorsFeature
         return window with { Tabs = [.. window.Tabs, .. development], Labelled = true };
     }
 
-    internal static async Task RefreshKirac(Player player)
-    {
-        if (player.Shop is not { } shop || VendorCatalog.Default.Find(shop.Npc.Npc.Id)?.Kind != KiracStock.Kind)
-        { await player.Commands!.Reply("Open Kirac's shop first."); return; }
-        var window = Saves.Atomically(() =>
-        {
-            if (PersonalStashOf(player).TrySpendGold(KiracTiers.For(PersonalStashOf(player)).ShopRerollCost) is null) return null;
-            return BuildWindow(player,shop.Npc,[],refresh:true);
-        });
-        if (window is null) { await player.Commands!.Reply($"Kirac's refresh costs {KiracTiers.For(PersonalStashOf(player)).ShopRerollCost} Gold."); return; }
-        
-        await Send(player,InstanceEntities.Gold(PersonalStashOf(player).Gold),"0x02aa Kirac refresh");
-        uint npcObject = player.Npcs.FirstOrDefault(p => p.Value == shop.Npc).Key;
-        await OpenNpcShop(player,npcObject,shop.Npc,window);
-    }
+    static bool CurrentShop(Player player, OpenShop shop, uint npcObject) =>
+        ReferenceEquals(player.Shop, shop) && player.Npcs.GetValueOrDefault(npcObject) == shop.Npc
+        && InstancePresence.IsInGame(player) && player.PendingTransfer is null && !player.Paused
+        && player.PlayerLife > 0 && player.Sale is null && player.InteractionClosing == 0
+        && Dist(player.Walk.Position(AreaTime(player)), (shop.Npc.X, shop.Npc.Y)) <= InteractionCloseRange(NpcInteractionSize(shop.Npc));
 
+    static readonly ConditionalWeakTable<OpenShop, object> Refreshing = new();
+
+    internal static async Task RefreshKirac(Player player, bool command)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        uint npcObject;
+        OpenShop? shop;
+        lock (player.Npcs)
+        {
+            shop = player.Shop;
+            npcObject = shop is null ? 0 : player.Npcs.FirstOrDefault(p => p.Value == shop.Npc).Key;
+        }
+        if (shop is null || npcObject == 0 || Items.Error is not null
+            || VendorCatalog.Default.Find(shop.Npc.Npc.Id)?.Kind != KiracStock.Kind
+            || shop.StockKey != VendorStock.Key(shop.Npc.Npc.Id, player.Character.League ?? "Standard"))
+        {
+            if (command && player.Commands is { } commands) await commands.Reply("Open Kirac's shop first.");
+            return;
+        }
+
+        // The packet and command can race on the same window. Admit at most one paid replacement.
+        if (!Refreshing.TryAdd(shop, new object())) return;
+        try
+        {
+            var account = PersonalStashOf(player);
+            int cost = 0;
+            var window = Saves.Atomically(() =>
+            {
+                lock (player.Npcs)
+                    if (!CurrentShop(player, shop, npcObject)) return null;
+                cost = KiracTiers.For(account).ShopRerollCost;
+                return account.TrySpendGold(cost) is null ? null : BuildWindow(player, shop.Npc, [], refresh: true);
+            });
+            if (!ReferenceEquals(player.Shop, shop)) return;
+            await Send(player, InstanceEntities.Gold(account.Gold), "0x02aa Kirac refresh balance");
+            if (window is not null) await OpenNpcShop(player, npcObject, shop.Npc, window, refreshing: shop);
+            else if (cost > 0 && command && player.Commands is { } commands)
+                await commands.Reply($"Kirac's refresh costs {cost} Gold.");
+        }
+        finally { Refreshing.Remove(shop); }
+    }
 }

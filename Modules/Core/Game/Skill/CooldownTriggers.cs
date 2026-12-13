@@ -530,7 +530,7 @@ public static partial class Game
             release = () =>
             {
                 if (landing != aim) player.Walk.Teleport(landing.X, landing.Y, now);
-                RecordAcceptedGemUse(player, gem.Effect, landing, manualSkill: skillId);
+                RecordAcceptedGemUse(player, gem.Effect, landing, manualSkill: skillId, triggered: true);
                 if (SkillsFor(player).IsTravel(gem.Effect))
                 {
                     QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel);

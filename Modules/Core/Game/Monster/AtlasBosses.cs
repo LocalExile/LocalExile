@@ -69,6 +69,7 @@ static class AtlasBosses
 
     // GrantedEffects rows (verified against MonsterVarieties.GrantedEffectsKeys in data/client.db).
     internal const int ShaperMeleeEffect = 481;
+    internal const int ShaperSummonFragmentEffect = 3429;
     internal const int CelestialBeamEffect = 6093;
     internal const int AcceleratingProjectilesEffect = 6106;
     internal const int FlickerSlamEffect = 6091;
@@ -473,6 +474,7 @@ static class AtlasBosses
     internal static readonly int[] ShaperEffects = [ShaperMeleeEffect, CelestialBeamEffect, AcceleratingProjectilesEffect,
         RetreatEffect, BanishPlayerEffect, FlickerSlamEffect, PortalEffect, BulletHellEffect, VortexEffect,
         UberBulletHellFirst, 6113, UberBulletHellLast];
+    static readonly int[] RealmShaperEffects = [.. ShaperEffects, ShaperSummonFragmentEffect];
     static readonly int[] UberElderShaperEffects = [ShaperMeleeEffect, CelestialBeamEffect, AcceleratingProjectilesEffect,
         FlickerSlamEffect, PortalEffect, BulletHellEffect];
     internal static readonly int[] ElderEffects = [ElderMeleeEffect, SiphonEffect, SuperSiphonEffect, SlammingTentaclesEffect,
@@ -567,6 +569,7 @@ static class AtlasBosses
         IsSirus(variety) ? SirusKit(variety)
         : IsElder(variety) ? ElderEffects
         : variety.Id == ShaperUberElder ? UberElderShaperEffects
+        : variety.Id == Shaper ? RealmShaperEffects
         : IsShaper(variety) ? ShaperEffects
         : IsInfiniteHunger(variety) ? HungerEffects
         : IsBlackStar(variety) ? BlackStarEffects
@@ -628,7 +631,8 @@ static class AtlasBosses
             var use = Attack(player, variety, level, effect, attack);
             int rank = IsShaper(variety) ? catalog.MonsterEffectLevel(effect, level) : level;
             return catalog.FindByRow(Skill(variety, effect), effect, rank,
-                WithBehaviourVariation(player, effect, use.SkillStats()));
+                effect == ShaperSummonFragmentEffect ? MonsterActionSkillStats(player, effect, level, use)
+                    : WithBehaviourVariation(player, effect, use.SkillStats()));
         }).OfType<GrantedSkill>()];
     }
 

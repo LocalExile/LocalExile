@@ -150,12 +150,16 @@ public static partial class Game
     internal static DamagePacket OriathExplosionPacket(uint maximumLife, DamageType element,
         IReadOnlyDictionary<uint, int> player) => SecondaryKillExplosionPacket(maximumLife, element, 10, player);
 
+    static readonly string[] SecondaryKillExplosionInputs = ["max_life", "life_pct"];
+
     internal static DamagePacket SecondaryKillExplosionPacket(uint maximumLife, DamageType type, long percent,
         IReadOnlyDictionary<uint, int> player, DamageConversion? conversion = null)
     {
         if (percent <= 0 || maximumLife == 0) return DamagePacket.Empty;
         int Get(uint key) => player.GetValueOrDefault(key);
         double raw = (double)maximumLife * percent / 100;
+        if (Quantities.HasOverrides)
+            raw = Quantities.OfDouble("secondary_kill_explosion_base", raw, SecondaryKillExplosionInputs, [maximumLife, percent]);
         return PlayerHitDamage.Resolve(DamagePacket.Of(type, raw, raw), Get,
             conversion ?? DamageStats.Conversion(player, Stats, attack: null), spell: false, area: true, secondary: true);
     }
@@ -191,10 +195,10 @@ public static partial class Game
         (int X, int Y) at, double now, int radius, DamagePacket basis, Func<DamagePacket, DamagePacket> resolveHit,
         IReadOnlyDictionary<uint, int> playerStats, Penetration.PerType penetration, int cannotPenetrate, string skill, SkillCorpseExplosionContact? source = null,
         Cull cull = default, LeechSources? leech = null,
-        MonsterIgnites.Settings ignite = default, bool playerOwned = true)
+        MonsterIgnites.Settings ignite = default, bool playerOwned = true, bool consumeCorpse = true)
     {
         var player = session.Player;
-        if (!corpse.CorpseConsumed)
+        if (consumeCorpse && !corpse.CorpseConsumed)
         {
             corpse.CorpseConsumed = true;
             player.Area.Monsters.Remove(corpseId);
@@ -347,7 +351,60 @@ public static partial class Game
             || stats.GetValueOrDefault(Stat.ExplodeEnemiesFor10PctLifeAsPhysicalOnKillChancePctWhileUsingPride) > 0
             || stats.GetValueOrDefault(Stat.BannerAffectedEnemiesExplodeFor10PctLifeAsPhysicalOnKillChancePct) > 0
             || stats.GetValueOrDefault(Stat.ExplodeCursedEnemiesFor25PctLifeAsChaosOnKillChancePct) > 0
-            || stats.GetValueOrDefault(Stat.EnemiesKilledOnFungalGroundExplodeFor10PctChaosDamagePctChance) > 0;
+            || stats.GetValueOrDefault(Stat.EnemiesKilledOnFungalGroundExplodeFor10PctChaosDamagePctChance) > 0
+            || stats.GetValueOrDefault(Stat.ExplodingToadTriggerPctChanceFromUnique) > 0;
+    }
+
+    // ActiveSkills[1923] is a separate triggered skill, not a modifier to the corpse explosion.
+    internal static (int X, int Y) ExplosiveToadAim(Player player, (int X, int Y) origin, double now)
+    {
+        var aim = origin;
+        double nearest = Slayer.NearbyRadius;
+        uint best = uint.MaxValue;
+        foreach (var (id, enemy) in player.Area.MonstersNear(origin, Slayer.NearbyRadius))
+        {
+            if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || enemy.WorldHidden) continue;
+            var at = enemy.Walk.Position(now);
+            double distance = Dist(origin, at);
+            if (distance < nearest || distance == nearest && id < best)
+                (nearest, best, aim) = (distance, id, at);
+        }
+        return aim;
+    }
+
+    static void TriggerExplosiveToad(Player player, uint id, SpawnedMonster corpse, (int X, int Y) origin,
+        double now, IReadOnlyDictionary<uint, int> stats)
+    {
+        var skills = SkillsFor(player);
+        int effect = skills.EffectRow("BloodShrineUniqueTriggeredExplodingToad");
+        if (effect < 0) return;
+        var plan = new SingleUseCooldown(skills.CooldownMs(effect, 1), stats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct),
+            skills.CooldownUses(effect, 1));
+        var state = UniqueKeystoneStateOf(player);
+        if (!(state.ToadCooldown ??= new(now, plan.RecoveryRate)).TryUse(now, plan)) return;
+        var aim = ExplosiveToadAim(player, origin, now);
+        var own = skills.EffectStats(effect, 1).ToDictionary(pair => pair.Item1, pair => pair.Item2);
+        int radius = SkillRadius(player, own, spell: false, effect);
+        double raw = (corpse.MaxLifeWithoutParty ?? corpse.MaxLife) * .4;
+        var session = ProjectilesFor(player);
+        var area = player.Area;
+        // Use the effect's action time pending a measured leap duration.
+        long delay = GameServer.Core.Projectiles.ProjectileRuntime.Time(skills.CastMs(effect) / 1000d);
+        session.ScheduleContact(session.Runtime.Now + delay,
+            () => player.PlayerLife > 0 && !player.LeavingArea && ReferenceEquals(player.Area, area), () =>
+            {
+                double at = ProjectileWorldTime(player);
+                var conversion = DamageStats.Conversion(stats, Stats, attack: null);
+                DamagePacket Resolve(DamagePacket basis) => PlayerHitDamage.Resolve(basis, stats.GetValueOrDefault,
+                    conversion, spell: false, area: true, secondary: true);
+                ReleaseSkillCorpseExplosion(session, id, corpse, aim, at, radius, DamagePacket.Of(DamageType.Chaos, raw, raw),
+                    Resolve, stats, Penetration.Of(stats, Stats, attack: false), stats.GetValueOrDefault(Stat.CannotPenetrateOrIgnoreElementalResistances),
+                    "Explosive Toad", source: new(effect, stats, own, true), cull: Cull.Of(stats, own, critical: false, spell: false),
+                    leech: SecondaryHitLeechSources(stats, own), consumeCorpse: false);
+                if (TakeExplosionArt(player, at))
+                    QueueUtilityEffect(player, aim, ChaosExplosionAo, ArtMs(ChaosExplosionAo) / 1000d, "Explosive Toad",
+                        scale: AreaArtScale(radius, ChaosExplosionAo));
+            });
     }
 
     public static async Task<bool> ExplodeOnKill(Player player, uint corpseId, SpawnedMonster corpse, (int X, int Y) at,
@@ -423,6 +480,9 @@ public static partial class Game
             inpulsaPercent = shocked ? Get(Stat.ShockedEnemiesExplodeForPctLifeAsLightningDamage) : 0;
             int fireOnHit = corpse.HitFireExplosionPercent;
             corpse.HitFireExplosionPercent = 0;
+            int toadChance = Get(Stat.ExplodingToadTriggerPctChanceFromUnique);
+            if (toadChance > 0 && rng.Next(100) < toadChance)
+                TriggerExplosiveToad(player, corpseId, corpse, at, now, playerStats);
             totalFirePercent += (fireTen ? 10L : 0L) + (burningFireProc ? 10L : 0L) + fireOnHit;
         }
         if (percent <= 0 && chaosPercent <= 0 && inpulsaPercent <= 0 && element is null

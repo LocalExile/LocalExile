@@ -8,6 +8,7 @@ namespace GameServer.Modules.Mercenary;
 public sealed partial class MercenaryModule
 {
     static readonly string[] OwnerQuestFlags = [MercenaryWire.OwnerQuestFlag];
+    static readonly string[] MercenaryWagerRefundInputs = ["wager", "bonus_pct"];
     const string FirstMercenarySeenFlag = "FirstMercenarySeen",
         FirstMercenaryMetFlag = "FirstMercenaryMet",
         MercenaryCombatStartedFlag = "MercenaryCombatStarted";
@@ -1052,9 +1053,8 @@ public sealed partial class MercenaryModule
         ClearEncounterShrines(kill.Player, kill.Monster);
         Save(kill.Player, run);
         // The reward is the owner's who paid the wager, not the party member who landed the kill.
-        var owner = Members(kill.Player).FirstOrDefault(m =>
-            string.Equals(CharacterName(m), run.DuelInitiator, StringComparison.OrdinalIgnoreCase)) ?? kill.Player;
-        kill.Later(() => CompleteDuelWin(owner, run, kill.At));
+        var owner = Members(kill.Player).FirstOrDefault(m => IsDuelInitiator(m, run));
+        kill.Later(() => CompleteDuelWin(owner ?? kill.Player, run, kill.At));
     }
 
     async Task CompleteDuelWin(Player player, Run run, (int X, int Y) at)
@@ -1066,21 +1066,25 @@ public sealed partial class MercenaryModule
 
         // 1. Refund wager gold (+ any map wager return bonus) to duel initiator and any opted-in party members
         int bonusPct = MercenaryEquipment.MapStatsOf(player).GetValueOrDefault(Stat.MapMercenaryWagerGoldReturnedPlusPct);
-        if (run.WagerPaidByInitiator > 0)
+        uint Refund(uint paid)
         {
-            uint refund = (uint)Math.Max(0, Math.Round(run.WagerPaidByInitiator * (1.0 + bonusPct / 100.0)));
-            var initiator = Members(player).FirstOrDefault(m =>
-                string.Equals(CharacterName(m), run.DuelInitiator, StringComparison.OrdinalIgnoreCase)) ?? player;
-            uint total = PersonalStashOf(initiator).AddGold(refund);
-            await Send(initiator, InstanceEntities.Gold(total), $"0x026e refund mercenary wager {refund}g (total {total})");
+            double amount = Math.Round(paid * (1.0 + bonusPct / 100.0));
+            if (Quantities.HasOverrides)
+                amount = Quantities.OfDouble("mercenary_wager_refund_gold", amount,
+                    MercenaryWagerRefundInputs, [paid, bonusPct], LeagueFor(player));
+            return (uint)Math.Clamp(amount, 0, uint.MaxValue);
         }
-        if (run.WagerCost > 0 && run.OptedInPlayers.Count > 0)
+        if (run.WagerPaidByInitiator > 0 || run.OptedInPlayers.Count > 0)
         {
-            uint refund = (uint)Math.Max(0, Math.Round(run.WagerCost * (1.0 + bonusPct / 100.0)));
-            foreach (var opted in Members(player).Where(m => run.OptedInPlayers.Contains(CharacterName(m), StringComparer.OrdinalIgnoreCase)))
+            foreach (var member in Members(player))
             {
-                uint total = PersonalStashOf(opted).AddGold(refund);
-                await Send(opted, InstanceEntities.Gold(total), $"0x026e refund opt-in mercenary wager {refund}g (total {total})");
+                string name = CharacterName(member);
+                uint paid = string.Equals(name, run.DuelInitiator, StringComparison.OrdinalIgnoreCase) ? run.WagerPaidByInitiator
+                    : run.OptedInPlayers.Contains(name, StringComparer.OrdinalIgnoreCase) ? run.WagerCost : 0;
+                if (paid == 0) continue;
+                uint refund = Refund(paid);
+                uint total = PersonalStashOf(member).AddGold(refund);
+                await Send(member, InstanceEntities.Gold(total), $"0x026e refund mercenary wager {refund}g (total {total})");
             }
         }
 
@@ -1095,6 +1099,7 @@ public sealed partial class MercenaryModule
                     "0x00c1 remove encounter rucksack inventory");
         });
 
+        if (!IsDuelInitiator(player, run) || player.Closed || player.LeavingArea) return;
         var rng = AreaRng(player);
 
         // 2. Grant offer reward

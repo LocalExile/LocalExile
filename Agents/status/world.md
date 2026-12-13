@@ -5,6 +5,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Voyage chart modifiers place Wealthy Barrels and empower monsters with Wisps in the affected cells.
 - Retail area/world framing parity: `0x0020` (`preload=0`) before `0x001d`, `0x001d` preloads (`v1`/`v4`/`optc8`),
   `0x0023` mid-instance preloads, `0x0021` hideout/portal/tail flags, awake-on-create `0x02bb` with 23-cell tile wake
   and relevance throttling, `0x01f0` ack, frame-synced `0x001c` Pong, `0x01a8` `DestroyObject`, `0x01b5` `SetStance`,
@@ -117,6 +118,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   The server does not answer them; a mod can. Layouts: [c2s](../docs/protocol/c2s.md).
 
 ## Partly working
+
+- A survivor can claim the remaining Voyage lanterns without taking map ownership. The handoff trigger is estimated.
 
 - Mao Kun: Fairgraves starts the crew and eight Booty Chests. The first seven summon temporary ghosts.
   The last summons guards and Fairgraves, Never Dying. Placement, timings and currency rolls are estimates.
