@@ -152,7 +152,7 @@ public static partial class Game
         if (!blocked)
         {
             if (!protectedCharges) StealChargesOnMonsterHitLocked(player, id, m, victim: null, now, random);
-            GainMonsterHitChargesLocked(player.Area, id, m, now, random);
+            GainMonsterHitChargesLocked(player.Area, id, m, now, random, spell);
         }
 
         if (spell && e[Stat.GainXPowerChargesOnCastingASpell] is int spellPower and > 0)
@@ -182,8 +182,10 @@ public static partial class Game
             && entry.Item.NameWords.Contains(zanaName) && !IsInactive(player, entry.Id));
     }
 
-    static void GainMonsterHitChargesLocked(GameArea area, uint id, SpawnedMonster monster, double now, Random random)
+    static void GainMonsterHitChargesLocked(GameArea area, uint id, SpawnedMonster monster, double now, Random random, bool spell)
     {
+        if (spell && monster.Effects[Stat.GainArcaneSurgeOnSpellHitByYouOrYourTotems] > 0)
+            GrantEnemyBuff(area, id, monster, ArcaneSurgeBuffRow, ArcaneSurgeDurationMs / 1000d);
         if (RandomRolls.Chance(monster.Effects[Stat.AddEnduranceChargeOnSkillHitPct], 100, random))
             GrantEnduranceOnSkillHitLocked(area, id, monster, now);
 

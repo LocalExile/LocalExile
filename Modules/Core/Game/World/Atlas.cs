@@ -384,6 +384,19 @@ public static partial class Game
         return global::AtlasStats.Compose(nodes);
     }
 
+    /// <summary>Only for manual encounter rolls. ExtraTerrainFeatures.LeagueStruct already adds the primary
+    /// bonus at CoreLeagues +177 before multiplying by the encounter's increased chance.</summary>
+    public static int AdditionalLeagueChance(string areaId, int league, IReadOnlyDictionary<uint, int>? stats, int specific)
+    {
+        if (stats is null) return specific;
+        long added = (long)stats.GetValueOrDefault(Stat.MapLeagueContentAdditionalChancePct) + specific;
+        int primary = stats.GetValueOrDefault(Stat.MapPrimaryLeagueContentAdditionalChancePct);
+        if (primary != 0 && ServerLevels.IsMapArea(areaId)
+            && GameServer.Core.ClientTables.TableOrEmpty("CoreLeagues").Row(league)?.BoolOrNull("__col17") == true)
+            added += primary;
+        return ActorScale.Saturate(added);
+    }
+
     /// <summary>The stats of the area the player is in that league mechanics read: a map's own (its affixes, scarabs and
     /// fragments) and, in a map, the Atlas passives'. Uses <see cref="InstanceState.KeptAreaStats"/> directly when
     /// populated so Atlas passives are never double-counted on top of composed map area stats.</summary>

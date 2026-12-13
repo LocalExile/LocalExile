@@ -600,9 +600,10 @@ public static class BlightChests
                 int count = Math.Max(1, (int)Math.Round(baseCount * Math.Max(LootConstants.Get("blight.chest.item_drop_multiplier_floor", 0.2), LeagueFor(player).Rules.ItemDropMultiplier)));
                 if (tier > 0)
                 {
+                    var mapMods = global::Game.MapModsOf(player);
                     for (int i = 0; i < count; i++)
-                        if (drops.Map(level, MonsterRarity.Rare, tier, rng, voidstones: voidstones, chanceFactor: LootConstants.Get("blight.chest.map_chance_factor", 1000), tierUpgradePermillage: 0, increasedRarity: 0, corruptEightMods: false, nightmareChancePermyriad: 0,
-                            elevatedRegion: global::Game.MapModsOf(player)?.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant) == true, equity: player.Instance is { } eqInst ? global::Game.LootStateOf(eqInst).Equity : null) is { } map)
+                        if (drops.Map(mapMods, global::Game.RollMapInfluence, level, MonsterRarity.Rare, tier, rng, voidstones: voidstones, chanceFactor: LootConstants.Get("blight.chest.map_chance_factor", 1000), tierUpgradePermillage: 0, increasedRarity: 0, corruptEightMods: false, nightmareChancePermyriad: 0,
+                            elevatedRegion: mapMods?.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant) == true, equity: player.Instance is { } eqInst ? global::Game.LootStateOf(eqInst).Equity : null) is { } map)
                             items.Add(map.Item);
                 }
                 if (items.Count == 0) items.AddRange(drops.Container(level, count, 100, rng, null, null, LeagueFor(player).Rules.EquipmentRarityMultiplier).Select(d => d.Item));

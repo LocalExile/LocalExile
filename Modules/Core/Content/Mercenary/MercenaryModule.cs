@@ -121,6 +121,7 @@ public sealed partial class MercenaryModule : IModule
                     {
                         // The body remains in the area. The next module binds its own callbacks to that same
                         // body, without spawning a second one or counting this as another area for a recruit.
+                        bool bodyRemains = false;
                         if (!comp.Closed && !p.Closed && !p.LeavingArea && !comp.Monster.Dead
                             && p.Companion?.EntityId == comp.EntityId && p.Instance is { } instance)
                         {
@@ -129,9 +130,10 @@ public sealed partial class MercenaryModule : IModule
                                 CollectAndClearCompanionObjects(comp),
                                 double.IsFinite(comp.LastCombatVoice) ? comp.LastCombatVoice : null);
                             instance.ContentState[CompanionKey(p)] = JsonSerializer.Serialize(kept);
+                            bodyRemains = true;
                         }
                         comp.Closed = true;
-                        ClearCompanionSelfBuffs(p, comp);
+                        ClearCompanionSelfBuffs(p, comp, bodyRemains);
                         ClearCompanionSharedAuras(p, comp.EntityId);
                         ClearCompanionBlasphemyAurasLocked(p, comp, p.Closed ? p.Area.Time : AreaTime(p));
                         ClearCompanionTauntsLocked(p, comp.EntityId);

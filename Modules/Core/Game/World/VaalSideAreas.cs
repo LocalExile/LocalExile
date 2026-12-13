@@ -9,10 +9,10 @@ using static Game;
 /// co-op instance sharing, and the clickable Vaal Vessel reward chest (<c>Metadata/Chests/SideArea/SideAreaChest</c>).
 /// A side area has no WorldAreas connection of its own and every one of its rows is AreaLevel 1, so the transfer carries
 /// a <see cref="MapDevice.Run"/> with the scaled level (<c>min(68, parentLevel + 1)</c> in campaign, <c>parentLevel</c>
-/// from maps), 1–2 rolled corrupted Domain-5 mods (<c>secret_area</c>), and <see cref="MapDevice.Run.ReturnTo"/> pointing
+/// from maps), rolled Domain-5 mods (<c>secret_area</c>) unless Lucid Dreams, and <see cref="MapDevice.Run.ReturnTo"/> pointing
 /// back to the parent instance and entrance cell.
 /// </summary>
-public static class VaalSideAreas
+public static partial class VaalSideAreas
 {
     public const string VaalVesselType = "Metadata/Chests/SideArea/SideAreaChest";
     const int SideAreaModDomain = 5;
@@ -21,11 +21,11 @@ public static class VaalSideAreas
     const string VaalBreachGemId = "Metadata/Items/Gems/SkillGemVaalPortal";
     static readonly string[] SacrificeLowFragments =
     [
-        "Metadata/Items/MapFragments/VaalFragment1_2", // Dawn
-        "Metadata/Items/MapFragments/VaalFragment1_3", // Noon
-        "Metadata/Items/MapFragments/VaalFragment1_4", // Dusk
+        "Metadata/Items/MapFragments/CurrencyVaalFragment1_2", // Dawn
+        "Metadata/Items/MapFragments/CurrencyVaalFragment1_3", // Noon
+        "Metadata/Items/MapFragments/CurrencyVaalFragment1_4", // Dusk
     ];
-    const string SacrificeMidnightFragment = "Metadata/Items/MapFragments/VaalFragment1_1";
+    const string SacrificeMidnightFragment = "Metadata/Items/MapFragments/CurrencyVaalFragment1_1";
 
     sealed record VesselDef(string Id, string Name, string Model, IReadOnlyList<string> Components, int States);
 
@@ -173,6 +173,7 @@ public static class VaalSideAreas
                     state.Shown = true;
             }
             player.SetBlocker(state.Id, state.X, state.Y, 1);
+            if (opened) await EndPortal(player, state);
         }
         finally { state.Gate.Release(); }
     }
@@ -199,21 +200,20 @@ public static class VaalSideAreas
             SourceType = exit?.Type,
             StateMachine = sm,
         };
+        await ShowGate(player, gate);
+    }
+
+    static async Task ShowGate(Player player, AreaTransitionObject gate)
+    {
         uint id = player.TakeObjectId();
         player.AddAreaTransition(id, gate);
         // The entry's own transitions are recorded as shown when they are created (Player.SendPlayer): a gate that is
         // not would be created a second time by the next UpdateShownTransitions.
         lock (player.Connection.ShownTransitions) player.Connection.ShownTransitions.Add(id);
-        var previousView = Program.ViewOf.Value;
-        Program.ViewOf.Value = player;
-        try
-        {
-            await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
-                    InstanceEntities.ObjectTypeHash(gate.Type), gate.Blob()),
-                $"0x02bb Vaal side area return 0x{id:x} at ({at.X}, {at.Y}) → {AreaTransitionCatalog.IdOf(origin.Area)}",
-                wake: true, awaitBirth: false);
-        }
-        finally { Program.ViewOf.Value = previousView; }
+        await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
+                InstanceEntities.ObjectTypeHash(gate.Type), TransitionBlob(player, gate)),
+            $"0x02bb Vaal side area portal 0x{id:x} at ({gate.GridX}, {gate.GridY}) → {AreaTransitionCatalog.IdOf(gate.DestinationHash16)}",
+            wake: true, awaitBirth: false));
     }
 
     static async Task<bool> TryUseVessel(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
@@ -262,6 +262,8 @@ public static class VaalSideAreas
             await DropVesselLoot(player, state, def);
             if (def.Components.Contains("Animated"))
                 await ChestAnimations.PlayOpen(player, openedId, 0);
+            foreach (var member in instance.PlayersExcept(player.Id).Prepend(player))
+                if (member.Instance == instance) await EndPortal(member, state);
         }
         finally
         {
@@ -287,14 +289,22 @@ public static class VaalSideAreas
 
         var allDrops = new List<ItemDrops.Drop>();
 
-        // 1. Guaranteed Vaal Skill Gem (excluding Breach-only Vaal Breach) and/or Sacrifice fragment.
+        // 1. Vaal Skill Gem (excluding Breach-only Vaal Breach) and/or a Sacrifice or Mortal fragment.
         var vaalGems = catalog.All
             .Where(t => t.Supported && t.Id.StartsWith(VaalGemPrefix, StringComparison.Ordinal)
                 && !string.Equals(t.Id, VaalBreachGemId, StringComparison.Ordinal)
                 && t.DropLevel <= level)
             .ToArray();
         var fragments = new List<ItemCatalog.BaseType>();
-        if (level >= 36)
+        var mods = MapModsOf(player);
+        bool mortal = mods?.Get(Stat.MapVaalVesselGivesMortalFragment) > 0;
+        if (mortal)
+        {
+            for (int i = 1; i <= 4; i++)
+                if (catalog.Find($"Metadata/Items/MapFragments/CurrencyVaalFragment2_{i}") is { Supported: true } frag)
+                    fragments.Add(frag);
+        }
+        else if (level >= 36)
         {
             foreach (string fid in SacrificeLowFragments)
                 if (catalog.Find(fid) is { Supported: true } frag) fragments.Add(frag);
@@ -303,7 +313,7 @@ public static class VaalSideAreas
         }
         bool dropGem, dropFrag;
         if (fragments.Count == 0) { dropGem = true; dropFrag = false; }
-        else if (level >= 68) { dropGem = true; dropFrag = true; }
+        else if (level >= 68 || mortal) { dropGem = true; dropFrag = true; }
         else
         {
             int pick = rng.Next(4);
@@ -322,6 +332,10 @@ public static class VaalSideAreas
             var frag = ItemCatalog.Create(fragType) with { ItemLevel = (byte)level };
             allDrops.Add(new(frag, fragType));
         }
+
+        // Guaranteed rewards join the whole vessel before its duplication roll.
+        if (mods != null)
+            AddVesselRewards(allDrops, mods, catalog, RollsFor(player), drops, UniquesFor(player), level, rng);
 
         // 2. Corrupted rare equipment + area loot.
         double chestQty = Math.Max(1.0, scale.Quantity()) * Math.Max(0, league.Rules.ItemDropMultiplier);
@@ -346,6 +360,7 @@ public static class VaalSideAreas
 
         GameEvents.RunChestDrops(player, "vaal_vessel", def.Id, allDrops);
         if (allDrops.Count == 0) return;
+        DuplicateVesselRewards(mods, allDrops, rng);
         foreach (var drop in ItemDrops.Stacked(allDrops))
         {
             var at = player.Layout.Near((vessel.X + rng.Next(-4, 5), vessel.Y + rng.Next(-4, 5)));
@@ -355,79 +370,21 @@ public static class VaalSideAreas
         }
     }
 
-    static MapMods RollCorruptedMods(Player player, int level, Random rng)
+    static void DuplicateVesselRewards(MapMods? mods, List<ItemDrops.Drop> drops, Random rng)
     {
-        var mods = ItemsFor(player).Mods.All;
-        static int WeightOf(ModCatalog.Mod m)
-        {
-            foreach (var (tag, weight) in m.SpawnWeights)
-                if (tag == SideAreaModTag) return weight;
-            return 0;
-        }
-        static ModCatalog.Mod? Pick(List<(ModCatalog.Mod Mod, int Weight)> pool, Random rng)
-        {
-            if (pool.Count == 0) return null;
-            int total = 0;
-            for (int i = 0; i < pool.Count; i++) total += pool[i].Weight;
-            if (total <= 0) return null;
-            int roll = rng.Next(total);
-            for (int i = 0; i < pool.Count; i++)
-                if ((roll -= pool[i].Weight) < 0) return pool[i].Mod;
-            return pool[^1].Mod;
-        }
+        int chance = mods?.Get(Stat.MapVaalSideAreaVaalVesselPctChanceToDuplicateRewards) ?? 0;
+        if (chance > 0 && rng.Next(100) < chance) drops.AddRange(drops);
+    }
 
-        var prefixes = new List<(ModCatalog.Mod Mod, int Weight)>();
-        var suffixes = new List<(ModCatalog.Mod Mod, int Weight)>();
-        var fallbackPrefixes = new List<(ModCatalog.Mod Mod, int Weight)>();
-        var fallbackSuffixes = new List<(ModCatalog.Mod Mod, int Weight)>();
-        for (int i = 0; i < mods.Count; i++)
-        {
-            var m = mods[i];
-            if (m.Domain != SideAreaModDomain || m.GenerationType is not (1 or 2) || m.Stats.Count == 0) continue;
-            int w = WeightOf(m);
-            if (w <= 0) continue;
-            bool fitsLevel = m.Level <= level && level <= m.MaxLevel;
-            if (m.GenerationType == 1)
-            {
-                if (fitsLevel) prefixes.Add((m, w));
-                else if (m.Level <= level) fallbackPrefixes.Add((m, w));
-            }
-            else
-            {
-                if (fitsLevel) suffixes.Add((m, w));
-                else if (m.Level <= level) fallbackSuffixes.Add((m, w));
-            }
-        }
-
-        var chosen = new List<ModCatalog.Mod>(2);
-        if (Pick(prefixes.Count > 0 ? prefixes : fallbackPrefixes, rng) is { } prefix) chosen.Add(prefix);
-        if (Pick(suffixes.Count > 0 ? suffixes : fallbackSuffixes, rng) is { } suffix) chosen.Add(suffix);
-        if (chosen.Count == 0) return new MapMods(new Dictionary<uint, int>()) { Corrupted = true };
-
-        var totalStats = new Dictionary<uint, int>();
-        var explicitMods = new List<IReadOnlyDictionary<uint, int>>(chosen.Count);
-        var explicitKinds = new List<int>(chosen.Count);
-        foreach (var mod in chosen)
-        {
-            var rolled = mod.Roll(ModSection.Explicit, rng);
-            var perMod = new Dictionary<uint, int>();
-            for (int i = 0; i < mod.Stats.Count && i < rolled.Values.Count; i++)
-            {
-                uint statId = mod.Stats[i].Id;
-                int val = rolled.Values[i];
-                perMod[statId] = perMod.GetValueOrDefault(statId) + val;
-                totalStats[statId] = totalStats.GetValueOrDefault(statId) + val;
-            }
-            explicitMods.Add(perMod);
-            explicitKinds.Add(mod.GenerationType);
-        }
-        return new MapMods(totalStats)
-        {
-            Corrupted = true,
-            MapRarity = ItemRarity.Magic,
-            ExplicitMods = explicitMods,
-            ExplicitModKinds = explicitKinds,
-        };
+    internal static MonsterModEffects MonsterEffects(MonsterModEffects effects, MapMods mods, bool boss)
+    {
+        effects = effects.Plus(Stat.UpgradedVaalSideAreaMonsterDamagePlusPctFinal,
+            mods.Get(Stat.MapUpgradedVaalSideAreaMonsterDamagePlusPctFinal));
+        if (!boss) return effects;
+        // A side area has no Atlas map tier. Apply its own Overlord's or unique boss stats here.
+        effects = effects.Combine(MapBossEffects(mods));
+        return effects.Plus(Stat.VaalSideAreaBossMaximumLifePlusPctFinal, mods.Get(Stat.MapVaalSideAreaBossMaximumLifePlusPctFinal))
+            .Plus(Stat.VaalSideAreaBossDamagePlusPctFinal, mods.Get(Stat.MapVaalSideAreaBossDamagePlusPctFinal));
     }
 
     /// <summary><see cref="GameEvents.ObjectUse"/>: Vaal Vessel opening, entrance of a rolled side area (type 2), and
@@ -441,8 +398,8 @@ public static class VaalSideAreas
         var gate = player.Layout.AreaTransitions.FirstOrDefault(t => t.Id == use.TargetId).Transition;
         if (gate is null || gate.Kind is not (2 or 3)) return false;
         bool inSideArea = AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash);
-        // The entrance leads to a side area and stands in an area that is not one; the way back stands in a side area.
-        if (gate.Kind == 2 ? !AreaTransitionCatalog.IsVaalSideArea(gate.DestinationHash16) || inSideArea : !inSideArea) return false;
+        // Only an Endless Nightmare end portal can lead directly between two side areas.
+        if (gate.Kind == 2 ? !Entrance(gate) || inSideArea != IsChain(gate) : !inSideArea) return false;
         MapDevice.Origin? origin = gate.Kind == 3 ? MapRunOf(player)?.ReturnTo : null;
         // A way back whose origin is absent is the generic exit's to take.
         if (gate.Kind == 3 && origin is null) return false;
@@ -497,6 +454,12 @@ public static class VaalSideAreas
                 {
                     if (await AreaInstances.Gone(player, gate.DestinationHash16, sharedInstance))
                     {
+                        // Expiry must not refresh a chanced area's boss and vessel, or reopen it for currency.
+                        if (MapRunOf(player) != null)
+                        {
+                            await PlayerOf(player).Tell("This Vaal side area has expired.");
+                            return true;
+                        }
                         entranceState.Instances.TryRemove(new KeyValuePair<(int X, int Y), ulong>(entranceKey, sharedInstance));
                         parentInstance.ContentState.TryRemove(new KeyValuePair<string, string>(EntranceSaveKey(gate.GridX, gate.GridY), sharedInstance.ToString()));
                         sharedInstance = 0;
@@ -534,19 +497,14 @@ public static class VaalSideAreas
                         "Vaal side area entrance (shared)");
                     return true;
                 }
-                int parentLevel = Math.Clamp(
-                    MapRunOf(player) is { Area.Level: > 0 } parentRun
-                        ? parentRun.Area.Level
-                        : ServerLevels.PlayedLevel(player.Layout.Id, player.Seed),
-                    1, 100);
-                int level = MapDevices.IsMapArea(player.Layout.Hash) ? parentLevel : Math.Min(68, parentLevel + 1);
+                int level = SideLevel(player);
                 string sideId = AreaTransitionCatalog.IdOf(gate.DestinationHash16) ?? "";
                 var area = new MapDevice.MapArea(gate.DestinationHash16, sideId, AreaTransitionCatalog.NameOf(gate.DestinationHash16) ?? sideId, 0)
                 { Level = level };
-                var modRng = new Random(HashCode.Combine(player.Seed, gate.GridX, gate.GridY, 0x5641414c));
-                var mods = RollCorruptedMods(player, level, modRng);
+                var mods = Compose(ItemsFor(player).Mods, MapModsOf(player), GateRoll(player, gate, level));
                 var run = new MapDevice.Run(MapOwnerOf(player) ?? CharacterName(player), area, mods,
-                    ReturnTo: new(player.Layout.Hash, player.InstanceNumber, gate.GridX, gate.GridY)) { Atlas = false };
+                    ReturnTo: IsChain(gate) ? MapRunOf(player)?.ReturnTo
+                        : new(player.Layout.Hash, player.InstanceNumber, gate.GridX, gate.GridY)) { Atlas = false };
                 var transfer = new PendingTransfer(area.Hash16, 0, New: true, AtSpawn: true)
                 {
                     Map = run,

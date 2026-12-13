@@ -19,6 +19,20 @@ public sealed class UltimatumObjective
     public bool Replenishes => State.Kind is Kind.Survival or Kind.Conquer;
     public int Captured => State.Circles.Count(c => c.Seconds >= State.Target);
 
+    public float Progress
+    {
+        get
+        {
+            double ratio = State.Kind switch
+            {
+                Kind.Survival => State.Elapsed / State.Target,
+                Kind.Conquer => State.Circles.Length == 0 ? 0 : (double)Captured / State.Circles.Length,
+                _ => State.Kills / State.Target, // Attackers Slain and Monsters Slain
+            };
+            return double.IsFinite(ratio) ? (float)Math.Clamp(ratio, 0, 1) : 0;
+        }
+    }
+
     public UltimatumObjective(Kind kind, double target, uint altarLife = 0, double circleRadius = 0, Circle[]? circles = null)
         => State = new(kind, Math.Max(1, target), 0, 0, altarLife, altarLife, circleRadius, circles?.ToArray() ?? []);
 

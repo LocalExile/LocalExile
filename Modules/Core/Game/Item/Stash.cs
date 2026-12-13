@@ -924,7 +924,8 @@ public static partial class Game
     static async Task QuickMoveHeistNpcEquipmentCore(Player player, byte slot, uint itemId, bool intoTarget, bool fromExpanded, string opcode)
     {
         var items = ItemsOf(player);
-        if (ItemMoves.MoveHeistNpcEquipment(items, slot, itemId, intoTarget, fromExpanded, ShapeOf) is not { } moved)
+        if (ItemMoves.MoveHeistNpcEquipment(items, slot, itemId, intoTarget, fromExpanded, ShapeOf,
+            canEquip: (row, item, x) => GameEvents.FirstInventoryRefusal(player, row, item, null, x, 0) is null) is not { } moved)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= {opcode} Heist NPC slot {slot} item {itemId} ({(intoTarget ? "into" : "out")}): refused");
             return;

@@ -116,7 +116,8 @@ public static partial class Game
             var destination = Vector(aim);
             if (created)
             {
-                sphere.Actor = new(new(sphere.Id, epoch), 2, sphere.Position, HydroBodySize) { Size = HydroBodySize, CanBeChainTarget = false };
+                sphere.Actor = new(new(sphere.Id, epoch), 2, sphere.Position, HydroBodySize)
+                    { Size = HydroBodySize, CanBeChainTarget = false, InsideEndpoints = static (_, _) => true };
                 waterSphere = sphere;
                 Player.TrackProjectileObject(sphere.Id);
                 Create(sphere.Id, () =>

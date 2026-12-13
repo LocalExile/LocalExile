@@ -513,13 +513,13 @@ public static class MemoryTears
         // 2. Originator's Memories (MapZanaInfluenced): ensure implicit/mod Zana influence carries petal stats.
         if (opening.Mods.Get(Stat.MapZanaInfluence) > 0)
         {
-            var extra = new Dictionary<uint, int>
-            {
-                [Stat.MapZanaInfluence] = Math.Max(1, opening.Mods.Get(Stat.MapZanaInfluence)),
-                [Stat.MapZanaInfluenceDoodadDensity] = Math.Max(5, opening.Mods.Get(Stat.MapZanaInfluenceDoodadDensity)),
-                [Stat.DropZanaInfluencePetalsOnDeath] = 1,
-            };
-            opening = opening with { Mods = opening.Mods.WithFragmentStats(extra) };
+            // The device already includes the item's implicit. Fragment values add to that roll.
+            var mods = opening.Mods;
+            if (mods.Get(Stat.MapZanaInfluenceDoodadDensity) == 0)
+                mods = mods.WithFragmentStat(Stat.MapZanaInfluenceDoodadDensity, 5);
+            if (mods.Get(Stat.DropZanaInfluencePetalsOnDeath) == 0)
+                mods = mods.WithFragmentStat(Stat.DropZanaInfluencePetalsOnDeath, 1);
+            opening = opening with { Mods = mods };
             request.Opening = opening;
         }
 

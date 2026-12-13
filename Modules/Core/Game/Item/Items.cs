@@ -2043,6 +2043,7 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use item {use}: no such item: {hex}");
             return false;
         }
+        if (item.Item.Stolen) return false;
         if (item.Item.MercenaryLocked || r == PlayerInventories.MercenaryTemporary)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use item {use}: refused, locked mercenary gear");
@@ -2504,7 +2505,7 @@ public static partial class Game
     /// AreaRng(player) normally and <see cref="ItemRolls.ForeseeRandom"/> for a Hinekora preview/commit. On an item with
     /// Memory Strands, a currency that adds random explicit mods rolls them at the item's modifier tier rating and then
     /// spends strands.</summary>
-    internal static Item? CurrencyResult(Player player, Item target, uint currencyTypeHash, Random random)
+    public static Item? CurrencyResult(Player player, Item target, uint currencyTypeHash, Random random)
     {
         string? action = target.MemoryStrands > 0 && ItemsFor(player).ByHash(currencyTypeHash) is { } type
             ? ItemsFor(player).CurrencyAction(type) : null;
@@ -2629,6 +2630,7 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use item on item {use}: refused, currency is in public stash tab {pubTab}");
             return;
         }
+        if (target.Item.Stolen || used.Item.Stolen) return;
         if (target.Item.MercenaryLocked || (targetTab is null && targetRow == PlayerInventories.MercenaryTemporary))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use item on item {use}: refused, target is locked mercenary gear");

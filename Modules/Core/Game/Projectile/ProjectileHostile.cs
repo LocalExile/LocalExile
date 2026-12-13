@@ -204,6 +204,7 @@ public static partial class Game
         {
             "Metadata/Projectiles/ChattersShieldThrow" => "Metadata/Projectiles/ChattersShieldThrowSecondary",
             "Metadata/Projectiles/BloodwingShieldThrow" => "Metadata/Projectiles/BloodwingShieldThrowSecondary",
+            "Metadata/Projectiles/ShieldThrowBetrayalGrenn" => "Metadata/Projectiles/ShieldThrowSecondaryBetrayalGrenn",
             _ => null,
         };
         if (shieldShard is not null && SkillStat(Stat.ThrownShieldNumAdditionalProjectiles) is > 0 and var shards)
@@ -360,12 +361,18 @@ public static partial class Game
                 Payload = new HostileProjectileOffense(id, m, a, action, $"{m.Label} {projectile.Metadata}")
                     { Presentation = presentation, Sequence = sequence, AreaDamage = coneDamage,
                         MinionDamageFactor = Math.Max(0, 1 + SkillStat(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d),
-                        CloseRangePenaltyPct = Math.Clamp(SkillStat(Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange), 0, 100),
+                        CloseRangePenaltyPct = Math.Clamp(SkillStat(Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange)
+                            + effects[Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange], 0, 100),
+                        ProjectileDamagePct = effects[Stat.ProjectileDamagePlusPct],
+                        PointBlank = !a.Spell && !a.Secondary && effects[Stat.KeystonePointBlank] != 0,
                         SecondFormCriticalIncreasePct = secondFormCritical,
                         OnEnd = defiledSaw ? at => DefiledExtractorSawblade.Land(player, projectileArea, id, m, a, at)
                             : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
                             : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
     }
+
+    static readonly HashSet<ProjectileEndReason> ImpactReasons =
+        [ProjectileEndReason.Enemy, ProjectileEndReason.Terrain, ProjectileEndReason.Distance, ProjectileEndReason.Lifetime];
 
     /// <summary>The flight the server simulates for a monster's shot. A lobbed shot's range is its landing distance; a
     /// straight one flies <paramref name="straightRange"/> cells. A mortar attack the client draws (its record carries the
@@ -378,9 +385,13 @@ public static partial class Game
         SpreadRadians = projectile.SpreadRadians,
         Range = projectile.Lobbed ? landing : straightRange,
         DirectDamage = !projectile.Lobbed,
-        EndArea = projectile.Lobbed ? new ProjectileAreaRecipe("monster mortar", projectile.AreaRadius > 0 ? projectile.AreaRadius : MonsterMortarRadius()) : null,
+        // A straight shot can carry a terminal blast. The area replaces the
+        // direct hit instead of striking the initial victim twice.
+        EndArea = projectile.Lobbed ? new ProjectileAreaRecipe("monster mortar", projectile.AreaRadius > 0 ? projectile.AreaRadius : MonsterMortarRadius())
+            : projectile is { AreaRadius: > 0, LandingArt: not null } ? new("monster impact", projectile.AreaRadius) : null,
         EndAreaReasons = projectile.Lobbed
-            ? new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing, ProjectileEndReason.Terrain } : null,
+            ? new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing, ProjectileEndReason.Terrain }
+            : projectile is { AreaRadius: > 0, LandingArt: not null } ? ImpactReasons : null,
         HideVisual = projectile.Variation > 0 || projectile.SpellMortarRow > 0,
     };
 
@@ -555,6 +566,9 @@ public static partial class Game
         }
         if (contact.Target.Id != player.Id)
         {
+            // These actors report contact but do not intercept the flight.
+            var observers = ObservedAllies(player);
+            if (!observers.IsEmpty) ObserveProjectileContact(observers, player, shot, contact);
             var totems = player.Totems.All;
             for (int i = 0; i < totems.Count; i++)
                 if (totems[i].Id == contact.Target.Id)
@@ -612,9 +626,18 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
     public DamagePacket? AreaDamage { get; init; }
     public double MinionDamageFactor { get; init; } = 1;
     public int CloseRangePenaltyPct { get; init; }
+    public int ProjectileDamagePct { get; init; }
+    public bool PointBlank { get; init; }
     public int SecondFormCriticalIncreasePct { get; init; }
-    public double ContactMultiplier(ProjectileDamage contact) => CloseRangePenaltyPct == 0 ? contact.Multiplier
-        : contact.Multiplier * (1 - CloseRangePenaltyPct / 100d * Math.Clamp((35 - contact.Projectile.Distance) / 25, 0, 1));
+    public double ContactMultiplier(ProjectileDamage contact)
+    {
+        double factor = contact.Multiplier;
+        if (ProjectileDamagePct != 0) factor *= Math.Max(0, 1 + ProjectileDamagePct / 100d);
+        if (CloseRangePenaltyPct != 0)
+            factor *= 1 - CloseRangePenaltyPct / 100d * Math.Clamp((35 - contact.Projectile.Distance) / 25, 0, 1);
+        if (PointBlank) factor *= WardBreakEffects.PointBlank(contact.Projectile.Distance);
+        return factor;
+    }
     /// <summary>The action that released this shot, retained for the client's hit lookup (0x141e977f0).</summary>
     public ushort Sequence { get; init; } = Game.MonsterActionSequence;
     /// <summary>The rig clips the object needs to be seen (Game.MonsterProjectilePresentation).</summary>

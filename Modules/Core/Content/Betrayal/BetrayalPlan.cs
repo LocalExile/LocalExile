@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using GameServer.Core;
 using static GameServer.Modules.Betrayal.BetrayalTables;
 
@@ -12,6 +13,7 @@ public static class BetrayalPlan
     const string MarkerFort = "Metadata/Terrain/Leagues/Betrayal/Objects/BetrayalTargetMarkerFort";
     const string MarkerRaid = "Metadata/Terrain/Leagues/Betrayal/Objects/BetrayalTargetMarkerRaid";
     const string JunRaid = "Metadata/NPC/League/Betrayal/BetrayalNinjaCopRaid";
+    internal const string InteriorGuard = "Metadata/Monsters/LeagueBetrayal/BetrayalSkeletonMeleeSiegeGuard";
     public const string GuardMelee1 = "Metadata/Monsters/LeagueBetrayal/BetrayalOriathBlackguardMelee1CartGuard";
     public const string GuardMelee2 = "Metadata/Monsters/LeagueBetrayal/BetrayalOriathBlackguardMelee2CartGuard";
     public const string GuardRanged = "Metadata/Monsters/LeagueBetrayal/BetrayalOriathBlackguardRangedCartGuard";
@@ -47,6 +49,9 @@ public static class BetrayalPlan
         IReadOnlyList<(int Tier, (int X, int Y) Cell)> Spawners)
     {
         public Job Job => Member.Job;
+        public (int X, int Y)? RewardCell { get; init; }
+        public int MastermindStage { get; init; }
+        [JsonInclude] internal Safehouses.Raid? Raid { get; init; }
         public (int X, int Y)? ActivationCell { get; init; }
         public (int X, int Y)? CartOffset { get; init; }
         /// <summary>Where the member comes out: the first cart, or the spot.</summary>
@@ -79,7 +84,9 @@ public static class BetrayalPlan
         if (forced is int test) chance = test;
         else if (isMap)
         {
-            if (S(Stat.MapBetrayalLeague) > 0) return true;
+            // MapBetrayalLeague and MapBetrayalLeagueCrafted use map_spawn_betrayals.
+            // MemoryLinesMapContainsBetrayal sets that and the CoreLeagues force stat.
+            if (S(Stat.MapBetrayalLeague) > 0 || S(Stat.MapSpawnBetrayals) > 0) return true;
             int baseChance = S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0
                 ? 0
                 : (hardMode ? LeagueChances.Current.ChanceOf(areaId, LeagueRow, alternate: true).Chance : normalChance);
@@ -90,10 +97,12 @@ public static class BetrayalPlan
         }
         else
         {
+            // Leaving after Jun explains the board sets 592 without completing the quest.
+            // A guest can also finish the encounter before hearing the explanation (588 only).
             if (areaId is "2_9_3" or "2_9_5"
                 && Program.ActingPlayer.Value is { } actor
-                && !actor.Character.HasQuestFlag(BetrayalEncounter.CompleteFlag)
-                && !actor.Character.LeagueQuestFlags.Contains(BetrayalEncounter.JunTutorialCompleteLeagueFlag))
+                && (!actor.Character.LeagueQuestFlags.Contains(BetrayalEncounter.CampaignCompleteLeagueFlag)
+                    || !actor.Character.LeagueQuestFlags.Contains(BetrayalEncounter.JunTutorialCompleteLeagueFlag)))
                 return true;
             chance = hardMode ? LeagueChances.Current.ChanceOf(areaId, LeagueRow, alternate: true).Chance : normalChance;
         }
@@ -113,24 +122,22 @@ public static class BetrayalPlan
 
     public static int JobBit(Job job) => job is >= Job.Fortification and <= Job.Research ? 1 << ((int)job - 1) : 0;
 
-    public static Member? Pick(IReadOnlyDictionary<int, BetrayalRanks.Target> board, Random rng) => Pick(board, rng, null);
-
-    internal static Member? Pick(IReadOnlyDictionary<int, BetrayalRanks.Target> board, Random rng, Job? planned)
+    internal static Member? Pick(BetrayalBoard board, Random rng, Job? planned = null)
     {
-        var eligible = Candidates.Where(m =>
-        {
-            var status = BetrayalRanks.Of(board, m);
-            return status.Turns == 0 && Monsters.Find(m.Variety.ToString()) is { Supported: true }
-                && (planned is { } job ? m.Job == job || m.Job == Job.Unassigned || status.Rank == 0
-                    : m.Job is Job.Unassigned or Job.Transportation or Job.Intervention);
-        }).ToArray();
-        if (eligible.Length == 0) return null;
+        var available = board.Available().Where(m => Monsters.Find(m.Variety) is { Supported: true }).ToArray();
+        var eligible = available.Where(m => planned is { } job ? m.Job == job || m.Job == Job.Unassigned
+            : m.Job is Job.Unassigned or Job.Transportation or Job.Intervention).ToArray();
+        // With every available member in Research or Fortification, an area without a native
+        // feature must still advance prison terms. Borrow an attacker as for a reinforcement.
+        // Propose uses their actual division. This does not reassign them on the board.
+        if (eligible.Length == 0)
+            return planned == null && available.Length > 0
+                ? available[rng.Next(available.Length)] with { Job = Job.Intervention } : null;
         var member = eligible[rng.Next(eligible.Length)];
-        int rank = BetrayalRanks.Of(board, member).Rank;
-        var job = planned ?? (member.Job == Job.Unassigned || rank == 0
+        var job = planned ?? (member.Job == Job.Unassigned
             ? rng.Next(2) == 0 ? Job.Transportation : Job.Intervention
             : member.Job);
-        return member with { Rank = rank, Job = job };
+        return member with { Job = job };
     }
 
     internal static Plan? PlaceTerrain(Member member, ServerLevels.Level? level, Func<int, int, bool> floor)
@@ -143,7 +150,18 @@ public static class BetrayalPlan
             if (member.Job == Job.Fortification)
             {
                 if (Snap(floor, (target.X + 11, target.Y - 11), 10) is not { } fortJun) continue;
-                return new(member, cell, target.Rotation, fortJun, 0, target.Rotation, [], [], []);
+                // Fort rooms mark both interior and exterior siege spawns. Place the first
+                // defenders at those placements without treating a marker as a monster.
+                const string spawn = "Metadata/Monsters/LeagueBetrayal/FortSpawners/FortEncounterSpawnerPlacement";
+                var guards = new List<(string, (int, int))>();
+                foreach (var point in level.RoomObjects)
+                {
+                    if (!ReferenceEquals(point.SourceRoom, target.SourceRoom) || point.Type is not (spawn or spawn + "Interior")
+                        || Snap(floor, (point.X, point.Y), 5) is not { } at) continue;
+                    guards.Add((point.Type == spawn ? "Metadata/Monsters/LeagueBetrayal/BetrayalSkeletonRangedSiegeGuard"
+                        : InteriorGuard, at));
+                }
+                return new(member, cell, target.Rotation, fortJun, 0, target.Rotation, [], guards, []);
             }
 
             var entry = level.Exits.FirstOrDefault(e => e.Feature == LaboratoryFeature && e.FeatureWorldArea >= 0 && e.Enabled && e.Target is not null);
@@ -199,7 +217,7 @@ public static class BetrayalPlan
     public static double CartRotation(double angle) => Math.Atan2(-Math.Cos(angle), Math.Sin(angle)) % Math.Tau;
 
     /// <summary>The nearest floor cell to <paramref name="cell"/> within a square of <paramref name="r"/>, or null.</summary>
-    static (int X, int Y)? Snap(Func<int, int, bool> floor, (int X, int Y) cell, int r)
+    internal static (int X, int Y)? Snap(Func<int, int, bool> floor, (int X, int Y) cell, int r)
     {
         if (floor(cell.X, cell.Y)) return cell;
         (int X, int Y)? best = null;
@@ -220,7 +238,11 @@ public static class BetrayalPlan
     /// the member. <paramref name="floor"/> is the area's walk map (false outside it). The draws are <paramref name="rng"/>'s,
     /// a few angles before giving up.
     /// </summary>
-    public static Plan? Place(Member member, (int X, int Y) spot, Func<int, int, bool> floor, Random rng)
+    public static Plan? Place(Member member, (int X, int Y) spot, Func<int, int, bool> floor, Random rng) =>
+        Place(member, spot, floor, rng, 0, requireStraight: true);
+
+    internal static Plan? Place(Member member, (int X, int Y) spot, Func<int, int, bool> floor, Random rng, int level,
+        bool requireStraight = false)
     {
         if (member.Job is Job.Fortification or Job.Research) return null;
         for (int attempt = 0; attempt < 8; attempt++)
@@ -234,13 +256,19 @@ public static class BetrayalPlan
             if (member.Job == Job.Transportation)
             {
                 carts = [.. CartOffsets.Select(o => Frame(spot, angle, o.Along, o.Across))];
-                if (!carts.All(c => floor(c.X, c.Y)) || (route = FindCartRoute(carts, angle, floor)) is null) continue;
+                if (!carts.All(c => floor(c.X, c.Y))) continue;
+                // A bent path may still work when the straight fallback does not.
+                route = FindCartRoute(carts, angle, floor);
+                if (route == null && requireStraight) continue;
                 foreach (var (variety, along, across) in GuardOffsets)
                     if (Snap(floor, Frame(spot, angle, along, across), 4) is { } cell) guards.Add((variety, cell));
                 if (guards.Count < GuardsNeeded) continue;
             }
             else if (member.Job == Job.Intervention)
                 foreach (int tier in SpawnerTiers)
+                {
+                    var group = BetrayalSpawners.Placement(tier == 1 ? BetrayalWire.SpawnerTier1 : BetrayalWire.SpawnerTier2, level);
+                    if (group != null && spawners.Count(p => p.Tier == tier) >= group.Count) continue;
                     for (int tries = 0; tries < 24; tries++)
                     {
                         double a = rng.NextDouble() * Math.Tau, r = SpawnerNear + rng.NextDouble() * (SpawnerFar - SpawnerNear);
@@ -249,6 +277,7 @@ public static class BetrayalPlan
                         spawners.Add((tier, cell));
                         break;
                     }
+                }
             double junRotation = rng.NextDouble() * Math.Tau;
             double memberRotation = member.Job == Job.Transportation ? CartRotation(angle) : rng.NextDouble() * Math.Tau;
             return new Plan(member, spot, angle, jun, junRotation, memberRotation, carts, guards, spawners) { CartOffset = route };
