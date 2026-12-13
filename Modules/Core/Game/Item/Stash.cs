@@ -541,7 +541,10 @@ public static partial class Game
         }
         tab = done.Tab;
         var (inTab, before) = (done.InTab, done.HeldBefore);
-        if (done.Merged)
+        uint[] removedAspects = done.Displaced is null ? [] : [done.Displaced.Id];
+        if (!done.Merged && AssembleVaalAspects(player, inTab, ref removedAspects, stash: stash, tab: tab) is { } jewel)
+            await SendTabChange(player, stash, tab, removedAspects, [jewel], $"0x00bf stash tab {tab}: assembled The Adorned {jewel.Id}");
+        else if (done.Merged)
             await SendTabChange(player, stash, tab, [inTab.Id], [inTab], $"0x00bf stash tab {tab}: stack {inTab.Id} now {inTab.Item.StackSize}");
         else
             await SendTabChange(player, stash, tab, done.Displaced is null ? [] : [done.Displaced.Id], [inTab],

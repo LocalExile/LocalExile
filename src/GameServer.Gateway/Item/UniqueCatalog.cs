@@ -621,6 +621,11 @@ public sealed partial class UniqueCatalog
                 byWord[i] = text;
                 uniqueWords.TryAdd(NameKey(text), words[i].UInt("HASH32"));
             }
+        // Explicit art identities can also use a renamed unique's current display word.
+        // Index these last so no Text2 alias can displace an original Text identity.
+        foreach (int row in byWord.Keys)
+            if (words[row].Text("Text2") is { Length: > 0 } alias)
+                uniqueWords.TryAdd(NameKey(alias), words[row].UInt("HASH32"));
         foreach (var r in layout)
         {
             int wordsKey = r.Int("WordsKey"), visualKey = r.Int("ItemVisualIdentityKey");
