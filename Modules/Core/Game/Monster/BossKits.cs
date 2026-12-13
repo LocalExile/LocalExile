@@ -921,7 +921,7 @@ public static class BossKits
                 }
                 continue;
             }
-            if (unique && !MonsterSkills.IsFleshrendRaise(effect) && (SkillCatalog.IsEmptyAction(effect) || MonsterCandidateCues.IsDirectCombo(variety, effect))
+            if (unique && !MonsterSkills.IsFleshrendRaise(effect)
                 && MonsterCombos.HasCombo(catalog, variety, effect))
             {
                 if (MonsterCombos.BuildParentAttack(player, variety, level, effect, id, comboChildIds) is { } combo)

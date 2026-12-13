@@ -20,6 +20,8 @@ using static Program;
 /// </summary>
 public static class MonsterCombos
 {
+    const int VaganLeapParent = 2616;
+    const int VaganLeapRing = 9150, VaganLeapLanding = 9145;
     internal const int AtmohuaArmour = 7977, AtmohuaFirestorm = 1496;
     /// <summary>Base Actor skill id reserved for S3 triggered combo children (<c>0x4400+</c>), strictly above kit slots
     /// (<c>0x4000..0x43ff</c>) and stage skills (<c>0x0103</c>) so binary search in <c>Actor+0x6f0..0x6f8</c>
@@ -255,10 +257,10 @@ public static class MonsterCombos
         return map.GetOrAdd((variety.Row, MonsterKitHooks.ComboProviderVersion), _ => ResolveVariety(catalog, variety));
     }
 
-    /// <summary>True when <paramref name="parentEffect"/> is an <c>EmptyAction*</c> parent with at least one bound
+    /// <summary>True when <paramref name="parentEffect"/> is a combo parent with at least one bound
     /// clip-event child trigger on <paramref name="variety"/>.</summary>
     public static bool HasCombo(SkillCatalog catalog, MonsterCatalog.Variety? variety, int parentEffect) =>
-        (SkillCatalog.IsEmptyAction(parentEffect) || MonsterCandidateCues.IsDirectCombo(variety, parentEffect))
+        (parentEffect == VaganLeapParent || SkillCatalog.IsEmptyAction(parentEffect) || MonsterCandidateCues.IsDirectCombo(variety, parentEffect))
         && For(catalog, variety).Parents.ContainsKey(parentEffect);
 
     /// <summary>True when <paramref name="effect"/> is bound as a child of an active S3 combo parent on
@@ -354,7 +356,7 @@ public static class MonsterCombos
             string? at = SkillCatalog.ActionTypeId(effect);
             if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(at)) continue;
 
-            if (at.StartsWith("EmptyAction", StringComparison.Ordinal) || MonsterCandidateCues.IsDirectCombo(variety, effect))
+            if (effect == VaganLeapParent || at.StartsWith("EmptyAction", StringComparison.Ordinal) || MonsterCandidateCues.IsDirectCombo(variety, effect))
             {
                 parentEffects.Add((effect, id, at));
                 continue;
@@ -388,6 +390,7 @@ public static class MonsterCombos
         foreach (var (effect, id, at) in parentEffects)
         {
             string? animKey = effect == MonsterCandidateCues.SewerCascade ? "SpellAreaOfEffect"
+                : effect == VaganLeapParent ? "LeapSlam"
                 : SkillCatalog.EffectAnimationName(effect) ?? SkillCatalog.EmptyActionFallbackAnimation(effect);
             if (effect == AtmohuaArmour && effects.Contains(AtmohuaFirestorm))
             {
@@ -408,13 +411,22 @@ public static class MonsterCombos
             for (int i = 0; i < deduped.Count; i++)
             {
                 var ev = deduped[i];
+                string eventName = NormalizeEventName(ev.Name);
+                if (effect == VaganLeapParent && eventName is ("leave_ground" or "hit_ground"))
+                {
+                    controls.Add(new(eventName, ev.Ms, null, null, TerrainClamped: true)
+                        { Fraction = (double)ev.Ms / clip.LengthMs });
+                    if (eventName == "hit_ground") combat.Add(ev);
+                    continue;
+                }
+                if (effect == VaganLeapParent && eventName == "donut") { combat.Add(ev); continue; }
                 if (TryParseControlEvent(ev, clip.LengthMs, out var ctrl))
                     controls.Add(ctrl);
                 // Napuatzi's move_daemons releases the wave pair, unlike ordinary move_* controls.
                 else if (!IsNonCombatEvent(ev) || (effect == NapuatziSoulWaves.Parent && NormalizeEventName(ev.Name) == "move_daemons"))
                     combat.Add(ev);
             }
-            bool utility = IsUtilityParent(id, clip.Animation);
+            bool utility = effect != VaganLeapParent && IsUtilityParent(id, clip.Animation);
             parentInfos.Add(new(effect, id, at, clip.Animation, clip.LengthMs, combat, controls, utility));
         }
 
@@ -439,6 +451,25 @@ public static class MonsterCombos
                 string en = NormalizeEventName(ev.Name);
                 if (!groups.TryGetValue(en, out var list)) groups[en] = list = [];
                 list.Add(ev);
+            }
+
+            if (pi.Effect == VaganLeapParent)
+            {
+                var contacts = pi.CombatEvents
+                    .Where(ev => NormalizeEventName(ev.Name) is "donut" or "hit_ground")
+                    .Select(ev => new ResolvedComboEvent(ev.Name, ev.Ms, (double)ev.Ms / pi.ClipLengthMs,
+                        NormalizeEventName(ev.Name) == "donut" ? VaganLeapRing : VaganLeapLanding,
+                        MonsterComboDispatch.TriggeredAction, null))
+                    .ToArray();
+                if (contacts.Count(ev => ev.ChildEffect == VaganLeapRing) == 5
+                    && contacts.Count(ev => ev.ChildEffect == VaganLeapLanding) == 1
+                    && pi.Controls.Count(c => c.Kind == "leave_ground") == 1)
+                {
+                    resolvedParents[pi.Effect] = new(pi.Effect, pi.ClipAnimation, pi.ClipLengthMs, contacts, pi.Controls);
+                    boundChildren.Add(VaganLeapRing);
+                    boundChildren.Add(VaganLeapLanding);
+                }
+                continue;
             }
 
             if (pi.Effect == AtmohuaArmour && effects.Contains(AtmohuaFirestorm))
@@ -720,6 +751,7 @@ public static class MonsterCombos
         double reach = maxReach > 0 ? Math.Min(maxReach, Math.Max(variety.AggroRange, 45)) : Math.Min(variety.AggroRange, 32);
         if (reach < 12) reach = Math.Min(Math.Max(variety.AttackRange, 18), Math.Max(variety.AggroRange, 22));
 
+        if (parentEffect == VaganLeapParent) reach = Math.Max(reach, variety.AggroRange);
         if (parentEffect == MonsterCandidateCues.SewerCascade)
         {
             isSpell = true;
@@ -1084,6 +1116,17 @@ public static class MonsterCombos
                 var ctrl = controls[idx];
                 switch (ctrl.Kind)
                 {
+                    case "leave_ground" when parent.Effect == VaganLeapParent:
+                    {
+                        var landing = controls.First(c => c.Kind == "hit_ground");
+                        var destination = player.Layout.Near(initialAim);
+                        double ends = startedAt + seconds * landing.Fraction;
+                        if (ends > now)
+                            m.Walk.Slide(destination.X, destination.Y, ends - now, now);
+                        else
+                            m.Walk.Teleport(destination.X, destination.Y, now);
+                        break;
+                    }
                     case "StartFaceEventType":
                         trackingFace = true;
                         aim = playerPos;
@@ -1352,6 +1395,20 @@ public static class MonsterCombos
                     // The aim fixes the direction of the 110-cell tunnel.
                     await MonsterAreaHit(player, id, m, child, action, stepAim, child.AreaRadius, seq, pathFrom: eventOrigin);
                 }
+                else if (parentEffect == VaganLeapParent && step.ChildEffect == VaganLeapRing)
+                {
+                    double scale = m.Effects.AreaScaleFactor;
+                    bool InRing((int X, int Y) point)
+                    {
+                        double distance = double.Hypot(point.X - monsterPos.X, point.Y - monsterPos.Y);
+                        return distance >= 5 * scale && distance <= 14 * scale;
+                    }
+                    await StagedAttack.HitPlayers(player.Instance, id, m, child, InRing,
+                        () => MonsterActionCurrent(player, id, m, action));
+                }
+                else if (parentEffect == VaganLeapParent && step.ChildEffect == VaganLeapLanding)
+                    await MonsterAreaHit(player, id, m, child with { AreaHitsAllPlayers = true }, action, monsterPos,
+                        23 * m.Effects.AreaScaleFactor, seq);
                 else if (MonsterPulse.Applies(step.ChildEffect))
                     new MonsterPulse(SkillsFor(player), m, step.ChildEffect, hitCenter).Release(player, id, m, child, seq, hitCenter);
                 else if (step.ChildEffect is ArchitectStomps.Fire or ArchitectStomps.Lightning)
