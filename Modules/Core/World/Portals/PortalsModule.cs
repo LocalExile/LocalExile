@@ -46,6 +46,8 @@ public sealed class PortalsModule : IModule
         LoadData();
         var stopping = module.Lifetime.Stopping;
         RegisterDeviceOpener(stopping);
+        // A refusal after spending a portal ends the owner's run for everyone.
+        GameHooks.MapPortalRefusal.Add(module.Manifest.Id, (player, map) => LeceHandshake.Refusal(player, map.Area.Hash16));
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, TransientMapAreaFlags);
         GameEvents.ArrivalSpot.Add(module.Manifest.Id, (player, kind) =>
             kind == InstanceTransfer.TransitionTownPortal ? TownPortalSpot(player) : null);
