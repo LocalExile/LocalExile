@@ -326,8 +326,14 @@ public static class MonsterKits
                 continue;
             }
             bool comboParent = effect != MonsterSkills.BramblebackEnrage && MonsterCombos.HasCombo(catalog, variety, effect);
-            if (variety.Row == 10450 && effect == 12732
+            if (variety.Row == 10457 && effect is 12764 or 12765
+                || variety.Row == 10450 && effect == 12732
                 || variety.Row == 10468 && effect is 12779 or 12780) continue;
+            if (IsBreachPaleDashSkill(variety, effect))
+            {
+                primaries.Add((2, BuildBreachPaleDash(player, variety, level, effect)));
+                continue;
+            }
             if (UsesBreachSniperLaser(variety, effect))
             {
                 var attack = BossKits.AttackFor(player, variety, level, effect, 0x4000);

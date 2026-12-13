@@ -2888,6 +2888,11 @@ public static partial class Game
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (IsBreachPaleCharge(m.Variety, a.Effect))
+        {
+            await RunBreachPaleDash(player, id, m, action, startedAt, seconds, beamOrigin, beamAim);
+            return false;
+        }
         if (UsesBreachSniperLaser(m.Variety, a.Effect))
         {
             await RunBreachSniperLaser(player, id, m, action, startedAt, seconds, beamOrigin, beamAim);
