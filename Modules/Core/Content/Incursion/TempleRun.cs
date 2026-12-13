@@ -71,15 +71,15 @@ static class TempleRun
     // While a device is opening, reject a second redemption even from a replacement connection.
     static readonly ConcurrentDictionary<string, byte> Redemption = new(StringComparer.OrdinalIgnoreCase);
 
-    public static async Task Redeem(Player player, bool itemise)
+    public static async Task Redeem(Player player, bool itemise, Func<Task> playOpening)
     {
         string name = CharacterName(player);
         if (!Redemption.TryAdd(name, 0)) return;
-        try { await UsePlan(player, itemise); }
+        try { await UsePlan(player, itemise, playOpening); }
         finally { Redemption.TryRemove(name, out _); }
     }
 
-    static async Task UsePlan(Player player, bool itemise)
+    static async Task UsePlan(Player player, bool itemise, Func<Task> playOpening)
     {
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || player.PendingTransfer is not null) return;
         var world = WorldOf(player);
@@ -123,6 +123,7 @@ static class TempleRun
                     return;
                 }
                 await IncursionEncounter.SyncTempleFlags(player, false);
+                await playOpening();
                 return;
             }
             var at = player.Walk.Position(AreaTime(player));
@@ -132,6 +133,7 @@ static class TempleRun
                 Atlas = false,
                 ContentData = content,
             };
+            await playOpening();
             // TravelToAsync queues the transfer. Only its completion knows whether the destination accepted it.
             await world.TravelToAsync(new PendingTransfer(area.Hash16, 0, New: true, AtSpawn: true)
             {

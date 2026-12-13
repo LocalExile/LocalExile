@@ -659,6 +659,23 @@ public sealed class IncursionEncounter
         return true;
     }
 
+    // TreasureHunter and TreasureHunterHideout reset open_temple locally after the opening clip.
+    // The field Alva is shared. Retain her other states so opening the Temple cannot reopen a past room.
+    internal Task PlayTempleOpening(Player player, uint id, NpcCatalog.Npc npc)
+    {
+        if (npc.StateMachine is not { } states || states.IndexOf("open_temple") < 0
+            || npc.Components?.ToList().IndexOf("StateMachine") is not (int component and >= 0))
+            return Task.CompletedTask;
+        Task Play() => Component(player, id, InstanceEntities.StateMachineUpdate(id, (byte)component,
+            states.Set("open_temple", 1)), "Alva open_temple 1");
+        if (npc.Id != IncursionWire.AlvaType) return Private(player, Play);
+        if (LiveOf(player) is not { } live || live.Alva != id) return Task.CompletedTask;
+        var stage = live.Run.Current;
+        states = states.Set("lookat", stage == IncursionRun.Stage.Over ? 2 : 1)
+            .Set("open_room", stage == IncursionRun.Stage.Shown ? 0 : 1);
+        return Play();
+    }
+
     /// <summary>Alva's "Enter Incursion" (NPCTalkCategory <c>OpenIncursionPortal</c>, script
     /// <c>DispatchRulesetEvent(open_incursion_portal)</c>): her state machine goes to (1, 1, 0), open_room, and the
     /// portal's InteractionAction to 1 and Transitionable to 2, so it can be clicked [capture: the three updates in one

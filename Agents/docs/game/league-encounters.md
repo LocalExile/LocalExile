@@ -399,7 +399,8 @@ neighbours. The Temple Nexus upgrades every eligible neighbour, even across clos
 This happens once, before saving the finished rooms or making a Chronicle.
 
 After 12 incursions Alva offers Enter Temple and Take Temple Chronicle.
-The first option opens six portals at a free map device in the player's hideout or the Karui Shores.
+Enter Temple triggers Alva’s portal animation and voice line through `open_temple`.
+It opens six portals at a free map device in the player's hideout or the Karui Shores.
 Hideout portals appear for the whole party. In Karui Shores they are personal by default.
 An eligible guest with no active town portals can select the owner’s party travel button to see the remaining
 portals at the device. Each entrance spends a portal from the same run.
