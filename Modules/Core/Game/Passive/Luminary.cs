@@ -476,6 +476,8 @@ public static partial class Game
         var effects = m.Effects;
         int suppression = effects[Stat.BaseSpellSuppressionChancePct];
         double suppressionFactor = 1;
+        int sharedFortification = MinionAllyFortificationLocked(player, null, m.Walk.Position(now), now).ChampionFortification;
+        double fortificationFactor = Math.Max(0, 1 - sharedFortification / 100d);
         double ailmentTakenFactor = Math.Max(0, 1 + ((effects[Stat.UnaffectedByShock] == 0
             ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0)
             + m.Ailments.ChillDamageTakenPct(now)) / 100d);
@@ -485,9 +487,6 @@ public static partial class Game
             int prevented = (int)Math.Clamp((long)DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed], 0, 100);
             suppressionFactor -= prevented / 100d;
         }
-        double ailmentTakenFactor = Math.Max(0, 1 + ((effects[Stat.UnaffectedByShock] == 0
-            ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0)
-            + m.Ailments.ChillDamageTakenPct(now)) / 100d);
         double nonChaosTotal = 0, chaosTotal = 0;
         var mitigated = DamagePacket.Empty;
         var shifted = PlayerDamageTaken.Shift(rolled, stat => effects[stat]);
@@ -514,7 +513,7 @@ public static partial class Game
             }
             value = (int)Math.Clamp((long)value + PlayerDamageTaken.Flat(type, !attack.Spell && !attack.Secondary,
                 stat => effects[stat]), 0, int.MaxValue);
-            value = (int)Math.Round(value * linkDef.DamageTakenFactor * suppressionFactor * ailmentTakenFactor * ailmentTakenFactor
+            value = (int)Math.Round(value * linkDef.DamageTakenFactor * suppressionFactor * ailmentTakenFactor * fortificationFactor
                 * (area ? Math.Max(0, 1 + m.Effects[Stat.AreaDamageTakenFromHitsPlusPct] / 100.0) : 1));
             if (value > 0)
             {
