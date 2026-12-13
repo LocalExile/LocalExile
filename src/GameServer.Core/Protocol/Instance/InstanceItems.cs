@@ -295,6 +295,10 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// in a shop.</summary>
     public IReadOnlyList<(uint TypeHash, uint Amount)> Price { get; init => field = Owned.List(value); } = [];
 
+    /// <summary>Send an explicit zero-length price on a shop display copy. Without bit 7 the client
+    /// derives a price from item level and rarity (0x1421ef8f0). An empty override means free.</summary>
+    public bool ExplicitEmptyPrice { get; init; }
+
     /// <summary>Item price note (Base flag bit 4 = 0x10, WStr32 at Base+0x60 via 0x1421ed864; C→S 0x1a1).</summary>
     public string? Note { get; init; }
 
@@ -458,8 +462,9 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                         : FlavourTextHashOf is { } resolveFlavour ? resolveFlavour(this)
                         : Rarity == ItemRarity.Unique && Identified ? LookupUniqueFlavourTextHash(VisualIdentity)
                         : (ushort)0;
+                    bool sendPrice = Price.Count > 0 || ExplicitEmptyPrice;
                     w.U16(VisualIdentity).U8(0).U8((byte)(Corrupted ? 1 : 0))
-                        .U16((ushort)((Price.Count > 0 ? 0x80 : 0) | (SkinTransferSource is not null ? 0x40 : 0)
+                        .U16((ushort)((sendPrice ? 0x80 : 0) | (SkinTransferSource is not null ? 0x40 : 0)
                             | (Note is { Length: > 0 } ? 0x10 : 0) | (flavourHash != 0 ? 0x02 : 0))).U8((byte)Influences);
                     if (flavourHash != 0) w.U16(flavourHash);
                     if (Note is { Length: > 0 } note) w.WStr32(note);
@@ -468,7 +473,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                         if (skin.SkinTransferSource is not null) throw new InvalidDataException("Nested skin transfers are not supported");
                         w.Bytes(skin.Payload());
                     }
-                    if (Price.Count > 0)
+                    if (sendPrice)
                     {
                         w.U8((byte)Price.Count);
                         foreach (var (type, amount) in Price)

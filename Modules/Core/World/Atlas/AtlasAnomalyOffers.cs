@@ -9,7 +9,7 @@ namespace GameServer.Modules.Atlas;
 /// <summary>
 /// The free unique of the Nameless Seer (River's End) and of Ipaatiki (Forgotten Shrine, twice corrupted): the NPC "will
 /// always offer one free unique item from a random selection" (poewiki, R7.2), not influenced by item rarity or quantity.
-/// The selection is shown in the native vendor window (the Expedition vendors' path: a tab with no prices, bought with
+/// The selection is shown in the native vendor window (the Expedition vendors' path: a tab with explicit empty prices, bought with
 /// C→S 0x88/0x8a); taking one item consumes the Anomaly, closing the window keeps it (the selection is saved per Anomaly
 /// on the account, so it is the same on the next visit).
 /// </summary>
@@ -160,7 +160,8 @@ public static partial class AtlasAnomalies
         player.BenchOpen = false;
         player.ModuleWindow = null;
         string title = twiceCorrupted ? "Ipaatiki's Gift" : "The Nameless Seer's Gift";
-        await Send(player, InstanceInventories.AddInventory(OfferTabId, NpcShops.Tab, NpcShops.Manager, arranged),
+        var display = arranged.Select(i => i with { Item = i.Item with { ExplicitEmptyPrice = true } }).ToArray();
+        await Send(player, InstanceInventories.AddInventory(OfferTabId, NpcShops.Tab, NpcShops.Manager, display),
             $"0x00c0 Anomaly offer tab {OfferTabId} ({title}): {arranged.Count} item(s)");
         player.InNpcTalk = false;
         await Send(player, InstanceNpcs.Dialogue(npcObject, 0, false, [OfferTabId], [new InstanceNpcs.Choice(0, title)]),
