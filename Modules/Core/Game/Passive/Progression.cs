@@ -362,6 +362,11 @@ public static partial class Game
             before = new HashSet<uint>((before ?? []).Where(id => !exemptions.Contains(id)));
         var equipment = ItemsOf(player).EquipmentSnapshot();
         var (sources, attributes, inactive, worn) = EquipmentStatSources(player, equipment, nodes, level);
+        var standingAttrs = StandingAttributeInputs(player);
+        var baseAttributes = standingAttrs is null
+            ? AttributeModifiers.From(sources.GetValueOrDefault)
+            : AttributeModifiers.From(k => ActorScale.Saturate(
+                (long)sources.GetValueOrDefault(k) + standingAttrs.GetValueOrDefault(k)));
         if (!player.Closed && !player.LeavingArea && !player.RageRetired)
         {
             // A queued old-area calculation must not replace the new connection's qualification snapshot.
@@ -463,6 +468,16 @@ public static partial class Game
         player.UtilityFlaskEffects.SetExpiryRate(now, RecipientEffectTime.Rate(16, expiryStat));
         player.ElementalAilments.SetExpiryRate(now, RecipientEffectTime.Rate(2, expiryStat));
         MadnessExpiryRateLocked(player, AreaTime(player), RecipientEffectTime.Rate(2, expiryStat));
+        var finalAttributes = AttributeModifiers.From(sources.GetValueOrDefault);
+        if (finalAttributes != baseAttributes)
+            attributes = new(
+                attributes.Strength + (finalAttributes.Strength - baseAttributes.Strength),
+                attributes.Dexterity + (finalAttributes.Dexterity - baseAttributes.Dexterity),
+                attributes.Intelligence + (finalAttributes.Intelligence - baseAttributes.Intelligence),
+                attributes.StrengthPct + (finalAttributes.StrengthPct - baseAttributes.StrengthPct),
+                attributes.DexterityPct + (finalAttributes.DexterityPct - baseAttributes.DexterityPct),
+                attributes.IntelligencePct + (finalAttributes.IntelligencePct - baseAttributes.IntelligencePct),
+                attributes.ZeroIntelligence || finalAttributes.ZeroIntelligence);
         return (sources, attributes);
     }
 
@@ -602,6 +617,7 @@ public static partial class Game
         long extraModsRev = GameEvents.ItemExtraMods.Revision;
         long grantedPassivesRev = GameEvents.GrantedPassives.Revision;
         long reqAttrRev = GameEvents.RequirementAttribute.Revision;
+        var standingAttrs = StandingAttributeInputs(player);
         var sourcesKey = new StatSourcesKey([.. nodes], masteries, worn, player.Character.ClassRow, player.God, level ?? player.Pools.Level,
             before, [.. player.Character.ClusterPassives.Order()], player.Character.TattooRevision, [.. exemptions.Order()],
             auraEffects, recentEvents, recentExpiry, maximumPools,
@@ -611,7 +627,8 @@ public static partial class Game
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
             && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
             && cached.Key.Matches(sourcesKey)
-            && (cached.NgamahuJewels is null || cached.NgamahuJewels.SequenceEqual(socketedJewels)))
+            && (cached.NgamahuJewels is null || cached.NgamahuJewels.SequenceEqual(socketedJewels))
+            && StandingAttributesMatch(cached.StandingAttributes, standingAttrs))
         {
             PublishQualifiedItemLifeReservationPercent(player, cached.Key.QualifiedItemLifeReservationPercent);
             player.Connection.Performance.LookupHit(probe);
@@ -622,6 +639,7 @@ public static partial class Game
             : previous.ItemExtraModsRevision != extraModsRev || previous.GrantedPassivesRevision != grantedPassivesRev
                 || previous.RequirementAttributeRevision != reqAttrRev ? "mod hooks"
             : previous.NgamahuJewels is { } priorJewels && !priorJewels.SequenceEqual(socketedJewels) ? "Ngamahu jewels"
+            : !StandingAttributesMatch(previous.StandingAttributes, standingAttrs) ? "standing attributes"
             : previous.Key.Difference(sourcesKey);
         // A timeless jewel replaces (or augments) the stats of allocated ordinary nodes in its radius. The item is a
         // normal jewel in an ordinary tree socket; its local alternate-tree stats are read by TimelessJewelCatalog.
@@ -1190,6 +1208,8 @@ public static partial class Game
             AnointPassives.AddAttributes(items, catalog.Mods, tree, allocated, tattoos, raw, extraGranted);
             if (grantedAttrs is not null)
                 foreach (var (name, value) in grantedAttrs) raw[name] = raw.GetValueOrDefault(name) + value;
+            if (standingAttrs is not null)
+                foreach (var (name, value) in standingAttrs) raw[name] = raw.GetValueOrDefault(name) + value;
             // Independent equipment-count modifiers settle before comparisons that read those final attributes.
             // Keep wide attribute inputs and use the same conditional view for qualification and final pools.
             for (int pass = 0; pass < 4; pass++)
@@ -1199,6 +1219,8 @@ public static partial class Game
                 AnointPassives.AddAttributes(items, catalog.Mods, tree, allocated, tattoos, next, extraGranted);
                 if (grantedAttrs is not null)
                     foreach (var (name, value) in grantedAttrs) next[name] = next.GetValueOrDefault(name) + value;
+                if (standingAttrs is not null)
+                    foreach (var (name, value) in standingAttrs) next[name] = next.GetValueOrDefault(name) + value;
                 bool same = raw.Count == next.Count && raw.All(p => next.TryGetValue(p.Key, out long value) && p.Value == value);
                 raw = next;
                 if (same) break;
@@ -1751,6 +1773,7 @@ public static partial class Game
             ThresholdBonuses = thresholdBonuses,
             HasConditionalPassives = hasConditionalPassives,
             NgamahuJewels = ngamahuFire || ngamahuStrength != 0 ? socketedJewels : null,
+            StandingAttributes = standingAttrs,
         };
         PublishQualifiedItemLifeReservationPercent(player, qualifiedItemReservationPercent);
         player.Connection.Performance.LookupMiss(probe, missed);
@@ -2118,6 +2141,16 @@ public static partial class Game
         public bool HasConditionalPassives { get; init; }
         // A cluster jewel with no implicit mods is absent from Worn but still gives Ngamahu its radius.
         internal IReadOnlyList<InventoryItem>? NgamahuJewels { get; init; }
+        internal IReadOnlyDictionary<uint, long>? StandingAttributes { get; init; }
+    }
+
+    static bool StandingAttributesMatch(IReadOnlyDictionary<uint, long>? a, IReadOnlyDictionary<uint, long>? b)
+    {
+        if (a is null || a.Count == 0) return b is null || b.Count == 0;
+        if (b is null || a.Count != b.Count) return false;
+        foreach (var (k, v) in a)
+            if (!b.TryGetValue(k, out long other) || other != v) return false;
+        return true;
     }
 
     // Only raw attribute keys are inputs. A final pool/panel attribute must never feed the flat bucket on a rebuild.
