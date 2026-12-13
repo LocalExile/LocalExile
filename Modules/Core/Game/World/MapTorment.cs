@@ -134,6 +134,7 @@ public static partial class MapTorment
 
     static bool HasExplicitTormentMod(Player player) =>
         AreaStat(player, Stat.MapSpawnExtraTormentSpirits) > 0
+        || AreaStat(player, Stat.MapBossIsPossessed) > 0
         || AreaStat(player, Stat.MapRareMonstersPossessedChancePct) > 0
         || AreaStat(player, Stat.MapRogueExilesPossessedPctChance) > 0;
 
@@ -234,7 +235,8 @@ public static partial class MapTorment
             || (!AllowsRandomLeagueEncounters(player) && !HasExplicitTormentMod(player))
             || player.Layout.Walkable is null) return;
         bool hasPacks = InstancePacks(player)?.Scattered.Count > 0;
-        if (!hasPacks && AreaStat(player, Stat.MapRareMonstersPossessedChancePct) <= 0
+        if (!hasPacks && AreaStat(player, Stat.MapBossIsPossessed) <= 0
+            && AreaStat(player, Stat.MapRareMonstersPossessedChancePct) <= 0
             && AreaStat(player, Stat.MapRogueExilesPossessedPctChance) <= 0 && !player.Instance.ContentState.ContainsKey(SaveKey))
             return;
         var area = Areas.GetValue(player.Instance, _ => new());

@@ -48,6 +48,7 @@ public static partial class Game
                     if (IsTauntedByPlayerCompanion(owner, m, now)) taunted = true;
                 }
             }
+            if (!taunted) ClosestObservedAlly(owner, m, at, now, ref best);
             if (MonsterCanTargetOrdinaryTotem(m))
             {
                 double totemDist = ClosestLivingTotemDistanceLocked(owner, at, now);

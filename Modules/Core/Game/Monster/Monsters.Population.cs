@@ -279,6 +279,11 @@ public static partial class Game
         }
         var mapMods = MapModsOf(player);
         var scale = mapMods?.Packs ?? default;
+        // Alluring side areas promote normal packs without demoting rare packs or the boss.
+        if (AreaTransitionCatalog.IsVaalSideArea(layout.Hash)
+            && mapMods?.Get(Stat.MapAllMonsterPacksMagicAndAllowRareChancePct) is int chance and > 0
+            && (chance >= 100 || new Random(unchecked((int)player.Seed)).Next(100) < chance))
+            scale = scale with { UpgradeToMagic = int.MaxValue };
         int synthesisSize = mapMods?.Get(Stat.MapSynthesisedMonsterPackSizePlusPct) ?? 0;
         if (synthesisSize != 0)
             scale = scale with
@@ -433,6 +438,9 @@ public static partial class Game
             (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0));
         // Twinned doubles the area's own bosses, not the shrines' Atlas guards.
         spawns = WithTwinBosses(spawns, mapMods).ToList();
+        if (AreaTransitionCatalog.IsVaalSideArea(layout.Hash) && mapMods != null)
+            global::VaalSideAreas.Populate(spawns, mapMods, area.Bosses, MapRunOf(player)?.Area.Level ?? 1,
+                player.Seed, layout);
         if (isMapArea)
         {
             spawns = MapScarabBosses.ReplacePacks(spawns, mapMods, player.Seed,
@@ -445,6 +453,10 @@ public static partial class Game
                     && layout.WalkableFor(x, y, 0) && (scatterable is null || scatterable(x, y)));
             MapStatMonsters.AddSynthesisBoss(spawns, area.Bosses, mapMods, player.Seed, layout.WalkableFor);
         }
+        else if (mapMods?.Get(Stat.MapPacksAreMechanicalTotems) > 0)
+            MapStatMonsters.AddTotems(spawns, mapMods, player.Seed,
+                (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH
+                    && layout.WalkableFor(x, y, 0) && (scatterable is null || scatterable(x, y)));
         spawns.AddRange(MapInfluence.Accompany(player, layout, spawns));
         if (allowRandomLeagues && mapMods?.Get(Stat.MapShrinesHaveStandaloneMapBoss) > 0 && ServerLevels.For(layout.Id, player.Seed) is { } shrineRooms)
             spawns.AddRange(MapScarabBosses.Guards(player,

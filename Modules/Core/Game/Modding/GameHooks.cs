@@ -7,6 +7,21 @@ using GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class GameHooks
 {
+    /// <summary>Authorise a server-held crafting currency for this specific source slot. The returned callback
+    /// runs only after the spend commits, including a use that destroys the target. Null keeps the slot sealed.</summary>
+    public static readonly GameEvent<Func<Player, ItemMoves.Spot, InventoryItem, Func<Task>?>> HeldCurrency = new();
+
+    internal static Func<Task>? AuthorizeHeldCurrency(Player player, ItemMoves.Spot source, InventoryItem currency)
+    {
+        foreach (var (owner, run) in HeldCurrency.Subscribers(player))
+        {
+            Func<Task>? spent = null;
+            GameEventOwners.Guard(owner, nameof(HeldCurrency), () => spent = run(player, source, currency));
+            if (spent is not null) return () => GameEventOwners.Guard(owner, nameof(HeldCurrency), spent);
+        }
+        return null;
+    }
+
     /// <summary>Extra <c>ActiveSkillType</c> rows granted to a socketed active gem beyond its skill's own, used when
     /// deciding which linked support gems apply to it. Return null or empty for none.</summary>
     public static readonly GameEvent<Func<Player, Item, IEnumerable<int>?>> SkillTypes = new();

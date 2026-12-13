@@ -15,10 +15,11 @@ public sealed partial class UltimatumModule
             _ => ["MPSPhantasmBasicRuin", "MPSRevenantRuinSpray", "MPSUltimatumRevanantRuinSpray2", "EAAUltimatumRevenantTeleport"],
         };
         var native = config.Variety.GrantedEffects!.Where(e => effects.Contains(SkillsFor(p).EffectId(e))).ToArray();
-        var kit = BossKits.KitFromEffects(p, config.Variety, live.Level, native);
+        var mods = WaveModifiers(p, live);
+        var kit = BossKits.KitFromEffects(p, config.Variety, live.Level, native, mods.Effects);
         if (kit.Count == 0) throw new InvalidDataException("Stalking Ruin has no native skill executor");
         uint id = await SpawnMonster(p, config.Variety, live.Level, MonsterRarity.Normal, at.X, at.Y,
-            ownedKit: kit, extraMods: WaveModifiers(p, live), instanceOwned: true,
+            ownedKit: kit, extraMods: mods, instanceOwned: true,
             owned: (_, body) =>
             {
                 body.NoRewards = true; body.DamageImmune = true;

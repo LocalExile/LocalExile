@@ -1062,6 +1062,9 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
     /// resolved by 0x1424fe990): a gate's "teleportN-&lt;key&gt;", e.g. BrutusAreaName "The Warden's Quarters".</summary>
     public uint? Label { get; init; }
 
+    /// <summary>For explicitly created exits whose object type ends in Transitionable.</summary>
+    public byte? TransitionState { get; init; }
+
     /// <summary>Optional trailing StateMachine component (reader 0x141e42430; 00 00 for zero shared states and timers).</summary>
     public StateMachineData? StateMachine { get; init; }
 
@@ -1083,7 +1086,10 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
                 && list[^1] == "StateMachine";
     }
 
-    public byte[] Blob()
+    public byte[] Blob() => Blob(default);
+
+    /// <summary>The serialized ObjectMagicProperties of this instance's transition, if present.</summary>
+    public byte[] Blob(ReadOnlySpan<byte> magicProperties, bool allowCurrency = false)
     {
         var w = new BlobWriter();
         w.U8(0);            // object flags
@@ -1108,18 +1114,23 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
                 // HASH32 label), then for type 0 in a town (InTown) the compact int +0xa4, which nothing but the
                 // component's debug dump reads (Agents/docs/protocol/08-area-transitions.md §2, §8).
                 case "AreaTransition":
-                    w.U8((byte)(Kind & 0xf));
+                    // 3.29.3d: bit 5 becomes +0xb6 (0x141e5fe23). The 0x74/0x79 cursor checks it at 0x14011c5a6.
+                    w.U8((byte)((Kind & 0xf) | (allowCurrency ? 0x20 : 0)));
                     if (Label is uint label) w.U8(1).U32(label); else w.U8(2).U16(DestinationHash16);
                     if (InTown && Kind == 0) w.CompactI(Index);
                     break;
                 case "Stats": w.U8(0).U32(0).U32(0).U8(0); break;
                 // base magic properties first (0x142208700: u16 flags, rarity = low 3 bits; u8 +0x7a; sections behind
                 // flag bits 0x10/0x40/0x200/0x400/0x800 and, with bit3, 0x80/0x100/0x20), then the component's u8 flags.
-                case "ObjectMagicProperties": w.U16(0).U8(0).U8(0); break;
+                case "ObjectMagicProperties":
+                    if (magicProperties.IsEmpty) w.U16(0).U8(0).U8(0);
+                    else w.Bytes(magicProperties);
+                    break;
                 case "MinimapIcon": w.U8(0); break;
                 case "InteractionAction": w.U8(0); break;
             }
         }
+        if (TransitionState is byte state) w.U8((byte)(state & 0x7f));
         StateMachine?.Write(w);
         w.U8(0);            // tasks
         return w.ToArray();
@@ -1200,6 +1211,9 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     public float Rotation { get; init; }
     public float Scale { get; init; } = 1;
 
+    /// <summary>Activate the model's TriggerableBlockage hull while the actor is alive.</summary>
+    public bool TerrainBlocked { get; init; }
+
     /// <summary>The action the client creates the monster running (Actor f0 0x04, <see cref="ActorAction"/>), from its first
     /// frame; null: none. Kept on the instance's record, so a client that joins later is created with it too.</summary>
     public ActorAction? CurrentAction { get; init; }
@@ -1243,6 +1257,9 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     public static IReadOnlyList<string> AnomalyComponents { get; } = Array.AsReadOnly(
         new[] { "Positioned", "Stats", "Buffs", "Life", "BaseEvents", "Animated", "Pathfinding", "StateMachine", "Actor" });
 
+    // Stationary terrain can have life and buffs without an Actor or a monster variety.
+    static readonly string[] StationaryLifeComponents = ["Positioned", "BaseEvents", "Animated", "StateMachine", "Stats", "Buffs", "Life"];
+
     /// <summary>Components a type may add after the base list that this blob can write. StateMachine (per-type state
     /// lists from the .ot) needs <see cref="StateMachineData"/>; DiesAfterTime's primary vtable 0x1435a7888 and Timer's
     /// only vtable 0x1435ab790 (Solaris and Lunaris, The Harbour Bridge) have a bare `ret` slot 17, so they read nothing;
@@ -1278,7 +1295,7 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     /// <param name="chain">The type's .ot chain (object-types.json). A lineage-gated extra is allowed only when
     /// the chain includes its base type; null or empty allows none.</param>
     public static bool CanSerialize(IReadOnlyList<string> components, bool haveStateMachine = false, IReadOnlyList<string>? chain = null) =>
-        haveStateMachine && components.SequenceEqual(AnomalyComponents)
+        haveStateMachine && (components.SequenceEqual(AnomalyComponents) || components.SequenceEqual(StationaryLifeComponents))
         || components.Count == GrandmasterComponents.Length && components[^1] == "PlayerClass" && components.SequenceEqual(GrandmasterComponents)
         || components.Count >= BaseComponents.Length && components.Take(BaseComponents.Length).SequenceEqual(BaseComponents)
         && components.Skip(BaseComponents.Length).All(c => (Extras.Contains(c) || c == "ControlZone" || IsLineageExtra(c, chain))
@@ -1363,9 +1380,11 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
                 // type); per define_shared_state a compact int value + u8 flags (0x02 keeps the sent value), per
                 // define_shared_timer a u32 + u8. The .ot defaults are sent.
                 case "StateMachine": StateMachine!.Write(w); break;
-                // 0x141e47880: u8 blocked (then, only while blocked, a u8 count of sections). A monster is created
-                // unblocked: its own body is what stands in the way.
-                case "TriggerableBlockage": w.U8(0); break;
+                // 0x141e47880: u8 blocked, then only while blocked a u8 count of sections.
+                case "TriggerableBlockage":
+                    if (TerrainBlocked && Life > 0) w.U8(1).U8(0);
+                    else w.U8(0);
+                    break;
                 // ControlZone (slot 17 at 0x1400f1180: ret 0 in 3.29.3c) and BaseEvents, Pathfinding, Monster, Preload,
                 // Functions, PlayerClass, DiesAfterTime, Timer, LimitedLifespan, BlightTower, SectorEvents: no data.
             }

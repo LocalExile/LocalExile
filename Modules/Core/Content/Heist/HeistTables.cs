@@ -17,6 +17,7 @@ public static class HeistTables
     public const byte ContractMissionRow = 44;
     public const byte FirstNpcEquipmentRow = 45;
     public const byte LastNpcEquipmentRow = 53;
+    public const byte TrinketRow = 54;
     public const byte BlueprintMissionRow = 55;
     public const byte HeistLockerRow = 56;
 
@@ -31,7 +32,11 @@ public static class HeistTables
         byte[] Jobs,
         byte[] MaxJobLevels,
         int? UnlockLeagueFlag,
-        byte EquipmentInventoryRow);
+        byte EquipmentInventoryRow)
+    {
+        public int? IntroducedBy { get; init; }
+        public int IntroductionLevel { get; init; }
+    }
 
     public sealed record RevealerInfo(byte Row, int NpcRow, int DiscountPct);
     public sealed record EquipmentRequirement(int BaseItemTypeRow, int? RequiredJob, int RequiredLevel);
@@ -77,7 +82,11 @@ public static class HeistTables
                 jobs,
                 maxLevels,
                 unlock,
-                invRow));
+                invRow)
+            {
+                IntroducedBy = r.IntOrNull("HeistNPCsKey"),
+                IntroductionLevel = r.Int("__col11"),
+            });
         }
         Rogues = [.. rogues];
         RogueUnlockFlags = [.. unlockFlags.Distinct()];
@@ -87,7 +96,7 @@ public static class HeistTables
         foreach (var r in ClientTables.TableOrEmpty("HeistRevealingNPCs"))
         {
             int npcRow = r.IntOrNull("NPCsKey") ?? -1;
-            int discount = r.Index switch { 1 => 40, 2 => 10, _ => 0 };
+            int discount = r.Int("__col3");
             revealers.Add(new((byte)r.Index, npcRow, discount));
             if (npcRow >= 0) revByNpc[npcRow] = (byte)r.Index;
         }

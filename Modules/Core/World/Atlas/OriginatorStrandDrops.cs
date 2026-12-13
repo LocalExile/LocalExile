@@ -18,19 +18,25 @@ internal static class OriginatorStrandDrops
     const int BaseChancePct = 10;
     const int MaxRolledStrands = 50;
 
+    // The Atlas bonus applies to equipment dropped in all maps, including the ordinary post-Dread roll.
+    internal static double ChancePct(int basePct, MapMods mods) =>
+        basePct * Math.Max(0, 100L + mods.Get(Stat.MapZanaInfluenceEquipmentItemChancePlusPct)) / 100.0;
+
+    internal static bool Eligible(ItemDrops.Drop drop) =>
+        drop.Item.Rarity != ItemRarity.Unique && !drop.Item.Corrupted
+        && (drop.Type.Components.Contains("Weapon") || drop.Type.Components.Contains("Armour")
+            || drop.Type.Class is "Amulet" or "Ring" or "Belt" or "Quiver");
+
     internal static void Equipment(DropRoll roll)
     {
         var player = roll.Player;
         if (global::Game.MapModsOf(player) is not { } mods || mods.Get(Stat.MapZanaInfluence) <= 0) return;
-        double chancePct = BaseChancePct * Math.Max(0, 100 + mods.Get(Stat.MapZanaInfluenceEquipmentItemChancePlusPct)) / 100.0;
+        double chancePct = ChancePct(BaseChancePct, mods);
         int luckyPct = mods.Get(Stat.MapZanaInfluenceEquipmentItemLuckyChancePct);
         int extra = mods.Get(Stat.MapItemZanaInfluencePlus);
         roll.Changes.Add((drop, random) =>
         {
-            var type = drop.Type;
-            bool equipment = type.Components.Contains("Weapon") || type.Components.Contains("Armour")
-                || type.Class is "Amulet" or "Ring" or "Belt" or "Quiver";
-            if (!equipment || drop.Item.Rarity == ItemRarity.Unique || drop.Item.Corrupted) return [drop];
+            if (!Eligible(drop)) return [drop];
             int strands = drop.Item.MemoryStrands;
             if (strands == 0 && random.NextDouble() * 100 < chancePct)
             {

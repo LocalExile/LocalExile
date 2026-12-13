@@ -41,11 +41,15 @@ public static class CampaignChests
         public List<PlacedChest>? Chests;
         public readonly Dictionary<uint, bool> Shown = [];
         public int RemainingBreakables;
+        public volatile bool AdditionalBreakables;
     }
+
+    /// <summary>Enable the existing hit and projectile callbacks for an instance with module-owned breakables.</summary>
+    public static void RegisterBreakables(InstanceState instance) => Areas.GetOrCreateValue(instance).AdditionalBreakables = true;
 
     internal static bool HasBreakables(Player player) =>
         (player.Instance is { } instance && Areas.TryGetValue(instance, out var area)
-            && Volatile.Read(ref area.RemainingBreakables) > 0)
+            && (area.AdditionalBreakables || Volatile.Read(ref area.RemainingBreakables) > 0))
         || CampaignDoors.HasRemainingSmashables(player);
 
     static Dictionary<string, ChestDef> Catalog = new(StringComparer.OrdinalIgnoreCase);
