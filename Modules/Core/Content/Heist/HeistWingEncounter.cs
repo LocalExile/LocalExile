@@ -277,7 +277,8 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                     var obj = new QuestObject(x, y, def.Components, angle, Model: def.Model)
                     {
                         StateMachine = ChestStates(p, plan, def, alarm), InteractionFlags = 1,
-                        RewardDisplay = target is null ? null : new RewardDisplayData(target),
+                        RewardDisplay = target is null ? null : new RewardDisplayData(target,
+                            OpenAttempts: instance.HasState(key + ".cracked") ? 1 : 0),
                     };
                     id = instance.World.TakeObjectId();
                     if (!await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(def.Type), obj.Blob()),
