@@ -607,7 +607,19 @@ Ruthless uses the second reward column. Jorgin's Delve bases and Guff's tier cut
 In a live Fortification raid (seed 403595024) Vagan's statue petrified the player for three seconds.
 His stash froze the player and dropped three Enshrouded uniques. Leo's and Guff's stashes cast Ice Nova.
 
-A cleared safehouse awards a Syndicate Medallion. MapDeviceRecipes row 65 opens the Mastermind's Lair with one.
+Opening a safehouse through Jun and entering a safehouse portal require an Act 9 Highgate visit
+(QuestFlags 1501, [3.27 changes](https://poedb.tw/us/Version_3.27.0)). Refuse the entrant before
+spending a portal. A failed transfer closes the whole run.
+Jun uses the division’s highest completed encounter level. Only Ruthless averages contributing areas
+([3.24 changes](https://poedb.tw/us/Version_3.24.0)). Counting an area once per division, rounding down
+and capping at 84 are local choices. Older saves without a level history use WorldAreas level 73.
+Atlas invitations keep their recipe level and leave the investigation intact.
+
+Executing a leader can drop a Veiled Chaos Orb. At area level 78 the leader’s +2 item levels
+also meet the Medallion’s drop level of 80. Division uniques become eligible at the same threshold.
+The chances by rank are estimates in both modes. A [1,000-raid sample](https://www.reddit.com/r/pathofexile/comments/1mhtjt3/)
+predates the 3.27 Medallion increase. [3.29](https://poedb.tw/us/Version_3.29.0) removed leader Allflames.
+MapDeviceRecipes row 65 opens the Mastermind's Lair with one Medallion.
 QuestStates 449–454 follow the two arena bosses through Catarina's escape and execution. The
 entrance and Sculpture Garden exclude random packs. The eight named Djinn in entrance.arm must
 stay dormant until revival, including when a second player arrives. Catarina's two mortar clips

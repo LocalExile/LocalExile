@@ -30,6 +30,7 @@ bench.
 
 ### Betrayal
 
+Check leader drop rates by rank and Ruthless area-level rounding against 3.29 observations.
 Compare successor tie breaks, offer rates, dealer prices and stock, trap frequencies and timed
 crafting budgets with retail observations. Check the per-rank supplies for Haku, Cameria and the
 ten Ruthless Research gambles. Compare cart escape routes, Research loss thresholds, healing target selection,
