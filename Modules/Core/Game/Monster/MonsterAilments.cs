@@ -1152,9 +1152,8 @@ public static partial class Game
         int ContactStat(uint name)
         {
             int value = Player(name) + Skill(name);
-            if (name != Stat.CoverInAshOnHitPct || !owned || m.Invulnerable) return value;
-            int burning = Player(Stat.CoverInAshOnHitPctWhileYouAreBurning);
-            return burning > 0 && PlayerBurningAt(player, now) ? value + burning : value;
+            return name == Stat.CoverInAshOnHitPct && owned && !m.Invulnerable
+                ? ActorScale.Saturate((long)value + BurningAshChance(player, playerStats, now)) : value;
         }
         HitDebuffsOnHitLocked(m, ContactStat, spell, critical, now, random,
             targetWasFullLife: false, minionAttack: false, chaosSpell: chaosSpell);
