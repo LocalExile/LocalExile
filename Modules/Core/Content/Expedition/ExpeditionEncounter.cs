@@ -31,6 +31,39 @@ namespace GameServer.Modules.Expedition;
 /// </summary>
 public sealed class ExpeditionEncounter : IDisposable
 {
+    static readonly string[] ExpeditionFuseScaleInputs = ["fuse_inc_pct"];
+
+    static double ComputeExpeditionFuseScale(int fuseIncPct)
+    {
+        double code = Math.Clamp(Math.Max(0.1d, (100d + fuseIncPct) / 100d), 0.1d, 4d);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_expedition_fuse_scale", code, ExpeditionFuseScaleInputs,
+            [fuseIncPct]);
+        return Math.Clamp(value, 0.1, 4);
+    }
+
+    static readonly string[] ExpeditionPlaceRangeInputs = ["base_range", "extreme", "inc_pct"];
+
+    static double ComputeExpeditionPlaceRange(double baseRange, int extreme, int incPct)
+    {
+        double code = baseRange * Math.Max(0.1d, 1d + ((extreme != 0 ? 100d : 0) + incPct) / 100d);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_expedition_place_range_live", code, ExpeditionPlaceRangeInputs,
+            [baseRange, extreme, incPct]);
+        return Math.Clamp(value, 0, int.MaxValue);
+    }
+
+    static readonly string[] ExpeditionBlastRadiusInputs = ["base_radius", "extreme", "inc_pct"];
+
+    static int ComputeExpeditionBlastRadius(double baseRadius, int extreme, int incPct)
+    {
+        int code = (int)Math.Clamp(Math.Floor(baseRadius * Math.Max(0d, 1d + ((extreme != 0 ? 200d : 0) + incPct) / 100d)), 1, 255);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_expedition_blast_radius_live", code, ExpeditionBlastRadiusInputs,
+            [baseRadius, extreme, incPct]);
+        return (int)Math.Clamp(value, 1, 255);
+    }
+
     public enum Stage { Hidden, Placing, Chain, Fight, Over }
     public sealed record Reward(bool Runic, int Remnants);
 
@@ -2251,10 +2284,9 @@ public sealed class ExpeditionEncounter : IDisposable
         bool extreme = S(Stat.AtlasKeystoneExtremeArchaeology) > 0;
         explosives = extreme || S(Stat.MapExpeditionOnlyOneExplosive) > 0
             ? 1 : ScaleCount(explosives, S(Stat.MapExpeditionExplosivesPlusPct));
-        double radiusScale = Math.Max(0.0, 1.0 + ((extreme ? 200 : 0) + S(Stat.MapExpeditionExplosionRadiusPlusPct)) / 100.0);
-        int radius = Math.Clamp((int)Math.Floor(ExpeditionTables.BlastRadius * radiusScale), 1, 255);
-        double placeRange = ExpeditionTables.PlaceRange * Math.Max(0.1, 1.0 + ((extreme ? 100 : 0) + S(Stat.MapExpeditionMaximumPlacementDistancePlusPct)) / 100.0);
-        double fuseBurnScale = Math.Clamp(Math.Max(0.1, (100.0 + S(Stat.MapExpeditionFuseBurnTimePlusPct)) / 100.0), 0.1, 4.0);
+        int radius = ComputeExpeditionBlastRadius(ExpeditionTables.BlastRadius, extreme ? 1 : 0, S(Stat.MapExpeditionExplosionRadiusPlusPct));
+        double placeRange = ComputeExpeditionPlaceRange(ExpeditionTables.PlaceRange, extreme ? 1 : 0, S(Stat.MapExpeditionMaximumPlacementDistancePlusPct));
+        double fuseBurnScale = ComputeExpeditionFuseScale(S(Stat.MapExpeditionFuseBurnTimePlusPct));
         var site = room.Cell;
         string factionId = ExpeditionTables.FactionIds[faction];
         var (obstructedBoxes, noSpawningBoxes, _) = ExpeditionTables.CollectLayoutRegions(layout);

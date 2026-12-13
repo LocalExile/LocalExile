@@ -5,6 +5,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    static readonly string[] MineAuraInputs = ["per_mine", "active_mines"];
+
     // The taunted buff (BuffDefinitions 408) is IsRecovery (+0x7c), so 0x1c1 carries one u32 per GrantedStats entry
     // (taunt_target_id, is_taunted; reader 0x141fe6090): the taunter and 1.
     static IReadOnlyList<uint> TauntedBuffValues(uint taunter) => [taunter, 1];
@@ -869,6 +871,7 @@ public static partial class Game
         foreach (var totem in surveillance) hash.Add(totem.Id);
         // Not the mine ids: a mine's zone entering or leaving steps just the monsters near it (the zone callbacks).
         hash.Add(mineTaken); hash.Add(mineDealt);
+        if (mines.Length != 0) hash.Add(Quantities.Version);
         if (nearbyChill)
         {
             hash.Add(playerStats.GetValueOrDefault(Stat.VirtualChillEffectPlusPct));
@@ -1190,8 +1193,17 @@ public static partial class Game
         if (living && scope.SabotageMines.Length != 0)
             foreach (uint mine in scope.SabotageMines)
                 if (InZone(player, player.Id, ZoneKind.SabotageMines, mine, id)) nearbyMines++;
-        int mineTaken = Math.Min(SabotageMineCap, nearbyMines * scope.MineTaken);
-        int mineDealt = Math.Min(SabotageMineCap, nearbyMines * scope.MineDealt);
+        int mineTaken = (int)Math.Min(SabotageMineCap, (long)nearbyMines * scope.MineTaken);
+        int mineDealt = (int)Math.Min(SabotageMineCap, (long)nearbyMines * scope.MineDealt);
+        if (nearbyMines > 0 && Quantities.HasOverrides)
+        {
+            if (scope.MineTaken > 0)
+                mineTaken = (int)Math.Clamp(Quantities.Of("wave12_mine_aura_damage_taken_pct", mineTaken, MineAuraInputs,
+                    [scope.MineTaken, nearbyMines], LeagueFor(player)), 0, SabotageMineCap);
+            if (scope.MineDealt > 0)
+                mineDealt = -(int)Math.Clamp(Quantities.Of("wave12_mine_aura_enemy_damage_pct", -mineDealt, MineAuraInputs,
+                    [-scope.MineDealt, nearbyMines], LeagueFor(player)), -SabotageMineCap, 0);
+        }
         m.SetSourceValue(player.Id, SabotageMineDamageTaken, mineTaken);
         if (mineDealt > 0)
         {

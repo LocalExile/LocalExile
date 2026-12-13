@@ -14,6 +14,61 @@ namespace GameServer.Modules.Ritual;
 /// </summary>
 public static partial class RitualTables
 {
+    static readonly string[] RitualDeferDiscountInputs = ["orig_cost"];
+
+    static int ComputeRitualDeferDiscount(int origCost)
+    {
+        int code = Math.Max(1, (int)MathF.Ceiling(origCost * 0.099f));
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_ritual_defer_discount", code, RitualDeferDiscountInputs,
+            [origCost]);
+        return (int)Math.Clamp(value, 1, int.MaxValue);
+    }
+
+    static readonly string[] RitualDeferCostInputs = ["orig_cost", "defer_cost_pct"];
+
+    static int ComputeRitualDeferCost(int origCost, int deferCostPct)
+    {
+        int code = Math.Max(0, (int)MathF.Ceiling(origCost * (0.15f + 0.0015f * deferCostPct)));
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_ritual_defer_cost_live", code, RitualDeferCostInputs,
+            [origCost, deferCostPct]);
+        return (int)Math.Clamp(value, 0, int.MaxValue);
+    }
+
+    static readonly string[] RitualMaxRerollsInputs = ["additional", "cannot_reroll"];
+
+    static int ComputeRitualMaxRerolls(int additional, int cannotReroll)
+    {
+        int code = cannotReroll != 0 ? 0 : (int)Math.Clamp(1L + additional, 0, int.MaxValue);
+        if (cannotReroll != 0 || !Quantities.HasOverrides) return code;
+        var value = Quantities.Of("wave18_ritual_max_rerolls", code, RitualMaxRerollsInputs,
+            [additional, cannotReroll]);
+        return (int)Math.Clamp(value, 0, int.MaxValue);
+    }
+
+    static readonly string[] RitualRerollCostInputs = ["base_cost", "cost_pct_final"];
+
+    static int ComputeRitualRerollCost(int baseCost, int costPctFinal)
+    {
+        int code = Math.Max(0, (int)(baseCost * (1.0f + Math.Max(-100, costPctFinal) * 0.01f)));
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_ritual_reroll_cost_live", code, RitualRerollCostInputs,
+            [baseCost, costPctFinal]);
+        return (int)Math.Clamp(value, 0, int.MaxValue);
+    }
+
+    static readonly string[] RitualTributeOfInputs = ["base_val", "revives", "first_less", "repeat_less"];
+
+    static int ComputeRitualTributeOf(double baseVal, int revives, double firstLess, double repeatLess)
+    {
+        int code = (int)(baseVal * Math.Max(0d, 100d - (firstLess + repeatLess * (Math.Max(1, revives) - 1))) / 100d);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_ritual_tribute_of", code, RitualTributeOfInputs,
+            [baseVal, revives, firstLess, repeatLess]);
+        return (int)Math.Clamp(value, 0, int.MaxValue);
+    }
+
     /// <summary>World units per cell.</summary>
     public const double Cell = 250.0 / 23.0;
 
@@ -67,9 +122,8 @@ public static partial class RitualTables
     public static int TributeOf(MonsterRarity rarity, int revives)
     {
         double value = rarity switch { MonsterRarity.Magic => 26, MonsterRarity.Rare => 135, MonsterRarity.Unique => 400, _ => 10 };
-        int n = Math.Max(1, revives);
-        double less = Constant("MonsterFirstReviveLessPoints", 0) + Constant("MonsterRepeatReviveLessPoints", 40) * (n - 1);
-        return (int)(value * Math.Max(0, 100 - less) / 100);
+        return ComputeRitualTributeOf(
+            value, revives, Constant("MonsterFirstReviveLessPoints", 0), Constant("MonsterRepeatReviveLessPoints", 40));
     }
 
     /// <summary>Legacy static favours rows helper kept for capture-layout tests.</summary>
@@ -102,22 +156,21 @@ public static partial class RitualTables
     public static int RerollCost(int level, int rerollsUsed, int freeRerolls, int costPctFinal)
     {
         if (rerollsUsed < freeRerolls) return 0;
-        int baseCost = RerollBaseCost(level);
-        return Math.Max(0, (int)(baseCost * (1.0f + Math.Max(-100, costPctFinal) * 0.01f)));
+        return ComputeRitualRerollCost(RerollBaseCost(level), costPctFinal);
     }
 
     /// <summary>Exact binary-verified maximum rerolls per area (0x14061d06a).</summary>
     public static int MaxRerolls(int additionalRerolls, bool cannotReroll) =>
-        cannotReroll ? 0 : Math.Max(0, 1 + additionalRerolls);
+        ComputeRitualMaxRerolls(additionalRerolls, cannotReroll ? 1 : 0);
 
     /// <summary>Exact binary-verified deferral fee formula (0x140320ce9 / 0x140321646):
     /// ceil(originalCost * (0.15 + 0.0015 * map_ritual_defer_reward_tribute_cost_+%)), clamped &gt;= 0.</summary>
     public static int DeferCost(int originalCost, int deferCostPct) =>
-        Math.Max(0, (int)MathF.Ceiling(originalCost * (0.15f + 0.0015f * deferCostPct)));
+        ComputeRitualDeferCost(originalCost, deferCostPct);
 
     /// <summary>Discount applied to an item's buy cost when deferred (exact client formula 0x140321865: ceil(originalCost * 0.099), min 1).</summary>
     public static int DeferDiscount(int originalCost) =>
-        Math.Max(1, (int)MathF.Ceiling(originalCost * 0.099f));
+        ComputeRitualDeferDiscount(originalCost);
 
     /// <summary>Exact binary-verified deferral eligibility check (0x140321865).</summary>
     public static bool CanDefer(int areaLevel, ushort buyCost, ushort originalCost) =>
