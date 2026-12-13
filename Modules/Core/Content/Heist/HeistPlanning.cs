@@ -100,18 +100,12 @@ public static class HeistPlanning
                 if (items.Remove(from, move.ItemId) is { } taken)
                     placed = items.Put(to, taken with { X = cell.X, Y = cell.Y });
             });
-        string what = $"0x00fa Ctrl + click item {move.ItemId} {(move.Into ? "into" : "out of")} Adiyah's contract slot";
+        if (placed is null) return true;
         var modPlayer = PlayerOf(player);
-        if (placed is null)
-        {
-            module.Log($"{modPlayer.Character} <= {what}: refused ({why ?? "the item changed"})");
-            return true;
-        }
         await modPlayer.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(from), items.NextRevision(from),
             [placed.Id], []), $"0x00bf inventory {PlayerInventories.InventoryId(from)}: remove item {placed.Id}");
         await modPlayer.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(to), items.NextRevision(to), [], [placed]),
             $"0x00bf inventory {PlayerInventories.InventoryId(to)}: add item {placed.Id} at ({placed.X}, {placed.Y})");
-        module.Log($"{modPlayer.Character} <= {what}: moved");
         return true;
     }
 
