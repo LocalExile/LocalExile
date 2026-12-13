@@ -20,6 +20,8 @@ public sealed record SubTileWalk(byte F, byte G, byte[]? Hull)
     public int Mesh { get; init; }
     /// <summary>The sub-tile's placement code in the tile (+0x37 bits 5–7, the second extra byte).</summary>
     public int Code { get; init; }
+    /// <summary>Offset in height steps of a mesh's .tmd objects. The natural height map already includes the slot.</summary>
+    public int ObjectHeight { get; init; }
 
     /// <summary>The sub-tile's height byte map as the client keeps it (<c>0x1429fed00</c>): empty (all 0), one value,
     /// or 23 × 23 cells packed against a palette (<see cref="HeightAt"/>).</summary>
@@ -89,7 +91,7 @@ public sealed record TileWalk(byte[] PlaneMasks, SubTileWalk[] SubTiles)
                 int planes = data[p++];
                 if (planes >= 2) { masks = data[p..(p + planes)]; p += planes; }
             }
-            if ((flags & 0x200) != 0) p++;
+            int stepScale = (flags & 0x200) != 0 ? data[p++] : 0;
             int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(p));
             p += 2;
             var subs = new SubTileWalk[count];
@@ -97,9 +99,15 @@ public sealed record TileWalk(byte[] PlaneMasks, SubTileWalk[] SubTiles)
             {
                 byte f = data[p++], g = version >= 10 ? data[p++] : (byte)0;
                 p++;
-                // The three extra bytes: mesh index, placement code, height step (+0x37 low nibble and 0x10, not ported).
-                int mesh = 0, code = 0;
-                if ((flags & 0x200) != 0) { mesh = data[p]; code = data[p + 1] & 7; p += 3; }
+                // 0x141d80ef0 stores the signed height step in the low five bits of +0x37.
+                int mesh = 0, code = 0, step = 0;
+                if ((flags & 0x200) != 0)
+                {
+                    mesh = data[p++];
+                    code = data[p++] & 7;
+                    step = data[p++] & 31;
+                    if (step >= 16) step -= 32;
+                }
                 byte[] heights = [];
                 if ((f & 4) == 0)
                 {
@@ -135,7 +143,7 @@ public sealed record TileWalk(byte[] PlaneMasks, SubTileWalk[] SubTiles)
                     hull = data[(p + 2)..(p + 2 + n)];
                     p += 2 + n;
                 }
-                subs[i] = new SubTileWalk(f, g, hull) { Mesh = mesh, Code = code, Heights = heights };
+                subs[i] = new SubTileWalk(f, g, hull) { Mesh = mesh, Code = code, ObjectHeight = step * stepScale, Heights = heights };
             }
             return new TileWalk(masks, subs);
         }

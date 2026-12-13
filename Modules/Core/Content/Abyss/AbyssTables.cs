@@ -159,6 +159,9 @@ public static class AbyssTables
     /// model).</summary>
     public static uint AnimRow(string shape) => animRows.GetValueOrDefault(shape);
 
+    public static string? PitModel(string shape) => animRows.TryGetValue(shape, out uint row)
+        ? ClientTables.Table("MiscAnimated")[(int)row].TextOrNull("AOFile") : null;
+
     /// <summary>Reads the client tables (the module's LoadData).</summary>
     public static void LoadGameData()
     {

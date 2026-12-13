@@ -18,7 +18,7 @@ static class Act4Monsters
     public const string Kaom = "Metadata/Monsters/Kaom/KaomBoss";                      // 4270 King Kaom
     public const string Daresso = "Metadata/Monsters/Daresso/DaressoBoss";             // 4334 Daresso, King of Swords (mapboss1)
     public const string PietyBeast = "Metadata/Monsters/Axis/PietyBeastBoss";          // 1425 Piety, the Abomination
-    public const string Malachai = "Metadata/Monsters/Malachai/MalachaiBoss";          // 4407 (mapboss1, cannot die below 70%)
+    public const string Malachai = "Metadata/Monsters/Malachai/MalachaiBoss";          // 4407 (mapboss1, retreats after Piety’s second cleanse)
     public const string Malachai2 = "Metadata/Monsters/Malachai/MalachaiBoss2";        // 4409 the second stage (mapboss2)
     public const string Doedre = "Metadata/Monsters/Doedre/Doedre";                    // 4391 (mapboss3, organ_1.arm)
     public const string Maligaro = "Metadata/Monsters/Maligaro/Maligaro";              // 4382 (mapboss4, organ_2.arm)
@@ -85,8 +85,8 @@ sealed class Act4 : Act
             // the Belly and stays as PietyBelly where she fell (no room places her; NPCTalk 620/621 start a4q5). In The
             // Harvest the three guardians' deaths set their Killed flags (assumed: no table names the setter). Entering The
             // Harvest sets KillGuardians (showing the 8 guardian tracker states, QuestStates rows 5-12) until Malachai falls
-            // (a4q1-QuestComplete clears it so "complete" rows 0 and 2 match in Highgate). Malachai retreats without dying at
-            // 70% life. His next form starts at 92% at the second arena's boss point and sets QuestComplete on death.
+            // (a4q1-QuestComplete clears it so "complete" rows 0 and 2 match in Highgate). Malachai retreats after Piety’s
+            // second cleanse. His next form starts at 92% at the second arena's boss point and sets QuestComplete on death.
             // The withered Dialla's 521 (its flag
             // DiallaOnMalachaiDead) opens the Ascent.
             new Quest("a4q1")
@@ -110,7 +110,7 @@ sealed class Act4 : Act
                 On.Killed(Harvest, Act4Monsters.Shavronne, "a4q1-KilledShavronne"),
                 On.Seen(Harvest, Act4Monsters.Malachai, "a4q1-SeenMalachai"),
                 On.Seen(Harvest, Act4Monsters.Malachai2, "a4q1-SeenMalachai"),
-                On.Threshold(Harvest, Act4Monsters.Malachai, 70),
+                On.Threshold(Harvest, Act4Monsters.Malachai, 50),
                 On.Forms(Harvest, [Act4Monsters.Malachai], Act4Monsters.Malachai2, 92),
                 On.Killed(Harvest, Act4Monsters.Malachai2, "a4q1-QuestComplete"),
                 new PointPortalRule(Harvest, Highgate, "Metadata/QuestObjects/Act4/MalachaiDeathPortal"),

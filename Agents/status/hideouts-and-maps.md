@@ -113,8 +113,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: Gateway (`UsePortalScroll`, `UseMapReturnPortal`).
   Docs: [21](../docs/protocol/21-hideouts.md) §5.
 - Hideouts and progression unlocks (2026-11-29): fresh accounts start with zero pre-granted quest flags or league quest
-  flags (no World panel hub pins, no hideout, no crafting recipes beyond the 15 defaults, no Map Device, and Scion locked
-  until freed in Act 3 Upper Sceptre of God via `Account.ScionUnlocked` / login `0x04 Flags0` bit 0). Personal hideout
+  flags (no World panel hub pins, no hideout, no crafting recipes beyond the 15 defaults, no Map Device).
+  Scion is playable from the first login. Freeing her in Act 3 still grants the achievement. Personal hideout
   access unlocks account-wide via Act 2 *"Safe and Sound"* (`hideout1`: clear `HideoutForest_Claim` in The Dread Thicket
   and talk to Helena), and the 29 discoverable gameplay hideouts (`UnlockMtx IS NULL`) unlock account-wide when cleared;
   the 75 MTX hideouts become selectable only after unlocking a personal hideout (`0x01f6` still always sent, empty when
@@ -180,6 +180,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.
 - [Ultimatum](../docs/game/league-encounters.md#ultimatum) has party voting and personal rewards. Two clients verified
   Inscribed trials in Utzaal, stake recovery, owner departure and shared rune capture through a reload.
+  The Vaal City and Temple of Decay Level 1 each have one Ultimatum at the authored altar, without Atlas modifiers.
   Live combat covered both time stops, the shrine phase, accelerated spear throws and a Stormcaller charge
   through a reload. Probes covered all 18 reward categories. With forced rolls the client showed
   two identical rings, separate catalyst stacks and a single Glimpse of Chaos in the Tower.
@@ -234,6 +235,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and drop fully revealed Blueprints. Open caches stay open on re-entry.
 - Rogue Harbour supports rogue recruitment, equipment, blueprint reveals and crew planning. Adiyah charges
   once on entry. Faustus buys secured targets. The Catch unlocks the trinket slot in a Grand Heist.
+  Adiyah sells six level-scaled regular contracts per character and refreshes them on level-up.
   Two 3.29.3d clients completed contracts and Grand Heists in Standard and Ruthless. Reward rooms matched
   each mode. After a reload, extracted gear kept its sockets and links and both players received separate XP.
   A cracked case survived a guest-first return and the leader extracted one reward without paying again.

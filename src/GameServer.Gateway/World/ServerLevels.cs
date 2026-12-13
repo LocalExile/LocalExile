@@ -60,6 +60,7 @@ public static class ServerLevels
         /// <summary>The placed rooms that have pack points, with those points (<see cref="AreaPopulation.PackRooms"/>).</summary>
         public IReadOnlyList<AreaPopulation.PlacedRoom> PackRooms { get; init; } = [];
         public long Milliseconds { get; init; }
+        public HeightRectangle[] Surfaces { get; init; } = [];
         /// <summary>The generator's subgraph records with their placed rooms (each room's graph node descriptions).</summary>
         public IReadOnlyList<DoodadRecord> Records { get; init; } = [];
         /// <summary>The path of the <c>.tdt</c> tile covering a cell, or null outside the grid: what a rule that names a
@@ -589,7 +590,7 @@ public static class ServerLevels
             // The doodad stage stamps the doodads' collision into the grids (re/011 §6c).
             var doodads = new DoodadStage(files, result.Random, result.Grid, walk, []);
             doodads.Run(result.Records);
-            var heights = CellHeights.Build(result.Grid, t => files.Walk(t.Path));
+            var heights = doodads.BuildHeights(out var surfaces);
             var objects = AreaObjects.Transitions(files, result);
             // An object counts as an exit only if a player can walk up to it: a walkable cell within the walk-up range
             // of an area transition (PlayerWalk.InWalkUpRange, size 5: 13 cells).
@@ -609,7 +610,7 @@ public static class ServerLevels
             return new Level(walk.Width, walk.Height, walk.Walk, heights, objects, doodads.Placed, AreaObjects.Rooms(result),
                 AreaObjects.QuestObjects(files, result), walk.Projectile)
             {
-                TileHash = result.Grid.Hash(), Milliseconds = clock.ElapsedMilliseconds, Records = result.Records,
+                TileHash = result.Grid.Hash(), Milliseconds = clock.ElapsedMilliseconds, Records = result.Records, Surfaces = surfaces,
                 // One tile slot is 23 x 23 cells (the client's tile map, TileGrid).
                 TileAt = TileLookup(result.Grid),
                 Exits = exits.Exits, Entrances = exits.Entrances, Start = start, Entrance = AreaObjects.Entrance(result),
@@ -702,6 +703,11 @@ public static class ServerLevels
 
     // Read via GamePack directly (internally locked) so live door/quest hull lookups never race on _files.
     static DoodadHull? LoadModelHull(string model) => ModelHulls.GetOrAdd(model, static m => DoodadHull.Load(ReadText, m));
+
+    /// <summary>Height contributed by a placed model, independent of its walk and sight blockers.</summary>
+    public static HeightRectangle? ModelSurface(PlacedDoodad placement, int baseSteps) =>
+        LoadModelHull(placement.Model) is { HasHeight: true } hull
+            ? HeightRectangle.FromHull(hull, placement, baseSteps) : null;
 
     static string? ReadText(string path) => Read(path) is { } data ? GameServer.Data.Terrain.TerrainText.Decode(data) : null;
 

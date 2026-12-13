@@ -1320,7 +1320,8 @@ public static partial class Game
             if (!friendly && made.LifePhases is null) RestoreChimeraPhases(player, variety, made);
             if (owned is null && MapFinalGasp.Applies(player, rarity, friendly, scripted)) MapFinalGasp.Arm(player, id, made);
             MonsterEmerge.AddLocked(player, id, made, emerge, waits);
-            if (!friendly) made.LifePhases ??= SareshPhase.Phases(player.Layout.Id, variety);
+            if (!friendly) made.LifePhases ??= MalachaiEncounter.Phases(player.Layout.Id, variety.Id)
+                ?? SareshPhase.Phases(player.Layout.Id, variety);
             if (player.Area.Monsters.TryGetValue(id, out var added))
             {
                 if (!friendly)

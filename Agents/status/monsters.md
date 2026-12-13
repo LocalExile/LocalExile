@@ -216,6 +216,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Packs with only fixed entries now roll their extra slots from those entries when the size range is positive.
+- Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.
 - Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
   Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.
@@ -238,6 +240,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Bestiary: maps use their mission and Bestiary Atlas rules, including Bestial Rage on spawned beasts.
 - Abyss: pit, crack arms, wave, reward chest per instance. [Docs](../docs/game/league-encounters.md)
+  Pit placement checks that players can walk around the rotated blockage on narrow paths.
   3.29: Abyss is the only source of Abyss Jewels and Stygian Vises (not checked in the client).
   3.29: level 78+ final pits can open the Depths unaided (10% ESTIMATED), adding the Consort or a Crystal Spire.
   Atlas and Eagon pit stats add pits: Additional Pit Chance, Sustained Horde, Trail of Destruction

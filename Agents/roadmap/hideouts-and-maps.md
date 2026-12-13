@@ -110,6 +110,7 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
 - **Start:** live-verify custom decoration placement/reclaim/reset (`0x59`/`0x5a`/`0x5d`/`0x5e`), `/save_hideout`,
   music box (`0x255`), Item Display Case (`0x67`/`0x68`) and Horticrafting `0xf9`, plus default non-station doodads;
   maps: retail calibration of Resplendent Tempest placement/decay and Wildwood Wisp selection/scaling;
+  live checks of the Act 7 Trialmaster introduction and party re-entry at both campaign altars;
   retail calibration for Ultimatum density, hazard placement, remaining boss contacts and reward weights;
   retail calibration of Alva’s one-entry fallback, cache and Vial odds, normal Sadist’s Den possession count, wall volleys, phantasm count and shield per sacrifice,
   Betrayal board calibration,

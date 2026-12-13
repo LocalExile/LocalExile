@@ -1333,8 +1333,14 @@ compression" otherwise. `0x141d932d0` reads a cell from it: 0x45 bytes are a pal
 0x89 a palette of 4 then 2 bits, 0x119 a palette of 16 then 4 bits, 0x211 one signed byte per cell. The recorder
 reads every cell through `0x141d880a0` once generation ends (`<area>_seed<seed>.heights.bin`, i16). In all 30 loads
 captured (2026-10-26), map +0x104 is 1 and there are no height rectangles. The port's entry heights already carry
-StoreyHeight, so it uses neither. All of those loads match cell for cell (`levelgen heights`, the gate's "cell
-heights").
+StoreyHeight. All of those loads match cell for cell (`levelgen heights`, the gate's "cell heights").
+
+The server reconstructs rectangles from fixed `height_tri` and `height_circle` shapes in a model's Hull.
+Triangle heights are interpolated in steps. Their rounding and the circle boundaries still need client traces.
+Movable decorations belong to the player's view. An optional `<area>_seed<seed>.surface.bin` in
+`data/walkability/` holds resolved heights as row-major little-endian i16 steps, with a matching
+`.surface.json` containing `w` and `h`. A value of −32768 falls through to the generated surface or, when
+there is no generated grid, the legacy terrain capture.
 
 ## 6c. Doodads (`DoodadStage.cs`, `DoodadHull.cs`)
 
@@ -1429,7 +1435,7 @@ y, +0x18 height, +0x1b orientation code). Order:
    plus the slot's (u, v) × 250, then cells = floor(× 0.092f) (`0x1402c2920`); the angle is turned by the code
    (2π − a for 4–7, + (code & 3)·π/2, wrapped), codes 4–7 xor the mirror and map the orientation mask through
    `0x143650f00`; height −= step × tile +0x177 × 7.8125. The entry then takes the callback like the others.
-   Ported (`DoodadStage.SubTileDoodads`; heights and the mask are not carried) and checked on the Dreadnought hideout
+   Ported (`DoodadStage.SubTileDoodads`; the mask is not carried) and checked on the Dreadnought hideout
    (2026-10-27; its 1364 doodads match). `0x142047e30` also has a **facing filter** (`0x1420368d0` / `0x1420366c0`,
    the type's MiscObjects row by ObjectHASH32): an AntiTallWallDoodad (0x5a1cf63) goes in only when its angle −
    0.7604, wrapped to [0, 2π), is under 3.1916; a TileUpperDoodad (0x684156a1), TileUpperDoodadNoOverlap (0xdfa74a63) or
