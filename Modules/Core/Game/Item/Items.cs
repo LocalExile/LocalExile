@@ -200,7 +200,8 @@ public static partial class Game
                         why = "move the item out of its dedicated stash slot before socketing";
                         return null;
                     }
-                    return items.SocketInto(host, (int)s.Socket, ShapeOf, items.NewItemId, store, out why);
+                    return items.SocketInto(host, (int)s.Socket, ShapeOf, items.NewItemId, store, out why,
+                        (item, jewel, socket) => SubsumeAbyssJewel(player, item, jewel, socket));
                 }, out var lost);
                 why = lost ?? why;
             }
@@ -247,7 +248,6 @@ public static partial class Game
         var retained = candidates[AreaRng(player).Next(candidates.Length)];
         return host with { Sockets = sockets, Links = null, Mods = [.. host.Mods, retained] };
     }
-
 
     // The stash tab whose items take and give gems (0x30, 0x2f; retail captures: a normal tab, a tab in a folder): the open
     // stash (StashItemsUsable), a tab the client shows, not a trade or folder tab (our rule). A public tab's items are

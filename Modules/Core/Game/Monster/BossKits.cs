@@ -959,6 +959,16 @@ public static class BossKits
                 var markStats = GolemData.Skill(catalog, effect, level).Stats;
                 resolvedUse = new MonsterSkillUse(MonsterSkillShape.Curse, 0, 10.0, markStats);
             }
+            // The cast creates the field. Its timed children, not the parent, deal the damage.
+            if ((variety.Row, effect) is (8697, 10193) or (8700, 9866) or (8720, >= 8628 and <= 8637 or 9720))
+            {
+                kit.Add(new(effect, Scaled(attack with
+                {
+                    Ranged = true, Range = Math.Min(variety.Row == 8720 ? 65 : 55, variety.AggroRange),
+                    Projectile = null, Damage = DamagePacket.Empty,
+                }), cooldown));
+                continue;
+            }
             if (IsTravelSpin(variety, effect))
             {
                 int durationMs = GolemData.Skill(catalog, effect, level).Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
@@ -1620,12 +1630,6 @@ public static class BossKits
             return attack with { Range = radius, AreaRadius = radius, Ranged = true, Projectile = null,
                 Hits = 1 + Math.Max(0, Get(Stat.BaseSkillNumberOfAdditionalHits)) };
         }
-        if (variety.Row == 8697 && effect == 10193)
-            return attack with { Ranged = true, Range = Math.Max(attack.Range, 55), Projectile = null };
-        if (variety.Row == 8720 && effect is (>= 8628 and <= 8637) or 9720)
-            return attack with { Ranged = true, Range = Math.Min(65, variety.AggroRange), Projectile = null };
-        if (variety.Row == 8700 && effect == 9866)
-            return attack with { Ranged = true, Range = Math.Max(attack.Range, 55), Projectile = null };
         if (variety.Row == 2445 && effect == 925
             && catalog.Projectile("Metadata/Projectiles/SkeletonSpark") is { } skeletonSpark)
         {
