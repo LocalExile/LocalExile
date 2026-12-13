@@ -99,6 +99,7 @@ public static class ArenaHazards
         {
             if (!CurrentGameWork || !current() || p.Closed || p.LeavingArea || p.Paused || InGracePeriod(p)) return null;
             double now = Math.Max(AreaTime(p), ProjectileWorldTime(p));
+            if (affectsMinions) ObserveHazardContacts(p, source, attack, inside, now);
             var minion = attack with { Damage = attack.Damage.Scale(minionFactor) };
             foreach (var g in affectsMinions
                 ? p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).Concat(p.Summons.Fighters.Values).ToArray() : [])

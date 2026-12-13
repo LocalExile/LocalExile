@@ -46,8 +46,16 @@ public static partial class UltimatumTables
                 if (variety is not { Supported: true }) continue;
                 count = Math.Clamp(moving.Int("__col1"), 1, 8);
             }
-            if (kind == DaemonKind.Frost) emitter = ClientTables.Table("GrantedEffects")
-                .First(r => r.Text("Id") == $"SSMFrostInfectionDaemon{rank}").Index;
+            if (kind == DaemonKind.Frost)
+            {
+                // DaemonSpawningData names the periodic summoner. Its child owns
+                // the charged state and the cold hit (including rank IV's freeze).
+                if (Skills.MonsterSummon(emitter, 1) is not { } summon
+                    || global::Game.Monsters.Find(summon.Variety.ToString()) is not { Supported: true, GrantedEffects.Count: 1 } pustule)
+                    continue;
+                variety = pustule;
+                count = summon.Count;
+            }
             daemons[choice.Hash] = new(kind.Value, variety, count, rank,
                 kind == DaemonKind.Sand ? Math.Max(.1, data.Int("__col4") / 1000d) : 0, emitter);
         }

@@ -35,6 +35,7 @@ public sealed partial class PlayerInventories
                 || _offered.ContainsKey(donor.Id))
             { why = "Items moved, are offered for sale, or are not in an available equipment inventory"; return null; }
             var target = ItemsIn(row).Single(i => i.Id == targetId);
+            if (target.Item.Stolen || donor.Item.Stolen) { why = "Contraband cannot be modified"; return null; }
             if (target.Item.SkinTransferSource is not null || donor.Item.SkinTransferSource is not null)
             { why = "Remove the existing skin transfer first"; return null; }
             if (!target.Item.Identified || !donor.Item.Identified || target.Item.StackSize != 1 || donor.Item.StackSize != 1

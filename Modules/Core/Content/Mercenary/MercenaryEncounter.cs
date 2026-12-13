@@ -40,7 +40,7 @@ public sealed partial class MercenaryModule
         int baseChance = S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? 0
             : LeagueChances.Current.ChanceOf(areaId, LeagueChances.Mercenaries, alternate: hardMode).Chance;
         long chance = baseChance * Math.Max(0L, 100L + S(Stat.MapLeagueBaseChancePlusPctFinal)) / 100
-            + S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapMercenaryAdditionalChancePct);
+            + AdditionalLeagueChance(areaId, LeagueChances.Mercenaries, stats, S(Stat.MapMercenaryAdditionalChancePct));
         return Math.Max(0L, chance) * Math.Max(0L, 100L + S(Stat.MapMercenaryChancePlusPct)) / 100;
     }
 
@@ -256,6 +256,7 @@ public sealed partial class MercenaryModule
         // MinimapIcon's u16 is the MinimapIcons row + 1: row 668 itself drew row 667's ship's wheel (live 2026-11-27).
         int iconRow = MercenaryTables.EncounterIconRow;
         uint id = await SpawnMonster(player, variety, level, MonsterRarity.Unique, at.X, at.Y, friendly: true, instanceOwned: true,
+            extraMods: MercenaryEquipment.EncounterShrine(player, stats, 0, MonsterModSet.None),
             scripted: true, ownedLooks: gear, shape: m => m with
             {
                 Name = displayName, Team = MercenaryWire.MercenaryTeam, StateMachine = met, MercenaryBuild = build.Hash16,
@@ -482,6 +483,14 @@ public sealed partial class MercenaryModule
         }
     }
 
+    // A dead body may remain as a corpse. End the permanent shrine on this actor only,
+    // including when the last player leaves before the removal can be published.
+    static void ClearEncounterShrines(Player player, SpawnedMonster body)
+    {
+        if (body.Mods.ShrineBuffRows is not { } rows) return;
+        foreach (ushort row in rows) player.Area.Buffs.Clear(body.ObjectId, row, body.ObjectId);
+    }
+
     async Task Remove(Player player, uint id)
     {
         var world = player.Instance.World;
@@ -495,6 +504,7 @@ public sealed partial class MercenaryModule
         else if (world.MonsterOrigins.TryGetValue(id, out var origin))
             miIdx = IndexOf(origin.Object.Components, "MinimapIcon");
 
+        if (existing is not null) ClearEncounterShrines(player, existing);
         bool removed = world.MonsterOrigins.TryRemove(id, out _);
         removed |= player.Area.Monsters.Remove(id);
         removed |= player.Area.DormantMonsters.Remove(id);
@@ -776,7 +786,8 @@ public sealed partial class MercenaryModule
         var mapStats = MercenaryEquipment.MapStatsOf(player);
         uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, run.X, run.Y,
             ownedLooks: GearOf(kind, build, run.Level, run.Seed, run),
-            extraMods: MercenaryEquipment.DuelEffects(build, run.Level, AreaLevelOf(player), run.Equipment, area: mapStats), shape: m => m with
+            extraMods: MercenaryEquipment.EncounterShrine(player, mapStats, 0,
+                MercenaryEquipment.DuelEffects(build, run.Level, AreaLevelOf(player), run.Equipment, area: mapStats)), shape: m => m with
             {
                 Name = displayName, StateMachine = duel, MercenaryBuild = build.Hash16, HasDialogue = false, NpcFlags = 0,
                 Skills = WithPortalOut(player, variety, run.Level, m.Skills),
@@ -834,7 +845,8 @@ public sealed partial class MercenaryModule
                 new Random(unchecked(run.Seed * 397 ^ build.Row))));
             var mapStats = MercenaryEquipment.MapStatsOf(player);
             uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, at.X, at.Y, instanceOwned: true,
-                ownedLooks: looks, extraMods: MercenaryEquipment.DuelEffects(build, run.Level, AreaLevelOf(player), wild.Equipment, wild.Difficulty, mapStats),
+                ownedLooks: looks, extraMods: MercenaryEquipment.EncounterShrine(player, mapStats, run.Wilds.IndexOf(wild) + 1,
+                    MercenaryEquipment.DuelEffects(build, run.Level, AreaLevelOf(player), wild.Equipment, wild.Difficulty, mapStats)),
                 ownedKit: KitOf(player, variety, build, run.Level, run.Seed, area: mapStats), shape: o => o with
                 {
                     Name = wild.Name, MercenaryBuild = build.Hash16, HideMinimapIcon = true, // as when idle (PlaceWilds)
@@ -1037,6 +1049,7 @@ public sealed partial class MercenaryModule
             if (run.Stage != Stage.Duel || run.Body != bodyId) return;
             run.Stage = Stage.Hired;
         }
+        ClearEncounterShrines(kill.Player, kill.Monster);
         Save(kill.Player, run);
         // The reward is the owner's who paid the wager, not the party member who landed the kill.
         var owner = Members(kill.Player).FirstOrDefault(m =>

@@ -891,7 +891,7 @@ internal static class DeepwaterLoot
             // G: 2-3 maps of the run's tier (area level 68 is tier 1), each a sure drop.
             int tier = Math.Clamp(level - 67, 1, 16);
             for (int i = rng.Next(2, 4); i > 0; i--)
-                if (DropsFor(player).Map(level, MonsterRarity.Unique, tier, rng, chanceFactor: 1000) is { } map) drops.Add(map);
+                if (DropsFor(player).Map(MapModsOf(player), global::Game.RollMapInfluence, level, MonsterRarity.Unique, tier, rng, chanceFactor: 1000) is { } map) drops.Add(map);
             if (drops.Count == 0) drops.AddRange(RollSunkenCurrency(player, level, rng));
             return drops;
         }

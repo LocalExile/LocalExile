@@ -476,8 +476,9 @@ public sealed partial class MercenaryModule
         return ids;
     }
 
-    static void ClearCompanionSelfBuffs(Player player, CompanionRuntime comp)
+    static void ClearCompanionSelfBuffs(Player player, CompanionRuntime comp, bool bodyRemains = false)
     {
+        if (!bodyRemains) ClearEncounterShrines(player, comp.Monster);
         foreach (var b in comp.ActiveSelfBuffs)
             if (b.BuffRow > 0)
                 player.Area.Buffs.Clear(comp.EntityId, b.BuffRow, comp.EntityId, tag: b.Tag);
@@ -1390,6 +1391,8 @@ public sealed partial class MercenaryModule
             double now = AreaTime(player);
             if (Dist(comp.Monster.Walk.Position(now), player.Walk.Position(now)) > CompanionShrineShareRange)
                 return;
+            // Sharing the same shrine cannot stack a second copy on a temporary recruit.
+            if (comp.Computed.Mods.ShrineBuffRows?.Contains(buffRow) == true) return;
             int key = ShrineBuffKey(buffRow);
             for (int i = comp.ActiveSelfBuffs.Count - 1; i >= 0; i--)
             {
