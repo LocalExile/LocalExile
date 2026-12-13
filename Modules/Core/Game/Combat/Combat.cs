@@ -4824,8 +4824,7 @@ public static partial class Game
         player.LastStunnedOrBlockedStunAt = now;
         player.RecentEvents.Record(StatConditions.BeenStunned, now);
         RecordUniqueTriggerStunnedLocked(player, stats, now);
-        player.WardBreak.Stunned(now, PanelStats.ZealotsOath(Get) ? player.Pools.EnergyShield : player.PlayerMaxLife,
-            Get(WardBreakEffects.StunRecoverySource));
+        WardBreakOnStunLocked(player, now, Get);
         if (Get(Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou) is > 0 and var adrenalinePer100)
             AdrenalineOnStunnedLocked(player, now, seconds, adrenalinePer100);
         bool stunnedNearby = StunNearbyEnemiesWhenStunnedLocked(player, now, Get(Stat.StunNearbyEnemiesWhenStunnedChancePct));

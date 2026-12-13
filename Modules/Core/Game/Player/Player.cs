@@ -2045,7 +2045,10 @@ public static partial class Game
                     double fortificationLife = fortification.TakeRecovery(fortificationTime, now);
                     int expiredFortification = fortification.TakeExpiredStacks(fortificationTime);
                     if (convertLifeRegen) player.EnergyShield.Gain(fortificationLife, esCeiling);
-                    double wardBreakLife = player.WardBreak.TakeRecovery(now) * (noRegeneration ? 0 : mapRecovery);
+                    var (wardBreakLife, stunEnergyShield) = player.WardBreak.TakeLifeAndEnergyShieldRecovery(now);
+                    wardBreakLife *= noRegeneration ? 0 : mapRecovery;
+                    if (stunEnergyShield > 0)
+                        player.EnergyShield.Gain(stunEnergyShield * EnergyShield.RegenerationMultiplier(RecoveryStat), esCeiling);
                     double wardBreakPoolFactor = PanelStats.FinalRecoverySpeedMultiplier(RecoveryStat,
                         convertLifeRegen ? Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap : Stat.LifeRecoverySpeedPlusPctFinalFromMap);
                     if (convertLifeRegen) player.EnergyShield.Gain(wardBreakLife * wardBreakPoolFactor, esCeiling);
@@ -2379,7 +2382,7 @@ public static partial class Game
         LeechOf(player).TakeRecovery(now);
         FortificationOf(player).TakeRecovery(now);
         FortificationOf(player).TakeExpiredStacks(now);
-        player.WardBreak.TakeRecovery(now);
+        player.WardBreak.TakeLifeAndEnergyShieldRecovery(now);
         player.Unhinged.HitRecovery.Take(now);
         player.HitRegenRecovery.Take(now);
         SiphonRegenerationByPlayer.Remove(player);
