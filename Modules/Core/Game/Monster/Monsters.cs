@@ -2888,6 +2888,11 @@ public static partial class Game
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (UsesBreachSpikerBarrage(m.Variety, a.Effect))
+        {
+            LaunchBreachSpikerBarrage(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
+            return false;
+        }
         if (UsesBreachDemonFireballs(m.Variety, a.Effect) && a.Projectile is { } demonFireball)
         {
             LaunchBreachDemonFireballs(player, id, m, a, demonFireball, action, seq, startedAt, seconds, beamOrigin, beamAim);

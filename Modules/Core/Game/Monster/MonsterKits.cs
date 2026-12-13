@@ -327,6 +327,7 @@ public static class MonsterKits
             }
             bool comboParent = effect != MonsterSkills.BramblebackEnrage && MonsterCombos.HasCombo(catalog, variety, effect);
             if (variety.Row == 10457 && effect is 12764 or 12765
+                || variety.Row == 10470 && effect == 12781
                 || variety.Row == 10450 && effect == 12732
                 || variety.Row == 10468 && effect is 12779 or 12780) continue;
             if (UsesBreachDemonFlame(variety, effect) || UsesBreachDemonFireballs(variety, effect))
@@ -342,11 +343,11 @@ public static class MonsterKits
                 primaries.Add((2, BuildBreachPaleDash(player, variety, level, effect)));
                 continue;
             }
-            if (UsesBreachSniperLaser(variety, effect))
+            if (UsesBreachSniperLaser(variety, effect) || UsesBreachSpikerBarrage(variety, effect))
             {
                 var attack = BossKits.AttackFor(player, variety, level, effect, 0x4000);
-                var laser = BossKits.Shaped(player, variety, level, effect, attack) ?? attack;
-                primaries.Add((2, new MonsterKitSkill(effect, laser with { Effect = effect },
+                var cast = BossKits.Shaped(player, variety, level, effect, attack) ?? attack;
+                primaries.Add((2, new MonsterKitSkill(effect, cast with { Effect = effect },
                     catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
                 continue;
             }
