@@ -292,6 +292,7 @@ public sealed record ProjectileProfile(string Id)
     /// <summary>The contact area supplies the direct victim's damage profile.</summary>
     public bool ContactAreaReplacesDirectContact { get; init; }
     public bool ContactAreaOnReturn { get; init; } = true;
+    public bool ContactAreaOnForceWall { get; init; }
     /// <summary>Suppress outbound terminal areas after actor contacts, including terrain contact areas.</summary>
     public bool TerminalAreaRequiresNoContact { get; init; }
     public ProjectileEmissionRecipe? EndEmission { get; init; }

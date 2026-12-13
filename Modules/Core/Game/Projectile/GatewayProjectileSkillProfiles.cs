@@ -100,6 +100,7 @@ public static class GatewayProjectileSkillProfiles
                 Count = clustering ? 1 : p.Count,
                 CannotSplit = clustering,
                 CountConsumer = clustering ? ProjectileCountConsumer.ContactAreas : ProjectileCountConsumer.Primary,
+                ContactAreaOnForceWall = clustering,
                 ContactArea = new("kinetic-blast", 0, count, Multiplier: Math.Max(0, multiplier))
                     { SectorPlacement = true, RespectTerrain = true, ExcludeContactTarget = true,
                         Delay = ProjectileRuntime.Time(ClusterDelaySeconds),
