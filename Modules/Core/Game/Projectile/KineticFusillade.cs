@@ -27,7 +27,8 @@ public static partial class Game
             };
             var cast = new FusilladeCast(detonates, Math.Clamp(context.Get(Stat.KineticFusilladeMaximumFloatingProjectiles), 0, 256),
                 ProjectileRuntime.Time(SkillDurationModifiers.Seconds(context.Own(Stat.BaseSkillEffectDuration), context.PlayerStat, context.Own)),
-                ProjectileRuntime.Time(Math.Max(0, interval) / 1000d), targetingRadius,
+                ProjectileRuntime.Time(detonates ? Math.Max(0, interval) / 1000d
+                    : SkillDurationModifiers.Seconds(interval, context.PlayerStat, context.Own)), targetingRadius,
                 context.Get(Stat.KineticFusilladeDamagePlusPctFinalPerProjectileFired), area);
             return use with
             {
