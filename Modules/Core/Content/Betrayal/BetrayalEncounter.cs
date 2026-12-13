@@ -384,6 +384,7 @@ public sealed partial class BetrayalEncounter
             return;
         }
         if (all[0].Run.Carts.Count != 0 || all[0].Caravans != null) ShowCarts(player, all[0]);
+        foreach (var live in all) ShowDeparture(player, live.Run);
         bool complete = MissionComplete(all);
         bool ready = all.All(l => l.Run.Current >= BetrayalRun.Stage.Defeated) && all.Any(l => l.Run.Current == BetrayalRun.Stage.Defeated);
         var flags = new Dictionary<string, bool>
@@ -397,11 +398,8 @@ public sealed partial class BetrayalEncounter
             await SetQuestFlags(player, group.Select(p => p.Key), group.Key);
         if (owner)
         {
-            if (ready)
-            {
-                AdvanceBoard(player, all);
-                await Investigation.Progress(player, BetrayalBoard.Load(player));
-            }
+            if (ready) AdvanceBoard(player, all);
+            if (ready || complete) await Investigation.Progress(player, BetrayalBoard.Load(player));
             await MissionTracker(player, all[0].Run.Plan, all.Any(l => l.Run.Current >= BetrayalRun.Stage.Fight), ready, complete);
         }
     }
@@ -412,6 +410,7 @@ public sealed partial class BetrayalEncounter
     {
         if (plan.Raid != null)
         {
+            if (complete) await Investigation.Mark(player, Investigation.LeaderIntelligence);
             await SetQuestFlags(player, complete ? ["JunMission-SafehouseCompleted", "JunMission-SafehouseRewardsUnlocked"]
                 : [ready ? "JunMission-SafehouseDefeated" : started ? "JunMission-SafehouseBoss" : "JunMission-SafehouseEntered"]);
             return;
@@ -1168,10 +1167,37 @@ public sealed partial class BetrayalEncounter
         Persist(player, live);
     }
 
+    static int LifeComponent(BetrayalRun run) =>
+        Monsters.All.ElementAtOrDefault(run.Plan.Member.Variety)?.ComponentsOrBase.ToList().IndexOf("Life") ?? -1;
+
+    // AddMonsterCreate uses the live actor's kneel floor even when the departure has
+    // already sent Life 00. Apply it only to the new viewer, after that create.
+    static void ShowDeparture(Player player, BetrayalRun run)
+    {
+        var instance = player.Instance;
+        uint id = run.Member;
+        if (id == 0 || run.Current != BetrayalRun.Stage.Chosen || run.Plan.MastermindStage != 0
+            || instance.World.MonsterOrigins.GetValueOrDefault(id)?.Object.Life != 0) return;
+        player.Frames.AfterFirstFrame(player, () =>
+        {
+            if (Current(player) && ReferenceEquals(player.Instance, instance) && !instance.ContentState.ContainsKey(FailedKey)
+                && instance.World.MonsterOrigins.ContainsKey(id) && player.Area.Monsters.ContainsKey(id)
+                && LifeComponent(run) is int life and >= 0)
+                player.Area.Delta.Add(id, InstanceEntities.ComponentUpdate(id, (byte)life, [0]), "0x02bc member Life 00 on entry", only: player);
+        });
+    }
+
     async Task Choose(Player player, Live live, Departure choice)
     {
         var run = live.Run;
         var plan = run.Plan;
+        // Persist the result before a stance or Life update can lose its connection.
+        int life = choice is Departure.Interrogate or Departure.Execute ? LifeComponent(run) : -1;
+        if (life >= 0 && player.Instance.World.MonsterOrigins.TryGetValue(run.Member, out var origin))
+            player.Instance.World.MonsterOrigins[run.Member] = origin with { Object = origin.Object with { Life = 0 } };
+        if (choice == Departure.Interrogate && !live.Reinforcement && plan.Job == Job.Fortification && MapRunOf(player) == null
+            && !player.Character.LeagueQuestFlags.Contains(CampaignCompleteLeagueFlag))
+            await Investigation.Mark(player, Investigation.FirstFortInterrogated);
         if (choice != Departure.Interrogate && run.MemberBody is SpawnedMonster target
             && target.Variety?.StateMachineComponentIndex is int machine and >= 0 && live.Kneel is { } states)
         {
@@ -1182,24 +1208,14 @@ public sealed partial class BetrayalEncounter
             if (!ReferenceEquals(states, live.Kneel))
                 await SetStates(player, live, target, (byte)machine, states, choice.ToString());
         }
-        if (choice is Departure.Interrogate or Departure.Execute && Monsters.All.ElementAtOrDefault(plan.Member.Variety) is { } variety
-            && variety.ComponentsOrBase.ToList().IndexOf("Life") is int life and >= 0)
-        {
+        if (life >= 0)
             await SendWorldRecord(player, run.Member, InstanceEntities.ComponentUpdate(run.Member, (byte)life, [0]), "0x02bc member Life 00");
-            // And the instance's copy, so a late joiner or re-entrant reconstructs the member with Life 00 instead
-            // of its kneel-floor life (review #1379 point 4).
-            if (player.Instance.World.MonsterOrigins.TryGetValue(run.Member, out var origin))
-                player.Instance.World.MonsterOrigins[run.Member] = origin with { Object = origin.Object with { Life = 0 } };
-        }
         await RetireChoice(player, run);
         if (choice == Departure.Interrogate)
         {
-            if (!live.Reinforcement && plan.Job == Job.Fortification && MapRunOf(player) == null
-                && !player.Character.LeagueQuestFlags.Contains(CampaignCompleteLeagueFlag))
-                await Investigation.Mark(player, Investigation.FirstFortInterrogated);
             await SayMember(player, live, CueInterrogated, "interrogated");
+            if (!live.Reinforcement) await SayJun(player, JunInterrogateAudio, "interrogate");
         }
-        if (!live.Reinforcement && choice == Departure.Interrogate) await SayJun(player, JunInterrogateAudio, "interrogate");
         await CompleteChoices(player, plan);
     }
 
