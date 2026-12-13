@@ -240,6 +240,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Bestiary: maps use their mission and Bestiary Atlas rules, including Bestial Rage on spawned beasts.
 - Abyss: pit, crack arms, wave, reward chest per instance. [Docs](../docs/game/league-encounters.md)
+  Pit placement checks that players can walk around the rotated blockage on narrow paths.
   3.29: Abyss is the only source of Abyss Jewels and Stygian Vises (not checked in the client).
   3.29: level 78+ final pits can open the Depths unaided (10% ESTIMATED), adding the Consort or a Crystal Spire.
   Atlas and Eagon pit stats add pits: Additional Pit Chance, Sustained Horde, Trail of Destruction

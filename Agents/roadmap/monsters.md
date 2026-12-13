@@ -15,6 +15,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   remain unresolved because the reference capture misses its opening.
   Verify the weighting of extra members in packs without flagged entries against an official spawn.
   emerge monsters rise near the player ([10](../docs/protocol/10-chat-and-commands.md) §5).
+  Compare Abyss pit clearance on the Blood Aqueduct stairs with the client after a pit opens.
   Act 2's Oversoul uses its native burrow and rise during the campaign encounter. Calibrate its attack weights
   and cooldowns against an official encounter ([status](../status/monsters.md#partly-working)).
   Act 10 has three heart intervals and the allied finale; calibrate HP thresholds, AI weights and hazard geometry.
