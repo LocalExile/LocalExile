@@ -740,7 +740,7 @@ public static partial class Game
             }
             mods = mods with { Effects = nextEffects, SpeciesApplied = true };
         }
-        if (!friendly) mods = MapWisps.Apply(player, variety, mods, packId, x, y, revivedFrom);
+        if (!friendly) mods = MapWisps.ApplyForSpawn(player, variety, mods, packId, x, y, revivedFrom, extraMods?.CellWispCount);
         if (!friendly) mods = MapInfluence.MonsterMods(variety, mods, MapModsOf(player));
         if (!friendly && rarity == MonsterRarity.Rare && MapModsOf(player)?.Get(Stat.MapRareMonstersShaperTouched) > 0)
             mods = MapAmbushes.ShaperTouched(mods);

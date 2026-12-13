@@ -230,7 +230,9 @@ public sealed partial class DeepwaterModule
         for (int i = 0; i < count; i++)
         {
             var map = new MapMods(plan.CellStats[i]);
-            mods[i] = DeepwaterMonsters.ModsFor(level, global::Game.MapMonsterEffects(map), cursedMonsterStats);
+            var monsterMods = DeepwaterMonsters.ModsFor(level, global::Game.MapMonsterEffects(map), cursedMonsterStats);
+            int wisps = map.Get(MapWisps.CountStat) + plan.Global.GetValueOrDefault(MapWisps.CountStat);
+            mods[i] = (monsterMods ?? MonsterModSet.None) with { CellWispCount = wisps };
             quantity[i] = Math.Max(0, 100 + map.Quantity) / 100.0;
             rarity[i] = Math.Max(0, 100 + map.Rarity) / 100.0 * Math.Max(0, 100 + map.Get(Stat.ChartItemDropRarityPlusPctFinalFromBorderModifier)) / 100.0;
         }

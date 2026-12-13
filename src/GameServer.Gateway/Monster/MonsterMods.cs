@@ -23,6 +23,10 @@ public sealed record MonsterModSet(IReadOnlyList<ItemMod> Mods, IReadOnlyList<ui
     /// <summary>Rule sources already evaluated for this retained roll, including evaluations that added no modifiers.</summary>
     public IReadOnlyList<string> AppliedSources { get; init; } = [];
 
+    /// <summary>Cell-scoped Wisp budget supplied with the extra spawn modifiers.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? CellWispCount { get; init; }
+
     /// <summary>The rolled affixes (the explicit list), without the rarity's own mods.</summary>
     public IEnumerable<ItemMod> Affixes => Mods.Where(m => m.Section == ModSection.Explicit);
 
