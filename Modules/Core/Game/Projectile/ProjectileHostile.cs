@@ -10,6 +10,7 @@ public static partial class Game
     internal const int IgnaVaalFireball = 3368;
     internal const int AntalieVaalBurningArrow = 3379;
     internal const int AntalieIceShot = 2275;
+    internal const int IncursionWaterVortex = 4395;
 
     // Development fallback for lobbed skills without a radius stat, in cells. The Sand Spitter's native straight
     // projectile uses direct contact and never this fallback.
@@ -408,6 +409,16 @@ public static partial class Game
             a = a with { Damage = a.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Cold,
                     Own(Stat.SkillPhysicalDamagePctToConvertToCold))) };
         }
+        if (nativeEffect == IncursionWaterVortex)
+        {
+            profile = profile with
+            {
+                Count = 1, DirectDamage = false, StopOnEnemy = false, Pierce = -1, Chain = 0,
+                HitRule = new(ProjectileHitScope.Projectile, ProjectileRepeat.Interval, ProjectileRuntime.Time(.25)),
+                Pulse = new("incursion water vortex", a.AreaRadius * effects.AreaScaleFactor, ProjectileRuntime.TickQuanta)
+                    { AreaDamage = false },
+            };
+        }
         if (ballLightning)
         {
             profile = BallLightningPulses("BallLightning", profile, SkillStat);
@@ -458,20 +469,40 @@ public static partial class Game
             };
         if (nativeTargets is not null || OrdinaryRangedAttack.IsWeaponShot(SkillsFor(player), a, projectile))
             profile = profile with { ContactCells = SkillsFor(player).ProjectileContactCells(projectile.Metadata) };
+        if (m.Variety is { } templar && IsLegionDeceleratingShield(templar, nativeEffect))
+            profile = LegionShieldFragmentProfile(player, m, templar, a, profile, nativeEffect);
+        MonsterAttack? rocBurst = null;
+        if (nativeEffect == RocDeceleratingShot && m.Variety is { } roc)
+            (profile, rocBurst) = RocDeceleratingProfile(player, m, roc, a, profile);
+        MonsterAttack? expeditionOrbBurst = null;
+        if (m.Variety?.Row == 9290 && nativeEffect == ExpeditionOrb)
+            (profile, expeditionOrbBurst) = ExpeditionOrbLanding(player, m, a, profile, (target - origin).Length);
+        MonsterAttack? grenadeHit = null;
+        string? grenadeArt = null;
+        if (nativeEffect == HayoxiGrenade)
+            (profile, grenadeHit, grenadeArt) = HayoxiGrenadeLanding(player, m, a, profile);
         bool defiledSaw = DefiledExtractorSawblade.Handles(m.Variety, a.Effect);
         if (defiledSaw) profile = DefiledExtractorSawblade.Flight(profile);
         bool scoutSnipe = ScoutQuicksand.Handles(m, a.Effect);
         if (scoutSnipe)
             profile = profile with { Range = Math.Max(.5, (target - origin).Length), Pierce = -1, StopOnEnemy = false };
+        bool expeditionSnipe = m.Variety?.Row == 9276 && nativeEffect == ExpeditionSnipe;
+        if (expeditionSnipe)
+            profile = profile with
+            {
+                Count = 1, Range = Math.Max(.5, (target - origin).Length),
+                Pierce = 0, StopOnEnemy = true, Chain = 0, HideVisual = false,
+            };
         bool rocMarker = m.Variety?.Row == 7750 && a.Effect == RocMortarMarker.Arrow;
         if (rocMarker)
             profile = profile with { DirectDamage = false, EndArea = null, HideVisual = false };
+        a = grenadeHit ?? rocBurst ?? expeditionOrbBurst ?? a;
         var projectileArea = player.Area;
         var owner = session.ActorKey(id, m);
         double flightCells = projectile.Lobbed ? landing : (aim - origin).Length;
         var presentation = MonsterProjectilePresentation(SkillsFor(player).Clips(projectile.Metadata), flightCells / profile.Speed);
         if (release?.Point is { } launch) presentation = (presentation ?? new ProjectilePresentation()) with { LaunchHeight = launch.HeightSteps };
-        if (projectile.LandingArt is { } landingArt)
+        if ((grenadeArt ?? projectile.LandingArt) is { } landingArt)
             presentation = (presentation ?? new ProjectilePresentation()) with
             {
                 EventEffect = value => value.Kind == ProjectileEventKind.Area ? landingArt : null,
@@ -498,6 +529,7 @@ public static partial class Game
                                 ? at => SanctusShatterShield.Land(player, projectileArea, id, m, at)
                             : scoutSnipe ? at => ScoutQuicksand.Land(player, projectileArea, id, m, at,
                                 ((int)Math.Round(target.X), (int)Math.Round(target.Y)))
+                            : expeditionSnipe ? at => LandExpeditionSnipe(player, projectileArea, id, m, at)
                             : rocMarker ? at => RocMortarMarker.Land(player, projectileArea, id, m, at)
                             : pitSpear ? at => ReferenceEquals(player.Area, projectileArea)
                                 ? StrikePitStriderBolt(player, id, m, at) : Task.CompletedTask
@@ -511,7 +543,8 @@ public static partial class Game
         [ProjectileEndReason.Enemy, ProjectileEndReason.Terrain, ProjectileEndReason.Distance, ProjectileEndReason.Lifetime];
 
     static bool StagedMortar(SpawnedMonster monster, MonsterAttack attack) =>
-        (monster.Variety?.Row, attack.Effect) is (8543, 4514) or (8546, 11204) or (7723, 10688)
+        attack.Effect is HayoxiBlast or HayoxiChildBlast or MonsterCombos.AtmohuaFirestorm
+        || (monster.Variety?.Row, attack.Effect) is (9290, ExpeditionOrbBurst) or (8543, 4514) or (8546, 11204) or (7723, 10688)
             or (10665, FungoidImpact) or (10658, PitWalkerDeathImpact)
             or (7696, 4480) or (7699, ValakoMoltenArrows.Rain) or (7750, RocMortarMarker.Mortar)
         || SanctusShatterShield.Handles(monster, attack.Effect);
@@ -521,7 +554,9 @@ public static partial class Game
             || LioneyeRetractArrows.Handles(monster.Variety, attack.Effect))
         || (monster.Variety?.Row, attack.Effect) is (6534, 1689 or 1691 or 1692) or (6588, 1688)
             or (7969, 1856) or (10461, BreachDemonFireball) or (10470, BreachSpikerProjectile)
-            or (10667, PitStriderSpear)
+            or (10667, PitStriderSpear) or (9276, ExpeditionSnipe) or (>= 7750 and <= 7752, RocDeceleratingBurst)
+            or (7780, 8890 or 1838) or (7783, 1839)
+        || attack.Effect == IncursionWaterVortex || DefiledExtractorSawblade.Handles(monster.Variety, attack.Effect)
         || ScoutQuicksand.Handles(monster, attack.Effect)
         || BestiaryFireSpray.Handles(monster.Variety, attack.Effect)
         || SanctusShatterShield.Handles(monster, attack.Effect);
@@ -566,7 +601,12 @@ public static partial class Game
                         Owner = key, Emitter = key,
                         TargetPierce = target => target.Id == peer.Id && PlayerStat(peer, Stat.ProjectilesAlwaysPierceYou) != 0,
                         // The visible flight alone owns ground placement and the spear's shared bolt.
-                        Profile = use.Profile with { HideVisual = true, TravelEmission = null },
+                        Profile = use.Profile with
+                        {
+                            HideVisual = true, TravelEmission = null,
+                            EndEmission = use.Profile.EndEmission is { } emission
+                                ? emission with { Child = emission.Child with { HideVisual = true } } : null,
+                        },
                         Payload = shot with { Presentation = null, OnEnd = null },
                     });
                 });

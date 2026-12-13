@@ -1866,7 +1866,8 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile end use={p.UseId} entity={p.Id}"
                     + $" reason={value.Reason} position={value.Position} metadata={p.Profile.Id}"
                     + $" grid={Player.Layout.Id}_seed{Player.Seed} blocked={ProjectileGrid.Blocks(Player.Layout.Id, Player.Seed, x, y)?.ToString() ?? "unknown"}");
-            if (value.Kind == ProjectileEventKind.Area && p.Profile.Lobbed && p.Use.Payload is HostileProjectileOffense mortar
+            if (value.Kind == ProjectileEventKind.Area && p.Use.Payload is HostileProjectileOffense mortar
+                && (p.Profile.Lobbed || mortar.Attack.Effect == ExpeditionOrbBurst)
                 && StagedMortar(mortar.Monster, mortar.Attack))
                 ShareStagedProjectile(this, p.Use, mortar, value);
             if (value.Kind == ProjectileEventKind.End && p.Use.Payload is HostileProjectileOffense { OnEnd: { } onEnd }

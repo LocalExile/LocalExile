@@ -49,6 +49,8 @@ public enum MonsterComboDispatch
     Projectile,
     /// <summary>Spawn server summon/object/ground via S→C 0x2bb without 0x1ce.</summary>
     ServerSpawn,
+    /// <summary>Resolve a hit at a clip contact whose presentation comes from the parent action.</summary>
+    ParentArea,
 }
 
 /// <summary>One scheduled child trigger bound to a named animation clip event on an <c>EmptyAction*</c> combo parent.</summary>
@@ -213,6 +215,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>Native source ailment chances and modifiers, consumed once by the ordinary incoming-hit path.</summary>
     public PlayerElementalAilments.HitSettings Ailments { get; init; }
     public int SkillPhysicalToFire { get; init; }
+    public int MaimChance { get; init; }
     public int BlindChance { get; init; }
     public int SkillPhysicalToCold { get; init; }
     public int SkillPhysicalToLightning { get; init; }
@@ -225,6 +228,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public int FrenzyAttackSpeedPerCharge { get; init; }
     public bool AlwaysStuns { get; init; }
     public bool CannotBeStunnedDuringAction { get; init; }
+    public bool CannotBeKnockedBackDuringAction { get; init; }
+    public bool CannotStun { get; init; }
     public bool CannotBeBlockedDodgedOrSuppressed { get; init; }
     /// <summary>Elemental Hit's chosen element for this action, including after temporary added damage.</summary>
     public DamageType? OnlyDamageType { get; init; }
@@ -704,6 +709,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int? SharedActionGeneration;
     public double SwingOrderedAt;
     public int? StunImmuneSwing;
+    public int? KnockbackImmuneSwing;
     public DamageType? LastWildStrikeElement;
     public DamageType? LastElementalHitElement;
     // A known ordinary melee clip's contact and recovery, measured before action speed. The generation prevents

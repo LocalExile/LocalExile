@@ -8,6 +8,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ### Monsters: beyond `/spawn_mob`
 
+- Compare architect hazard contact widths, Expedition scatter and Legion projectile slowdown with encounter footage.
 - Compare Chimeral spike order and Spiker channel duration with encounter recordings.
 - **Known:** spawning, levels, rarity, names, team, life, StateMachine / Transitionable types, walking, chasing and
   melee attacks all work ([10](../docs/protocol/10-chat-and-commands.md) §5, [11](../docs/protocol/11-skills.md) §6);

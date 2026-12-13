@@ -249,6 +249,7 @@ public static class MonsterKits
         return atk with
         {
             Damage = damage,
+            AreaRadius = atk.Effect == ExpeditionEgg ? atk.AreaRadius * aoeScale : atk.AreaRadius,
             Seconds = Math.Max(0.25, seconds),
             Range = atk.Spell && atk.Ranged && atk.Summon is null ? atk.Range * MonsterSpellReachFactor(mods) : atk.Range,
             Projectile = proj,
@@ -325,6 +326,19 @@ public static class MonsterKits
                 continue;
             }
             if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id)) continue;
+            if (variety.Row == 9262 && effect == ExpeditionIceQuake)
+            {
+                var quake = BuildExpeditionIceQuake(player, variety, level, 0x4000);
+                primaries.Add((2, new(effect, quake, NativeCooldown(player, effect, level))));
+                continue;
+            }
+            if (BossKits.IsStagedCast(variety, effect))
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
+                if (BossKits.Shaped(player, variety, level, effect, raw) is { } cast)
+                    primaries.Add((effect == ExpeditionOrb ? 1 : 2, new(effect, cast, NativeCooldown(player, effect, level))));
+                continue;
+            }
             bool comboParent = effect != MonsterSkills.BramblebackEnrage && MonsterCombos.HasCombo(catalog, variety, effect);
             if (variety.Row == 6869 && effect == IncursionSummonPipe || IsIncursionPipe(variety) && effect == IncursionPipeSpark)
             {
@@ -676,7 +690,9 @@ public static class MonsterKits
         HashSet<int>? bound = null;
         foreach (var (_, skill) in primaries)
             if (skill.Attack.ComboSteps is { } steps)
-                foreach (var step in steps) (bound ??= []).Add(step.ChildEffect);
+                foreach (var step in steps)
+                    if (step.Dispatch != MonsterComboDispatch.ParentArea)
+                        (bound ??= []).Add(step.ChildEffect);
         if (bound is not null)
         {
             primaries.RemoveAll(p => bound.Contains(p.Skill.Effect));

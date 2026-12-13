@@ -70,6 +70,8 @@ static class NapuatziSoulWaves
             * boss.Effects.AreaScaleFactor;
         var hit = trail?.Hit ?? (BossKits.TriggeredHit(player, boss, kind, Pulse) with { Spell = true });
         var contacts = new HashSet<uint>();
+        // Matatl uses a movement daemon with no GeometryAttack row.
+        if (rowId == 4837) radius = 6 * boss.Effects.AreaScaleFactor;
         double ends = explosion is { } quad ? now + Math.Max(lifetime, quad.Delay) : until;
         StagedAttack.After(player, .05, Step);
 

@@ -191,6 +191,8 @@ public static class BossKits
     public static bool IsUsable(SkillCatalog catalog, MonsterCatalog.Variety variety, int effect, bool forSummon = false,
         bool auraAttacks = false)
     {
+        if (IsStagedCast(variety, effect) || variety.Row == 9262 && effect == ExpeditionIceQuake)
+            return !MonsterKitHooks.HasEffectFilters || MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect));
         if (effect == MapVaultMechanism.DelayedBlastEffect && MapVaultMechanism.HasHidePair(variety)) return false;
         if (ThornmaulWall(variety, effect) || ErsiVolatileRing.Handles(variety, effect)
             || variety.Row == 9413 && effect is (BeidatProjectiles.AxeThrow or BeidatProjectiles.Snipe)) return true;
@@ -888,6 +890,14 @@ public static class BossKits
                 continue;
             }
 
+            if (variety.Row == 9262 && effect == ExpeditionIceQuake)
+            {
+                var quake = BuildExpeditionIceQuake(player, variety, level, id);
+                var scaledQuake = MonsterCombos.ScaleComboAttack(quake, modifiers ?? MonsterModEffects.None,
+                    c => modifiers is null ? ApplyNativeConversion(c) : ScaleAttack(c));
+                kit.Add(new(effect, scaledQuake, Math.Max(cooldown, scaledQuake.Seconds)));
+                continue;
+            }
             if (unique && !MonsterSkills.IsFleshrendRaise(effect) && (SkillCatalog.IsEmptyAction(effect) || MonsterCandidateCues.IsDirectCombo(variety, effect))
                 && MonsterCombos.HasCombo(catalog, variety, effect))
             {
@@ -922,7 +932,7 @@ public static class BossKits
             bool keepsDefault = kit.Count == 0 && defaultAttack is not null && !(unique && built.Summon is not null);
             var attack = (keepsDefault
                 ? defaultAttack! with { SkillId = id } : built) with { Effect = effect };
-            var resolvedUse = unique ? MonsterSkills.UseOf(catalog, effect, level) : null;
+            var resolvedUse = unique && !IsStagedCast(variety, effect) ? MonsterSkills.UseOf(catalog, effect, level) : null;
             if (resolvedUse is null && unique && keepUnshaped && catalog.HasType(effect, "Mark"))
             {
                 var markStats = GolemData.Skill(catalog, effect, level).Stats;
@@ -1076,6 +1086,14 @@ public static class BossKits
         return true;
     }
 
+    internal static bool IsStagedCast(MonsterCatalog.Variety variety, int effect) =>
+        effect is MonsterDirectedAttacks.ArchitectSawblades or IncursionWaterVortex
+            or MonsterDirectedAttacks.ArchitectBloodBeam or HayoxiGrenade
+        || (variety.Row, effect) is (9290, ExpeditionOrb or ExpeditionEgg)
+            or (9276, ExpeditionSnipe or ExpeditionRain) or (9299, ExpeditionScytheDash) or (7709, 1543)
+        || IsExpeditionReap(variety, effect) || IsExpeditionBalls(variety, effect)
+        || IsExpeditionLaser(variety, effect) || IsLegionDeceleratingShield(variety, effect);
+
     // A scripted secondary hit bypasses kit construction. Apply permanent modifiers once here.
     // MonsterTemporaryHit adds the current auras and encounter bonuses at contact.
     internal static MonsterAttack TriggeredHit(Player player, SpawnedMonster source, MonsterCatalog.Variety variety, int effect, ushort skillId = 0)
@@ -1132,7 +1150,7 @@ public static class BossKits
     /// debuff on the player, leaves a ground, or drives S3 combo child triggers.</summary>
     public static bool Acts(MonsterAttack a) => !a.Damage.IsZero || a.Summon is not null || a.Projectile is not null
         || a.Storm is not null || a.Trap is not null || a.Debuffs.Count > 0 || a.Ground is not null
-        || a.Effect == BreachSniperLaser || a.ComboSteps is { Count: > 0 };
+        || a.Effect is BreachSniperLaser or ExpeditionRain or ExpeditionBallCast or ExpeditionScytheDash || a.ComboSteps is { Count: > 0 };
 
     /// <summary>A unique's skill as it plays, by what the skill is (its ActiveSkillTypes) and what its client action
     /// class does (<see cref="ActionClasses"/>), in this order:
@@ -1388,6 +1406,26 @@ public static class BossKits
             return attack with { Ranged = true, Projectile = iceShot, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, iceShot) };
         }
+        if (variety.Row == 7709 && effect == 1543)
+            return attack with { Projectile = null, Range = 50, Ranged = true, StationaryAttack = true };
+        if (variety.Row == 9290 && effect == ExpeditionOrb)
+            return BuildExpeditionOrb(player, variety, level, attack);
+        if (variety.Row == 9290 && effect == ExpeditionEgg)
+            return BuildExpeditionEgg(player, variety, level, attack);
+        if (variety.Row == 9276 && effect == ExpeditionSnipe)
+            return BuildExpeditionSnipe(player, attack);
+        if (variety.Row == 9276 && effect == ExpeditionRain)
+            return BuildExpeditionRain(catalog, attack);
+        if (IsLegionDeceleratingShield(variety, effect))
+            return BuildLegionDeceleratingShield(player, variety, level, attack, effect);
+        if (IsExpeditionLaser(variety, effect))
+            return BuildExpeditionLaser(catalog, attack);
+        if (IsExpeditionBalls(variety, effect))
+            return BuildExpeditionBalls(catalog, attack);
+        if (IsExpeditionReap(variety, effect))
+            return BuildExpeditionReap(catalog, attack, effect);
+        if (variety.Row == 9299 && effect == ExpeditionScytheDash)
+            return BuildExpeditionScytheDash(catalog, attack);
         if (effect == BossMoves.GreustSpearBarrageEffect && ArtShot(catalog, effect, level) is { } spear)
             return attack with
             {
@@ -1530,6 +1568,33 @@ public static class BossKits
                 Release = MonsterReleaseFor(player, variety, effect, level, offeringShot),
                 Ground = SkillGround(kind, groundSpec, ActionClasses.GroundAt.ProjectileEnd, Get, names, null, true) };
         }
+        if (effect == HayoxiGrenade)
+            return BuildHayoxiGrenade(player, variety, level, attack);
+        if (effect == IncursionWaterVortex
+            && catalog.Projectile("Metadata/Projectiles/IncursionMapDeviceWaterVortex") is { } vortex)
+        {
+            var vortexShot = new SkillCatalog.MonsterProjectileInfo(vortex.Id, vortex.Speed, false,
+                catalog.ProjectileContactCells(vortex.Id) ?? 2);
+            return attack with
+            {
+                Projectile = vortexShot, Spell = true, Ranged = true, Range = 46,
+                AreaRadius = SkillArea.Radius(12, Get, spell: true),
+                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, vortexShot),
+            };
+        }
+        if (effect == MonsterDirectedAttacks.ArchitectBloodBeam)
+        {
+            return attack with
+            {
+                Seconds = MonsterDirectedAttacks.ArchitectBloodBeamWindup + Get(Stat.BaseSkillEffectDuration) / 1000d,
+                Range = 55, AreaRadius = 55, Spell = true, Ranged = true, StationaryAttack = true, Projectile = null,
+                CannotBeStunnedDuringAction = Get(Stat.SkillCannotBeStunned) != 0,
+                CannotBeKnockedBackDuringAction = Get(Stat.SkillCannotBeKnockedBack) != 0,
+            };
+        }
+        if (effect == MonsterDirectedAttacks.ArchitectSawblades)
+            return attack with { Seconds = catalog.CastTimeMs(effect) / 1000d, Range = 50, Ranged = true,
+                Projectile = null, StationaryAttack = true };
         if (MonsterDirectedAttacks.Handles(effect))
             return attack with { Projectile = null, Stationary = true,
                 Range = effect == MonsterDirectedAttacks.BeastCleave ? 15 : attack.Range };
@@ -2117,6 +2182,7 @@ public static class BossKits
             FrenzyPhysicalDamagePerCharge = effect == VaultHunterFrenzyEffect ? Raw(Stat.PhysicalDamagePlusPctPerFrenzyCharge) : 0,
             FrenzyAttackSpeedPerCharge = effect == VaultHunterFrenzyEffect ? Raw(Stat.BaseAttackSpeedPlusPctPerFrenzyCharge) : 0,
             AlwaysStuns = Raw(Stat.AlwaysStun) != 0,
+            CannotStun = Raw(Stat.CannotStun) != 0,
             CannotBeStunnedDuringAction = Raw(Stat.SkillCannotBeStunned) != 0 || Raw(Stat.BaseCannotBeStunned) != 0,
             CannotBeBlockedDodgedOrSuppressed = Raw(Stat.CannotBeBlockedOrDodgedOrSuppressed) != 0,
             StationaryAttack = stationarySummon,

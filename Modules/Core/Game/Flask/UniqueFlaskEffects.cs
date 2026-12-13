@@ -80,7 +80,7 @@ public static partial class Game
             {
                 var pos = m.Walk.Position(now);
                 if (!m.Hostile || m.Dead || m.Life == 0 || Dist(at, pos) > FlaskNearbyRadius) continue;
-                if (areaKnockback != 0 && !cannotKnockback && KnockbackAllowed(m))
+                if (areaKnockback != 0 && !cannotKnockback && KnockbackAllowed(m, now))
                 {
                     int size = Math.Max(0, LivingCollision.Size(m));
                     int minSep = reversed ? Math.Max(1, LivingCollision.PlayerSize + size + 1) : 0;

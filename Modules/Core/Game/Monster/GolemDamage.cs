@@ -491,7 +491,7 @@ public static partial class Game
             GolemDieLocked(player, g, now);
         }
         else if (MinionInstabilityLocked(player, g, now) || ShatteringIceGolemBurstLocked(player, g, now)) return true;
-        else if (!attack.Secondary && !unwavering && source.Effects[Stat.CannotStun] == 0
+        else if (!attack.CannotStun && !attack.Secondary && !unwavering && source.Effects[Stat.CannotStun] == 0
             && (attack.AlwaysStuns || source.Effects[Stat.AlwaysStun] != 0 || !(critical && mitigated[DamageType.Cold].Min > 0))
             && HitReaction.TryFlinch(m, MinionIncomingStun(source, attack, damageForStun, mitigated,
                 blocked: false, hasEnergyShield: shieldBefore > 0 && effects[Stat.KeystoneEldritchBattery] == 0), now, random))
