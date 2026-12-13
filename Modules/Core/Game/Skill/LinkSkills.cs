@@ -51,7 +51,8 @@ public static partial class Game
         long Sum(uint stat) => (long)playerStats(stat) + ownStats(stat);
         decimal increased = Math.Max(0m, 1 + Sum(Stat.LinkSkillManaCostPlusPct) / 100m);
         decimal more = Math.Max(0m, 1 + Sum(Stat.LinkSkillCostPlusPctFinal) / 100m);
-        decimal scaled = baseCostPerMinute * increased * more;
+        decimal inspiration = paysLife ? 1m : Math.Max(0m, 1 + ownStats(Stat.SupportInspirationManaCostPlusPctFinal) / 100m);
+        decimal scaled = baseCostPerMinute * increased * more * inspiration;
         if (scaled == 0) return 0;
         long denominator = paysLife ? 100 : 100 + Sum(Stat.BaseManaCostEfficiencyPlusPctOfLinkSkills);
         return denominator <= 0 ? int.MaxValue : (int)Math.Clamp(scaled * 100 / denominator, 0m, int.MaxValue);
