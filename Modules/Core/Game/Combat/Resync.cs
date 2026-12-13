@@ -16,16 +16,31 @@ public static partial class Game
     // A lockstep client gets none. GGG's resync is S→C 0x128, which that client skips (07 §6), and its monsters already
     // stand where the orders put them. A teleport there zeroes each walker's step accumulator (0x141e34b40) while the
     // server's walk keeps its fraction of a step, so every later order of those walks found the client a cell behind.
-    public static byte[] ResyncPacketLocked(Player player, double now)
+    public static byte[] ResyncPacketLocked(Player player, double now) => ResyncPacketLocked(player, now, false);
+
+    static byte[] ResyncPacketLocked(Player player, double now, bool landing)
     {
         if (player.Connection.LockstepClient) return [];
         var playerAt = player.Walk.Position(now);
         var bytes = new List<byte>();
-        foreach (var (id, m) in player.Area.Monsters)
+        // The next path queries beyond each step by the player's collision search radius
+        // (see Step). A monster centred just outside the landing region can close its exit.
+        int radius = landing ? ResyncRadius + player.Walk.Size + 4 : ResyncRadius;
+        var candidates = landing ? player.Area.MonstersNear(playerAt, radius) : player.Area.Monsters;
+        foreach (var (id, m) in candidates)
         {
             if (m.Dead || m.Life <= 0 || m.Asleep) continue;
             var at = m.Walk.Position(now);
-            if (Dist(at, playerAt) <= ResyncRadius) bytes.AddRange(InstanceProtocol.Teleport(id, at.X, at.Y, 0x7fffffff, InstanceProtocol.FollowTerrainZ));
+            if (Dist(at, playerAt) > radius) continue;
+            if (landing)
+            {
+                if (!m.Hostile || !LivingCollision.Blocks(m) || LivingCollision.PlayerPassesThrough(m)
+                    || m.Walk.Slides || m.Walk.ChargesThrough) continue;
+                // A Positioned correction clears the client's current walk and partial step.
+                // Keep the estimate on that same cell until the next monster order.
+                m.Walk.Teleport(at.X, at.Y, now);
+            }
+            bytes.AddRange(InstanceProtocol.Teleport(id, at.X, at.Y, 0x7fffffff, InstanceProtocol.FollowTerrainZ));
         }
         return [.. bytes];
     }
@@ -336,6 +351,66 @@ public static partial class Game
             try { await send(); }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
         });
+
+    // Let the first movement update settle, as for the Shield Charge arrival hit. A
+    // blocker one cell out of place can divert the next walk around the whole pack.
+    static void SyncLandingBlockers(Player player, string why, int epoch, bool blink)
+    {
+        const double delay = 0.05;
+        if (blink && player.Instance?.PlayersSnapshot.Length > 1) return;
+        if (blink && player.Walk.Speed > 0) CheckBlinkExit(player, epoch);
+        if (player.Connection.LockstepClient) return;
+        var walk = player.Walk;
+        int teleports = walk.TeleportCount;
+        if (!blink) player.LandingUntil = Math.Max(player.LandingUntil, AreaTime(player) + delay);
+        SendAfter(player, delay, () => Send(player, [], $"Landing blockers ({why})", atGate: () =>
+        {
+            double now = AreaTime(player);
+            if (!CurrentGameWork || !player.ProjectileActive(epoch) || player.PlayerLife == 0 || player.Connection.LockstepClient
+                || player.Walk != walk || walk.TeleportCount != teleports || walk.Slides || walk.ChargesThrough
+                || now < Math.BitDecrement(player.LandingUntil)) return null;
+            // Never restart shared walks for one observer. Preserve the ordinary charge resync.
+            if (player.Instance?.PlayersSnapshot.Length > 1) return blink ? null : ResyncPacketLocked(player, now);
+            StepWalkers(player, now);
+            return ResyncPacketLocked(player, now, landing: true);
+        }));
+    }
+
+    // A return into a pack can leave the two walks on opposite sides of an obstacle.
+    // Allow time to cross the landing region. Only check a stopped walk that failed
+    // to reach its goal. Native 0x128 ignores even persistent gaps under 20 cells (07 §6).
+    static void CheckBlinkExit(Player player, int epoch)
+    {
+        var walk = player.Walk;
+        int teleports = walk.TeleportCount, interruption = player.ActionInterruptionGeneration;
+        bool lockstep = player.Connection.LockstepClient;
+        double crossing = 2 * ResyncRadius / walk.Speed;
+        SendAfter(player, crossing, () => Check(waitForWalk: true));
+
+        Task Check(bool waitForWalk) =>
+            Send(player, [], "0x01b7 blocked Frostblink exit", atGate: () =>
+            {
+                if (!CurrentGameWork || !player.ProjectileActive(epoch) || player.Connection.LockstepClient != lockstep || player.PlayerLife == 0
+                    || player.Instance?.PlayersSnapshot.Length > 1 || player.ActionInterruptionGeneration != interruption
+                    || player.Walk != walk || walk.TeleportCount != teleports || walk.Slides || walk.ChargesThrough) return null;
+                double now = AreaTime(player);
+                if (now < player.LandingUntil) return null;
+                // Held input can replace the current order before ArrivesAt. Allow one
+                // more crossing interval for the final order, then leave active walks alone.
+                if (walk.ArrivesAt > now || !walk.Reached)
+                {
+                    if (waitForWalk) SendAfter(player, crossing, () => Check(waitForWalk: false));
+                    return null;
+                }
+                if (walk.ReachedGoal || player.ChannelSkill != 0 || now < player.NextAttackAt) return null;
+                var at = walk.Position(now);
+                foreach (var (_, m) in player.Area.MonstersNear(at, ResyncRadius))
+                    if (m.Hostile && !m.Asleep && LivingCollision.Blocks(m) && !LivingCollision.PlayerPassesThrough(m)
+                        && Dist(m.Walk.Position(now), at) <= ResyncRadius)
+                        return InstanceProtocol.Teleport(player.Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+                return null;
+            });
+    }
 
     public static Task SendResync(Player player, string why) =>
         Send(player, [], $"0x0128 resync ({why})", atGate: () =>

@@ -497,6 +497,9 @@ public sealed class PlayerWalk
     /// (what the echo must report).</summary>
     public (int X, int Y) Order(int targetX, int targetY, double now) => Walk((targetX, targetY), 0, -1, now);
 
+    public (int X, int Y) Order(int targetX, int targetY, double now, IReadOnlyList<ClientPathfinder.Blocker> bodies) =>
+        Walk((targetX, targetY), 0, -1, now, snapshot: bodies);
+
     /// <summary>Puts the walker at a cell (a teleport, e.g. S→C 0x1b7): no walk in progress.</summary>
     public void Teleport(int x, int y, double now) => Put(x, y, now, displaced: true);
 
@@ -737,7 +740,7 @@ public sealed class PlayerWalk
     }
 
     private (int X, int Y) Walk((int X, int Y) target, int maxRange, int tolerance, double now, int precision = 1,
-        bool walkGrid = false)
+        bool walkGrid = false, IReadOnlyList<ClientPathfinder.Blocker>? snapshot = null)
     {
         now = Frame(now);
         var here = At(now, out double fraction);
@@ -746,7 +749,7 @@ public sealed class PlayerWalk
             Teleport(here.X, here.Y, now);
             return here;
         }
-        var bodies = _blockers();
+        var bodies = snapshot ?? _blockers();
         _precision = precision;
         _onGround = walkGrid;
         var grid = Grid;
