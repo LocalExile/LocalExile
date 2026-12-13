@@ -977,7 +977,8 @@ public sealed partial class PlayerInventories
     {
         1 => itemClass == "Body Armour",
         2 or 14 => OneHand.Contains(itemClass) || TwoHand.Contains(itemClass),
-        3 or 15 => OneHand.Contains(itemClass) || itemClass is "Shield" or "Quiver",
+        3 or 15 => OneHand.Contains(itemClass) || itemClass is "Shield" or "Quiver"
+            || (GameEvents.ResolveEquipmentHandRules().TwoHandedInOffHand && TwoHand.Contains(itemClass)),
         4 => itemClass == "Helmet",
         5 => itemClass == "Amulet",
         6 or 7 or 102 => itemClass == "Ring",
@@ -1010,7 +1011,7 @@ public sealed partial class PlayerInventories
     /// </summary>
     string? HandConflict(byte row, Shape shape, Func<Item, Shape?> shapeOf)
     {
-        if (row is not (Weapon1 or Offhand1 or Weapon2 or Offhand2)) return null;
+        if (row is not (Weapon1 or Offhand1 or Weapon2 or Offhand2) || GameEvents.ResolveEquipmentHandRules().IgnoreHandConflict) return null;
         bool main = row is Weapon1 or Weapon2;
         byte other = main ? (byte)(row + 1) : (byte)(row - 1);
         var otherShape = _items.TryGetValue(other, out var l) && l.Count > 0 ? shapeOf(l[0].Item) : null;

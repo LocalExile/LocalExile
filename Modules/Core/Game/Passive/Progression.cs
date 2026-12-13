@@ -643,6 +643,14 @@ public static partial class Game
             if (tree.Find(node) is { } passive)
                 nodeStats[node] = passive.IsAscendancy && selectedDefinition is not null
                     ? AscendancyPolicies.NodeStats(player, selectedDefinition, node, passive.Stats) : passive.Stats;
+        // A jewel that "Allocates" a node adds that node's own stats while socketed (JewelAllocatedPassives). Radius and
+        // timeless jewels below still read only the allocated tree, so these nodes are not transformed again.
+        var jewelNodes = JewelAllocatedNodes(player).Where(n => !nodeStats.ContainsKey(n)).ToArray();
+        var jewelSet = jewelNodes.Length > 0 ? jewelNodes.ToHashSet() : null;
+        foreach (ushort node in jewelNodes)
+            if (tree.Find(node) is { } passive)
+                nodeStats[node] = JewelNodeStats(passive.Stats);
+        if (jewelNodes.Length > 0) nodes = [.. nodes, .. jewelNodes];
         var radiusJewels = treeJewels
             .Where(i => Passives.ClusterNodeForSlot(i.X) is null)
             .Select(i => (Socket: tree.JewelNodeForSlot(i.X), Conversion: RadiusJewelCatalogue.ReadConversion(i.Item, catalog.Mods)))
@@ -731,6 +739,7 @@ public static partial class Game
         ushort? forbiddenGranted = null;
         IReadOnlyList<(uint Key, int Value)>? forbiddenStats = null;
         if (ForbiddenJewels.Granted(treeJewels.Select(i => i.Item), catalog.Mods, player.Character.ClassRow, allocated) is ushort forbidden
+            && jewelSet?.Contains(forbidden) != true
             && tree.Find(forbidden) is { IsAscendancy: true } forbiddenPassive)
         {
             forbiddenGranted = forbidden;
@@ -1151,7 +1160,7 @@ public static partial class Game
         }
 
         static Dictionary<uint, long>? GrantedPassiveAttributes(Player player, PassiveTree tree, HashSet<ushort> allocated,
-            ushort? forbiddenGranted, IReadOnlyList<Item> activeBonuses, HashSet<ushort>? precollected = null)
+            ushort? forbiddenGranted, HashSet<ushort>? jewelAllocated, IReadOnlyList<Item> activeBonuses, HashSet<ushort>? precollected = null)
         {
             var extraPassives = precollected ?? (GameEvents.GrantedPassives.Any ? GameEvents.CollectGrantedPassives(player, activeBonuses) : null);
             if (extraPassives is not { Count: > 0 }) return null;
@@ -1160,7 +1169,8 @@ public static partial class Game
             Dictionary<uint, long>? grantedAttrs = null;
             foreach (ushort graphId in extraPassives)
             {
-                if (allocated.Contains(graphId) || graphId == forbiddenGranted || tree.Find(graphId) is not { } passive)
+                if (allocated.Contains(graphId) || graphId == forbiddenGranted || jewelAllocated?.Contains(graphId) == true
+                    || tree.Find(graphId) is not { } passive)
                     continue;
                 if (passive.IsAscendancy && !ascLoaded)
                 {
@@ -1179,12 +1189,12 @@ public static partial class Game
             return grantedAttrs;
         }
 
-        Dictionary<uint, long> RawAttributes(IEnumerable<Item> active, ushort? forbidden = null, HashSet<ushort>? precollectedGranted = null)
+        Dictionary<uint, long> RawAttributes(IEnumerable<Item> active, ushort? forbidden = null, HashSet<ushort>? jewelAllocated = null, HashSet<ushort>? precollectedGranted = null)
         {
             var items = active.ToArray();
             var itemBonuses = ItemBonuses(items);
             var extraGranted = precollectedGranted ?? (GameEvents.GrantedPassives.Any ? GameEvents.CollectGrantedPassives(player, itemBonuses) : null);
-            var grantedAttrs = GrantedPassiveAttributes(player, tree, allocated, forbidden, itemBonuses, extraGranted);
+            var grantedAttrs = GrantedPassiveAttributes(player, tree, allocated, forbidden, jewelAllocated, itemBonuses, extraGranted);
             var raw = ItemModStats.RawAttributes(itemBonuses, ItemsFor(player).Mods);
             foreach (var (name, value) in passiveAttributes) raw[name] = raw.GetValueOrDefault(name) + value;
             AnointPassives.AddAttributes(items, catalog.Mods, tree, allocated, tattoos, raw, extraGranted);
@@ -1244,8 +1254,10 @@ public static partial class Game
         uint invalidOffHand = 0;
         var mainHand = equipment.FirstOrDefault(e => e.Row == PlayerInventories.Weapon1).Item;
         var offHand = equipment.FirstOrDefault(e => e.Row == PlayerInventories.Offhand1).Item;
-        if (offHand is not null && (UsesBothHandSlots(offHand.Item, catalog.Mods)
-            || mainHand is not null && UsesBothHandSlots(mainHand.Item, catalog.Mods)))
+        var handRules = GameEvents.ResolveEquipmentHandRules();
+        if (offHand is not null
+            && ((!handRules.TwoHandedInOffHand && UsesBothHandSlots(offHand.Item, catalog.Mods))
+                || (!handRules.IgnoreHandConflict && mainHand is not null && UsesBothHandSlots(mainHand.Item, catalog.Mods))))
             invalidOffHand = offHand.Id;
         uint invalidHelmet = HelmetSlotDisabled(passives)
             ? equipment.FirstOrDefault(e => e.Row == PlayerInventories.Helmet).Item?.Id ?? 0 : 0;
@@ -1269,14 +1281,15 @@ public static partial class Game
         HashSet<uint> inactive;
         IReadOnlyList<Item> active;
         {
-            // Keep forbiddenGranted out of the method-level display class allocated before the cache-hit fast return.
+            // Keep forbiddenGranted and resolveJewels out of the method-level display class allocated before the cache-hit fast return.
             ushort? resolveForbidden = forbiddenGranted;
+            HashSet<ushort>? resolveJewels = jewelSet;
             (int Str, int Dex, int Int) Totals(IReadOnlyList<ItemModStats.Worn> active)
             {
                 var ids = active.Select(w => w.Id).ToHashSet();
                 var candidateItems = WithQuiverModifierEffect(AbyssJewels.Sources(active.Select(w => w.Item)
                     .Concat(RingReflections(equipment, i => ids.Contains(i.Id), catalog.Mods)), catalog).ToArray(), catalog, passives);
-                var raw = RawAttributes(candidateItems, resolveForbidden);
+                var raw = RawAttributes(candidateItems, resolveForbidden, resolveJewels);
                 int requirement = 0;
                 bool converts = omniAmulet is not null && candidateItems.Contains(omniAmulet);
                 if (converts)
@@ -1318,8 +1331,8 @@ public static partial class Game
             List<ushort>? appliedGranted = null;
             foreach (ushort graphId in extraPassives)
             {
-                if (allocated.Contains(graphId) || graphId == forbiddenGranted || anointedNodes.Contains(graphId)
-                    || tree.Find(graphId) is not { } passive)
+                if (allocated.Contains(graphId) || graphId == forbiddenGranted || jewelSet?.Contains(graphId) == true
+                    || anointedNodes.Contains(graphId) || tree.Find(graphId) is not { } passive)
                     continue;
                 var stats = passive.IsAscendancy && selectedDefinition is not null
                     ? AscendancyPolicies.NodeStats(player, selectedDefinition, graphId, passive.Stats) : passive.Stats;
@@ -1346,7 +1359,7 @@ public static partial class Game
                 }
             }
         }
-        var rawAttributes = RawAttributes(active, forbiddenGranted, extraPassives);
+        var rawAttributes = RawAttributes(active, forbiddenGranted, jewelSet, extraPassives);
         // Qualification for this exact build is now known. Re-evaluate reservation-only conditions from that active set,
         // so an item's first action after a requirement change cannot use the previous inactive cache.
         conditionFlags = RequalifyLifeReservation(conditionFlags, player, active, lifeReservationConditions);

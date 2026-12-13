@@ -692,5 +692,8 @@ public sealed class CurrencyCraftedContext(
     GameServer.Core.Protocol.Instance.Item _result = result;
 }
 
+/// <summary>Mod overrides for equipment hand slot compatibility (<see cref="GameEvents.EquipmentHandRules"/>).</summary>
+public readonly record struct EquipmentHandRules(bool IgnoreHandConflict = false, bool TwoHandedInOffHand = false);
+
 /// <summary>Result of storing an inventory item into a league locker via stash affinity (C→S 0x00e1, tab 0xffff).</summary>
 public readonly record struct LockerAffinityResult(bool Stored, byte CellX);
