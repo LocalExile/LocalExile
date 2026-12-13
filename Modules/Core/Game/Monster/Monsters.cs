@@ -2797,6 +2797,24 @@ public static partial class Game
             BestiaryFireSpray.Launch(player, id, m, a, fireSpray, action, beamAim, startedAt, seconds, seq);
             return false;
         }
+        if (a.Effect == SandSpitterColdBarrage && a.Projectile is { } coldMortar && m.Variety is { } spitter
+            && SkillsFor(player).MonsterContact(spitter.Id, "BarrageFireMain", seq) is { LengthMs: > 0, Contacts: { Count: > 1 } } spray)
+        {
+            var stats = NativeMonsterSkillStats(SkillsFor(player), SandSpitterColdBarrage, m.Level);
+            bool scale = NativeMonsterStat(stats, Stat.UseScaledContactOffset) != 0;
+            bool facesAway = NativeMonsterStat(stats, Stat.ActionShouldFaceAwayFromTarget) != 0;
+            using (ProjectileMutation(player))
+                foreach (var (milliseconds, point) in spray.Contacts)
+                {
+                    double fraction = Math.Clamp(milliseconds / (double)spray.LengthMs, 0, 1);
+                    double delay = seconds * fraction;
+                    var shot = a with { Release = new(spray.Animation, fraction,
+                        scale ? point?.Scaled(spitter.ModelScale) : point, facesAway) };
+                    double due = player.Connection.LockstepClient ? LockstepShotAt(startedAt, delay) : startedAt + delay;
+                    LaunchMonsterProjectile(player, id, m, shot, coldMortar with { Count = 1 }, action, beamAim, due, seq);
+                }
+            return false;
+        }
         if (a.Effect == BossMoves.GreustSpearBarrageEffect && a.Projectile is { } spear)
         {
             int nativeDuration = Math.Max(1, SkillsFor(player).CastTimeMs(BossMoves.GreustSpearBarrageEffect));

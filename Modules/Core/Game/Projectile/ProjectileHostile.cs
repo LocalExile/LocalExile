@@ -6,6 +6,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    const int SandSpitterColdBarrage = 626;
     internal const int FungoidArtillery = 3942, FungoidImpact = 7744;
     internal const int IgnaVaalFireball = 3368;
     internal const int AntalieVaalBurningArrow = 3379;
@@ -89,7 +90,8 @@ public static partial class Game
         // The sequential barrage already spent its volley budget on individual scheduled releases.
         bool singleRelease = projectile.Count == 1 && a.Projectile is { Count: > 1 }
             && grantedEffect is int barrage && BossMoves.IsSequentialBarrage(SkillsFor(player), barrage);
-        int count = singleRelease || m.Variety?.Row == 6688 && grantedEffect == SiloGasMortar ? 1 : MonsterVolleyCount(m, projectile.Count, skill);
+        bool sandSpitterSweep = grantedEffect == SandSpitterColdBarrage && a.Release?.Clip == "spray";
+        int count = singleRelease || sandSpitterSweep || m.Variety?.Row == 6688 && grantedEffect == SiloGasMortar ? 1 : MonsterVolleyCount(m, projectile.Count, skill);
         if (count != projectile.Count) projectile = projectile with { Count = count };
         int EffectStat(uint id) => effects[id];
         int nativeEffect = grantedEffect ?? -1;
@@ -132,6 +134,9 @@ public static partial class Game
             origin += new ProjectileVector(toward.Y, -toward.X) * lateral;
             origin = new(Math.Floor(origin.X + .5), Math.Floor(origin.Y + .5));
             var translated = aim + origin - from;
+            if (sandSpitterSweep && SkillStat(Stat.ProjectileUsesContactDirection) != 0
+                && release?.Point is not null && (origin - from).Length > 0)
+                translated = origin + (origin - from).Unit * distance;
             int spreadRadius = (int)Math.Clamp((long)projectile.SpreadRadius
                 + (long)(count - 1) * SkillStat(Stat.ProjectileSpreadRadiusPerAdditionalProjectile), 0, int.MaxValue);
             nativeTargets = new ProjectileVector[count];
