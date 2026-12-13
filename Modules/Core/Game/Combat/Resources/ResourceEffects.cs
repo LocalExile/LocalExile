@@ -390,9 +390,9 @@ public static partial class Game
             }
         }
         if (activated && effect >= 0) BlindOnElementalSkillUseLocked(player, effect, now, raw);
-        if (activated && !triggered && effect >= 0 && player.PlayerLife > 0 && manualSkill is ushort manual)
+        if (activated && !triggered && effect >= 0 && player.PlayerLife > 0)
         {
-            OnManualSpellCastLocked(player, manual, effect, raw, now);
+            if (manualSkill is ushort manual) OnManualSpellCastLocked(player, manual, effect, raw, now);
             OnUniqueHitSkillUseLocked(player, manaCost, raw, now);
         }
         ApplySiphoningSkillUseLocked(player, now, raw);

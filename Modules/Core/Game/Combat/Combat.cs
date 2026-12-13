@@ -1920,7 +1920,7 @@ public static partial class Game
             }
             PhaseRunOnSkillUse(player, skillId);
             WitheringStepOnSkillUse(player, skillId);
-            RecordAcceptedGemUseAt(player, effect, to, acceptedAt, manualSkill: skillId);
+            RecordAcceptedGemUseAt(player, effect, to, acceptedAt, manualSkill: skillId, manaCost: manaCost);
             if (player.ProjectileRuntime is { Active: true } stormRuntime) stormRuntime.StormOrbOnLightningUse(effect, acceptedAt);
             if (CastingSpell(player, effect) && !SkillsFor(player).IsInstant(effect))
                 RecordNonInstantSpellUseLocked(player, effect, acceptedAt);
@@ -2355,7 +2355,8 @@ public static partial class Game
                     WitheringStepOnSkillUse(player, skillId);
                     accepted = true;
                     var roll = new SkillCriticalRoll(0);
-                    RecordAcceptedGemUseAt(player, gem.Effect, to, acceptedAt, manualSkill: skillId, criticalRoll: roll);
+                    RecordAcceptedGemUseAt(player, gem.Effect, to, acceptedAt, manualSkill: skillId, criticalRoll: roll,
+                        manaCost: (cooldownUse?.Paid ?? directPaid)?.Mana ?? 0);
                     if (roll.Forced) travelCritical = roll;
                     return PlayerInstantAction(player, skillId, rawAim, monsterTarget ? targetObjectId : null);
                 }
