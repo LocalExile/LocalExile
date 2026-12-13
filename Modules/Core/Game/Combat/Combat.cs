@@ -3375,7 +3375,7 @@ public static partial class Game
                 await SnipeStart(player, skillId, gem, action, initialAim);
             else if (scourge)
                 StartScourgeChannel(player, gem, action, generation, channelSequence, initialAim, initialCostPaid);
-            else if (initialCostPaid && divine is not null)
+            else if (initialCostPaid && divine is not null && SkillsFor(player).EffectId(gem.Effect) != "DivineIre")
                 PulseDivineIre(player, divine, gem, lycia?.Pact.DamageMore ?? 1);
             else if (initialCostPaid && storm is not null)
                 PulseStormbind(player, storm, storm.InitialMana, lycia?.Pact.DamageMore ?? 1);
