@@ -2685,6 +2685,11 @@ public static partial class Game
             await JanaarAttacks.Dash(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
             return false;
         }
+        if (JanaarAttacks.IsScreech(m.Variety, a.Effect))
+        {
+            await JanaarAttacks.Screech(player, id, m, action, beamOrigin, beamAim, startedAt, seconds, seq);
+            return false;
+        }
         if (a.ComboSteps is { Count: > 0 })
         {
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);

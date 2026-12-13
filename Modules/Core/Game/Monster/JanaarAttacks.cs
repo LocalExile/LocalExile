@@ -6,6 +6,8 @@ using static Game;
 internal static class JanaarAttacks
 {
     const int DashCast = 11291, FirstGeometry = 11234, SecondGeometry = 11236, DashBolt = 11231;
+    const int ScreechCast = 11289;
+    internal const int ScreechWave = 11240;
     const ushort DashBeamArt = 275;
     const double DashMove = 2.50243, FirstContact = 2.52891, SecondContact = 3.02783;
 
@@ -14,6 +16,50 @@ internal static class JanaarAttacks
 
     internal static bool IsDashChild(MonsterCatalog.Variety variety, int effect) =>
         variety.Row == 8656 && effect is FirstGeometry or SecondGeometry or DashBolt;
+
+    internal static bool IsScreech(MonsterCatalog.Variety? variety, int? effect) =>
+        variety?.Row == 8656 && effect == ScreechCast;
+
+    internal static bool IsScreechChild(MonsterCatalog.Variety variety, int effect) =>
+        variety.Row == 8656 && effect == ScreechWave;
+
+    internal static async Task Screech(Player player, uint id, SpawnedMonster boss, int action,
+        (int X, int Y) origin, (int X, int Y) aim, double start, double seconds, ushort sequence)
+    {
+        var wave = boss.Kit.FirstOrDefault(skill => skill.Effect == ScreechWave)?.Attack;
+        var geometry = ClientTables.TableOrNull("GeometryAttack")?.Row(472);
+        if (wave is null || geometry is not { } row) return;
+        var values = row.Ints("BuffValues").ToArray();
+        ushort buff = (ushort)row.Int("BuffDefinition");
+        if (buff != 1574 || values.Length != 3) return;
+        var statuses = new Dictionary<uint, int>
+        {
+            [Stat.ShockedEffectOnSelfPlusPct] = values[0],
+            [Stat.BaseSelfShockDurationMinusPct] = values[1],
+            [Stat.ShockMaximumMagnitudePlusPctOnSelf] = values[2],
+        };
+        double duration = GolemData.Skill(SkillsFor(player), ScreechWave, boss.Level).Stats
+            .GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+        double contact = start + seconds * (.762316 / 4);
+        if (duration <= 0 || !await WaitMonsterActionTime(player, id, boss, action, contact)) return;
+        if (!await SendMonsterAction(player, id, boss, action, () => InstanceProtocol.InstantAction(id, wave.SkillId,
+            origin.X, origin.Y, aim, targetObjectId: 0, sequence: sequence, triggered: true))) return;
+        var direction = GroundSlamWave.Direction(origin, aim);
+        double radius = row.Int("__col6") * boss.Effects.AreaScaleFactor;
+        double edge = Math.Cos(row.Int("__col26") * Math.PI / 180);
+        var instance = player.Instance;
+        foreach (var peer in instance.PlayersExcept(player.Id).Prepend(player))
+        {
+            if (!MonsterActionCurrent(player, id, boss, action)) return;
+            if (!ReferenceEquals(peer.Instance, instance) || peer.Closed || peer.LeavingArea
+                || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
+            var at = peer.Walk.Position(AreaTime(peer));
+            double distance = ArenaHazards.Distance(at, origin);
+            double forward = (at.X - origin.X) * direction.X + (at.Y - origin.Y) * direction.Y;
+            if (distance <= radius && forward >= edge * distance)
+                await AddPlayerDebuff(peer, buff, id, statuses, duration);
+        }
+    }
 
     internal static async Task Dash(Player player, uint id, SpawnedMonster boss, int action, (int X, int Y) origin,
         (int X, int Y) end, double start, double seconds)

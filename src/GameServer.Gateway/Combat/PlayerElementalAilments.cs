@@ -399,7 +399,7 @@ public sealed class PlayerElementalAilments
             if (hasOverrides)
                 shockMod = Quantities.OfDouble("player_ailment_shock_mod", shockMod, s_playerAilmentShockModInputs,
                     [shockSelfPct, shockSkillFinalPct]);
-            double shock = MonsterElementalAilments.Effectiveness(lightning, 1, shockMod, 50, settings.MinimumShock);
+            double shock = MonsterElementalAilments.Effectiveness(lightning, 1, shockMod, ShockCap(get), settings.MinimumShock);
             if (shock >= 5 && (forced || RandomRolls.Chance(settings.ShockChance, 100, random)))
                 Add(Kind.Shock, shock, MonsterElementalAilments.ShockBaseSeconds
                     * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0));
@@ -422,7 +422,7 @@ public sealed class PlayerElementalAilments
             double scaled = magnitude;
             if (kind is Kind.Chill or Kind.Shock)
             {
-                int cap = kind == Kind.Chill ? 30 : 50;
+                int cap = kind == Kind.Chill ? 30 : ShockCap(get);
                 int selfPct = EffectOnSelfPct(kind, get);
                 scaled = Math.Min(cap, Math.Floor(magnitude * Math.Max(0, 1 + selfPct / 100.0)));
                 if (Quantities.HasOverrides)
@@ -497,7 +497,7 @@ public sealed class PlayerElementalAilments
         {
             Reconcile(get);
             if (kind is Kind.Chill or Kind.Shock)
-                magnitude = Math.Min(kind == Kind.Chill ? 30 : 50,
+                magnitude = Math.Min(kind == Kind.Chill ? 30 : ShockCap(get),
                     Math.Floor(magnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100.0)));
             if (kind is not (Kind.Chill or Kind.Shock) || magnitude >= 5)
                 AddLocked(kind, magnitude, seconds, now, get, random, canInflict: canInflict);
@@ -643,4 +643,7 @@ public sealed class PlayerElementalAilments
             return damage * dotTakenFactor;
         }
     }
+
+    static int ShockCap(Func<uint, int> get) =>
+        (int)Math.Clamp(50L + get(Stat.ShockMaximumMagnitudePlusPctOnSelf), 0, int.MaxValue);
 }

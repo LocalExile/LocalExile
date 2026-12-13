@@ -192,7 +192,7 @@ public static class BossKits
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
         if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.VineTrap
             || NamharimAttacks.IsAmbush(variety, effect) || NamharimAttacks.IsProwl(variety, effect)) return true;
-        if (JanaarAttacks.IsDash(variety, effect)) return true;
+        if (JanaarAttacks.IsDash(variety, effect) || JanaarAttacks.IsScreech(variety, effect)) return true;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
         // Blink Arrow supports ground targeting as well as allies. Jeinei aims it at a walkable cell.
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
@@ -505,7 +505,7 @@ public static class BossKits
             bool kept = kit.Count == 0 && keepFirst;
             if (NamharimAttacks.IsNamharim(variety) && effect is (NamharimAttacks.Entangle or NamharimAttacks.AmbushImpact
                 or NamharimAttacks.ProwlTrigger or NamharimAttacks.ProwlSpike)) continue;
-            if (JanaarAttacks.IsDashChild(variety, effect)) continue;
+            if (JanaarAttacks.IsDashChild(variety, effect) || JanaarAttacks.IsScreechChild(variety, effect)) continue;
 
             bool saresh = SareshPhase.Continuation(variety, effect);
             if (!kept && !saresh && boundChildren is not null && boundChildren.Contains(effect) && !MonsterSkills.IsFleshrendRaise(effect)) continue;
@@ -719,6 +719,19 @@ public static class BossKits
                     Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d, Range = 60, Ranged = true,
                     Use = null, Damage = DamagePacket.Empty,
                 }, Math.Max(cooldown, 7)));
+                continue;
+            }
+            if (JanaarAttacks.IsScreech(variety, effect))
+            {
+                var scream = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d, Range = 85, Ranged = true,
+                    Use = null, Damage = DamagePacket.Empty,
+                };
+                kit.Add(new(effect, scream, Math.Max(cooldown, 7)));
+                kit.Add(new(JanaarAttacks.ScreechWave,
+                    AttackFor(player, variety, level, JanaarAttacks.ScreechWave, (ushort)(id + 1)), 0)
+                    { ContinuationOnly = true });
                 continue;
             }
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
