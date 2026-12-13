@@ -12,6 +12,7 @@ public sealed partial class DelveModule
     public static void LoadDelveRoutesData()
     {
         DelveMine.LoadDepthScaling();
+        DelveTerrain.LoadFeatures();
         CatchupDepths = ClientTables.Table("DelveCatchupDepths").ToDictionary(row => row.Int("Level"), row => row.Int("Depth"));
     }
 
