@@ -13,13 +13,23 @@ public static partial class Game
     public readonly record struct Cull(int Threshold, int RecoverLifePct, int NormalMagicThreshold = 0, bool CannotKill = false)
     {
         public bool AgainstBleedingWithWeapon { get; init; }
+        internal bool CriticalStrike { get; init; }
         internal bool ShatterFrozen { get; init; }
         internal bool Proxy { get; init; }
         internal bool GrantPowerChargeOnCull { get; init; }
         internal GolemState.Golem? MinionRecipient { get; init; }
 
-        public Cull WithWeapon(IReadOnlyDictionary<uint, int>? local) => local is null ? this
-            : this with { AgainstBleedingWithWeapon = local.GetValueOrDefault(Stat.LocalCullingStrikeVsBleedingEnemies) != 0 };
+        public Cull WithWeapon(IReadOnlyDictionary<uint, int>? local)
+        {
+            if (local is null) return this;
+            bool againstBleeding = local.GetValueOrDefault(Stat.LocalCullingStrikeVsBleedingEnemies) != 0;
+            int critThreshold = CriticalStrike && local.GetValueOrDefault(Stat.LocalCritsHaveCullingStrike) != 0 ? 10 : 0;
+            return !againstBleeding && critThreshold <= Threshold ? this : this with
+            {
+                AgainstBleedingWithWeapon = againstBleeding || AgainstBleedingWithWeapon,
+                Threshold = Math.Max(Threshold, critThreshold),
+            };
+        }
 
         // The character's stats and the skill's own (support gems included); pass them apart, not merged.
         public static Cull Of(IReadOnlyDictionary<uint, int>? player, IReadOnlyDictionary<uint, int>? skill, bool critical,
@@ -38,9 +48,10 @@ public static partial class Game
             // "Kill Normal or Magic Enemies that have X% Life or lower when Hit by Supported Skills" (Cull the Weak).
             int normalMagic = Math.Clamp(Get(Stat.KillNormalOrMagicEnemyOnHitIfUnderXPctLife), 0, 100);
             bool cannotKill = Get(Stat.HitsCannotKillEnemies) != 0;
-            return threshold == 0 && normalMagic == 0 && !cannotKill ? default
+            return threshold == 0 && normalMagic == 0 && !cannotKill && !critical ? default
                 : new Cull(threshold, Get(Stat.RecoverPctMaximumLifeOnCull), normalMagic, cannotKill)
                 {
+                    CriticalStrike = critical && weaponHit,
                     GrantPowerChargeOnCull = skill?.GetValueOrDefault(Stat.PowerSiphonFireAtAllTargets) > 0,
                 };
         }

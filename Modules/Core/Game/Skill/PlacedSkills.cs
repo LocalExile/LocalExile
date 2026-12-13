@@ -552,7 +552,7 @@ public static partial class Game
 
     static async Task<bool> PlaceSkill(Player player,
         (int X, int Y) from, (int X, int Y) aim, PlacedCastAdmission admission, int recovery, Func<bool> current,
-        VaalUseReservation? vaalUse)
+        VaalUseReservation? vaalUse, uint manaCost, bool triggered)
     {
         double seconds;
         int randomExtra;
@@ -775,7 +775,7 @@ public static partial class Game
                 player.RecentEvents.Record(StatConditions.PlacedTrapOrMine, now);
                 PhaseRunOnSkillUse(player, admission.Skill);
                 WitheringStepOnSkillUse(player, admission.Skill);
-                RecordAcceptedGemUse(player, gem.Effect, clamped);
+                RecordAcceptedGemUse(player, gem.Effect, clamped, triggered: triggered, manaCost: manaCost);
                 player.Placed.Dirty = true;
                 player.Minions.StatRevision++;
                 ClampReservedResources(player);

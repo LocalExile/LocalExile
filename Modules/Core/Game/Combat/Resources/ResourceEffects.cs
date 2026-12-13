@@ -329,7 +329,8 @@ public static partial class Game
             && player.PlayerMana >= UnreservedMana(player))
         { state.Mana.Take(at); state.Mana.DiscardRecoveryFraction(); }
     }
-    static void RecordUsedSkillLocked(Player player, double now, int effect = -1, bool activated = true, ushort? manualSkill = null)
+    static void RecordUsedSkillLocked(Player player, double now, int effect = -1, bool activated = true, ushort? manualSkill = null,
+        bool triggered = false, uint manaCost = 0)
     {
         if (MapSkillActionSpeedPerUse(player) != 0)
         {
@@ -389,6 +390,11 @@ public static partial class Game
             }
         }
         if (activated && effect >= 0) BlindOnElementalSkillUseLocked(player, effect, now, raw);
+        if (activated && !triggered && effect >= 0 && player.PlayerLife > 0)
+        {
+            if (manualSkill is ushort manual) OnManualSpellCastLocked(player, manual, effect, raw, now);
+            OnUniqueHitSkillUseLocked(player, manaCost, raw, now);
+        }
         ApplySiphoningSkillUseLocked(player, now, raw);
         if (activated && effect >= 0
             && raw.GetValueOrDefault(Stat.RecoverPctOfMaximumManaOver1SecondOnGuardSkillUse) is > 0 and var manaPercent
@@ -473,6 +479,8 @@ public static partial class Game
         if (player.PlayerLife > 0) AdvanceRecentHitLifeLossLocked(player, now);
         if (player.PlayerLife > 0) AdvanceDelayedHitLifeLossLocked(player, now);
         if (player.PlayerLife > 0) AdvanceMinionPoolLossLocked(player, from, now, stats);
+        if (player.PlayerLife > 0) AdvanceUniqueTriggerDegenAndRegenLocked(player, from, now, stats);
+        if (player.PlayerLife > 0) AdvanceUniqueHitEffectsLocked(player, from, now, stats);
         if (player.PlayerLife > 0) AdvanceKalandraDegenLocked(player, from, now, stats);
         if (player.PlayerLife > 0) AdvanceUniqueKeystoneEffectsLocked(player, from, now, stats);
         if (player.PlayerLife == 0)

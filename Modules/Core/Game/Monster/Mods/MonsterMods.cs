@@ -809,7 +809,7 @@ public static partial class Game
         Player? attacker = null)
     {
         if (attacker is null || !HitEvasionSources.TryGetValue(monster, out var sources))
-            return effects.Evasion(basis);
+            return AfterCorrosion(monster, effects.Evasion(basis), 1000);
 
         int reduced = 0;
         foreach (var (source, at) in sources)
@@ -823,9 +823,9 @@ public static partial class Game
                 reduced = Math.Min(0, source.Pools.RecentlyHitEnemyEvasionPct);
         }
         if (sources.Count == 0) HitEvasionSources.Remove(monster);
-        if (reduced == 0) return effects.Evasion(basis);
+        if (reduced == 0) return AfterCorrosion(monster, effects.Evasion(basis), 1000);
         long increased = (long)effects[Stat.EvasionRatingPlusPct] + reduced;
-        return ActorScale.Saturate((long)Math.Round(basis * Math.Max(0, 1 + increased / 100d)));
+        return AfterCorrosion(monster, ActorScale.Saturate((long)Math.Round(basis * Math.Max(0, 1 + increased / 100d))), 1000);
     }
 
     static void RecordOwnerEnemyHitLocked(Player player, SpawnedMonster target, double at)

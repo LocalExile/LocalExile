@@ -2656,6 +2656,8 @@ public sealed class ItemDrops
         in DropContext context, bool inMap = false, bool useCategoryUniquePool = false,
         Func<ItemCatalog.BaseType, bool>? acceptsUniqueBase = null, MapMods? mods = null)
     {
+        if (context.AdjustItemLevel is { } adjust && catalog.Gem(type) is null && !type.Stackable)
+            itemLevel = Math.Clamp(adjust(itemLevel, rng), 1, 100);
         var (sockets, links) = catalog.DropSockets(type, itemLevel, rng);
         byte quality = RollNaturalQuality(type, rng);
         if (mods is not null && quality < 20)

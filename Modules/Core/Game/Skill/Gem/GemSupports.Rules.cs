@@ -696,6 +696,7 @@ public static partial class Game
         bool? shocked = LightningCostShock(player, scope, playerStats, costStats);
         MergeSkillStatsInto(playerStats.GetValueOrDefault, (key, value) => playerStats[key] = value,
             costStats, skills.IsChannelled(skill.Effect), SkillCostMore(player, skill.Stats), scope, shocked);
+        ApplyNonVaalDamageDuringSoulPrevention(skills, skill, playerStats);
         return playerStats;
     }
 
@@ -2176,7 +2177,9 @@ public static partial class Game
                 { FixedMana = true };
         decimal manaFactor = Get(Stat.KeystoneSupremeEgo) != 0
             && skills.IsAura(gem.Effect, gem.Supports.Select(s => s.Effect.Row)) ? factor * 1.4m : factor;
-        return new((int)Math.Floor(manaFlat * manaFactor), (int)Math.Floor(manaPercent * manaFactor),
+        if (!lifeInstead) manaFactor *= BannerManaFactor(effectId, Get);
+        return new((int)Math.Min(int.MaxValue, Math.Floor(manaFlat * manaFactor)),
+            (int)Math.Min(int.MaxValue, Math.Floor(manaPercent * manaFactor)),
             (int)Math.Floor(lifeFlat * factor), (int)Math.Floor(lifePercent * factor));
     }
 

@@ -523,6 +523,9 @@ public static partial class Game
                 || key == ShockedUnshockedEnemy
                     && graph.Values.GetValueOrDefault(Stat.BurningDamagePlusPctPerNonShockedEnemyShockedRecentlyUpTo120Pct) > 0)
                 MarkPlayerStats(player, PlayerStatStep.Sources);
+            if (key == StatConditions.TakenFireHitDamage
+                && graph.Values.GetValueOrDefault(Stat.AttackBlockPctPer200FireHitDamageTakenRecently) != 0)
+                MarkPlayerStats(player, PlayerStatStep.BlockDamage);
         };
         On([PlayerStatStep.Rage], a => player.Rage.Changed = a);
         // A soul eaten at the cap changes no stat, but its beam is shown.
@@ -546,7 +549,7 @@ public static partial class Game
             a => player.IncomingAilments.Changed = () => { a(); PresentStats(player); });
         On(PlayerStatChangeReaders[(int)PlayerStatChange.ElementalAilments],
             a => player.ElementalAilments.Changed = () => { a(); PresentStats(player); });
-        On([PlayerStatStep.Sources, PlayerStatStep.OvercapCrit, PlayerStatStep.TailCritical], a =>
+        On([PlayerStatStep.Sources, PlayerStatStep.OvercapCrit, PlayerStatStep.BlockDamage, PlayerStatStep.TailCritical], a =>
         {
             Action onRuleAilmentsChanged = () => { a(); PresentStats(player); };
             frame.RuleAilmentsChangedHandler = onRuleAilmentsChanged;

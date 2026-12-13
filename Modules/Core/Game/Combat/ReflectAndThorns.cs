@@ -246,7 +246,7 @@ public static partial class Game
             return 0;
         return monster is not null
             ? PlayerBlockChanceAgainst(player, monster, stats, map, now, spell: spell, projectile: projectile, attackHit: !spell)
-            : (spell ? player.Pools.SpellBlockChance : player.Pools.BlockChance);
+            : (spell ? player.Pools.SpellBlockChance : RecentFireBlock(player, stats, player.Pools.BlockChance, now));
     }
 
     static bool ReflectBlockedLocked(Player player, SpawnedMonster? monster, IReadOnlyDictionary<uint, int> stats,

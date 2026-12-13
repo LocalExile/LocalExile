@@ -1055,6 +1055,23 @@ public static partial class Game
             added.Add(weaponChill);
         // Scorch, Brittle and Sap (MonsterAlternateAilments): only from a source, after chill, freeze and shock's draws.
         var alternate = AlternateAilmentsOnHitLocked(m, taken, critical, now, Attacker, random, attack: !spell, source: playerAilmentOwned ? player.Id : 0);
+        if (owned && Player(Stat.KeystoneSharedSuffering) != 0)
+        {
+            foreach (var effect in added)
+                player.ElementalAilments.Remove(now, effect.Kind switch
+                {
+                    Kind.Chill => PlayerElementalAilments.Kind.Chill,
+                    Kind.Freeze => PlayerElementalAilments.Kind.Freeze,
+                    _ => PlayerElementalAilments.Kind.Shock,
+                });
+            foreach (var (ailment, _) in alternate)
+                if (player.RuleAilments.RemoveActive((int)ailment.Kind, now))
+                    MarkPlayerAlternateAilmentStats(player, ailment.Kind);
+        }
+        if (owned && (!spell && playerStats.GetValueOrDefault(Stat.AttacksCorrosionOnHitPct) > 0
+            || critical && playerStats.GetValueOrDefault(Stat.InflictMalignantMadnessOnCriticalStrikePct) > 0))
+            UniqueEffectsOnHit(player, m, playerStats, !spell && (defaultWeaponAttack
+                || sourceEffect >= 0 && SkillsFor(player).IsAttack(sourceEffect)), critical, now, random);
         if (playerAilmentOwned && alternate.Count != 0) GainHeraldHivePressureLocked(player, alternate.Count);
         if (playerHit)
         {

@@ -1423,7 +1423,8 @@ public static partial class Game
             if (!attack) ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);
             if (canLeech)
             {
-                LeechFromTotemHitLocked(player, m, directDamage, now, ownerStats, crit, totemPhysicalLeech);
+                LeechFromTotemHitLocked(player, m, directDamage, now, ownerStats, crit, totemPhysicalLeech,
+                    SkillsFor(player).EffectId(skill.Effect));
                 if (takenForLeech is { } leechTaken)
                     GrantTotemSelfLeechLocked(player, totem, m, leechTaken, directDamage, lifeBefore, crit, totemLeech, now);
             }

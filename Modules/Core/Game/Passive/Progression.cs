@@ -1488,6 +1488,10 @@ public static partial class Game
                     50L + sources.GetValueOrDefault(Stat.BaseChaosDamageDamagesEnergyShieldPct));
             }
         }
+        foreach (var (slot, entry) in equipment)
+            if (slot is PlayerInventories.Amulet or PlayerInventories.Boots && !inactive.Contains(entry.Id)
+                && active.Contains(entry.Item))
+                ApplyLocalUniqueCombatStats(player, slot, entry.Item, catalog.Mods, sources);
         ApplyItemLocalRows(equipment, inactive, active, catalog.Mods, sources, LeagueFor(player));
         ItemStatAliases.Apply(sources, LeagueFor(player));
         int foulbornLightning = sources.GetValueOrDefault(Stat.LightningSkillGemLevelPlusIfAtLeast4FoulbornUniquesEquipped);
@@ -2131,6 +2135,9 @@ public static partial class Game
                 run(player, sources, attributes.Value);
             }
         }
+        int taunted = TauntedKillDefence(player, sources, conditionalNow);
+        ConditionalItemPools.GetOrCreateValue(player).AppliedTauntedKill = taunted;
+        if (taunted != 0) GolemAdd(sources, Stat.EvasionAndPhysicalDamageReductionRatingPlusPct, taunted);
         int stationaryArmour = StationaryArmour(player, sources, AreaTime(player));
         ConditionalItemPools.GetOrCreateValue(player).AppliedStationaryArmour = stationaryArmour;
         if (stationaryArmour != 0)
@@ -2528,17 +2535,20 @@ public static partial class Game
         int perHundred = LifeReservation.EnergyShieldPerReservedStat is var reservedEsKey
             ? sources.GetValueOrDefault(reservedEsKey) : 0;
         int reservationEnergyShield = LifeReservation.EnergyShield(reservedLife.Reserved, perHundred);
+        int perTen = EquipmentInput(Stat.ArmourPlusPer10UnreservedMaxMana);
+        long unreservedArmour = perTen == 0 ? 0
+            : Math.Max(0, (long)pools.Mana - ReservedManaFor(player, pools)) / 10 * perTen;
         int armourPer50ManaReserved = EquipmentInput(Stat.GainXPctArmourPer50ManaReserved);
         int armourIncrease = armourPer50ManaReserved == 0 ? 0
             : ReservedManaArmourIncrease(ReservedManaFor(player, pools), armourPer50ManaReserved);
         int lifeArmourPct = EquipmentInput(Stat.MaximumLifePctToAddAsMaximumArmour);
         var (radiantArmourDelta, radiantEsDelta) = ReconcileRadiantFaithForPools(player, sources, pools);
-        if (reservationEnergyShield != 0 || armourIncrease != 0 || lifeArmourPct != 0
+        if (reservationEnergyShield != 0 || armourIncrease != 0 || unreservedArmour != 0 || lifeArmourPct != 0
             || radiantArmourDelta != 0 || radiantEsDelta != 0)
         {
             bonus = bonus with
             {
-                Armour = bonus.Armour + radiantArmourDelta + pools.Life * (decimal)lifeArmourPct / 100m,
+                Armour = bonus.Armour + unreservedArmour + radiantArmourDelta + pools.Life * (decimal)lifeArmourPct / 100m,
                 EnergyShield = ActorScale.Saturate((long)bonus.EnergyShield + reservationEnergyShield + radiantEsDelta),
                 ArmourPct = ActorScale.Saturate((long)bonus.ArmourPct + armourIncrease),
             };

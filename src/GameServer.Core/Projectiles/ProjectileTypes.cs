@@ -236,6 +236,7 @@ public sealed record ProjectileProfile(string Id)
     /// <summary>Half of the client's fork fan: two children at center -/+ 45 degrees (Agents/docs/re/projectiles/continuation-and-memory.md §8).</summary>
     public double ForkAngleRadians { get; init; } = Math.PI / 4;
     public bool PierceAllAfterFork { get; init; }
+    public bool PierceAllAfterChain { get; init; }
     /// <summary>When positive, projectiles pierce all targets within this distance (cells) from launch without spending pierce count.</summary>
     public double PierceAllNearbyDistance { get; init; }
     /// <summary>"X% chance for an additional Projectile when Forking" (Greater Fork): the extra child flies straight
