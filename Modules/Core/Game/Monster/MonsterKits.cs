@@ -326,7 +326,16 @@ public static class MonsterKits
                 continue;
             }
             bool comboParent = effect != MonsterSkills.BramblebackEnrage && MonsterCombos.HasCombo(catalog, variety, effect);
-            if (variety.Row == 10468 && effect is 12779 or 12780) continue;
+            if (variety.Row == 10450 && effect == 12732
+                || variety.Row == 10468 && effect is 12779 or 12780) continue;
+            if (UsesBreachSniperLaser(variety, effect))
+            {
+                var attack = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                var laser = BossKits.Shaped(player, variety, level, effect, attack) ?? attack;
+                primaries.Add((2, new MonsterKitSkill(effect, laser with { Effect = effect },
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                continue;
+            }
             if (HarvestChieftainStrike.Handles(variety, effect))
             {
                 if (HarvestChieftainStrike.Build(player, variety, level, effect) is { } strike)

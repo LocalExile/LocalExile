@@ -2888,6 +2888,11 @@ public static partial class Game
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (UsesBreachSniperLaser(m.Variety, a.Effect))
+        {
+            await RunBreachSniperLaser(player, id, m, action, startedAt, seconds, beamOrigin, beamAim);
+            return false;
+        }
         if (UsesBreachBatSpines(m.Variety, a.Effect) && a.Projectile is { } batSpine)
         {
             LaunchBreachBatSpines(player, id, m, a, batSpine, action, seq, startedAt, seconds, beamOrigin, beamAim);
