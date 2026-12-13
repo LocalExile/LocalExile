@@ -246,36 +246,36 @@ public sealed class HeistCacheEncounter
     public async Task<bool> Open(Player player, Box box, State? state = null)
     {
         state ??= For(player);
-        int opened;
+        List<(uint Id, WorldItemObject Ground, string Log)> placed;
+        bool ramparts;
         await state.Gate.WaitAsync();
         try
         {
             if (box.Stage != "closed") return false;
             box.Stage = "open";
-            opened = state.Boxes.Count(b => b.Stage == "open");
+            int opened = state.Boxes.Count(b => b.Stage == "open");
             Save(player, state);
             // The Heist module's instance runner handles The Dutiful Soldier.
             // Publish the first site under the same gate, even if its opener disconnects.
             if (opened == 1 && MapRunOf(player) is { Atlas: true }
                 && player.Instance.KeptAreaStats?.GetValueOrDefault(Stat.MapHeistHuckSpawnsFromSmugglersCache) > 0)
                 player.Instance.ContentState.TryAdd("HeistCache.First", $"{box.Cell.X},{box.Cell.Y},{box.Level}");
+            placed = PlaceLoot(player, box, opened, out ramparts);
+        }
+        finally { state.Gate.Release(); }
+
+        await PresentDrops(player, placed, ChestAnimations.ChestDropDelaySeconds, async () =>
+        {
             // The icon's index in the type's component list (6 is InteractionAction: the client crashed with a
             // Buffer Underflow on the click).
             int miIdx = QuestObjectTypes.Find(HeistCacheTables.Path)?.Components.ToList().IndexOf("MinimapIcon") ?? -1;
             if (miIdx >= 0)
                 await SendWorldRecord(player, box.Id, InstanceEntities.HideMinimapIcon(box.Id, (byte)miIdx), null);
             await ChestAnimations.Open(player, box.Id);
-        }
-        finally { state.Gate.Release(); }
-        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistFoundCoin))
-            await SetLeagueQuestFlags(player, [Quests.League.HeistFoundCoin]);
-        var placed = await PlaceLoot(player, box, opened);
-        if (placed.Count > 0)
-            await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, async viewer =>
-            {
-                foreach (var (id, ground, log) in placed)
-                    await SendGroundItem(viewer, id, ground, log, justDropped: true);
-            });
+            if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistFoundCoin))
+                await SetLeagueQuestFlags(player, [Quests.League.HeistFoundCoin]);
+            if (ramparts) await SetQuestFlags(player, [RampartsCacheFlag]);
+        });
         return true;
     }
 
@@ -290,8 +290,9 @@ public sealed class HeistCacheEncounter
         BlueprintChanceNoContracts = new("heist.cache.blueprint_chance_pct.no_contracts", 35),
         RareChance = new("heist.cache.item_rare_chance_pct", 10), MagicChance = new("heist.cache.item_magic_chance_pct", 25);
 
-    static async Task<List<(uint Id, WorldItemObject Ground, string Log)>> PlaceLoot(Player player, Box box, int opened)
+    static List<(uint Id, WorldItemObject Ground, string Log)> PlaceLoot(Player player, Box box, int opened, out bool ramparts)
     {
+        ramparts = false;
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return [];
         var stats = player.Instance.AreaStats(() => AreaLeagueStats(player));
         if (stats.GetValueOrDefault(Stat.MapDisableHeistCoinContractBlueprintDrops) > 0) return [];
@@ -374,9 +375,7 @@ public sealed class HeistCacheEncounter
             }
         }
 
-        if (isCampaign && player.Layout.Id == RampartsAreaId
-            && !player.Character.QuestFlags.Contains(RampartsCacheFlag))
-            await SetQuestFlags(player, [RampartsCacheFlag]);
+        ramparts = isCampaign && player.Layout.Id == RampartsAreaId && !player.Character.QuestFlags.Contains(RampartsCacheFlag);
 
         GameEvents.RunChestDrops(player, "heist_cache", HeistCacheTables.Path, drops);
         var placed = new List<(uint Id, WorldItemObject Ground, string Log)>();

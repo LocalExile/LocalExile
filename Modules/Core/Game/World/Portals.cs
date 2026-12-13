@@ -5,6 +5,23 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    // Social calls this after resolving the party member and checking area access.
+    public static Func<Player, Player, PendingTransfer, Task<PendingTransfer>>? PartyDeviceVisit;
+
+    // A mission can replace an exhausted device, or a run that Auth confirms is gone.
+    // The old portals may be in a different town, so the owner cannot click them here.
+    public static async ValueTask<bool> MissionDeviceAvailable(Player player)
+    {
+        string owner = CharacterName(player);
+        var previous = MapDevice.OpenOf(owner);
+        if (previous is { EntryPending: true }) return false;
+        if (previous is { PortalsLeft: > 0 } && (previous.Instance == 0
+            || !await AreaInstances.Gone(player, previous.Area.Hash16, previous.Instance)
+            || !ReferenceEquals(previous, MapDevice.OpenOf(owner)))) return false;
+        var here = MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber);
+        return here is null or { EntryPending: false, PortalsLeft: 0 } || ReferenceEquals(previous, here);
+    }
+
     sealed class MapRunProgress(Guid run, int[] bosses)
     {
         public readonly Guid Run = run;

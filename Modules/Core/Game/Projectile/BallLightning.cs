@@ -10,6 +10,7 @@ public static partial class Game
     internal static string? MonsterBallLightningArt(int effect) => effect switch
     {
         2471 => "Metadata/Projectiles/BallLightningTemplar",
+        2489 => "Metadata/Projectiles/BallLightning",
         5229 => "Metadata/Projectiles/EyeBallLightning",
         _ => null,
     };

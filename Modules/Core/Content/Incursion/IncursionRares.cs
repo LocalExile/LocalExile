@@ -9,38 +9,38 @@ static class IncursionRares
 {
     // [ESTIMATE] Mods declares the architect and affix but not the reward base or its weight.
     // Use compatible item classes, equal family weights, and the usual level weighting within a class.
-    sealed record Family(uint BossChance, (string Class, string Mod)[] Choices);
+    sealed record Family(string? Room, uint BossChance, (string Class, string Mod)[] Choices);
     static readonly Family[] Families =
     [
-        new(Stat.MapIncursionBossChanceToDropFireItemPct,
+        new("BossFire", Stat.MapIncursionBossChanceToDropFireItemPct,
         [
             ("Gloves", "FireResistEnhancedModAilments"),
             ("Gloves", "ColdResistEnhancedModAilments__"),
             ("Gloves", "LightningResistEnhancedModAilments"),
         ]),
-        new(Stat.MapIncursionBossChanceToDropLightningItemPct,
+        new("BossLightning", Stat.MapIncursionBossChanceToDropLightningItemPct,
         [
             ("Ring", "IncreasedManaEnhancedModCost"),
             ("Amulet", "IncreasedManaEnhancedModRegen"),
         ]),
-        new(Stat.MapIncursionBossChanceToDropMinionItemPct,
+        new("BossMinion", Stat.MapIncursionBossChanceToDropMinionItemPct,
         [
             ("Wand", "MinionDamageOnWeaponEnhancedMod__"),
             ("Helmet", "LocalIncreaseSocketedMinionGemLevelEnhancedMod"),
         ]),
-        new(Stat.MapIncursionBossChanceToDropHealingItemPct,
+        new("Healing", Stat.MapIncursionBossChanceToDropHealingItemPct,
         [
             ("Body Armour", "IncreasedLifeEnhancedBodyMod___"),
             ("Amulet", "IncreasedLifeEnhancedMod"),
         ]),
-        new(0,
+        new("Trap", 0,
         [
             ("Boots", "MovementVelocityEnhancedModSpeed"),
             ("Boots", "MovementVelocityEnhancedModDodge_"),
             ("Boots", "MovementVelocityEnhancedModSpellDodge_"),
         ]),
-        new(0, [("Wand", "SpellDamageOnWeaponEnhancedMod"), ("Staff", "SpellDamageOnTwoHandWeaponEnhancedMod")]),
-        new(0, [("Ring", "AddedFireDamageEnhancedMod"), ("Ring", "AddedColdDamageEnhancedMod"), ("Ring", "AddedLightningDamageEnhancedMod")]),
+        new("Poison", 0, [("Wand", "SpellDamageOnWeaponEnhancedMod"), ("Staff", "SpellDamageOnTwoHandWeaponEnhancedMod")]),
+        new(null, 0, [("Ring", "AddedFireDamageEnhancedMod"), ("Ring", "AddedColdDamageEnhancedMod"), ("Ring", "AddedLightningDamageEnhancedMod")]),
     ];
 
     public static void Architect(DropRoll roll, int level)
@@ -77,6 +77,21 @@ static class IncursionRares
         return null;
     }
 
+    // 3.10.0 added two or three rare items to the existing unique-or-magic slot.
+    // Both the magic item and the rares carry the room architect's signature.
+    public static IEnumerable<Item> Room(Player player, string kind, bool includeMagic, int level, Random rng)
+    {
+        var choices = Families.First(f => f.Room == kind).Choices;
+        int rares = rng.Next(2, 4);
+        for (int i = includeMagic ? 0 : 1; i <= rares; i++)
+        {
+            var (itemClass, id) = choices[rng.Next(choices.Length)];
+            var rarity = i == 0 ? ItemRarity.Magic : ItemRarity.Rare;
+            if (Create(ItemsFor(player), RollsFor(player), itemClass, id, level, rng, rarity) is { } item)
+                yield return item;
+        }
+    }
+
     static void Add(DropRoll roll, int level, Family family, Random rng)
     {
         var (itemClass, id) = family.Choices[rng.Next(family.Choices.Length)];
@@ -84,7 +99,8 @@ static class IncursionRares
             roll.Made.Add(rare);
     }
 
-    static Item? Create(ItemCatalog items, ItemRolls rolls, string itemClass, string id, int level, Random rng)
+    static Item? Create(ItemCatalog items, ItemRolls rolls, string itemClass, string id, int level, Random rng,
+        ItemRarity rarity = ItemRarity.Rare)
     {
         int itemLevel = Math.Min(100, level + 2);
         if (items.Mods.ById(id) is not { } mod || itemLevel < mod.Level || itemLevel > mod.MaxLevel) return null;
@@ -93,6 +109,6 @@ static class IncursionRares
         var type = ItemDrops.PickLevelWeighted(pool, level, rng);
         var (sockets, links) = items.DropSockets(type, itemLevel, rng);
         var item = ItemCatalog.Create(type, sockets, links, random: rng) with { ItemLevel = (byte)itemLevel };
-        return rolls.Roll(item, ItemRarity.Rare, rng, guaranteed: mod) with { Identified = false };
+        return rolls.Roll(item, rarity, rng, guaranteed: mod) with { Identified = false };
     }
 }

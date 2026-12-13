@@ -115,6 +115,9 @@ public sealed class PlayerWalk
     /// the traced fights of 2026-11-10, each for one frame).</remarks>
     public Func<double, (double Start, double End)?>? FrameOf { get; init; }
 
+    /// <summary>Allow Position to skip a side-effect-free FrameOf while there is no path to sample.</summary>
+    public bool SkipFrameAtRest { get; init; }
+
     private double Frame(double now) => FrameOf?.Invoke(now)?.Start ?? now;
 
     /// <summary>The mover's Positioned size.</summary>
@@ -370,7 +373,8 @@ public sealed class PlayerWalk
     public void Relay(double now) => SetSpeed(_speed, now);
 
     /// <summary>The walker's cell at <paramref name="now"/> (seconds, any monotonic clock).</summary>
-    public (int X, int Y) Position(double now) => At(Frame(now), out _);
+    public (int X, int Y) Position(double now) =>
+        SkipFrameAtRest && _segments.Count == 0 ? _rest : At(Frame(now), out _);
 
     /// <summary>Whether positions between these instants stay inside their endpoints' box.
     /// A path can turn back, so check the intermediate walked cells as well as segment boundaries.</summary>

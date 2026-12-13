@@ -161,7 +161,10 @@ static class HeistRewards
 
     static Item? Gear(Player p, ItemCatalog.BaseType type, byte level, Random rng)
     {
-        var rare = RollsFor(p).Roll(ItemCatalog.Create(type) with { ItemLevel = level }, ItemRarity.Rare, rng);
+        // Roll the sockets before any Heist enchant changes their count, colours or links.
+        var (sockets, links) = ItemsFor(p).DropSockets(type, level, rng);
+        var item = ItemCatalog.Create(type, sockets, links, random: rng) with { ItemLevel = level };
+        var rare = RollsFor(p).Roll(item, ItemRarity.Rare, rng);
         return rare.Rarity == ItemRarity.Rare && rare.Mods.Any(m => m.Section == ModSection.Explicit)
             ? rare with { Identified = true } : null;
     }
@@ -198,6 +201,8 @@ static class HeistRewards
         if (kind == "Replica") return Unique(p, level, rng, true) ?? Unique(p, level, rng, false);
         if (kind == "Uniques") return Unique(p, level, rng, false);
         if (kind == "DivinationCards") return drops.Card(rng, level)?.Item;
+        // A gem chest uses the league drop pool. The SkillGem prefix includes boss-only and retired skills.
+        if (kind == "Gems") return drops.GemDrop(level, rng, context: DropContext.Container(p.Layout.Id))?.Item;
         if (kind == "CurrencyOrScarab")
         {
             if (rng.Next(2) == 0 && drops.Scarab(rng, level) is { } scarab) return scarab.Item;
@@ -220,7 +225,6 @@ static class HeistRewards
             "EnchantWeapon" => t.Components.Contains("Weapon") && ItemDrops.Droppable(t),
             "Enchanted" => (t.Components.Contains("Weapon") || t.Class == "Body Armour") && ItemDrops.Droppable(t),
             "Trinket" => t.Id == "Metadata/Items/Trinkets/Trinket1",
-            "Gems" => t.Id.StartsWith("Metadata/Items/Gems/SkillGem", StringComparison.Ordinal) && ItemDrops.Droppable(t),
             "Maps" => t.Id == map,
             "Gold" or "Perandus" => t.Id == "Metadata/Items/Currency/GoldCoin",
             "Jewellery" => t.Class is "Amulet" or "Belt" or "Ring" && ItemDrops.Droppable(t),
@@ -380,23 +384,21 @@ static class HeistRewards
         }
     }
 
-    public static async Task Chest(Player p, HeistContractPlan plan, string kind, int x, int y, int? rewardRoom)
+    public static List<(uint Id, WorldItemObject Item, string Log)> PlaceChest(Player p, HeistContractPlan plan,
+        string kind, int x, int y, int? rewardRoom)
     {
-        if (!GameEvents.AllowsLoot(p) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
+        if (!GameEvents.AllowsLoot(p) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return [];
         // Stage the complete roll before publishing. Disconnecting after the
         // first item cannot leave a consumed chest with only part of its loot.
         var instance = p.Instance;
         var loot = ChestLoot(p, plan, kind, rewardRoom, AreaRng(p));
-        var pending = new List<(uint Id, WorldItemObject Item)>();
+        var pending = new List<(uint Id, WorldItemObject Item, string Log)>(loot.Count);
         foreach (var item in loot)
         {
             var ground = new WorldItemObject(x, y, item);
-            pending.Add((instance.Ground.Add(ground, p), ground));
+            uint id = instance.Ground.Add(ground, p);
+            pending.Add((id, ground, $"Heist {kind} chest drops {ItemsFor(p).ByHash(ground.Item.TypeHash)?.Name}"));
         }
-        foreach (var (id, ground) in pending)
-        {
-            if (p.Closed || p.LeavingArea || instance != p.Instance) return;
-            await SendGroundItem(p, id, ground, $"Heist {kind} chest drops {ItemsFor(p).ByHash(ground.Item.TypeHash)?.Name}", justDropped: true);
-        }
+        return pending;
     }
 }

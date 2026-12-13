@@ -700,8 +700,10 @@ public static partial class MonsterSkills
         }
         string? effectId = a.Effect is int effectRow && use.Shape == MonsterSkillShape.Travel
             ? SkillsFor(player).EffectId(effectRow) : null;
-        MonsterAttack? hillockLanding = a.Effect == MonsterNativeCombatCues.HillockLeap
-            && MonsterNativeCombatCues.IsHillock(m.Variety)
+        bool lyciaSlam = a.Effect == MonsterCandidateCues.LyciaDashSlam && MonsterCandidateCues.IsLycia(m.Variety);
+        MonsterAttack? landingHit = lyciaSlam
+            ? m.Kit.FirstOrDefault(s => s.Effect == MonsterCandidateCues.LyciaSlamImpact)?.Attack
+            : a.Effect == MonsterNativeCombatCues.HillockLeap && MonsterNativeCombatCues.IsHillock(m.Variety)
             ? m.Kit.FirstOrDefault(s => s.Effect == MonsterNativeCombatCues.HillockLeapExplosion)?.Attack : null;
         bool memoryPhase = m.Variety is { } variety && DistantMemory.IsGuardianArea(player.Layout.Id, variety.Row)
             && a.Effect is int memoryEffect && DistantMemory.IsPhaseEffect(variety, memoryEffect);
@@ -751,7 +753,7 @@ public static partial class MonsterSkills
                 if (delayedWarp && (m.Walk.Speed <= 0 || preFrom == preTarget)) return null;
             }
             // The AI selected this leap as its ordinary attack. Use the same action speed as the planner.
-            bool nativeLeap = hillockLanding is not null && ReferenceEquals(a, m.Attack);
+            bool nativeLeap = !lyciaSlam && landingHit is not null && ReferenceEquals(a, m.Attack);
             if (MonsterSwingOrderLocked(player, m, a, action, nativeLeap, seconds, now, seq) is not { } order) return null;
             (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
             from = order.From;
@@ -799,7 +801,8 @@ public static partial class MonsterSkills
             await MonsterSummon(player, id, m, reflection, from);
             return;
         }
-        double contact = hillockLanding is null ? StanceContact(player, m, a, seq) ?? .6 : MonsterNativeCombatCues.HillockLeapContact;
+        double contact = landingHit is null ? StanceContact(player, m, a, seq) ?? .6
+            : lyciaSlam ? 1647d / 3000 : MonsterNativeCombatCues.HillockLeapContact; // dash_slam_01, slam
         if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact + warpDelay)) return;
         switch (use.Shape)
         {
@@ -811,11 +814,12 @@ public static partial class MonsterSkills
                 }
                 if (effectId == "FemaleCannibalBossFlameDash") await LayMonsterFlameDashGround(player, id, m, a.Effect!.Value, from, target);
                 await PlaceWhirlingTrail(player, id, from, target, use.Stats, use.Seconds);
-                if (hillockLanding is { } landing)
+                if (landingHit is { } landing)
                 {
-                    if (await MonsterNativeCombatCues.TriggerHillockGeometry(player, id, m, action, landing, target, seq))
+                    if (await MonsterNativeCombatCues.TriggerGeometry(player, id, m, action, landing, target, seq))
                     {
-                        double radius = a.AreaRadius > 0 ? a.AreaRadius : MonsterNativeCombatCues.HillockLeapRadius;
+                        double radius = lyciaSlam ? landing.AreaRadius
+                            : a.AreaRadius > 0 ? a.AreaRadius : MonsterNativeCombatCues.HillockLeapRadius;
                         await MonsterAreaHit(player, id, m, landing, action, target, radius * m.Effects.AreaScaleFactor, seq);
                     }
                 }

@@ -153,7 +153,8 @@ public static class MapSulphite
     public static (int X, int Y)[] Positions(AreaLayout layout, uint seed)
     {
         if (layout.Walkable is not { } walk || layout.GridW <= 0 || layout.GridH <= 0) return [];
-        var origin = (X: layout.SpawnX, Y: layout.SpawnY);
+        // After a portal return, SpawnX/Y is personal. Rebuild the same shared deposit IDs at their original cells.
+        var origin = layout.Anchor;
         if (!walk(origin.X, origin.Y)) origin = layout.Near(origin);
         if (!walk(origin.X, origin.Y)) return [];
         var seen = new HashSet<(int, int)> { origin };

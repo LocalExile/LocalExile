@@ -19,6 +19,11 @@ public static class HeistBlueprintRolls
         return null;
     }
 
+    // 0x141f430c0 excludes the other game mode at HeistChestRewardTypes +0x50
+    // before considering job matches and Weight. EscapeRoom is shared.
+    internal static bool MatchesMode(ClientRow room, bool hardMode) =>
+        room.Int("__col11") != (hardMode ? 1 : 2);
+
     public static HeistBlueprintState? Roll(ClientRow area, int areaLevel, bool hardMode, Random rng, bool fullyRevealed, bool invited)
     {
         var jobs = area.Ints("HeistJobsKeys").Where(j => j is >= 0 and < 255).ToArray();
@@ -31,7 +36,7 @@ public static class HeistBlueprintRolls
             var r = rewards[row];
             string rid = r.Text("Id") ?? "";
             if (rid == "EscapeRoom") { escape = row; continue; }
-            if (!hardMode && rid.StartsWith("HardMode", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!MatchesMode(r, hardMode)) continue;
             int weight = r.IntOrNull("Weight") ?? 0;
             if (weight <= 0 || row >= 128) continue;
             rooms.Add((row, r.IntOrNull("MinLevel") ?? 0, r.IntOrNull("MaxLevel") ?? 100, weight, r.Ints("HeistJobsKey").ToHashSet()));

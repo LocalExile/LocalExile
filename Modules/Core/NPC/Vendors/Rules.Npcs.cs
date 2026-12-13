@@ -53,58 +53,9 @@ static partial class VendorsRules
         }
         if (x is byte px && y is byte py)
         {
-            if (LevelTooLow(player, row, reward) is { } low) { await player.Commands!.Reply(low); return; }
-            var displacedPreview = row == PlayerInventories.Cursor ? null
-                : items.PreviewPurchase(row, px, py, reward, ShapeOf, expandedAllowed,
-                    allowDisplace: row is >= 1 and <= 11 or 14 or 15 or 102)?.Displaced;
-            if (GameEvents.FirstInventoryRefusal(player, row, reward, displacedPreview) is { } objection)
-            {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0088 quest reward {itemId}: refused ({objection})");
-                return;
-            }
-            PlayerInventories.Placement? placement;
-            if (ItemModStats.EquipmentRows.Contains(row))
-            {
-                using (ProjectileMutation(player, advance: false, phase: "quest reward equipment"))
-                using (new PlayerStatScope(player, fresh: true))
-                {
-                    var sourcesBefore = CaptureGemSourceRowsLocked(player);
-                    placement = QuestRewardCatalog.ClaimAt(CharacterName(player), data.TakenFlag, quest, items, reward,
-                        ShapeOf, row, px, py, expandedAllowed, data.TakenLeagueFlag, leagueStash, data.Reclaimable);
-                    if (placement is not null)
-                    {
-                        RecomputePoolsAndSpeed(player);
-                        ReconcileBeastCompanionsLocked(player);
-                        ReconcileEquipmentSourceLifetimesLocked(player, sourcesBefore);
-                    }
-                }
-            }
-            else
-            {
-                placement = QuestRewardCatalog.ClaimAt(CharacterName(player), data.TakenFlag, quest, items, reward,
-                    ShapeOf, row, px, py, expandedAllowed, data.TakenLeagueFlag, leagueStash, data.Reclaimable);
-            }
-            if (placement is null) return;
-            if (placement.Row == PlayerInventories.Flask)
-                placement = placement with { Placed = EmptyIfEquippedInHostileArea(player, items, placement.Placed) };
-            uint[] removed = placement.Merged ? [placement.Placed.Id]
-                : placement.Displaced is { } old ? [old.Id] : [];
-            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(placement.Row),
-                items.NextRevision(placement.Row), removed, [placement.Placed]),
-                $"0x00bf claimed quest reward at ({placement.Placed.X}, {placement.Placed.Y})");
-            if (placement.Displaced is { } displaced)
-                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
-                    items.NextRevision(PlayerInventories.Cursor), [], [displaced]), "0x00bf replaced item to cursor");
-            else if (placement.Rest is { } rest)
-                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
-                    items.NextRevision(PlayerInventories.Cursor), [], [rest]), "0x00bf quest reward overflow to cursor");
-            if (ItemModStats.EquipmentRows.Contains(placement.Row)) await SendEquipment(player, items);
-            if (placement.Row == PlayerInventories.Flask)
-            {
-                await ReconcileTincturesAfterFlaskBarChange(player);
-                await RefreshMagebloodFlasks(player);
-            }
-            await GameEvents.RunInventoryChanged(player, placement.Row);
+            if (!await ClaimNpcItemAt(player, reward, row, px, py, () =>
+                QuestRewardCatalog.ClaimAt(CharacterName(player), data.TakenFlag, quest, items, reward,
+                    ShapeOf, row, px, py, expandedAllowed, data.TakenLeagueFlag, leagueStash, data.Reclaimable))) return;
         }
         else
         {

@@ -397,12 +397,63 @@ public static class LevelGenerator
         // after a row's first room add records of their own (not ported), as does stat 0x13ae's sub-area (not ported).
         foreach (var row in pool.Rows)
         {
-            if (row.WorldArea < 0) continue;
+            if (row.WorldArea < 0)
+            {
+                if (row.Oversize && graphPath.EndsWith(".dgr", StringComparison.OrdinalIgnoreCase) &&
+                    TelepadInjector(files, area.Master ?? TerrainText.Resolve(graphPath, graph.MasterFile), row) is { } pad)
+                    result.Add(pad);
+                continue;
+            }
             if (row.Rooms.Count > 1) throw new NotSupportedException($"{row.Name}: a sub-area feature row with several rooms (0x14204da40) is not ported");
             Add($"{row.Name}'s world area #{row.WorldArea}", area.SubAreaRow?.Invoke(row.WorldArea),
                 feature: row.Name, featureWorldArea: row.WorldArea);
         }
         return result;
+    }
+
+    // 0x14204dd90 → 0x14204ced0: a master with telepad injector rooms queues a
+    // secondary graph using that same master and no topology or orientation draw.
+    // 0x142042260: first injector large enough for the feature's first arm.
+    static SubArea? TelepadInjector(TerrainCache files, string masterPath, ExtraFeatureRow row)
+    {
+        const string prefix = "telepad_injector";
+        var master = TerrainText.KeyValues(files.Text(masterPath) ?? throw new FileNotFoundException(masterPath));
+        if (!master.TryGetValue("RoomSet", out var rs)) return null;
+        var injectors = new List<(int Size, string Path, int Weight, int Mask)>();
+        foreach (var (weight, path, mask) in files.TileList(TerrainText.Resolve(masterPath, rs)))
+            if (files.Room(path)?.Tag is { } tag && tag.StartsWith(prefix, StringComparison.Ordinal))
+                injectors.Add((int.Parse(tag.AsSpan(prefix.Length)), path, weight, mask));
+        if (injectors.Count == 0) return null;
+        if (row.Rooms.Count == 0) throw new InvalidDataException($"{row.Name} has no extra room");
+        var room = files.Room(row.Rooms[0]) ?? throw new FileNotFoundException(row.Rooms[0]);
+        var pick = injectors.OrderBy(r => r.Size).FirstOrDefault(r => r.Size >= Math.Max(room.Width, room.Height));
+        if (pick.Path is null) throw new InvalidOperationException($"No matching telepad injector for {row.Name}");
+        var injector = DungeonRoomSet.Parse(files, pick.Path, pick.Weight, pick.Mask) ?? throw new InvalidDataException(pick.Path);
+        var topologies = files.Table("Data/Topologies.datc64") ?? throw new FileNotFoundException("Data/Topologies.datc64");
+        int topology = topologies.Find(r => topologies.String(r, 0) == "TelepadInjector");
+        if (topology < 0) throw new InvalidDataException("Missing TelepadInjector topology");
+        return new SubArea(topologies.String(topology, 8), 0, Telepad: new TelepadRoom(masterPath, injector));
+    }
+}
+
+sealed record TelepadRoom(string Master, DungeonRoom Room)
+{
+    // The inserted graph and the main graph both use gate/pad pairs 1 and 2.
+    // Give the return trip its own numbers so AreaExits pairs each end with
+    // a different side of the inserted room. The arena pair keeps 3 and 4.
+    // This pairing is inferred from the door slots on all four Racecourse graphs.
+    internal static void Link(TileGraph graph, bool inserted)
+    {
+        foreach (var n in graph.Nodes)
+            for (int i = 0; i < n.Descriptions.Count; i++)
+                n.Descriptions[i] = n.Descriptions[i] switch
+                {
+                    "teleport1" when inserted => "teleport5",
+                    "teleport2" when inserted => "teleport6",
+                    "telepad1" when !inserted => "telepad5",
+                    "telepad2" when !inserted => "telepad6",
+                    var d => d,
+                };
     }
 }
 
@@ -411,7 +462,8 @@ public static class LevelGenerator
 /// border slots, the fill, <c>0x14202bc90</c> seams), then the outer ground (<c>0x1420243d0</c>).</summary>
 /// <summary>A sub-area's subgraph (graph, orientation); <paramref name="Feature"/> and <paramref name="WorldArea"/> name
 /// the ExtraTerrainFeatures row and WorldAreas row that added it (null, -1 for a "subarea=" node's).</summary>
-sealed record SubArea(string Graph, int Orientation, string? Feature = null, int WorldArea = -1, string? SubAreaTag = null, int SubAreaWorldArea = -1);
+sealed record SubArea(string Graph, int Orientation, string? Feature = null, int WorldArea = -1,
+    string? SubAreaTag = null, int SubAreaWorldArea = -1, TelepadRoom? Telepad = null);
 
 sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> notes, ExtraRoomPool pool)
 {
@@ -482,7 +534,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     /// (+0x40 x, +0x44 y, +0x48 w, +0x4c h: (unit − overlap) × the graph's size + overlap, turned with the orientation,
     /// plus the margins), master (+0x50), parent (+0x92), orientation (+0x97).</summary>
     sealed record Subgraph(string Path, int X, int Y, int W, int H, string MasterPath, Dictionary<string, string> Master,
-        (int Top, int Right, int Bottom, int Left) Margins, int Orientation, int Parent, HeistGeneration? Heist);
+        (int Top, int Right, int Bottom, int Left) Margins, int Orientation, int Parent, HeistGeneration? Heist, DungeonRoom? Telepad);
 
     /// <summary>The master's OuterBufferSize (<c>0x142a0f6f0</c>): up to four numbers, top (+0x170), right (+0x171, else
     /// top), bottom (+0x172, else top), left (+0x173, else right): the subgraph's margins.</summary>
@@ -496,7 +548,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     /// <summary><c>0x14204c040</c>: the record of the graph at (x, y): a .tgr's size is its graph's (+0x40 / +0x48), a
     /// .dgr's its graph's in room units. Anchoring by the orientation's corner is ported for orientation 0 only (no
     /// offset).</summary>
-    Subgraph Record(string graphPath, int x, int y, int orientation, int parent, List<Subgraph>? records = null)
+    Subgraph Record(string graphPath, int x, int y, int orientation, int parent, List<Subgraph>? records = null, TelepadRoom? telepad = null)
     {
         // The game's file lookup takes backslashes too (the Escher hideout's graph nodes name "Metadata\Terrain\...").
         graphPath = graphPath.Replace('\\', '/');
@@ -504,7 +556,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         // 0x1420429e0: the area's TSI override, else the graph's master. A MasterFile that is no .tsi / .tgr / .dgr names
         // a group of the first record's FileGroups (master +0x268): its masters that no record uses yet (0x1420572d0),
         // Next(count) picks one (MapWorldsShapersRealm's "BossArenas" and "Gauntlets", 2026-10-27).
-        string masterPath = parent < 0 && Master is not null ? Master : TerrainText.Resolve(graphPath, graph.MasterFile);
+        string masterPath = telepad?.Master ?? (parent < 0 && Master is not null ? Master : TerrainText.Resolve(graphPath, graph.MasterFile));
         masterPath = Delve?.Master(graphPath, records?.Count ?? 0, masterPath) ?? masterPath;
         if (parent >= 0 && records is { Count: > 0 } && !graph.MasterFile.EndsWith(".tsi", StringComparison.OrdinalIgnoreCase)
             && records[0].Master.TryGetValue("FileGroups", out var fgp)
@@ -532,11 +584,12 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             var size = Deepwater.SizeOf(graphPath, graph.Width, graph.Height);
             w = (unit - overlap) * size.W + overlap; h = (unit - overlap) * size.H + overlap;
         }
+        if (telepad?.Room.Def is { } arm) (w, h) = (arm.Width, arm.Height);
         if (graphPath.EndsWith(".tgr", StringComparison.OrdinalIgnoreCase)) (w, h) = (graph.Width, graph.Height);
         if ((orientation & 1) != 0 && orientation < 8) (w, h) = (h, w);
         var m = Margins(master);
         if (parent >= 0 && orientation != 0) throw new NotSupportedException($"{graphPath}: subgraphs turned by orientation {orientation} (0x14204c040's anchor) are not ported");
-        return new Subgraph(graphPath, x, y, w + m.Left + m.Right, h + m.Top + m.Bottom, masterPath, master, m, orientation, parent, Heist);
+        return new Subgraph(graphPath, x, y, w + m.Left + m.Right, h + m.Top + m.Bottom, masterPath, master, m, orientation, parent, Heist, telepad?.Room);
     }
 
     /// <summary><c>0x1420527f0</c> (each subgraph whose parent is the first, before its share of the pool rows, and the
@@ -702,7 +755,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     (int W, int H) PlaceSecondaries(List<Subgraph> records)
     {
         for (int i = 0; i < Secondaries.Count; i++)
-            records.Add(Record(Secondaries[i].Graph, 0, 0, Secondaries[i].Orientation, i + 1));
+            records.Add(Record(Secondaries[i].Graph, 0, 0, Secondaries[i].Orientation, i + 1, telepad: Secondaries[i].Telepad));
         int threshold = records.Count > 10 ? (int)Math.Sqrt(records.Sum(r => r.W * r.H)) * 4 / 5 : 0;
         var placed = new List<(int X0, int Y0, int X1, int Y1)> { (records[0].X, records[0].Y, records[0].X + records[0].W, records[0].Y + records[0].H) };
         int mw = records[0].W, mh = records[0].H;
@@ -750,7 +803,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         _fills = master.TryGetValue("FillTiles", out var gft) ? files.FillTiles(TerrainText.Resolve(masterPath, gft)) : [];
         int unit = int.Parse(master.GetValueOrDefault("RoomUnitSize", "1"));
         int raised = grid.RaisedPlacements;
-        var map = Layout(r.Path, r.Orientation, masterPath, master, unit, index == 0, r.Parent <= 0, index);
+        var map = Layout(r.Path, r.Orientation, masterPath, master, unit, index == 0, r.Parent <= 0, index, r.Telepad);
         // Room k starts at the view's corner plus (unit − overlap) × its cell.
         int step = unit - map.Overlap;
         _ox = r.X + r.Margins.Left;
@@ -815,7 +868,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                 var room = new PlacedRoom(def, _ox + step * p.X, _oy + step * p.Y, w, h, p.Descriptions, p.Orientation);
                 placed.Add(p.Feature is { } f && f.Rooms.Contains(def.Path, StringComparer.OrdinalIgnoreCase) ? Featured(room, f) : room);
             }
-        var overlayRooms = FillRecords(master, masterPath, placed, r.Parent <= 0);
+        var overlayRooms = FillRecords(master, masterPath, placed, r.Parent <= 0 || r.Telepad is not null);
         Wiggle();
         // The mirror seams (0x14202bc90) over the layout's view, with the placed rooms as its room list.
         new Seams(files, rng, _grid, _ox, _oy, step * map.Width + map.Overlap, step * map.Height + map.Overlap, _store, placed, roomVertices,
@@ -881,9 +934,17 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     /// <summary><c>0x142043150</c> for a graph of several nodes: the exist rolls (as for tile graphs), then the rooms
     /// on a grid of the graph's size in room units (<c>0x14210a1d0</c>).</summary>
     DungeonMap Layout(string graphPath, int graphOrientation, string masterPath, Dictionary<string, string> master, int unit, bool primary,
-        bool share = true, int record = -1)
+        bool share = true, int record = -1, DungeonRoom? telepad = null)
     {
         var graph = TileGraph.Parse(files.Text(graphPath) ?? throw new FileNotFoundException(graphPath));
+        // 0x142042f30: resize the single-node graph in room units and bind its tag.
+        if (telepad is not null)
+        {
+            graph.Nodes.Single().Tag = telepad.Tag;
+            (graph.Width, graph.Height) = (telepad.Width, telepad.Height);
+        }
+        if (telepad is not null || primary && Secondaries.Any(s => s.Telepad is not null))
+            TelepadRoom.Link(graph, telepad is not null);
         Delve?.Prepare(graph, graphPath, record, rng, () => RoomSetOf(master, masterPath));
         Deepwater?.Prepare(graph, record, rng);
         Heist?.Prepare(graph, record);
@@ -922,7 +983,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         sbyte? fillLevel = master.TryGetValue("DungeonFillRoomHeightOverride", out var fh) ? (sbyte)byte.Parse(fh.Trim()) : null;
         var outerGround = master.TryGetValue("OuterGroundType", out var og) ? TerrainText.Resolve(masterPath, og) : null;
         new DungeonLayout(files, rng, notes, graph, roomSet, map, graphOrientation, swap, LevelGenerator.DungeonStage,
-            groups is null ? null : g => groups.GetValueOrDefault(g), outerGround, pool, fillLevel).Run();
+            groups is null ? null : g => groups.GetValueOrDefault(g), outerGround, pool, fillLevel, share).Run();
         Heist?.Place(record, map, roomSet, rng);
         return map;
     }
@@ -1951,7 +2012,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     /// <summary><c>0x1420f7e90</c>: the extra room pool's rows the layout left (<c>DungeonLayout.Inject</c>). With
     /// "mission" rooms in the RoomSet (+0x130) and master +0x15a (MixedMissions, set by MapLookout and 12 other
     /// masters) clear, only the oversize rows (+0x61), and nothing at all without one. For the first subgraph
-    /// (+0x92 = 0; a "teleport" record's +0x91 bit 1 is not tracked): the fill records shuffled in place (<c>Next(count)</c>, the shuffle), then <c>0x1420f80d0</c> twice:
+    /// (+0x92 = 0) or a telepad injector (+0x91 bit 1): the fill records shuffled in place (<c>Next(count)</c>, the shuffle), then <c>0x1420f80d0</c> twice:
     /// the second time without the distance test, and only while rows are left.</summary>
     void UniqueRooms(Dictionary<string, string> master, string masterPath, Fill fill, bool primary)
     {

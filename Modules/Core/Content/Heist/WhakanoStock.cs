@@ -48,7 +48,7 @@ static class WhakanoStock
                 .ToArray();
             if (areaRows.Length == 0) return null;
             rewardRooms ??= HeistTables.BlueprintRewardRooms
-                .Where(r => (hardMode || !r.HardModeOnly) && r.MinLevel <= bpLevel && r.MaxLevel >= bpLevel)
+                .Where(r => r.HardModeOnly == hardMode && r.MinLevel <= bpLevel && r.MaxLevel >= bpLevel)
                 .ToArray();
             if (rewardRooms.Length == 0) return null;
             implicitPool ??= BlueprintRewardImplicits.Select(items.Mods.ById).OfType<ModCatalog.Mod>().ToArray();

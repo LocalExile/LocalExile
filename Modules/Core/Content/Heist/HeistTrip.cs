@@ -12,6 +12,7 @@ namespace GameServer.Modules.Heist;
 static class HeistTrip
 {
     internal const string Paid = "Heist.signed";
+    const string HardModeKey = "Heist.hardMode";
     const string StateKey = "Heist.contract", Portal = "Heist.portal";
     const string Slot = "Heist.slot", Payload = "Heist.payload", Cost = "Heist.cost";
     static readonly ConditionalWeakTable<MapDevice.Run, HeistContractPlan> Plans = new();
@@ -23,7 +24,7 @@ static class HeistTrip
         byte[] state;
         try { state = Convert.FromHexString(hex); }
         catch (FormatException) { return null; }
-        var plan = HeistContractPlan.Restore(run.Area.Id, (byte)run.Area.Level, state);
+        var plan = HeistContractPlan.Restore(run.Area.Id, (byte)run.Area.Level, state, run.ContentData.ContainsKey(HardModeKey));
         if (plan is not null) Plans.AddOrUpdate(run, plan);
         return plan;
     }
@@ -99,17 +100,18 @@ static class HeistTrip
     {
         if (level is < 1 or > 83 || AreaTerrainPlugins.IdOf(HeistTables.HeistPluginId) is not { } plugin
             || ClientTables.Table("WorldAreas").Row(worldArea)?.Text("Id") is not { } area) return null;
+        bool hardMode = LeagueFor(p).HardMode;
         foreach (var biome in ClientTables.Table("HeistAreas"))
         {
             if (!biome.Ints("WorldAreasKeys").Contains(worldArea)) continue;
-            if (HeistBlueprintRolls.Roll(biome, level, p.LeagueModule?.HardMode == true, AreaRng(p),
+            if (HeistBlueprintRolls.Roll(biome, level, hardMode, AreaRng(p),
                     fullyRevealed: true, invited: true) is not { } wing
                 || HeistContractPlan.Create(biome, wing.AreaLevel,
                     new HeistLayout(wing.Seed, HeistLayout.Blueprint, byte.MaxValue, wing.Wings)) is not { } plan
                 || plan.Area != area) return null;
             var state = plan.State();
             if (!LevelGenerator.ProvidesLayout(HeistTables.HeistPluginId, state)) return null;
-            uint seed = ServerLevels.PlayableSeed(area, plan.Seed, level, null, 60, [(plugin, state)]);
+            uint seed = ServerLevels.PlayableSeed(area, plan.Seed, level, null, 60, [(plugin, state)], hardMode);
             if (!Ready(ServerLevels.For(area, seed, level), plan)) return null;
             var ticket = new Dictionary<string, string> { [StateKey] = Convert.ToHexString(state) };
             HeistCrew.Capture(p, plan, ticket);
@@ -151,6 +153,9 @@ static class HeistTrip
             [StateKey] = Convert.ToHexString(state), [Slot] = entry.Id.ToString(), [Cost] = cost.ToString(),
             [Payload] = Convert.ToHexString(entry.Item.Payload()),
         };
+        // The plugin bytes carry no game mode. Keep the signer's mode with the ticket for
+        // reloads. Existing tickets used the standard room pool in both leagues.
+        if (!plan.Blueprint && LeagueFor(player).HardMode) ticket[HardModeKey] = "1";
         HeistTravel.Invite(player, ticket);
         HeistCrew.Capture(player, plan, ticket);
         var run = new MapDevice.Run(CharacterName(player), destination, mods) { Atlas = false, ContentData = ticket };

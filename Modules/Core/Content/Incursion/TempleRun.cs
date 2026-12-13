@@ -71,15 +71,15 @@ static class TempleRun
     // While a device is opening, reject a second redemption even from a replacement connection.
     static readonly ConcurrentDictionary<string, byte> Redemption = new(StringComparer.OrdinalIgnoreCase);
 
-    public static async Task Redeem(Player player, bool itemise)
+    public static async Task Redeem(Player player, bool itemise, Func<Task> playOpening)
     {
         string name = CharacterName(player);
         if (!Redemption.TryAdd(name, 0)) return;
-        try { await UsePlan(player, itemise); }
+        try { await UsePlan(player, itemise, playOpening); }
         finally { Redemption.TryRemove(name, out _); }
     }
 
-    static async Task UsePlan(Player player, bool itemise)
+    static async Task UsePlan(Player player, bool itemise, Func<Task> playOpening)
     {
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || player.PendingTransfer is not null) return;
         var world = WorldOf(player);
@@ -106,10 +106,12 @@ static class TempleRun
             var mods = Mods(player, data, MapMods.None);
             await world.NpcClose("Alva opens the Temple of Atzoatl");
             // Use the device's shared portals in a hideout or the Karui Shores. An existing map keeps its portals.
-            if (MapDevice.OpenPortalsFromDevice is { } open && MapDeviceHere(player) is { Campaign: false }
+            bool available = MapDeviceHere(player) is { Campaign: false }
                 && (OwnHideout(player) || player.Layout.Id == MapDevice.EndgameTownArea)
-                && MapDevice.OpenOf(CharacterName(player)) is not { PortalsLeft: > 0 }
-                && MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber) is not { PortalsLeft: > 0 })
+                && await MissionDeviceAvailable(player);
+            if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || player.PendingTransfer is not null
+                || world.CharacterData.Get(IncursionEncounter.TempleKey) != saved) return;
+            if (available && MapDevice.OpenPortalsFromDevice is { } open)
             {
                 if (await open(player, area, mods, content, MapDevice.PortalCount) is not { } opened)
                 {
@@ -123,6 +125,7 @@ static class TempleRun
                     return;
                 }
                 await IncursionEncounter.SyncTempleFlags(player, false);
+                await playOpening();
                 return;
             }
             var at = player.Walk.Position(AreaTime(player));
@@ -130,8 +133,10 @@ static class TempleRun
                 ReturnTo: new(player.Layout.Hash, player.InstanceNumber, at.X, at.Y))
             {
                 Atlas = false,
+                DirectEntry = true,
                 ContentData = content,
             };
+            await playOpening();
             // TravelToAsync queues the transfer. Only its completion knows whether the destination accepted it.
             await world.TravelToAsync(new PendingTransfer(area.Hash16, 0, New: true, AtSpawn: true)
             {

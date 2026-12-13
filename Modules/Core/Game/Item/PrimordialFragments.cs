@@ -11,13 +11,16 @@ public static partial class Game
         ("Metadata/Items/UniqueFragments/FragmentUniqueAmulet1_2", "Curio of Consumption"),
     ];
 
-    static bool IsPrimordialFragment(Player player, Item item) =>
-        item.Rarity == ItemRarity.Unique && ItemsFor(player).ByHash(item.TypeHash) is { Class: "UniqueFragment" } type
-        && Array.Exists(PrimordialRow, piece => piece.Base == type.Id);
+    static string? AssemblyFragment(Player player, Item item) =>
+        item.Rarity is ItemRarity.Unique or ItemRarity.Normal
+        && ItemsFor(player).ByHash(item.TypeHash) is { Class: "UniqueFragment" } type
+        && (type.Id.StartsWith(AspectBase, StringComparison.Ordinal)
+            || item.Rarity == ItemRarity.Unique && Array.Exists(PrimordialRow, piece => piece.Base == type.Id))
+            ? type.Id : null;
 
     static bool PlacingFragment(Player player, byte row, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Item? held) =>
         row is PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory
-        && held is not null && IsPrimordialFragment(player, held);
+        && held is not null && AssemblyFragment(player, held) is not null;
 
     // Both cell placement and clicking an occupied cell can complete a row. The handler already ran the
     // placement vetoes. Recheck the cursor inside the transaction before using that decision.
@@ -42,7 +45,7 @@ public static partial class Game
                 ? items.MergeOnto(row, id, ShapeOf, out reason, one, expanded)
                 : items.Place(row, x, y, ShapeOf, out reason, one, expanded);
             if (done is null || done.Merged || done.Rest is not null) return done;
-            var added = AssemblePrimordialRow(player, items, done.Placed, out gone, row);
+            var added = AssembleFragments(player, items, done.Placed, out gone, row);
             return done with { Placed = added };
         });
         why = reason;
@@ -50,14 +53,17 @@ public static partial class Game
         return result;
     }
 
-    static InventoryItem AssemblePrimordialRow(Player player, PlayerInventories items, InventoryItem placed,
+    static InventoryItem AssembleFragments(Player player, PlayerInventories items, InventoryItem placed,
         out uint[] consumed, byte row = PlayerInventories.MainInventory, AccountStash? stash = null, int tab = 0)
     {
         consumed = [];
-        if (!IsPrimordialFragment(player, placed.Item)) return placed;
+        if (AssemblyFragment(player, placed.Item) is not { } fragment) return placed;
         if (stash is not null && (!player.StashOpen || stash.IsGuild || stash.IsTrade || !stash.IsShownTab(tab)
             || !ReferenceEquals(stash, PersonalStashOf(player)) || stash.TabType(tab) is not byte type
             || !StashRules.IsGrid(type) || type == StashRules.Trade)) return placed;
+
+        if (fragment.StartsWith(AspectBase, StringComparison.Ordinal))
+            return AssembleVaalAspects(player, placed, ref consumed, row, stash, tab) ?? placed;
 
         var uniques = UniquesFor(player);
         // Only ordinary boss pieces are known to combine. Never silently strip a special variant or attached data.

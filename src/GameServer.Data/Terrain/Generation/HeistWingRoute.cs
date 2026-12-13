@@ -37,7 +37,7 @@ public sealed record HeistWingRoute(int Intro, bool Flipped, IReadOnlyList<Heist
             false, null, includeBranches);
 
     internal static HeistWingRoute? Build(int area, int level, uint seed, int index, HeistWing wing, int intro,
-        bool blueprint, ClientRow? quest, bool includeBranches = true)
+        bool blueprint, ClientRow? quest, bool includeBranches = true, bool hardMode = false)
     {
         if (intro < 0) return null;
         var generation = ClientTables.Table("HeistGeneration").Where(r => r.Int("__col1") == 1
@@ -113,8 +113,10 @@ public sealed record HeistWingRoute(int Intro, bool Flipped, IReadOnlyList<Heist
             Obstacles(ref random, rooms, path, doors, outgoing, outDoors, "HeistJobsKey2");
             var sides = rooms.Where(r => r.Int("__col5") == 3).ToArray();
             var escapes = rooms.Where(r => r.Int("__col5") == 5).ToArray();
+            // World +0xd7 reaches 0x141f430c0 through 0x141f45440 and 0x141f3da40.
+            // Excluding the other mode before the weighted draw also preserves the branch RNG.
             var rewards = ClientTables.Table("HeistChestRewardTypes").Where(r => r.Int("MinLevel") <= level
-                && r.Int("MaxLevel") >= level && r.Int("__col11") != 2 && r.Int("Weight") > 0
+                && r.Int("MaxLevel") >= level && r.Int("__col11") != (hardMode ? 1 : 2) && r.Int("Weight") > 0
                 && r.Ints("HeistJobsKey").Any(job => Has(job))).ToArray();
             int count = blueprint ? wing.Rooms.Count : quest?.Int("__col26") == 1 ? 0
                 : random.Range(row.Int("__col4"), row.Int("__col5"));

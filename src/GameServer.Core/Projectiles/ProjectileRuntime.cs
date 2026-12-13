@@ -264,7 +264,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 // This snapshot lasts only until the next contact/scheduled callback: deaths, new actors
                 // and motion changes from a hit are read again on the very next simulation iteration.
                 bool track = KeepContacts && projectiles.Count >= 8
-                    && Interactions.Count == 0 && areaInteractions is not { Count: > 0 };
+                    && Interactions.Count == 0 && search.TrackAreaWalls(areaInteractions);
                 if (search.Take(actors, Now, horizon, IndexActorsFrom, track, terrainEpoch)) contactEpoch++;
                 Contact? first = FirstContact(horizon, search);
                 // The upper bound is inclusive: another flight may have a contact at the same instant.
@@ -436,6 +436,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         int contacts = p.Phase == 0 ? p.OutboundContacts : p.ReturnContacts;
         bool contactsEnemies = p.Profile.DirectDamage && (!p.Profile.Lobbed || p.Profile.LobbedEnemyContacts)
             && (contactLimit is not int limit || contacts < limit);
+        bool freeFlight = best is null || best.Value.End is ProjectileEndReason.Distance or ProjectileEndReason.Lifetime;
         if (Interactions.Count != 0) ConsiderInteractions(Interactions);
         if (areaInteractions is { Count: > 0 }) ConsiderInteractions(areaInteractions);
 
@@ -476,9 +477,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         // A range end rounded up to this horizon can fall a quantum earlier after another move.
         bool bounded = straight && end != rangeEnd || search.CanBoundShortFlights();
         bool bound = search.TrackFlights && bounded && p.Acceleration == 0
-            && (best is null || best.Value.End is ProjectileEndReason.Distance or ProjectileEndReason.Lifetime)
-            && directRule.Repeat == ProjectileRepeat.Once;
-        double earliest = 1;
+            && freeFlight && directRule.Repeat == ProjectileRepeat.Once;
+        double earliest = bound ? search.FirstWall(p.Position, to) : 1;
         if (straight && KeepContacts && p.ContactEpoch == contactEpoch && p.ContactEnd == end && p.ContactFrom == p.Position && p.ContactTo == to)
         {
             // Worked out in an earlier step of this instant, and nothing it came from has changed (contactEpoch).

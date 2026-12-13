@@ -188,6 +188,8 @@ public static partial class Game
         public ProjectileSession(Player player)
         {
             (Player, epoch) = (player, player.ProjectileEpoch);
+            gridWall = Wall;
+            gridHeight = Height;
             Runtime = new(this, ProjectileSurfaces.GetOrCreateValue(player.Area))
             {
                 WrapScheduled = command => WrapCelestialAttackScheduled(WrapMasterDistillerScheduled(command)),
@@ -833,19 +835,34 @@ public static partial class Game
         readonly List<EntityId> nearActorIds = [];
         ProjectileActor? playerActor;
 
-        ProjectileActor CachedMonsterActor(uint id, SpawnedMonster monster)
+        // The living list is usually still in the same order after a hit. Check each entry
+        // again, but avoid another dictionary probe when all its inputs are unchanged.
+        (SpawnedMonster Monster, object Walk, ProjectileActor Actor, long Revision)[] actorSlots = [];
+        long actorRevision;
+
+        ProjectileActor CachedMonsterActor(uint id, SpawnedMonster monster, int slot = -1)
         {
             var walk = monster.Walk;
             int size = LivingCollision.Size(monster);
+            if ((uint)slot < (uint)actorSlots.Length)
+            {
+                ref readonly var last = ref actorSlots[slot];
+                if (last.Revision == actorRevision && ReferenceEquals(last.Monster, monster)
+                    && ReferenceEquals(last.Walk, walk) && last.Actor.Key.Id == id
+                    && last.Actor.Size == size && (last.Actor.Team == 2) == monster.Hostile)
+                    return last.Actor;
+            }
             if (!actorOf.TryGetValue(monster, out var kept) || kept.Id != id || !ReferenceEquals(kept.Walk, walk)
                 || kept.Hostile != monster.Hostile || kept.Size != size)
+            {
+                // An out-of-order lookup can also replace an actor, even in a nested advance.
+                actorRevision++;
                 actorOf[monster] = kept = (id, walk, monster.Hostile, size, MonsterActor(Key(id, monster), walk, monster.Hostile, size));
+            }
+            if ((uint)slot < (uint)actorSlots.Length)
+                actorSlots[slot] = (monster, walk, kept.Actor, actorRevision);
             return kept.Actor;
         }
-
-        ProjectileActor PlayerActor() => playerActor ??= new(new(Player.Id, epoch), 1,
-            t => Vector(Player.Walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), LivingCollision.PlayerSize)
-            { Size = LivingCollision.PlayerSize, InsideEndpoints = (from, until) => InsideEndpoints(Player.Walk, from, until) };
 
         void AddTotemsAndPlayer(List<ProjectileActor> result)
         {
@@ -853,8 +870,13 @@ public static partial class Game
             double clock = AreaTime(Player);
             for (int i = 0; i < totems.Count; i++)
                 if (totems[i].Alive(clock)) InOrder(result, TotemActor(totems[i]));
-            if (Player.PlayerLife > 0) InOrder(result, PlayerActor());
+            if (Player.PlayerLife > 0)
+                InOrder(result, PlayerActor());
         }
+
+        ProjectileActor PlayerActor() => playerActor ??= new(new(Player.Id, epoch), 1,
+            t => Vector(Player.Walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), LivingCollision.PlayerSize)
+            { Size = LivingCollision.PlayerSize, InsideEndpoints = (from, until) => InsideEndpoints(Player.Walk, from, until) };
 
         public ProjectileActor? Actor(ProjectileActorKey key, long at)
         {
@@ -887,12 +909,14 @@ public static partial class Game
         public void CollectActors(long from, long until, List<ProjectileActor> result)
         {
             var living = Player.Area.SyncLivingMonsters();
+            if (living.Count >= 48 && living.Count > actorSlots.Length)
+                actorSlots = new (SpawnedMonster, object, ProjectileActor, long)[Math.Max(living.Count, actorSlots.Length * 2)];
             result.EnsureCapacity(living.Count + Player.Totems.All.Count + 1);
             for (int i = 0; i < living.Count; i++)
             {
                 var (id, monster) = living[i];
                 if (monster.Dead || monster.Life == 0 || monster.WorldHidden || ArenaHazards.Untargetable(Player, monster)) continue;
-                result.Add(CachedMonsterActor(id, monster));
+                result.Add(CachedMonsterActor(id, monster, i));
             }
             // A monster that died or left keeps its record and generation until here; in a long fight (a horde, a
             // Simulacrum run) both tables would hold every monster the area ever had. Pruned now and then, not per step:
@@ -990,6 +1014,7 @@ public static partial class Game
 
         void PruneActors()
         {
+            Array.Clear(actorSlots);
             var listed = new HashSet<SpawnedMonster>(Player.Area.Monsters.Values, ReferenceEqualityComparer.Instance);
             foreach (var monster in actorOf.Keys.Where(m => m.Dead || m.Life == 0 || !listed.Contains(m)).ToArray())
                 actorOf.Remove(monster);
@@ -999,8 +1024,13 @@ public static partial class Game
                 generations.Remove(monster);
         }
 
+        // A trace visits many cells. Share only the delegates, so each cell still checks the current
+        // walls, height revision and layout. Sloped shots keep a separate immutable ray for each trace.
+        readonly Func<int, int, bool> gridWall;
+        readonly Func<int, int, int?> gridHeight;
+
         public TerrainContact? TraceTerrain(ProjectileVector from, ProjectileVector to) =>
-            ProjectileGeometry.TraceGrid(from, to, Wall);
+            ProjectileGeometry.TraceGrid(from, to, gridWall);
 
         // The area's cells and heights, looked up once for the session (a connection plays one area): by the area's name
         // it was a string and two dictionary lookups for every cell every flight crossed at every step. Kept only once
@@ -1057,7 +1087,7 @@ public static partial class Game
             ProjectileAimHeight.Ray? primary = p.Profile.TerrainSteps is { } steps
                 ? Height((int)Math.Round(origin.X), (int)Math.Round(origin.Y)) is int ground
                     ? new(origin, p.Direction, ground + steps.LaunchHeight, 0) : null
-                : ProjectileAimHeight.Primary(origin, p.Use.Aim, LaunchStepsFor(p, PresentationFor(p)), Height);
+                : ProjectileAimHeight.Primary(origin, p.Use.Aim, LaunchStepsFor(p, PresentationFor(p)), gridHeight);
             if (primary is not { } launch)
                 return null;
             var ray = launch.WithLeg(p.Position, p.Direction);
@@ -1067,14 +1097,19 @@ public static partial class Game
 
         public TerrainContact? TraceFlight(ProjectileEntity p, ProjectileVector from, ProjectileVector to)
         {
-            var rayForFlight = FlightRayFor(p);
+            var ray = FlightRayFor(p);
             if (p.Phase == 0 && p.Profile.TerrainSteps is { } steps && p.TerrainLeg is { } leg)
-                return ProjectileGeometry.TraceTerrainSteps(leg.Start, leg.Target, from, to,
-                    (x, y) => Wall(x, y, steps.Clearance) || rayForFlight?.Blocks(x, y, Height) == true);
-            return rayForFlight is { } ray
-                ? ProjectileGeometry.TraceGrid(from, to, (x, y) => Wall(x, y) || ray.Blocks(x, y, Height))
-                : TraceTerrain(from, to);
+                return TraceSteps(leg, from, to, steps.Clearance, ray);
+            return ray is { } slope ? TraceSlope(from, to, slope) : TraceTerrain(from, to);
         }
+
+        TerrainContact? TraceSteps((ProjectileVector Start, ProjectileVector Target) leg, ProjectileVector from,
+            ProjectileVector to, int clearance, ProjectileAimHeight.Ray? ray) =>
+            ProjectileGeometry.TraceTerrainSteps(leg.Start, leg.Target, from, to,
+                (x, y) => Wall(x, y, clearance) || ray?.Blocks(x, y, gridHeight) == true);
+
+        TerrainContact? TraceSlope(ProjectileVector from, ProjectileVector to, ProjectileAimHeight.Ray ray) =>
+            ProjectileGeometry.TraceGrid(from, to, (x, y) => Wall(x, y) || ray.Blocks(x, y, gridHeight));
 
         public ProjectileHitResult Hit(ProjectileDamage contact)
         {
@@ -1865,7 +1900,7 @@ public static partial class Game
             {
                 double currentSteps = prevRay.StepsAt(p.Position);
                 if (p.Phase > 0 && p.Use.ReturnPosition(this, value.At) is { } destination)
-                    flightRays[p.Id] = ProjectileAimHeight.Return(p.Position, destination, currentSteps, Height)
+                    flightRays[p.Id] = ProjectileAimHeight.Return(p.Position, destination, currentSteps, gridHeight)
                         ?? prevRay.WithLeg(p.Position, p.Direction);
                 else
                     flightRays[p.Id] = new ProjectileAimHeight.Ray(p.Position, p.Direction.Unit, currentSteps, 0);

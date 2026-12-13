@@ -15,8 +15,25 @@ public sealed partial class UltimatumModule
             && live.RuinOrder.AsSpan(0, tier.Types).Contains(guard.MonsterType) && UltimatumTables.RuinGuards.Contains(guard))
             count *= tier.Multiplier;
         live.Party.AddRuin(CharacterName(p), count);
-        int ruin = live.Party.Find(CharacterName(p))!.Ruin;
-        p.Area.Buffs.Set(p.Id, new(BuffRows.Find("ultimatum_ruin"), p.Id, Stacks: (ushort)ruin, KeepInstance: true));
+        ShowRuin(p, live);
         Keep(p, live);
+    }
+
+    static void ShowRuin(Player p, Live live)
+    {
+        if (live.Party.Find(CharacterName(p)) is { Ruin: > 0 } member)
+            p.Area.Buffs.Keep(p.Id, new(BuffRows.Find("ultimatum_ruin"), p.Id, Stacks: (ushort)member.Ruin, KeepInstance: true));
+    }
+
+    async Task<bool> FailRuined(Player p, Live live)
+    {
+        bool changed = false;
+        foreach (var member in live.Party.Active.Where(member => member.Ruin >= 7).ToArray())
+        {
+            if (!live.Party.Fail(member.Name)) continue;
+            changed = true;
+            await TrialResult(p, member.Name, won: false);
+        }
+        return changed;
     }
 }
