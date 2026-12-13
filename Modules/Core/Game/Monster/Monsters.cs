@@ -3434,6 +3434,8 @@ public static partial class Game
                     spot = candidate;
             }
             var spawnedAt = spot;
+            bool healing = member.Row == 2634 && m.Variety?.GrantedEffects?.Contains(ArchitectTotems) == true;
+            SpawnedMonster? summonBody = null;
             uint spawnedId = await SpawnMonster(player, member, m.Level, MonsterRarity.Normal, spot.X, spot.Y, alone: true,
                 placement: (exactAim || summon.Count > 1 && summon.PlacementRadiusPercent.HasValue)
                     && player.Layout.WalkableFor(spot.X, spot.Y, 0) && !player.Barrier.Contains(spot)
@@ -3441,7 +3443,7 @@ public static partial class Game
                 extraMods: modifiers,
                 ownedSkills: skills,
                 shape: member.Row == EmpireBannerVariety ? body => body with { StateMachine = body.StateMachine?.Set("banner_state", 1) } : null,
-                scripted: member.Row == EmpireBannerVariety,
+                scripted: healing || member.Row == EmpireBannerVariety,
                 extraKit: summon.Effect >= 0 || IsChasingSuicideMonster(member.Id) ? null : BossKits.SummonKit(player, member, m.Level),
                 ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, member),
                 owned: (childId, summoned) =>
@@ -3451,9 +3453,14 @@ public static partial class Game
                     RegisterProtectorTotemLocked(player, m, id, summoned, childId, summon);
                     if (acts is not null) summoned.Attack = acts;
                     spawnedAt = summoned.Walk.Position(now);
+                    if (healing) summonBody = summoned;
                 });
             if (spawnedId == 0) continue;
             created++;
+            if (summonBody is not null)
+            {
+                StartArchitectHealingBeam(player, spawnedId, summonBody, id, m);
+            }
             if (onSpawn is not null) await onSpawn(spawnedId, spawnedAt);
         }
         string label = summon.Groups is null ? variety.Name : "army members";
