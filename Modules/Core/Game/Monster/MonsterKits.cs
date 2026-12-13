@@ -291,6 +291,7 @@ public static class MonsterKits
                 }));
                 continue;
             }
+            if (variety.Row == 7750 && RocMortarMarker.IsPayload(effect)) continue;
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
 
             if (DefiledExtractorSawblade.Handles(variety, effect))

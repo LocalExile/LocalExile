@@ -1,0 +1,80 @@
+using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+using static Game;
+
+internal static class RocMortarMarker
+{
+    internal const int Mortar = 10720, Arrow = 10721;
+    const int Blast = 10722, SpawnMarker = 10723;
+    const double ArrowDelay = .303030, Impact = .576295;
+    const string ObjectType = "Metadata/Projectiles/LegionSergeantMortarObject";
+
+    internal static bool IsPayload(int effect) => effect is Arrow or Blast or SpawnMarker;
+
+    internal static void Release(Player player, uint id, SpawnedMonster sentinel, MonsterAttack parent, int action,
+        (int X, int Y)? aim, double releaseAt, ushort sequence, (int X, int Y)? origin)
+    {
+        var row = ClientTables.TableOrNull("MonsterMortar")?.Row(87);
+        if (row is not { } mortar || mortar.Int("Id") != 87
+            || ClientTables.TableOrNull("Projectiles")?.Row(mortar.Int("Projectile")) is not { } projectile
+            || projectile.TextOrNull("Id") is not { } metadata) return;
+        var arrow = new SkillCatalog.MonsterProjectileInfo(metadata, projectile.Int("ProjectileSpeed"), true,
+            projectile.Int("CollisionRadius"));
+        var attack = parent with { Effect = Arrow, Damage = DamagePacket.Empty, Projectile = arrow };
+        LaunchMonsterProjectile(player, id, sentinel, attack, arrow, action, aim, releaseAt + ArrowDelay, sequence,
+            releasedFrom: origin);
+    }
+
+    internal static async Task Land(Player player, GameArea area, uint id, SpawnedMonster sentinel, (int X, int Y) at)
+    {
+        var spawn = ClientTables.TableOrNull("SpawnObject")?.Row(25);
+        if (spawn is not { } definition || definition.Int("Id") != 27 || !definition.Ints("MiscObjects").Contains(305)
+            || ClientTables.TableOrNull("MiscObjects")?.Row(305)?.TextOrNull("EffectVirtualPath") != ObjectType
+            || ClientTables.TableOrNull("GeometryAttack")?.Row(264) is not { } shape
+            || sentinel.Variety is not { } variety) return;
+        var instance = player.Instance;
+        bool Present(Player peer) => !peer.Closed && !peer.LeavingArea
+            && ReferenceEquals(peer.Instance, instance) && ReferenceEquals(peer.Area, area);
+        IEnumerable<Player> Viewers() => instance.Presence.PlayersExcept(player.Id).Prepend(player).Where(Present);
+        if (Viewers().FirstOrDefault() is not { } viewer || !MonsterPresent(viewer, id, sentinel)) return;
+
+        var visuals = new List<CampaignBossHelpers.TimedEffect>();
+        uint marker = 0;
+        int transition = -1;
+        if (QuestObjectTypes.Find(ObjectType) is { } type && QuestObject.CanSerialize(type.Components))
+        {
+            transition = QuestObject.TransitionableIndex(type.Components);
+            uint entity = viewer.TakeObjectId();
+            var body = new QuestObject(at.X, at.Y, type.Components);
+            if (await SendWorldCreate(viewer, entity, () => InstanceEntities.CreateObject(entity,
+                InstanceEntities.ObjectTypeHash(ObjectType), body.Blob()), null, wake: true, awaitBirth: false))
+                marker = entity;
+        }
+        if (marker == 0)
+            await CampaignBossHelpers.SpawnTimedEffect(viewer, visuals, at,
+                "Metadata/Effects/Spells/monsters_effects/League_Legion/Maraketh/proj_combo_mortar.ao",
+                AreaTime(viewer) + Impact);
+
+        var hit = BossKits.AttackFor(viewer, variety, sentinel.Level, Blast, 0) with { Effect = Blast };
+        double radius = shape.Int("__col6") * sentinel.Effects.AreaScaleFactor;
+        SendAfter(viewer, Impact, async () =>
+        {
+            if (Viewers().FirstOrDefault() is not { } observer) return;
+            if (marker != 0 && transition is >= 0 and <= byte.MaxValue)
+                await SendWorldRecord(observer, marker, InstanceEntities.TransitionableUpdate(marker, (byte)transition, 2), null);
+            int animation = shape.Ints("Animation").FirstOrDefault();
+            if (ClientTables.TableOrNull("MiscAnimated")?.Row(animation)?.TextOrNull("AOFile") is { } model)
+                await CampaignBossHelpers.SpawnTimedEffect(observer, visuals, at, model, AreaTime(observer) + .3);
+            foreach (var peer in Viewers())
+                await ArenaHazards.Hit(peer, id, sentinel, hit, point => ArenaHazards.Distance(point, at) <= radius,
+                    () => MonsterPresent(observer, id, sentinel));
+            SendAfter(observer, .3, async () =>
+            {
+                if (Viewers().FirstOrDefault() is not { } recipient) return;
+                if (marker != 0) await SendWorldRemoval(recipient, marker);
+                await CampaignBossHelpers.ClearAllEffects(recipient, visuals);
+            });
+        });
+    }
+}

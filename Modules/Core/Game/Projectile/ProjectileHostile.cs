@@ -342,6 +342,9 @@ public static partial class Game
         bool scoutSnipe = ScoutQuicksand.Handles(m, a.Effect);
         if (scoutSnipe)
             profile = profile with { Range = Math.Max(.5, (target - origin).Length), Pierce = -1, StopOnEnemy = false };
+        bool rocMarker = m.Variety?.Row == 7750 && a.Effect == RocMortarMarker.Arrow;
+        if (rocMarker)
+            profile = profile with { DirectDamage = false, EndArea = null, HideVisual = false };
         var projectileArea = player.Area;
         var owner = session.ActorKey(id, m);
         double flightCells = projectile.Lobbed ? landing : (aim - origin).Length;
@@ -374,6 +377,7 @@ public static partial class Game
                                 ? at => SanctusShatterShield.Land(player, projectileArea, id, m, at)
                             : scoutSnipe ? at => ScoutQuicksand.Land(player, projectileArea, id, m, at,
                                 ((int)Math.Round(target.X), (int)Math.Round(target.Y)))
+                            : rocMarker ? at => RocMortarMarker.Land(player, projectileArea, id, m, at)
                             : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
                             : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
     }
@@ -504,6 +508,10 @@ public static partial class Game
             () => MonsterActionCurrent(player, id, m, action) && !InGracePeriod(player),
             () => MonsterProjectileUse(session, id, m, a, projectile, action, orderedAim: orderedAim, sequence: sequence,
                 turn: turn, releasedFrom: releasedFrom, hideVisual: hideVisual));
+        if (m.Variety?.Row == 7750 && a.Effect == RocMortarMarker.Mortar)
+            RocMortarMarker.Release(player, id, m, a, action, orderedAim,
+                releaseAt ?? session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond,
+                sequence, releasedFrom);
     }
 
     static void LaunchMonsterFireballSpiral(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,

@@ -684,6 +684,7 @@ public static class BossKits
                 });
                 continue;
             }
+            if (variety.Row == 7750 && RocMortarMarker.IsPayload(effect)) continue;
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
             {
                 if (player.Layout.Id != "MapWorldsHydra") continue;
