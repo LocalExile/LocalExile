@@ -140,8 +140,10 @@ static class HeistWingDoors
     }
 
     // A create whose type hash the client's object-type register lacks throws "Unknown object type serialized by
-    // server" and kills the client. The register is built from the client's dat tables (object_types here); the Heist
-    // door types and EscapeRouteMarker are not in it, so they stay uncreated until their registration is found.
+    // server" and kills the client. The register is built from the client's dat tables (0x141ec8170: MonsterVarieties,
+    // Chests, NPCs, Projectiles, Characters, Pet, MiscObjects, HideoutDoodads) plus the types of the tiles the client
+    // loads, so a wing's door tile objects are known there. EscapeRouteMarker is in no table and no tile: it stays
+    // uncreated until its registration is found.
     static HashSet<string>? _registered;
     static bool Registered(string type) =>
         (_registered ??= [.. ObjectTypes.All().Select(t => t.Type)]).Contains(type);
@@ -155,7 +157,7 @@ static class HeistWingDoors
         var table = ClientTables.Table("HeistDoors");
         foreach (var o in level.TileQuestObjects)
         {
-            if (!Defs.TryGetValue(Short(o.Type), out var def) || !Registered(o.Type)) continue;
+            if (!Defs.TryGetValue(Short(o.Type), out var def)) continue;
             string? model = o.Model is { Length: > 0 } m && m.EndsWith(".ao", StringComparison.OrdinalIgnoreCase) ? m : def.Model;
             var door = new Door(p.Instance.World.TakeObjectId(), o.Type, def, model, o.X, o.Y, o.Rotation,
                 float.IsNaN(o.Z) ? null : o.Z, o.Scale, o.Flip)
