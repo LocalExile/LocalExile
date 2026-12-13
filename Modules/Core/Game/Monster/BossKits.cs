@@ -191,6 +191,19 @@ public static class BossKits
     public static bool IsUsable(SkillCatalog catalog, MonsterCatalog.Variety variety, int effect, bool forSummon = false,
         bool auraAttacks = false)
     {
+        if (effect == MonsterDirectedAttacks.ArchitectSawblades
+            || effect == IncursionWaterVortex
+            || effect == MonsterDirectedAttacks.ArchitectBloodBeam
+            || effect == HayoxiGrenade
+            || variety.Row == 9262 && effect == ExpeditionIceQuake
+            || variety.Row == 9290 && effect == ExpeditionOrb
+            || variety.Row == 9290 && effect == ExpeditionEgg
+            || variety.Row == 9276 && effect == ExpeditionSnipe
+            || variety.Row == 9276 && effect == ExpeditionRain
+            || IsExpeditionReap(variety, effect)
+            || variety.Row == 9299 && effect == ExpeditionScytheDash
+            || IsExpeditionBalls(variety, effect)
+            || IsExpeditionLaser(variety, effect)) return true;
         if (effect == MapVaultMechanism.DelayedBlastEffect && MapVaultMechanism.HasHidePair(variety)) return false;
         if (ThornmaulWall(variety, effect) || ErsiVolatileRing.Handles(variety, effect)
             || variety.Row == 9413 && effect is (BeidatProjectiles.AxeThrow or BeidatProjectiles.Snipe)) return true;
@@ -373,19 +386,6 @@ public static class BossKits
             if (IsExpeditionBallChild(variety, effect)) continue;
             if (variety.Row == 7750 && effect == RocDeceleratingBurst) continue;
             if ((IsUsable(catalog, variety, effect, auraAttacks: includeCompanionExtras)
-                    || effect == MonsterDirectedAttacks.ArchitectSawblades
-                    || effect == IncursionWaterVortex
-                    || effect == MonsterDirectedAttacks.ArchitectBloodBeam
-                    || effect == HayoxiGrenade
-                    || variety.Row == 9262 && effect == ExpeditionIceQuake
-                    || variety.Row == 9290 && effect == ExpeditionOrb
-                    || variety.Row == 9290 && effect == ExpeditionEgg
-                    || variety.Row == 9276 && effect == ExpeditionSnipe
-                    || variety.Row == 9276 && effect == ExpeditionRain
-                    || IsExpeditionReap(variety, effect)
-                    || variety.Row == 9299 && effect == ExpeditionScytheDash
-                    || IsExpeditionBalls(variety, effect)
-                    || IsExpeditionLaser(variety, effect)
                     || (allowCombos && MonsterCombos.HasCombo(catalog, variety, effect)))
                 && !effects.Contains(effect))
                 effects.Add(effect);

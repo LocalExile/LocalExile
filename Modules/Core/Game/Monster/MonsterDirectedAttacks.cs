@@ -97,7 +97,7 @@ internal static class MonsterDirectedAttacks
         int count = Math.Clamp(path.Int("__col1"), 1, 16);
         for (int blade = 0; blade < count && MonsterActionCurrent(player, id, monster, action); blade++)
             await NapuatziSoulWaves.Launch(player, id, monster, origin, heading + blade * step, path,
-                trail: attack, contactRadius: 6);
+                trail: (attack, -1));
     }
 
         // The djinn's three waterjet_01 contact keys, relative to its 3-second base cast.

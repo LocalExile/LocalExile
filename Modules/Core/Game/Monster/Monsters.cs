@@ -2651,7 +2651,6 @@ public static partial class Game
                 return InstanceProtocol.ActorAnimation(id, (float)seconds, anim);
             }
             bool scytheDash = m.Variety?.Row == 9299 && a.Effect == ExpeditionScytheDash;
-            if (scytheDash) beamAim = ExpeditionScytheLanding(player, m, from, playerAt);
             bool karuiDash = KaruiDashSlam.Handles(m.Variety, a.Effect);
             if (karuiDash) beamAim = KaruiDashSlam.Landing(player, m, from, playerAt);
             bool namharimProwl = NamharimAttacks.IsProwl(m.Variety, a.Effect);
@@ -2664,9 +2663,14 @@ public static partial class Game
             bool janaarDash = JanaarAttacks.IsDash(m.Variety, a.Effect);
             if (janaarDash) beamAim = ArenaHazards.Landing(player, m, from,
                 ArenaHazards.Toward(from, playerAt, Math.Min(60, ArenaHazards.Distance(from, playerAt))));
-            bool groundAim = scytheDash || karuiDash || namharimProwl || janaarDash || LioneyeDelayedBarrage.Handles(m.Variety, a.Effect);
+            bool groundAim = karuiDash || namharimProwl || janaarDash || LioneyeDelayedBarrage.Handles(m.Variety, a.Effect);
             var aim = groundAim ? beamAim : a.AreaAtSelf ? from : playerAt;
             uint? aimedObject = groundAim ? null : a.AreaAtSelf ? id : player.Id;
+            if (scytheDash)
+            {
+                aim = beamAim = ExpeditionScytheLanding(player, m, from, playerAt);
+                aimedObject = null;
+            }
             byte[]? stopTeleport = null;
             if (a.StationaryAttack)
             {
@@ -2894,6 +2898,11 @@ public static partial class Game
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (ThornmaulWall(m.Variety, a.Effect))
+        {
+            await RunThornmaulWalls(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
+            return false;
+        }
         if (IsLegionArrowRain(m.Variety, a.Effect))
         {
             double release = startedAt + seconds * (m.Variety!.Row == 7709 ? 1.28421 / 1.6 : .992994 / 2);
@@ -2924,11 +2933,6 @@ public static partial class Game
         if (m.Variety?.Row == 9276 && a.Effect == ExpeditionRain)
         {
             await RunExpeditionRain(player, id, m, action, seq, startedAt, seconds, beamOrigin, beamAim);
-            return false;
-        }
-        if (ThornmaulWall(m.Variety, a.Effect))
-        {
-            await RunThornmaulWalls(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
             return false;
         }
         if (ErsiVolatileRing.Handles(m.Variety, a.Effect))

@@ -396,6 +396,8 @@ public static partial class Game
                 HitRule = new(ProjectileHitScope.Projectile),
             };
         }
+        if (nativeTargets is not null || OrdinaryRangedAttack.IsWeaponShot(SkillsFor(player), a, projectile))
+            profile = profile with { ContactCells = SkillsFor(player).ProjectileContactCells(projectile.Metadata) };
         if (m.Variety is { } templar && IsLegionDeceleratingShield(templar, nativeEffect))
             profile = LegionShieldFragmentProfile(player, m, templar, a, profile, nativeEffect);
         MonsterAttack? rocBurst = null;
@@ -408,8 +410,6 @@ public static partial class Game
         string? grenadeArt = null;
         if (nativeEffect == HayoxiGrenade)
             (profile, grenadeHit, grenadeArt) = HayoxiGrenadeLanding(player, m, a, profile);
-        if (nativeTargets is not null || OrdinaryRangedAttack.IsWeaponShot(SkillsFor(player), a, projectile))
-            profile = profile with { ContactCells = SkillsFor(player).ProjectileContactCells(projectile.Metadata) };
         bool defiledSaw = DefiledExtractorSawblade.Handles(m.Variety, a.Effect);
         if (defiledSaw) profile = DefiledExtractorSawblade.Flight(profile);
         bool scoutSnipe = ScoutQuicksand.Handles(m, a.Effect);
@@ -425,6 +425,7 @@ public static partial class Game
         bool rocMarker = m.Variety?.Row == 7750 && a.Effect == RocMortarMarker.Arrow;
         if (rocMarker)
             profile = profile with { DirectDamage = false, EndArea = null, HideVisual = false };
+        a = grenadeHit ?? rocBurst ?? expeditionOrbBurst ?? a;
         var projectileArea = player.Area;
         var owner = session.ActorKey(id, m);
         double flightCells = projectile.Lobbed ? landing : (aim - origin).Length;
@@ -444,7 +445,7 @@ public static partial class Game
         return new ProjectileUse(profile, owner, owner, 2, origin, target)
             { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow ? owner : null,
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,
-                Payload = new HostileProjectileOffense(id, m, grenadeHit ?? rocBurst ?? expeditionOrbBurst ?? a, action, $"{m.Label} {projectile.Metadata}")
+                Payload = new HostileProjectileOffense(id, m, a, action, $"{m.Label} {projectile.Metadata}")
                     { Presentation = presentation, Sequence = sequence, AreaDamage = coneDamage,
                         MinionDamageFactor = Math.Max(0, 1 + SkillStat(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d),
                         CloseRangePenaltyPct = Math.Clamp(SkillStat(Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange)
