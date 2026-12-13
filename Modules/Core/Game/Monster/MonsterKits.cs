@@ -331,6 +331,26 @@ public static class MonsterKits
                 || variety.Row == 10675 && effect is 7728 or 7729
                 || variety.Row == 10450 && effect == 12732
                 || variety.Row == 10468 && effect is 12779 or 12780) continue;
+            if (variety.Row == 10667 && effect is PitStriderLightningToss or PitStriderSpear or PitStriderBolt)
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
+                if (effect == PitStriderLightningToss)
+                    primaries.Add((2, new MonsterKitSkill(effect, raw with
+                    {
+                        Seconds = PitStriderTossSeconds, Range = 50, Ranged = true, StationaryAttack = true,
+                        Damage = DamagePacket.Empty,
+                    }, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                else if (effect == PitStriderSpear && BossKits.ArtShot(catalog, effect, level) is { } spear)
+                    primaries.Add((2, new MonsterKitSkill(effect, raw with
+                    {
+                        Projectile = spear with { Lobbed = true, Count = 1 },
+                        Release = new("spear_throw_01", .652567 / 1.5,
+                            new ContactPoint(-6.49795f, -89.6237f, -112.186f).Scaled(variety.ModelScale), false),
+                    }, 0) { ContinuationOnly = true }));
+                else if (effect == PitStriderBolt)
+                    primaries.Add((2, new MonsterKitSkill(effect, raw, 0) { ContinuationOnly = true }));
+                continue;
+            }
             if (variety.Row == 10667 && effect is PitStriderBlade or PitStriderExplosion or PitStriderBladeHit) continue;
             if (UsesPitStriderBlades(variety, effect))
             {

@@ -154,6 +154,12 @@ public static partial class Game
             }
             else landing = Math.Max(.5, distance - ahead);
         }
+        bool pitSpear = m.Variety?.Row == 10667 && a.Effect == PitStriderSpear;
+        if (pitSpear && release?.Point is { } spearMuzzle)
+        {
+            origin += new ProjectileVector(toward.Y, -toward.X) * (-spearMuzzle.X / WorldUnits.PerCell);
+            landing = Math.Max(.5, distance - ahead);
+        }
         var target = projectile.Lobbed ? origin + toward * landing : aim;
         // Multi-projectile lobbed mortars without an angular fan (e.g. SlaveCatcherNetThrow's 3 nets with
         // projectile_spread_radius = 20) must scatter their landing points instead of stacking every projectile's
@@ -419,6 +425,8 @@ public static partial class Game
                 HitRule = new(ProjectileHitScope.Projectile),
             };
         }
+        if (pitSpear)
+            profile = profile with { DirectDamage = true, LobbedEnemyContacts = true, StopOnEnemy = true, EndArea = null };
         if (fungoidImpact is { AreaRadius: > 0 })
             profile = profile with
             {
@@ -473,6 +481,8 @@ public static partial class Game
                             : scoutSnipe ? at => ScoutQuicksand.Land(player, projectileArea, id, m, at,
                                 ((int)Math.Round(target.X), (int)Math.Round(target.Y)))
                             : rocMarker ? at => RocMortarMarker.Land(player, projectileArea, id, m, at)
+                            : pitSpear ? at => ReferenceEquals(player.Area, projectileArea)
+                                ? StrikePitStriderBolt(player, id, m, at) : Task.CompletedTask
                             : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
                             : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
     }
