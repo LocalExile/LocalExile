@@ -1245,6 +1245,18 @@ public static class BossKits
                 Range = effect == MonsterDirectedAttacks.BeastCleave ? 15 : attack.Range };
         if (attack.Storm is { CascadeCount: > 0 })
             return attack with { Projectile = null, Stationary = true };
+        // Lycia's two EffectDrivenSpell variants share SkillID 63. The client animates
+        // MiscAnimated 6828 at contact. Its EffectDrivenEvent is a circle of length 37
+        // at 2 s with SetGlobalAnimationSpeed(1.4). Only schedule the hit here.
+        if (effect is 10459 or 10460
+            && catalog.MonsterContact(variety.Id, "SpellAreaOfEffectChaos", 0) is { ContactFraction: double contact } blast)
+            return attack with
+            {
+                AreaRadius = SkillArea.Radius(37, Get, spell: true),
+                Strike = new(2.0 / 1.4, null, null, 0, false),
+                Release = new(blast.Animation, contact, null, false),
+                Projectile = null,
+            };
         if (IsDelayedBlast(effectId))
         {
             const string marker = "Metadata/Effects/Spells/monsters_effects/act3/citystalker_richmens/delayblast.ao";
