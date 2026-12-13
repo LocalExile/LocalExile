@@ -8,6 +8,7 @@ namespace GameServer.Modules.Incursion;
 /// <summary>IncursionRoomBossFightEvents rows 3–8. The combat clock belongs to the instance runner.</summary>
 sealed class OmnitectTurrets
 {
+    const string Armed = "Incursion.turrets.armed";
     const string Fire = "Metadata/Monsters/LeagueIncursion/VaalSaucerRoomTurret";
     readonly OmnitectWalls walls = new();
     sealed class Gun(uint id, SpawnedMonster actor, MonsterAttack[] attacks, double first)
@@ -18,6 +19,36 @@ sealed class OmnitectTurrets
         public double Next = first, Began, Pulse, Duration;
         public int Shot;
         public (int X, int Y) Aim;
+
+        // A runner change clears the AI's LastTarget. Keep the locked aim, cast and cooldown on
+        // the scripted actor so a new encounter controller can pick up the sweep without recasting.
+        const string Cast = "Incursion.forge.cast", AimX = "Incursion.forge.x", AimY = "Incursion.forge.y";
+
+        public void Begin(double now, double duration, double cooldown, (int X, int Y) target)
+        {
+            Aim = target;
+            Began = now;
+            Duration = duration;
+            Pulse = now + SprayStart;
+            Next = Actor.CooldownReadyAt = now + Math.Max(duration, cooldown);
+            Actor.BusyUntil = now + duration;
+            Actor.SetSourceValue(Id, Cast, ++Shot);
+            Actor.SetSourceValue(Id, AimX, target.X);
+            Actor.SetSourceValue(Id, AimY, target.Y);
+        }
+
+        public void Resume()
+        {
+            int Read(string key) => Actor.SourceValues(key).FirstOrDefault(v => v.Source == Id).Value;
+            Shot = Read(Cast);
+            if (Shot == 0) return;
+            Next = Actor.CooldownReadyAt;
+            if (Actor.BusyUntil <= 0) return;
+            Aim = (Read(AimX), Read(AimY));
+            Duration = Attacks[(Shot - 1) % Attacks.Length].Seconds;
+            Began = Actor.BusyUntil - Duration;
+            Pulse = Math.Max(Began + SprayStart, Actor.SourceMarks(Sampled).FirstOrDefault(v => v.Source == Id).Until);
+        }
     }
     readonly List<Gun> guns = [];
     readonly Queue<(int X, int Y)> hatchery = [];
@@ -27,7 +58,8 @@ sealed class OmnitectTurrets
 
     public Task Tick(Player player, uint bossId, SpawnedMonster boss)
     {
-        if (busy || (!started && !boss.Aggro && boss.Life == boss.MaxLife)
+        // Changing the runner resets Aggro even if the activated boss is still at full life.
+        if (busy || (!started && !boss.Aggro && boss.Life == boss.MaxLife && !boss.HasSourceValue(bossId, Armed))
             || (started && guns.Count == 0 && walls.Count == 0 && hatchery.Count == 0)) return Task.CompletedTask;
         return Update(player, bossId, boss);
     }
@@ -53,6 +85,7 @@ sealed class OmnitectTurrets
             if (!started && !boss.Dead)
             {
                 await Start(player, bossId, boss);
+                boss.SetSourceValue(bossId, Armed, 1);
                 started = true;
             }
             if (boss.Dead || boss.Life == 0)
@@ -109,7 +142,13 @@ sealed class OmnitectTurrets
                 ushort slot = (ushort)(0x4000 + skills.Count);
                 var attack = BossKits.AttackFor(player, variety, boss.Level, effect, slot);
                 int rank = catalog.MaxLevelAt(effect, boss.Level);
-                if (catalog.FindByRow(slot, effect, rank, MonsterActionSkillStats(player, effect, rank, attack)) is not { } skill) continue;
+                var stats = MonsterActionSkillStats(player, effect, rank, attack);
+                int Get(uint key) => stats.FirstOrDefault(s => s.Item1 == key).Item2;
+                // IguanaFlamethrower scales a 60-cell ray by the final radius stat (0x1591).
+                int radiusPct = SkillArea.RadiusPercent(Get, spell: true);
+                const uint radiusKey = Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal;
+                if (catalog.FindByRow(slot, effect, rank,
+                    [.. stats.Where(s => s.Item1 != radiusKey), (radiusKey, radiusPct)]) is not { } skill) continue;
                 skills.Add(skill);
                 // [ESTIMATE] Scale the pulse by the monster's base damage where the skill only triggers a secondary effect.
                 var (min, max) = Monsters.BaseDamage(variety, boss.Level) ?? default;
@@ -118,7 +157,7 @@ sealed class OmnitectTurrets
                 if (damage.Max <= 0) damage = new(min, max);
                 double factor = .25 * (fire >= 2 ? 1.1 : 1);
                 attacks.Add(attack with { Damage = DamagePacket.Of(element, damage.Min, damage.Max).Scale(factor),
-                    Spell = true, Scripted = true, Effect = effect });
+                    Range = 60 * (100 + radiusPct) / 100, Spell = true, Scripted = true, Effect = effect });
             }
             if (skills.Count == 0) continue;
             var resumed = player.Area.Monsters.FirstOrDefault(m => m.Value.SummonerId == bossId && m.Value.Variety?.Id == type
@@ -131,7 +170,9 @@ sealed class OmnitectTurrets
                     owned: (_, m) => { m.SummonerId = bossId; m.DamageImmune = true; m.NoRewards = true; });
             if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var actor)) continue;
             await SetMonsterStateAsync(player, id, actor, "fight", 1);
-            guns.Add(new(id, actor, [.. attacks], AreaTime(player) + 1 + guns.Count * .75));
+            var gun = new Gun(id, actor, [.. attacks], AreaTime(player) + 1 + guns.Count * .75);
+            if (resumed.Key != 0) gun.Resume();
+            guns.Add(gun);
         }
         Console.WriteLine($"[gateway] Omnitect turrets: {hatchery.Count} hatchlings, fire tier {fire}, lightning tier {lightning}, {guns.Count} fire, {walls.Count} walls armed");
     }
@@ -172,14 +213,18 @@ sealed class OmnitectTurrets
     // The charge and recovery still occupy the actor, but neither can hit.
     const double SprayStart = 1.497, SprayEnd = 4.503;
 
-    // [ESTIMATE] A 90-degree arc, 85 cells long and five to each side, checked every 250 ms.
+    // IguanaFlamethrower (1412d6020, 141c039a0, 141c03a10) samples a 20-cell wide strip.
+    // Sampling is independent of the [ESTIMATE] 250 ms repeat damage gate for each target.
+    const double Sample = .067, HitInterval = .25;
+    const string Hit = "Incursion.forge.hit", Sampled = "Incursion.forge.sample";
+
     static async Task FireAt(Player player, SpawnedMonster boss, Gun gun, double now)
     {
         var actor = gun.Actor;
         var from = actor.Walk.Position(now);
         if (gun.Duration > 0 && now - gun.Began >= gun.Duration)
         {
-            gun.Duration = 0;
+            gun.Duration = actor.BusyUntil = 0;
             gun.Pulse = gun.Next;
             await SendMonsterAction(player, gun.Id, actor, actor.ActionGeneration, () => InstanceProtocol.ActionEnded(gun.Id));
             return;
@@ -198,7 +243,6 @@ sealed class OmnitectTurrets
             if (victim is null) return;
             var target = victim.Walk.Position(now);
             if (double.Hypot(target.X - from.X, target.Y - from.Y) > 150) return;
-            gun.Aim = target;
             var attack = gun.Attacks[gun.Shot % gun.Attacks.Length];
             if (attack.Effect is not int effect) return;
             var catalog = SkillsFor(player);
@@ -210,11 +254,7 @@ sealed class OmnitectTurrets
             if (!await SendMonsterAction(player, gun.Id, actor, ++actor.ActionGeneration,
                 () => InstanceProtocol.ActionStarted(gun.Id, from.X, from.Y, target.X, target.Y,
                     attack.SkillId, player.NextActionSequence(), 0x0408))) return;
-            gun.Shot++;
-            gun.Duration = duration;
-            gun.Began = now;
-            gun.Next = now + Math.Max(duration, cooldown);
-            gun.Pulse = now + SprayStart;
+            gun.Begin(now, duration, cooldown, target);
             return;
         }
         if (now >= gun.Began + SprayEnd)
@@ -223,10 +263,19 @@ sealed class OmnitectTurrets
             return;
         }
         var skill = gun.Attacks[(gun.Shot - 1) % gun.Attacks.Length];
-        double progress = (now - (gun.Began + SprayStart)) / (SprayEnd - SprayStart);
-        gun.Pulse = now + .25;
+        double start = gun.Began + SprayStart;
+        double elapsed = now - start;
+        // Keep the original clock through missed ticks. Only sample the current footprint.
+        gun.Pulse = start + (Math.Floor(elapsed / Sample) + 1) * Sample;
+        if (gun.Pulse <= now) gun.Pulse += Sample;
+        actor.MarkSource(gun.Id, Sampled, gun.Pulse);
+        double progress = elapsed / (SprayEnd - SprayStart);
         double angle = Math.Atan2(gun.Aim.Y - from.Y, gun.Aim.X - from.X)
-            + (skill.Effect == 8738 ? 1 : -1) * (progress - .5) * Math.PI / 2;
+            + (skill.Effect == 8738 ? 1 : -1) * (60 - 110 * progress) * Math.PI / 180;
+        double dx = Math.Floor(skill.Range * Math.Cos(angle) + .5);
+        double dy = Math.Floor(skill.Range * Math.Sin(angle) + .5);
+        double lengthSquared = dx * dx + dy * dy;
+        if (lengthSquared == 0) return;
         foreach (var member in player.Instance.PlayersExcept(player.Id).Prepend(player))
         {
             MonsterHitOutcome? outcome = null;
@@ -236,8 +285,10 @@ sealed class OmnitectTurrets
                     || member.Paused || InGracePeriod(member) || actor.Dead || boss.Dead) return null;
                 var pos = member.Walk.Position(now);
                 int x = pos.X - from.X, y = pos.Y - from.Y;
-                if (Math.Abs(x * Math.Sin(angle) - y * Math.Cos(angle)) > 5
-                    || x * Math.Cos(angle) + y * Math.Sin(angle) is < 0 or > 85) return null;
+                double along = x * dx + y * dy, across = x * dy - y * dx;
+                if (along < 0 || along > lengthSquared || across * across > 100 * lengthSquared
+                    || actor.SourceMarked(member.Id, Hit, now)) return null;
+                actor.MarkSource(member.Id, Hit, now + HitInterval);
                 outcome = CommitMonsterHitLocked(member, gun.Id, actor, skill, now, pos, from, false, member.NextActionSequence());
                 return outcome?.HitPacket;
             });

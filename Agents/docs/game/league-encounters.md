@@ -463,9 +463,11 @@ Each lightning initiator starts five pairs of wall turrets. Tier III starts both
 (IncursionRoomBossFightEvents 8). Each turret charges for 1.5 seconds, then fires 250 ms into
 the 533 ms cast. The turret resets at the end of that cast.
 Forge sweeps cast for six seconds and cool down in eight. The sweep can hit from 1.497 to
-4.503 seconds into the cast, the spray events in `VaalSaucerTurret9.ao`. The Hatchery activates nine spider
-spawners, adds two golems at tier II and switches to Augmented Hatchlings at tier III.
-Wall volley spacing, sweep coverage and the interpretation of the spawner interval are estimates.
+4.503 seconds into the cast, the spray events in `VaalSaucerTurret9.ao`. The 39 by 20 cell
+strip sweeps through 110 degrees and checks positions every 67 ms. Each player can take damage from
+a given sweep at most once every 250 ms. The Hatchery activates nine spider spawners, adds two golems
+at tier II and switches to Augmented Hatchlings at tier III.
+Wall volley spacing, repeat damage, target selection and spawner spacing remain estimates.
 
 The Altar of Sacrifice takes one unique equipment item. Tier II and III keep its item class.
 At tier III a matching vial upgrades the unique instead. The eleven pairs come from
