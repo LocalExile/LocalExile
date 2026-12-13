@@ -465,7 +465,15 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
             // If the sub-boss died before the 0.65 s hide elapsed, force remove+recreate for returnState 2 so rendering
             // and collidability are restored cleanly instead of leaving Maligaro stuck in state 3.
             if (runner.Instance.World.MonsterOrigins.TryGetValue(maligaroId, out var origin))
-                runner.Instance.World.MonsterOrigins[maligaroId] = origin with { Object = origin.Object with { TransitionState = returnState } };
+                runner.Instance.World.MonsterOrigins[maligaroId] = origin with
+                {
+                    // Removing the monster drops its life bar on the client. EnsureBossBar already sent it for this id.
+                    Object = origin.Object with
+                    {
+                        TransitionState = returnState,
+                        StateMachine = maligaro.States ?? origin.Object.StateMachine,
+                    },
+                };
             if (returnState == 2 && !maligaro.WorldHidden)
                 await Combat.SetWorldHidden(runner, maligaroId, maligaro, true);
             await Combat.SetWorldHidden(runner, maligaroId, maligaro, false);
