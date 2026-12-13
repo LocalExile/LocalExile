@@ -586,9 +586,9 @@ public static partial class Game
         var sourcesKey = new StatSourcesKey([.. nodes], masteries, worn, player.Character.ClassRow, player.God, level ?? player.Pools.Level,
             before, [.. player.Character.ClusterPassives.Order()], player.Character.TattooRevision, [.. exemptions.Order()],
             auraEffects, recentEvents, recentExpiry, maximumPools,
-            conditionFlags, recentAmounts, poisonStacks, ItemsFor(player), RingIds: RingSlotIds(equipment),
+            conditionFlags, recentAmounts, poisonStacks, ItemsFor(player), RingIds: EquipmentSlotIds(equipment, out var handIds),
             WorldRevision: GameData.Current.Revision, FxOverlayRevision: GameData.OverlayRevision,
-            StatConditionsRevision: StatConditions.TableRevision) { QuantityRevision = Quantities.Version };
+            StatConditionsRevision: StatConditions.TableRevision) { QuantityRevision = Quantities.Version, HandIds = handIds };
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
             && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
             && cached.Key.Matches(sourcesKey)
@@ -1819,15 +1819,19 @@ public static partial class Game
         return result;
     }
 
-    static (uint Left, uint Right) RingSlotIds(IReadOnlyList<(byte Row, InventoryItem Item)> equipment)
+    static (uint Left, uint Right) EquipmentSlotIds(IReadOnlyList<(byte Row, InventoryItem Item)> equipment,
+        out (uint Main, uint Off) hands)
     {
         (uint left, uint right) = (0, 0);
+        hands = default;
         for (int i = 0; i < equipment.Count; i++)
         {
             var (row, item) = equipment[i];
             // First per slot: the physical ring comes before any mod-added ring layer.
             if (row == PlayerInventories.Ring1 && left == 0) left = item.Id;
             else if (row == PlayerInventories.Ring2 && right == 0) right = item.Id;
+            else if (row == PlayerInventories.Weapon1 && hands.Main == 0) hands.Main = item.Id;
+            else if (row == PlayerInventories.Offhand1 && hands.Off == 0) hands.Off = item.Id;
         }
         return (left, right);
     }
@@ -1843,6 +1847,7 @@ public static partial class Game
         int WorldRevision = 0, long FxOverlayRevision = 0, long StatConditionsRevision = 0)
     {
         internal int QuantityRevision { get; init; }
+        internal (uint Main, uint Off) HandIds { get; init; }
         public bool Matches(StatSourcesKey o) =>
             QuantityRevision == o.QuantityRevision &&
             ClassRow == o.ClassRow && God == o.God && Level == o.Level && TattooRevision == o.TattooRevision
@@ -1854,8 +1859,8 @@ public static partial class Game
             && Worn.Length == o.Worn.Length && Worn.Zip(o.Worn).All(p => p.First.Id == p.Second.Id
                 && p.First.X == p.Second.X && (ReferenceEquals(p.First.Item, p.Second.Item)
                     || Catalog is not null && SameSkillItem(p.First.Item, p.Second.Item, Catalog)))
-            // The slot matters too (ring-slot stats): an item moved Ring1 -> Ring2 keeps its id and X.
-            && RingIds == o.RingIds
+            // Moving a ring or weapon between slots preserves its id and X but changes its conditional stats.
+            && RingIds == o.RingIds && HandIds == o.HandIds
             && (Before ?? new HashSet<uint>()).SetEquals(o.Before ?? new HashSet<uint>())
             && RunItems.AsSpan().SequenceEqual(o.RunItems)
             // A refreshed deadline does not change the resolver's boolean "recently" inputs. Snapshot(now) above
@@ -1874,6 +1879,7 @@ public static partial class Game
             ClassRow != o.ClassRow || God != o.God || Level != o.Level ? "class or level"
             : TattooRevision != o.TattooRevision ? "tattoos"
             : WorldRevision != o.WorldRevision ? "world data"
+            : QuantityRevision != o.QuantityRevision ? "fx quantities"
             : FxOverlayRevision != o.FxOverlayRevision ? "fx overlays"
             : StatConditionsRevision != o.StatConditionsRevision ? "stat conditions"
             : !ReferenceEquals(Catalog, o.Catalog) ? "item catalogue"
@@ -1882,7 +1888,7 @@ public static partial class Game
             : !ClusterPassives.AsSpan().SequenceEqual(o.ClusterPassives) ? "cluster passives"
             : Worn.Length != o.Worn.Length || !Worn.Zip(o.Worn).All(p => p.First.Id == p.Second.Id && p.First.X == p.Second.X
                 && (ReferenceEquals(p.First.Item, p.Second.Item) || Catalog is not null && SameSkillItem(p.First.Item, p.Second.Item, Catalog)))
-                || RingIds != o.RingIds ? "worn items"
+                || RingIds != o.RingIds || HandIds != o.HandIds ? "worn items"
             : !(Before ?? new HashSet<uint>()).SetEquals(o.Before ?? new HashSet<uint>()) ? "inactive items"
             : !RunItems.AsSpan().SequenceEqual(o.RunItems) ? "exempt items"
             : !Auras.SetEquals(o.Auras) ? "auras"
