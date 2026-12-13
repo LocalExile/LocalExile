@@ -1999,7 +1999,8 @@ public static partial class Game
     // Record only after payment/cooldown/effect admission. The instant-location path calls this after its own
     // final 0x1ce at-gate commit, so a stale or cancelled Frostblink cannot activate a recent event.
     static (int X, int Y)? RecordAcceptedGemUse(Player player, int effect, (int X, int Y) aim, bool activated = true,
-        ushort? manualSkill = null) => RecordAcceptedGemUseAt(player, effect, aim, AreaTime(player), activated, manualSkill);
+        ushort? manualSkill = null, SkillCriticalRoll? criticalRoll = null, bool triggered = false) =>
+        RecordAcceptedGemUseAt(player, effect, aim, AreaTime(player), activated, manualSkill, criticalRoll, triggered);
 
     const string UsedTravelSkillRecently = "used_travel_skill";
 
@@ -2016,7 +2017,7 @@ public static partial class Game
     }
 
     internal static (int X, int Y)? RecordAcceptedGemUseAt(Player player, int effect, (int X, int Y) aim, double acceptedAt,
-        bool activated = true, ushort? manualSkill = null)
+        bool activated = true, ushort? manualSkill = null, SkillCriticalRoll? criticalRoll = null, bool triggered = false)
     {
         RecordUsedSkillLocked(player, acceptedAt, effect, activated, manualSkill);
         bool movement = SkillsFor(player).IsMovement(effect);
@@ -2047,7 +2048,11 @@ public static partial class Game
                 ReleaseDamageTakenTriggers(player, session);
             }
         }
-        if (SkillsFor(player).IsTravel(effect)) player.RecentEvents.Record(UsedTravelSkillRecently, acceptedAt);
+        if (SkillsFor(player).IsTravel(effect))
+        {
+            player.RecentEvents.Record(UsedTravelSkillRecently, acceptedAt);
+            if (activated && !triggered) RecordTravelCriticalUse(player, criticalRoll);
+        }
         if (movement && IsDashEffect(SkillsFor(player).EffectId(effect)))
             player.RecentEvents.Record(StatConditions.UsedDash, acceptedAt);
         if (SkillsFor(player).HasType(effect, "Fire"))
@@ -2248,6 +2253,7 @@ public static partial class Game
         else if (!InstantLocationSkill.TryResolve(player, epoch, aim, InTown(player), CurrentStats(), out from, out to)) return;
         CooldownUseTicket? cooldownUse = null;
         (uint Mana, uint Life)? directPaid = null;
+        SkillCriticalRoll? travelCritical = null;
         bool accepted = false;
         // Keep the raw aim: IceDash resolves it from the client's position when 0x1ce runs. Sending an already rounded
         // endpoint can normalize a short diagonal twice and move another cell. Resolve the server copy at this gate too,
@@ -2317,7 +2323,9 @@ public static partial class Game
                     PhaseRunOnSkillUse(player, skillId);
                     WitheringStepOnSkillUse(player, skillId);
                     accepted = true;
-                    RecordAcceptedGemUseAt(player, gem.Effect, to, acceptedAt, manualSkill: skillId);
+                    var roll = new SkillCriticalRoll(0);
+                    RecordAcceptedGemUseAt(player, gem.Effect, to, acceptedAt, manualSkill: skillId, criticalRoll: roll);
+                    if (roll.Forced) travelCritical = roll;
                     return PlayerInstantAction(player, skillId, rawAim, monsterTarget ? targetObjectId : null);
                 }
             });
@@ -2331,7 +2339,7 @@ public static partial class Game
             if (SkillsFor(player).IsTravel(gem.Effect)) { QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel); LoyaltyTravelSkillTriggered(player); }
             var distiller = await ConsumeMasterDistillerAsync(player, channelled: SkillsFor(player).IsChannelled(gem.Effect));
             using var distillerScope = distiller.Any ? new MasterDistillerScope(new(player, skillId, distiller)) : null;
-            await FrostblinkAreas(player, gem, from, to, cooldownUse);
+            await FrostblinkAreas(player, gem, from, to, cooldownUse, criticalRoll: travelCritical);
             await SendNativeCooldownRefresh(player);
         }
     }
@@ -2363,7 +2371,7 @@ public static partial class Game
 
     public static async Task FrostblinkAreas(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) from, (int X, int Y) to,
-        CooldownUseTicket? use, Func<bool>? triggeredCurrent = null)
+        CooldownUseTicket? use, Func<bool>? triggeredCurrent = null, SkillCriticalRoll? criticalRoll = null)
     {
         var own = SupportedSkill(player, gem.Id).Stats;
         var playerStats = CharacterPlayerStats(player);
@@ -2375,7 +2383,7 @@ public static partial class Game
             key => key == SkillDurationModifiers.IncreasedDuration
                 ? ActorScale.Saturate((long)Own(key) + Player(Stat.IceDashDurationPlusPct) + Own(Stat.IceDashDurationPlusPct))
                 : Own(key));
-        var crit = CaptureSkillCriticalRoll(player, gem.Id);
+        var crit = criticalRoll ?? CaptureSkillCriticalRoll(player, gem.Id);
         var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: triggeredCurrent is not null);
         if (use?.Current(player) != true) return;
         if (ChillingAreaIncreasesColdTaken(groundStats))
