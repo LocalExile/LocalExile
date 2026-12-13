@@ -267,6 +267,47 @@ public static partial class Game
         }
     }
 
+    const int LoyaltyMinionRadius = 40;
+
+    static bool TryRedirectIgniteToMinionLocked(Player player, uint attacker, double now, int chance,
+        double damagePerSecond, double seconds)
+    {
+        if (!player.Area.Monsters.TryGetValue(attacker, out var source) || !source.Hostile) return false;
+        var here = player.Walk.Position(now);
+        var minion = player.Golems.All.Values.Concat(player.Reservations.Fighters.Values)
+            .Concat(player.Summons.Fighters.Values)
+            .Where(golem => GolemCurrent(player, golem) && golem.Monster is { Dead: false, Life: > 0 }
+                && !GolemIgnoresDots(golem) && !GolemElementalImmune(golem)
+                && !MinionRecentlySummonedImmune(golem, now) && CanIgniteMinion(golem.Monster.Effects)
+                && golem.Monster.Effects[Stat.BaseCannotBeDamaged] == 0
+                && golem.Monster.Effects[Stat.ImmuneToElementalAilments] == 0
+                && golem.Monster.Effects[Stat.CannotReceiveElementalAilments] == 0)
+            .Select(golem => (Golem: golem, Distance: Dist(here, golem.Monster.Walk.Position(now))))
+            .Where(candidate => candidate.Distance <= LoyaltyMinionRadius)
+            .OrderBy(candidate => candidate.Distance).ThenBy(candidate => candidate.Golem.Id)
+            .Select(candidate => candidate.Golem).FirstOrDefault();
+        if (minion is null || !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) return false;
+
+        var effects = minion.Monster.Effects;
+        if (!RandomRolls.Chance(effects[Stat.AvoidIgnitePct] + effects[Stat.BaseAvoidIgnitePct],
+            100, player.IncomingHitRandom))
+            AddGolemIgniteLocked(player, minion, attacker, now, damagePerSecond, seconds);
+        return true;
+    }
+
+    static bool CanIgniteMinion(MonsterModEffects target) =>
+        target[Stat.ImmuneToIgnite] == 0 && target[Stat.CannotBeIgnited] == 0
+        && target[Stat.BaseCannotBeIgnited] == 0;
+
+    static void AddGolemIgniteLocked(Player player, GolemState.Golem golem, uint attacker, double now,
+        double damagePerSecond, double seconds)
+    {
+        var ignites = golem.Monster.Ignites;
+        if (!ignites.Add(now, damagePerSecond, seconds)) return;
+        ignites.BuffSource = attacker;
+        ShowGolemDotBuffLocked(player, golem, ref ignites.Buff, ref ignites.BuffSource, IgnitedBuffRow, attacker, seconds);
+    }
+
     /// <summary>Applies damaging ailments from an accepted hostile contact to the golem.</summary>
     public static void GolemHostileAilmentsLocked(Player player, GolemState.Golem golem, uint attacker,
         SpawnedMonster source, DamagePacket rolled, bool critical, bool attack, double now, double damagingAilmentFactor = 1,
@@ -302,17 +343,11 @@ public static partial class Game
             };
             double igniteFactor = Math.Max(0, 1 + ailments.IgniteDamageFinalPct / 100d)
                 * Math.Max(0, 1 + (ailments.MonsterIgniteDamageFinalPct ?? 0) / 100d);
-            if (fire > 0 && victim[Stat.ImmuneToIgnite] == 0 && victim[Stat.CannotBeIgnited] == 0
-                && victim[Stat.BaseCannotBeIgnited] == 0
+            if (fire > 0 && CanIgniteMinion(victim)
                 && IgniteFromHit(fire, critical, IgniteStat, igniteFactor, target, random) is { } ignite
                 && !RandomRolls.Chance(victim[Stat.AvoidIgnitePct] + victim[Stat.BaseAvoidIgnitePct]
-                    + victim[Stat.AvoidAllElementalStatusPct], 100, random)
-                && target.Ignites.Add(now, ignite.DamagePerSecond, ignite.RemainingSeconds))
-            {
-                target.Ignites.BuffSource = attacker;
-                ShowGolemDotBuffLocked(player, golem, ref target.Ignites.Buff, ref target.Ignites.BuffSource, IgnitedBuffRow, attacker,
-                    ignite.RemainingSeconds);
-            }
+                    + victim[Stat.AvoidAllElementalStatusPct], 100, random))
+                AddGolemIgniteLocked(player, golem, attacker, now, ignite.DamagePerSecond, ignite.RemainingSeconds);
         }
 
         int bleedChance = Math.Max(effects[Stat.GlobalBleedOnHit] != 0 ? 100 : 0,

@@ -339,7 +339,7 @@ public sealed class PlayerElementalAilments
 
     public void Apply(DamagePacket baseHit, DamagePacket taken, bool critical, uint maxLife, double now,
         Func<uint, int> get, Random random, HitSettings settings, uint? source, double durationFactor,
-        Func<Kind, bool>? canInflict)
+        Func<Kind, bool>? canInflict, Func<double, double, bool>? redirectIgnite = null)
     {
         lock (effects)
         {
@@ -347,7 +347,8 @@ public sealed class PlayerElementalAilments
             // The caller's duration factor scales the ailments a hit puts on you; a reflected one (Inflict) is excluded.
             int critAvoid = critical ? Math.Max(0, get(Stat.AvoidAilmentsPctFromCrit)) : 0;
             void Add(Kind kind, double magnitude, double seconds) => AddLocked(kind, magnitude,
-                seconds * durationFactor, now, get, random, source, critAvoid, canInflict);
+                seconds * durationFactor, now, get, random, source, critAvoid, canInflict,
+                kind == Kind.Ignite ? redirectIgnite : null, seconds);
             double SourceFactor(uint stat) => Math.Max(0, 1 + (settings.SourceStats?.Invoke(stat) ?? 0) / 100d);
             // Elemental Mastery: critical strikes against you no longer inherently ignite, freeze or shock;
             // the ordinary chance roll still applies.
@@ -435,7 +436,8 @@ public sealed class PlayerElementalAilments
     }
 
     void AddLocked(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
-        uint? source = null, int extraAvoidPct = 0, Func<Kind, bool>? canInflict = null)
+        uint? source = null, int extraAvoidPct = 0, Func<Kind, bool>? canInflict = null,
+        Func<double, double, bool>? redirect = null, double sourceSeconds = 0)
     {
         if (now < protectedUntil[(int)kind]
             || kind == Kind.Shock && now < latestShockStart + RecentEvents.WindowSeconds
@@ -456,6 +458,7 @@ public sealed class PlayerElementalAilments
         seconds *= SelfDurationFactor(kind == Kind.Ignite, reducedPct, get);
         if (magnitude <= 0 || seconds <= 0 || kind == Kind.Freeze && seconds < .3 || Immune(kind, get)
             || RandomRolls.Chance(ActorScale.Saturate((long)get(KindStats[(int)kind].Avoid) + extraAvoidPct), 100, random)) return;
+        if (redirect?.Invoke(magnitude, sourceSeconds) == true) return;
         effects.Add(new(kind, now, now + seconds / expiryRate, magnitude, source));
         addedCounts[(int)kind]++;
         // Prevention blocks new applications. The hit that starts the window still chills or shocks.
