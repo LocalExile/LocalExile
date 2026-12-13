@@ -356,10 +356,19 @@ public static partial class Game
             : WasItemisedCorpse(saved) ? PlaceItemisedCorpse(player, variety, (saved.X, saved.Y), saved.Level, saved.Mods)
             : SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
                 friendly: !saved.Hostile, log: false, damagedLife: saved.Life, mods: saved.Mods,
-                unrisen: saved.Unrisen, placement: MonsterPlacement.Established, bulk: bulk,
+                unrisen: saved.Unrisen, rotation: saved.Rotation, placement: MonsterPlacement.Established, bulk: bulk,
                 scripted: saved.Scripted, ownedLooks: saved.Equipped, dropsAreaCard: saved.DropsAreaCard,
-                owned: saved.NoRewards ? (_, m) => m.NoRewards = true : null,
-                shape: o => o with { StateMachine = saved.States ?? o.StateMachine, CurrentAction = saved.CurrentAction, MercenaryBuild = saved.ActorBuild },
+                owned: saved.NoRewards || saved.ExcludedFromRemaining || saved.RestoreAtEntry ? (_, m) =>
+                {
+                    m.NoRewards |= saved.NoRewards;
+                    m.ExcludedFromRemaining |= saved.ExcludedFromRemaining;
+                    m.RestoreAtEntry = saved.RestoreAtEntry;
+                } : null,
+                shape: o => o with
+                {
+                    StateMachine = saved.States ?? o.StateMachine, CurrentAction = saved.CurrentAction,
+                    MercenaryBuild = saved.ActorBuild, TerrainBlocked = saved.TerrainBlocked,
+                },
                 ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects ? BossKits.KitFromEffects(player, variety, saved.Level, effects) : null);
 
     // An area's monsters are all placed at its first entry (14-monster-packs.md §2). One placed far from the player is
@@ -760,6 +769,19 @@ public static partial class Game
             if (!HasAppliedSource(mods.AppliedSources, "MapMods"))
             {
                 var mapEffects = mods.Effects;
+                // A workshop applies its explicit boss bonus to the area's own Omnitect.
+                // Temple runs don't qualify for the separate Atlas map-tier multipliers below.
+                if (rarity == MonsterRarity.Unique && mapMods.Get(Stat.MapPacksAreMechanicalTotems) > 0
+                    && !MapDevices.IsMapArea(player.Layout.Hash) && Packs.For(player.Layout.Id)?.Bosses.Contains(variety.Row) == true)
+                    mapEffects = mapEffects.Combine(MapBossEffects(mapMods));
+                int regen = rarity switch
+                {
+                    MonsterRarity.Normal => mapMods.Get(Stat.MapNormalMonsterLifeRegenerationRatePerMinutePct),
+                    MonsterRarity.Magic => mapMods.Get(Stat.MapMagicMonsterLifeRegenerationRatePerMinutePct),
+                    MonsterRarity.Rare => mapMods.Get(Stat.MapRareMonsterLifeRegenerationRatePerMinutePct),
+                    _ => 0,
+                };
+                if (regen != 0) mapEffects = mapEffects.Plus(Stat.LifeRegenerationRatePerMinutePct, regen);
                 if (MapMonsterEffects(mapMods, mapLeague) is { Count: > 0 } mapStats)
                     mapEffects = mapEffects.Combine(mapStats);
                 if (AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash))
@@ -1308,7 +1330,7 @@ public static partial class Game
             var arrival = player.Walk.Position(AreaTime(player));
             foreach (var s in saved)
                 if (Monsters.Find(s.Variety.ToString()) is not { } kept) continue;
-                else if (HeldBackAt(kept, s.Rarity, s.Hostile, (s.X, s.Y), arrival))
+                else if (!s.RestoreAtEntry && !s.TerrainBlocked && HeldBackAt(kept, s.Rarity, s.Hostile, (s.X, s.Y), arrival))
                     player.Instance.World.HeldBackMonsters.Add(s);
                 else await RestoreMonster(player, kept, s);
             Console.WriteLine($"[gateway] {player.Connection.Remote} area {layout.Id} monsters: {saved.Count} kept from the instance");
@@ -2515,10 +2537,16 @@ public static partial class Game
             // own GrantedEffects.Animation row (e.g. 23 SpellBuff on SSMExpeditionVolatileZombie) over SummonAnimation (22).
             if (a.Summon is { KeepsAttack: false })
             {
-                byte anim = a.Effect == BossSummons.DwellerSummonEffect ? DwellerSummonAnimation
-                    : a.Effect is int summonEffect && SkillCatalog.EffectAnimationRow(summonEffect) is >= 0 and <= byte.MaxValue and int animRow
-                        ? (byte)animRow
-                        : SummonAnimation;
+                byte anim = a.Effect switch
+                {
+                    BossSummons.DwellerSummonEffect => DwellerSummonAnimation,
+                    // Atziri.act (monster_contacts profile 602) has no SpellAreaOfEffect.
+                    // Her two summon actions have no GrantedEffects.Animation of their own.
+                    3401 or 3402 => 23, // SpellBuff: mirror_image
+                    3386 => 73,         // Cyclone: beckoning_channel
+                    int effect when SkillCatalog.EffectAnimationRow(effect) is >= 0 and <= byte.MaxValue and int row => (byte)row,
+                    _ => SummonAnimation,
+                };
                 return InstanceProtocol.ActorAnimation(id, (float)seconds, anim);
             }
             var aim = a.AreaAtSelf ? from : playerAt;
@@ -2642,6 +2670,11 @@ public static partial class Game
             return false;
         }
         ushort? actionType = a.Effect is int activeEff ? SkillsFor(player).ActionHash(activeEff) : null;
+        if (m.Variety?.Row == TempleQueen.Row && a.Effect is 3387 or 3389 or 3392 or 3395 or 3398)
+        {
+            await TempleQueen.Cast(player, id, m, a, action, seq, beamOrigin, beamAim, startedAt, seconds);
+            return false;
+        }
         if (actionType == ChargedBlastAction && a.Effect is int chargedEffect
             && a.Summon is null && a.Trap is null && a.AreaRadius > 0)
         {
@@ -4180,7 +4213,8 @@ public static partial class Game
         bool spirit = m.Rarity == MonsterRarity.Unique
             && SpiritChieftainsWhenHitLocked(player, stats, blocked, monsterCritical, Math.Max(0, lifeBefore - player.PlayerLife));
         PlayerRecoveryIntent? recovery = null;
-        bool alwaysStun = a.AlwaysStuns || m.Effects[Stat.AlwaysStun] > 0;
+        bool alwaysStun = a.AlwaysStuns || m.Effects[Stat.AlwaysStun] > 0
+            || !blocked && damage > 0 && GameServer.Core.World.RandomRolls.Chance(m.Effects[Stat.BaseChanceToStunPct], 100, player.IncomingHitRandom);
         bool meleeHit = attackHit && !a.Ranged && !projectile;
         int stunDamage = blocked ? unblockedDamage : damage;
         int stunPhysical = blocked ? unblockedPhysical : physicalDamage;

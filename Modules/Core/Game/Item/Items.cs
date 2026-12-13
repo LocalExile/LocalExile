@@ -2505,7 +2505,7 @@ public static partial class Game
     /// AreaRng(player) normally and <see cref="ItemRolls.ForeseeRandom"/> for a Hinekora preview/commit. On an item with
     /// Memory Strands, a currency that adds random explicit mods rolls them at the item's modifier tier rating and then
     /// spends strands.</summary>
-    internal static Item? CurrencyResult(Player player, Item target, uint currencyTypeHash, Random random)
+    public static Item? CurrencyResult(Player player, Item target, uint currencyTypeHash, Random random)
     {
         string? action = target.MemoryStrands > 0 && ItemsFor(player).ByHash(currencyTypeHash) is { } type
             ? ItemsFor(player).CurrencyAction(type) : null;
@@ -2637,13 +2637,19 @@ public static partial class Game
             return;
         }
         var type = ItemsFor(player).ByHash(used.Item.TypeHash);
-        // Held/sealed crafting slots cannot be modified or spent from (except the Corruption Altar's own button currency).
+        // Held/sealed crafting slots cannot be modified or spent from (except a window's own button currency).
         if (targetTab is null && GameEvents.HoldsItems(player, targetRow))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, target row {targetRow} keeps its items{where}");
             return;
         }
-        if (usedSpot.Tab is null && GameEvents.HoldsItems(player, usedSpot.Row) && type?.Id != VaalCorruption.AltarCorrupt)
+        Func<Task>? spent = null;
+        if (type?.Id is VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt)
+        {
+            spent = GameHooks.AuthorizeHeldCurrency(player, usedSpot, used);
+            if (spent is null) return;
+        }
+        else if (usedSpot.Tab is null && GameEvents.HoldsItems(player, usedSpot.Row) && type?.Id != VaalCorruption.AltarCorrupt)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, currency row {usedSpot.Row} keeps its items{where}");
             return;
@@ -2790,7 +2796,7 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type!.Name} on item {target.Id}: refused, a foreseen destruction{where}");
                 return;
             }
-            if (await CommitDestroy(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, target))
+            if (await CommitDestroy(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, target, spent))
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type.Name} ({used.Id}) on item {target.Id}: the item was destroyed{where}");
             return;
         }
@@ -2892,7 +2898,7 @@ public static partial class Game
             ? target.Item : null;
         bool uniqueReveal = target.Item.Rarity != ItemRarity.Unique && result.Rarity == ItemRarity.Unique;
         if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null, useFlags, uniqueReveal,
-            useEffect: type.Id != VaalCorruption.VolatileOrb, expected: expected, paidCraft: paidCraft)
+            useEffect: type.Id != VaalCorruption.VolatileOrb, expected: expected, paidCraft: paidCraft, onSpent: spent)
             is not { Changed: { } identified }) return;
         if (targetTab is null && targetRow == PlayerInventories.Flask)
         {
@@ -3095,7 +3101,7 @@ public static partial class Game
     // A currency that destroys its target: one leaves its stack and the target is gone, saved together; the client gets
     // both places' changes and the currency's use. False when either item is gone (nothing changes).
     static async Task<bool> CommitDestroy(Player player, PlayerInventories items, AccountStash stash,
-        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, InventoryItem? destroyed = null)
+        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, InventoryItem? destroyed = null, Func<Task>? onSpent = null)
     {
         bool unlocked = false;
         var result = Saves.Atomically(() =>
@@ -3109,6 +3115,7 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {name} on item {target.Id}: refused (the currency or the target is gone, or offered in a trade)");
             return false;
         }
+        if (onSpent is not null) await onSpent();
         List<InventoryItem> usedNow = left is { } l ? [l] : [];
         string spent = $"{name} used" + (left is null ? ", stack gone" : $", {left.Item.StackSize} left");
         if (used.Tab == target.Tab && (used.Tab is not null || used.Row == target.Row))
@@ -3134,7 +3141,7 @@ public static partial class Game
     static async Task<(InventoryItem? Changed, InventoryItem? Held)?> CommitUse(Player player, PlayerInventories items, AccountStash stash,
         ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held,
         IReadOnlyCollection<string>? questFlags = null, bool revealFlash = false, bool useEffect = true,
-        bool heldAfterUse = false, Item? expected = null, GameEvents.PaidCurrencyCraft? paidCraft = null)
+        bool heldAfterUse = false, Item? expected = null, GameEvents.PaidCurrencyCraft? paidCraft = null, Func<Task>? onSpent = null)
     {
         PlayerInventories.Consumption? payment = null;
         bool unlocked = false;
@@ -3170,6 +3177,7 @@ public static partial class Game
         }
         Task SendPlace(ItemMoves.Spot spot, List<uint> gone, List<InventoryItem> now, string what) =>
             SendItemPlace(player, items, stash, spot, gone, now, what);
+        if (onSpent is not null) await onSpent();
         if (paidCraft is not null && payment is not null)
         {
             await SendPlace(new(null, paidCraft.Row, paidCraft.Cost.Id), [paidCraft.Cost.Id],

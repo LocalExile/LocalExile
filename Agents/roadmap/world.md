@@ -71,8 +71,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
     density and lockdown penalties need comparison with recorded runs. Two clients cleared the six finales.
     Compare boss priorities, phase thresholds and hazard footprints against reference encounters. See [Heist planning](../docs/protocol/21-hideouts.md#heist-planning-rogue-state-planningnpcs-and-alert-hud).
   - Synthesis (24): the memories (`Synthesis_Main*`, `Synthesis_Single*`).
-  - Incursion (10): the temples (`Incursion_Temple*`); the client needs the room hash of the opened and upgraded
-    rooms ("Unknown Incursion Temple room hash").
+  - The Temple of Atzoatl uses `IncursionTemplePlugin` and the saved plan's room hashes. Both
+    [Alva and Chronicles](../docs/game/league-encounters.md) can open it. Real-client runs covered
+    tier III rooms and re-entry through a shared hideout.
   - Sanctum (4): the floors (`SanctumCellar`, `SanctumCrypt`, `SanctumNave`, `SanctumVaults`); the client rebuilds
     the floor graph from the rooms the server sends.
   - Deepwater (2): generated on the server (status); left: run the gate on their seed-1 traces (the default grid; not

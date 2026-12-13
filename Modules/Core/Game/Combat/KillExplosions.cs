@@ -625,7 +625,7 @@ public static partial class Game
 
     // Removes a shared area effect after its lifetime without leaking into a different area or leaving stale creates
     // in area.Objects if the caster disconnects or transitions while co-op peers remain or someone re-enters later.
-    static void RemoveSharedEffectAfter(Player player, GameArea area, InstanceState? instance, int epoch, uint effectId,
+    public static void RemoveSharedEffectAfter(Player player, GameArea area, InstanceState? instance, int epoch, uint effectId,
         double seconds) =>
         SendAfter(player, seconds, async () =>
         {

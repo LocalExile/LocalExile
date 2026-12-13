@@ -28,6 +28,14 @@ bench.
 
 ## 2. The world
 
+### Betrayal
+
+Compare successor tie breaks, offer rates, dealer prices and stock, trap frequencies and timed
+crafting budgets with retail observations. Check the per-rank supplies for Haku, Cameria and the
+ten Ruthless Research gambles. Compare cart escape routes, Research loss thresholds, healing target selection,
+guard wave frequency and the spread of member mortar shots against recordings.
+Compare Catarina's life gates, grave groups, rune charge time, pillar width and attack cadence with recordings.
+
 ### Maps and the Atlas (3.29)
 
 - **Known:** the 3.29 rules and the 20 generic map bases (`MapKeyTier1` … `MapKeyTier16` and four special ones) are in
@@ -101,7 +109,8 @@ bench.
   music box (`0x255`), Item Display Case (`0x67`/`0x68`) and Horticrafting `0xf9`, plus default non-station doodads;
   maps: retail calibration of Resplendent Tempest placement/decay and Wildwood Wisp selection/scaling;
   retail calibration for Ultimatum density, hazard placement, remaining boss contacts and reward weights;
-  retail temple door-bit mapping and the existing temple/board engines,
+  retail calibration of Alva’s one-entry fallback, cache and Vial odds, normal Sadist’s Den possession count and boss attack timing and radii,
+  Betrayal board calibration,
   and retail calibration of Essence enhancement scaling (#505);
   Bestiary follow-up: the recipes' two unlock groups (BestiaryRecipes `Achievements`), exact red-beast weights and
   party capture rules;

@@ -38,6 +38,7 @@ Each needs its sources, consumers and lifecycle traced; no completion follows fr
 matching source name.
 The issue #75 native matrices were run on the source LocalExile revisions, not repeated on this port.
 
+- Verify Kalisa’s Grace, damage per 500 maximum Mana and Evasion-based block recovery in the live client.
 - **Accuracy and criticals:** review the remaining ordinary-bow snapshots and special repeats, complete the remaining
   accuracy conditions, correct off-hand sources and publish all chance/always-hit rows; dual-hand, multi-hit and
   integer-roll expectations are open ([20](../docs/protocol/20-damage.md) §2h).
