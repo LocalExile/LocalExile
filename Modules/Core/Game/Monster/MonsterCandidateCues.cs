@@ -14,6 +14,7 @@ public static class MonsterCandidateCues
     const int VividVolley = 8150;
     const int VividMortar = 4505;
     const int VividMortarVariation = 125;
+    internal const int LyciaDashSlam = 10561, LyciaSlamImpact = 7430;
     const int RikerJump = 7972;
     internal const int RikerCarrier = 9979, RikerExplosion = 9980;
     const string Disgust = "Metadata/Monsters/LeagueAffliction/AfflictionMinion3";
@@ -25,6 +26,9 @@ public static class MonsterCandidateCues
 
     static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> VividVolleyBindings =
         [new("contact", VividMortar, MonsterComboDispatch.Projectile)];
+    // Lycia's special_01 uses windtunnel and endtunnel to bracket the damage events.
+    static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> LyciaWindTunnel =
+        [new("small_wind", 7451) { AreaHitsAllPlayers = true }, new("big_wind", 7452) { AreaHitsAllPlayers = true }];
     static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> RikerJumpBindings =
         [new("arrow_shot", RikerCarrier, MonsterComboDispatch.Projectile)];
     static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> DisgustVomitBindings =
@@ -65,6 +69,7 @@ public static class MonsterCandidateCues
 
     public static IReadOnlyList<MonsterKitHooks.ComboEventBinding>? ComboBindings(MonsterCatalog.Variety variety, int parentEffect) =>
         (variety.Id == VividSapsucker && parentEffect == VividVolley) ? VividVolleyBindings
+        : parentEffect == 8287 && IsLycia(variety) ? LyciaWindTunnel
         : parentEffect == RikerJump && IsRiker(variety) ? RikerJumpBindings
         : IsDisgustVomit(variety, parentEffect) ? DisgustVomitBindings : null;
 
@@ -79,9 +84,14 @@ public static class MonsterCandidateCues
     internal static bool IsMaliceDeathPayload(MonsterCatalog.Variety? variety, int? effect) =>
         effect == 4503 && IsMalice(variety);
 
+    internal static bool IsLycia(MonsterCatalog.Variety? variety) => variety?.Row is 9780 or 9782 or 9783;
+
     internal static bool IsInternalPayload(MonsterCatalog.Variety? variety, int? effect) =>
         IsDisgustMortar(variety, effect) || IsMaliceDeathPayload(variety, effect)
         || (effect == 11093 && IsMalice(variety)) // GeometryTrigger 166 dispatches the same death spike.
+        // GASanctumVortexImpact and GASanctumVortexDash belong to the vortex.
+        // An independent GeometryAttack would request GroundSlam, absent on Lycia.
+        || (effect is 7432 or 7433 && IsLycia(variety))
         || (effect == RikerCarrier && IsRiker(variety))
         || (effect == VividMortar && variety?.Id == VividSapsucker)
         || BetrayalCombatCues.IsStandaloneForbidden(variety, effect);
@@ -90,6 +100,7 @@ public static class MonsterCandidateCues
     /// even when filtering for actions the rig can play independently.</summary>
     public static bool RequiresLandingPayload(MonsterCatalog.Variety? variety, int? effect) =>
         MonsterNativeCombatCues.IsHillockLeapPayload(variety, effect)
+        || (effect == LyciaSlamImpact && IsLycia(variety))
         || (effect == RikerExplosion && IsRiker(variety));
 
     internal static bool IsPayloadOnly(MonsterCatalog.Variety? variety, int? effect) =>

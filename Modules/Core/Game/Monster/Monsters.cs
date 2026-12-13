@@ -2748,7 +2748,7 @@ public static partial class Game
             contactDelay = MonsterLaunchDelay(a, contact, seconds);
             if (!await WaitMonsterActionTime(player, id, m, action, startedAt + contactDelay)) return false;
         }
-        if (hillockSlam && !await MonsterNativeCombatCues.TriggerHillockGeometry(player, id, m, action, a, beamAim, seq))
+        if (hillockSlam && !await MonsterNativeCombatCues.TriggerGeometry(player, id, m, action, a, beamAim, seq))
             return false;
         if (a.Summon is { KeepsAttack: false } summon)
         {
