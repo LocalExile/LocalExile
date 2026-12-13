@@ -32,7 +32,7 @@ change.
   Client name, limit and weight rows are not a playable catalogue.
 - No conditional-stat engine: today every non-local mod is applied unconditionally, so "if you have", "recently",
   "on kill", per-charge and threshold mods would be wrong.
-- No passive-tree radius model, so "in Radius" jewels, threshold jewels and node-modifying jewels are not modelled.
+- Check native threshold tooltips and nearby party grants across socket changes.
 - No timeless-jewel (Legion) seed, alternate tree or keystone substitution.
 - Abyss jewels belong in abyss sockets on items and are a separate feature (see the items status).
 - Cluster jewels (expansion sockets, proxy passives and notables) are a separate PR.
@@ -92,7 +92,7 @@ Full classification, mechanics, radius/ring model and reuse notes:
 - **Reuse from timeless:** the `nodeStats` override pattern in `EquipmentStatSources`, the TinyMT32-independent
   per-node stat replacement, the `PassiveTree` geometry (`NodesInRadius`/`NodesInRing`), the passive-jewel
   socket/refusal path and the item-art table.
-- **Missing layers:** skill-scoped threshold consumers; Lioneye's Fall's conditional modifiers without a mapped bow
+- **Missing layers:** Lioneye's Fall's conditional modifiers without a mapped bow
   stat; special mechanics (corpse destruction).
 - **Wiki gap check (2026-10-29):** of the poewiki names this catalogue lacked, Bound By Destiny, Megalomaniac,
   Sublime Vision, The Balance of Terror and Watcher's Eye now have item generation (their encounter drop rates and
@@ -130,10 +130,10 @@ Full classification, mechanics, radius/ring model and reuse notes:
   passive in radius and adds the mapped stats when the attribute total is met. Live: `Combat Focus Cobalt` in socket
   36634 logged `elemental_hit_cannot_roll_fire_damage 1` (60 Int); `Collateral Damage` in socket 60735 logged
   `galvanic_arrow_area_damage_+% 50` and `shrapnel_shot_radius_+% 25` (60 Dex); `Spirited Response` in a spare socket
-  changed mana 2355 -> 2476 from its 10% maximum mana global. Skill-specific consumers remain partial. Unnatural
+  changed mana 2355 -> 2476 from its 10% maximum mana global. See the per-item skill consumer list. Unnatural
   Instinct changed life 5520 -> 5685, mana 2355 -> 2326 and ES 277 -> 285). Lioneye's Fall converts melee and
   melee-weapon stats in its radius to their bow equivalents; conditional modifiers without a mapped bow stat remain.
-- **Order:** skill-specific threshold consumers -> Lioneye's Fall's unmapped conditional modifiers -> the remaining
+- **Order:** Lioneye's Fall's unmapped conditional modifiers -> the remaining
   special mechanics.
 - Done when each group has tests on a small synthetic tree, a dev-created jewel changes only the intended nodes, the
   global mods still apply, and removing the jewel restores the baseline.

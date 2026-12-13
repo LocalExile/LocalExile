@@ -999,6 +999,7 @@ public static partial class Game
             if (AttributeModifiers.IsInput(key))
                 clusterAttributes[key] = clusterAttributes.GetValueOrDefault(key) + value;
         }
+        Dictionary<uint, int>? thresholdBonuses = null;
         // Threshold jewels: Path of Building's Threshold pass sums the attributes of every ordinary passive in
         // radius, allocated or not, and grants the skill stat only when the total reaches the requirement. The
         // client applies the same local mods; this keeps the server's stat view in step. Unknown target stats are
@@ -1025,6 +1026,8 @@ public static partial class Game
                 if (ThresholdJewels.Met(effect, thresholdAttributes))
                 {
                     passives[effect.Key] = passives.GetValueOrDefault(effect.Key) + effect.Value;
+                    thresholdBonuses ??= [];
+                    thresholdBonuses[effect.Key] = thresholdBonuses.GetValueOrDefault(effect.Key) + effect.Value;
                     Console.WriteLine($"[gateway] threshold jewel socket {thresholdSocket}: " +
                         $"{Stats.Name(effect.Key)} {effect.Value}");
                 }
@@ -1745,6 +1748,7 @@ public static partial class Game
         player.StatSourcesCache = new(sourcesKey with { Before = inactive }, new(sources), attributes, inactive, wornItems,
             extraModsRev, grantedPassivesRev, reqAttrRev)
         {
+            ThresholdBonuses = thresholdBonuses,
             HasConditionalPassives = hasConditionalPassives,
             NgamahuJewels = ngamahuFire || ngamahuStrength != 0 ? socketedJewels : null,
         };
@@ -2110,6 +2114,7 @@ public static partial class Game
         HashSet<uint> Inactive, List<ItemModStats.Worn> Worn, long ItemExtraModsRevision = 0, long GrantedPassivesRevision = 0,
         long RequirementAttributeRevision = 0)
     {
+        internal IReadOnlyDictionary<uint, int>? ThresholdBonuses { get; init; }
         public bool HasConditionalPassives { get; init; }
         // A cluster jewel with no implicit mods is absent from Worn but still gives Ngamahu its radius.
         internal IReadOnlyList<InventoryItem>? NgamahuJewels { get; init; }

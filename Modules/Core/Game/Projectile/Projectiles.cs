@@ -1401,6 +1401,9 @@ public static partial class Game
                     Bleed = RepeatAilment(shot.Bleed, ailmentMore),
                     Poison = RepeatAilment(shot.Poison, ailmentMore),
                 };
+            if (exertedAttack && shot.CriticalRoll is { } attackRoll
+                && InfernalIgniteMore(MeleeWarcryTriggersFor(attackRoll), player) is var igniteMore && igniteMore != 1)
+                shot = shot with { Ignite = RepeatAilment(shot.Ignite, igniteMore) };
             if (shot.DamageMorePerGroundBounce != 0 && contact.Projectile.GroundBounces > 0)
                 shot = shot.ScaleDamage(Math.Max(0, 1 + shot.DamageMorePerGroundBounce * (double)contact.Projectile.GroundBounces / 100));
             if (shot.DamageMoreAfterPierce != 0 && contact.Projectile.EnemiesPierced > 0)

@@ -834,6 +834,8 @@ public static partial class Game
                         Bleed = RepeatAilment(prehit.Bleed, exertedMore),
                         Poison = RepeatAilment(prehit.Poison, exertedMore)
                     };
+                if (InfernalIgniteMore(warcryTriggers, playerStats) is var igniteMore && igniteMore != 1)
+                    prehit = prehit with { Ignite = RepeatAilment(prehit.Ignite, igniteMore) };
                 double contactAt = AreaTime(player);
                 if (m.Effects[Stat.BaseCannotBeDamaged] > 0
                     || MapEssences.ProximityShieldBlocksLocked(player, m, null)

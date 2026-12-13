@@ -931,6 +931,13 @@ public static partial class Game
                 var merged = SkillAreaStats(player, SupportedSkill(player, skillId).Stats, gem.Effect);
                 int SplashStat(uint key) => merged.GetValueOrDefault(key);
                 var ordinarySplash = MeleeSplash.Settings(SplashStat);
+                if (ordinarySplash is null && IsDualStrike(state.EffectId)
+                    && (SplashStat(global::Stat.DualStrikeMeleeSplashWhileWieldingMace) != 0 && WeaponProfileFor(player).Mace
+                        || SplashStat(global::Stat.DualStrikeMeleeSplashWithOffHandWeapon) != 0 && state.Hand == AttackHand.Both))
+                {
+                    state.OffHandSplash = SplashStat(global::Stat.DualStrikeMeleeSplashWithOffHandWeapon) != 0;
+                    ordinarySplash = MeleeSplash.Settings(SplashStat, inherentDamagePct: 0);
+                }
                 if (state.ElementalHit) state.ElementalHitSplash = ordinarySplash;
                 else if (ordinarySplash is { } splash)
                     SetPendingMeleeSplash(state, splash);

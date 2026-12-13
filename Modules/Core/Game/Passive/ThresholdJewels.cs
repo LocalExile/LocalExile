@@ -7,8 +7,7 @@ using GameServer.Core.Protocol.Instance;
 /// <c>getThreshold</c> sums the attributes of every ordinary passive in radius, allocated or not, and adds the
 /// effect once the total reaches the threshold; the client applies the same local mods itself.
 ///
-/// The stat keys are the client's skill stats; the server's damage consumers currently read only some of them.
-/// Unknown targets (for example the <c>*_final</c> more-multiplier rows without a matching stat) are skipped.
+/// The projections feed server skill calculations only. The item keeps its original local client modifiers.
 /// </summary>
 public static class ThresholdJewels
 {
@@ -29,6 +28,9 @@ public static class ThresholdJewels
 
     static readonly IReadOnlyDictionary<string, Alias> Aliases = new Dictionary<string, Alias>
     {
+        ["blight_applies_wither_for_two_seconds"] = new(Stat.BlightTertiarySkillEffectDuration, 2000),
+        ["blight_applies_wither_for_ms"] = new(Stat.BlightTertiarySkillEffectDuration),
+        ["blight_hinder_duration_+%"] = new(Stat.BlightSecondarySkillEffectDurationPlusPct),
         ["disable_combust"] = new(Stat.CombustIsDisabled, 1),
         ["infernal_cry_exerted_attacks_ignite_damage_+%_final"] =
             new(Stat.InfernalCryExertedAttacksIgniteDamagePlusPctFinalFromJewel),
@@ -65,6 +67,11 @@ public static class ThresholdJewels
                 }
                 int value = mod.Values[i];
                 if (value == 0) continue;
+                if (id == Stat.LocalUniqueJewelWith50IntInRadiusSummonXMeleeSkeletonsAsMageSkeletons)
+                {
+                    effects.Add(new(Attributes.Intelligence, 40, Stat.NumberOfMeleeSkeletonsToSummonAsMageSkeletons, value));
+                    continue;
+                }
                 // Rolling Flames' Intelligence requirement is in its descriptions rather than its IDs.
                 if (id is Stat.LocalJewelFireballCannotIgnite or Stat.LocalJewelFireballChanceToScorchPct)
                 {

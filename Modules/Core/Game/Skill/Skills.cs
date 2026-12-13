@@ -121,6 +121,18 @@ public static partial class Game
     public static SkillBuildScope? BuildScopeOf(Player player) =>
         StatsScope.Value is { Active: true } scope && ReferenceEquals(scope.Player, player) ? scope : null;
 
+    internal static void RemoveLocalThresholdBonuses(List<(uint Key, int Value)> stats, IReadOnlyDictionary<uint, int> bonuses)
+    {
+        // Only full wire snapshots need this adjustment. Skill calculations retain the entire projection.
+        for (int i = stats.Count - 1; i >= 0; i--)
+        {
+            var (key, value) = stats[i];
+            if (!bonuses.TryGetValue(key, out int local)) continue;
+            if (value == local) stats.RemoveAt(i);
+            else stats[i] = (key, value - local);
+        }
+    }
+
     // The player's stats as the server sets them: what /set_stat set, then the attack's final values computed from them
     // (the client derives nothing itself: 11-skills.md §4). They are the player's whole list in the Stats component
     // (AreaStats), which writes what changed at the frame's start; nothing is sent here.
@@ -128,6 +140,7 @@ public static partial class Game
     {
         RefreshSingleUseCooldowns(player);
         var stats = ClientStats(player, FinalPlayerStats(player).ToList());
+        if (player.StatSourcesCache?.ThresholdBonuses is { } bonuses) RemoveLocalThresholdBonuses(stats, bonuses);
         if (RecoveryFlaskWaivesManaCost(player)) PublishFlag(Stat.NoManaCost);
         if (KiaraImmunityAt(player, AreaTime(player)))
             foreach (uint flag in KiaraClientImmunities) PublishFlag(flag);

@@ -86,7 +86,9 @@ public static partial class Game
             int chance = coldSnapGrounds.Where(snap => GroundCoversPoint(snap.Ground, point, GroundRadiusAt(snap.Ground, atQuanta)))
                 .Select(snap => snap.KillChance).DefaultIfEmpty(0).Max();
             if (chance <= 0 || chance < 100 && AreaRng(Player).Next(100) >= chance) return;
-            ChargesOf(Player).Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, 1, "Cold Snap ground kill"));
+            var charge = PlayerStat(Player, Stat.ColdSnapUsesAndGainsPowerChargesInsteadOfFrenzy) != 0
+                ? ChargeType.Power : ChargeType.Frenzy;
+            ChargesOf(Player).Enqueue(new ChargeEvent.Grant(charge, 1, "Cold Snap ground kill"));
         }
 
         void ColdSnapEachSecond(GameArea area, DamageGround ground, double at)
