@@ -215,6 +215,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Chain Hook of Trarthus attaches, grants Rage on attack hits and deals area damage when a chain breaks.
 - Bladefall of Trarthus volleys at its mana frequency; blades strike with their burst; mana cost modifiers apply. Its
   press is answered only after it pays one whole drain step, and its end takes its buffs, blades and bursts with it.
+  Core 570/570, Data 47/47 and Gateway 50/51 (1 skipped by the test itself) on 2026-12-13.
 - Manastorm sacrifices the rest of the caster's mana on a spell the player casts for its four-second added maximum
   lightning damage; a legacy 25% roll and a 50% roll both count, and the effect stays after the shield comes off.
 - Flask and leech recovery fill the globes smoothly: their rate joins `life/mana_recovery_per_minute` (seen live).
