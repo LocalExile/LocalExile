@@ -40,7 +40,7 @@ public static partial class Game
 
     // The trap's skill: its own stats with the trap flags cleared, as the player's proxy is (PlaceSkill), so the object
     // plays the skill rather than another throw.
-    static GrantedSkill? MonsterTrapSkill(Player player, uint owner, MonsterAttack a, int effect, byte level,
+    public static GrantedSkill? MonsterTrapSkill(Player player, uint owner, MonsterAttack a, int effect, byte level,
         IReadOnlyDictionary<uint, int> stats)
     {
         var payload = new Dictionary<uint, int>(stats);

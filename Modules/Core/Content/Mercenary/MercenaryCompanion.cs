@@ -1320,7 +1320,7 @@ public sealed partial class MercenaryModule
         if (trapDetonations is { Count: > 0 } && !player.Closed && !player.LeavingArea)
         {
             foreach (var (trapId, packet) in trapDetonations)
-                await SendWorldRecord(player, trapId, packet, null);
+                await SendWorldRecords(player, trapId, () => [packet, InstanceProtocol.ActionEnded(trapId)]);
         }
         if (removals is { Count: > 0 } && !player.Closed && !player.LeavingArea)
         {
@@ -1555,7 +1555,8 @@ public sealed partial class MercenaryModule
             {
                 (trapDetonations ??= []).Add((trap.Id, InstanceProtocol.ActionStarted(
                     trap.Id, trap.At.X, trap.At.Y, triggerAt.X, triggerAt.Y,
-                    0x4000, 0xffff, player.MonsterOrderFlags)));
+                    0x4000, 0xffff, player.MonsterOrderFlags,
+                    targetObjectId: SkillCatalog.ActionTypeId(trap.Effect) == "TrapBeartrap" ? triggerId : null)));
                 (removals ??= []).Add(trap.Id);
             }
 
@@ -2813,14 +2814,8 @@ public sealed partial class MercenaryModule
             if (old.HasVisual && old.Id != 0) (removals ??= []).Add(old.Id);
         }
 
-        // Clear trap/mine flags on the proxy skill so client detonation plays the payload rather than another throw.
-        var proxyStats = new Dictionary<uint, int>(native);
-        proxyStats[Stat.IsTrap] = 0;
-        proxyStats[Stat.IsRemoteMine] = 0;
-        proxyStats[Stat.BaseSkillIsTrapped] = 0;
-        proxyStats[Stat.BaseSkillIsMined] = 0;
-        var proxyStatPairs = proxyStats.Select(p => (p.Key, p.Value)).ToArray();
-
+        var trapSkill = MonsterTrapSkill(player, comp.EntityId, pending.ScaledAttack, effect, comp.Mercenary.Level, native);
+        uint trapType = InstanceEntities.ObjectTypeHash(PlacedObjectPath(false, key => native.GetValueOrDefault(key)));
         var rng = AreaRng(player);
         for (int i = 0; i < count; i++)
         {
@@ -2828,19 +2823,14 @@ public sealed partial class MercenaryModule
             int oy = count > 1 ? rng.Next(-4, 5) : 0;
             var land = (X: aim.X + ox, Y: aim.Y + oy);
             uint trapId = player.TakeObjectId();
-            bool hasVisual = false;
-            int effLvl = catalog.MaxLevelAt(effect, comp.Mercenary.Level);
-            if (catalog.FindByRow(0x4000, effect, effLvl, proxyStatPairs) is { } rawTrapSkill)
+            if (trapSkill is not null)
             {
-                var trapSkill = rawTrapSkill with { Parent = (comp.EntityId, pending.ScaledAttack.SkillId) };
-                string trapPath = PlacedObjectPath(false, key => native.GetValueOrDefault(key));
-                byte[] create = InstanceEntities.CreateObject(trapId, InstanceEntities.ObjectTypeHash(trapPath),
+                byte[] create = InstanceEntities.CreateObject(trapId, trapType,
                     new TrapMineObject(land.X, land.Y, false, [trapSkill], [], Team: 0).Blob());
                 byte[] wake = InstanceProtocol.EnterWakeZone(trapId);
                 (spawns ??= []).Add((trapId, create, wake));
-                hasVisual = true;
             }
-            comp.ActiveTraps.Add(new CompanionTrap(trapId, payload, effect, land, now + 0.35, now + lifetime, triggerRadius, hasVisual));
+            comp.ActiveTraps.Add(new CompanionTrap(trapId, payload, effect, land, now + 0.35, now + lifetime, triggerRadius, trapSkill is not null));
         }
     }
 
