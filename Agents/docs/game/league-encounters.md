@@ -598,6 +598,9 @@ BuyItemsFromInstanceLocalVendor, distinct from the Atlas dealer's RandomContentP
 The raid preserves stock and price until
 a successful purchase triggers his trade-complete dialogue. The stock size and rank multiplier on
 GoldPriceFromItemLevel are server tuning. Scarabs use family weights and Ruthless eligibility.
+[Earlier family chests](https://www.poewiki.net/wiki/Rin_Yuushu) yielded 2, 3 or 4 scarabs by rank.
+[3.29](https://poedb.tw/us/Version_3.29.0) doubled the average. Both modes use estimated counts
+of 4, 6 and 8. The client lists the families but gives no quantity distribution.
 Chest quantities and the split between traps and guards are estimates. A trapped cache can summon
 division guards, freeze, ignite, explode, curse or cast Ice Nova, Firestorm, Lightning Storm or Caustic Cloud.
 The statue's four-second gaze starts pulsing at SpellBuff's 666 ms event.

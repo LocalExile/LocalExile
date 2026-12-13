@@ -203,12 +203,22 @@ internal static partial class Safehouses
         return result;
     }
 
+    // 3.29 doubled average scarab chest quantities. Use the estimated means
+    // for each rank, including when a missing chest has to pay out directly.
+    static int ChestCount(Player player, Member member)
+    {
+        int rank = Math.Max(1, member.Rank);
+        bool scarabs = LeagueFor(player).HardMode
+            ? RuthlessRewards.Scarab(member) != null : BetrayalRewards.Scarab(member) != null;
+        return scarabs ? 2 * (Math.Min(rank, 3) + 1) : rank;
+    }
+
     internal static async Task CreateChest(Player player, BetrayalRun run)
     {
         if (run.Cache != 0) return;
         if (run.Plan.RewardCell is not { } cell || BetrayalRewards.Chest(run.Plan.Member, LeagueFor(player).HardMode) is not { } chest)
         {
-            await BetrayalRewards.Drop(player, run, Math.Max(1, run.Plan.Member.Rank));
+            await BetrayalRewards.Drop(player, run, ChestCount(player, run.Plan.Member));
             return;
         }
         if (await Cadiro.Create(player, run, cell)) return;
@@ -224,7 +234,7 @@ internal static partial class Safehouses
         if (await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(chest.Type), obj.Blob()),
             $"0x02bb {run.Plan.Member.Id} reward chest 0x{id:x} at {cell}", awaitBirth: false))
             run.Cache = id;
-        else await BetrayalRewards.Drop(player, run, Math.Max(1, run.Plan.Member.Rank));
+        else await BetrayalRewards.Drop(player, run, ChestCount(player, run.Plan.Member));
     }
 
     internal static bool Trapped(Member member, bool hardMode) =>
@@ -271,7 +281,7 @@ internal static partial class Safehouses
         if (await BetrayalEncounter.OpenCraft(player, run)) return;
         // The encounter gate covers consumption and every ground item. A disconnect
         // or module reload during the opening clip cannot lose or repeat the payout.
-        var placed = BetrayalRewards.Place(player, run, Math.Max(1, run.Plan.Member.Rank), fromChest: true);
+        var placed = BetrayalRewards.Place(player, run, ChestCount(player, run.Plan.Member), fromChest: true);
         if (placed.Count == 0) return;
         run.Cache = 0;
         persist();
