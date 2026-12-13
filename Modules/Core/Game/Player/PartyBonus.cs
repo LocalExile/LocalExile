@@ -135,11 +135,12 @@ public static partial class Game
     {
         int extra = EffectiveExtraPartyPlayers(player, killAt);
         if (extra <= 0) return PartyFactors.Solo;
-        double perPlayer = LeagueFor(player).HardMode ? PartyConstants.QtyHardMode : PartyConstants.QtyNormal;
+        var league = LeagueFor(player);
+        double perPlayer = league.HardMode ? PartyConstants.QtyHardMode : PartyConstants.QtyNormal;
         double qtyFactor = 1.0 + extra * Math.Max(0.0, perPlayer);
         if (Quantities.HasOverrides)
-            qtyFactor = Quantities.OfDouble("party_item_quantity_factor", qtyFactor, PartyItemQuantityInputs,
-                [extra, perPlayer], LeagueFor(player));
+            qtyFactor = Math.Max(0, Quantities.OfDouble("party_item_quantity_factor", qtyFactor, PartyItemQuantityInputs,
+                [extra, perPlayer], league));
         return new(qtyFactor, 1.0 + extra, 1.0 + extra * PartyUniquePerPlayer);
     }
 }

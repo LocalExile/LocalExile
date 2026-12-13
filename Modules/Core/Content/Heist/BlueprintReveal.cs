@@ -56,7 +56,8 @@ sealed record BlueprintReveal(HeistWing Wing, int Markers, int Reveals)
         var reveals = scaling[balance.Int("HeistValueScalingKey7")];
         float multiplier = (100 - Math.Clamp(discount, -100, 100)) / 100f;
         float weight = Weight(bp);
-        int cost = 0, count = 0;
+        long cost = 0;
+        int count = 0;
 
         // 0x141eb1800. Even Reveal All (0x141eb1ed0) rolls and rounds each price separately, wing first.
         void Buy(uint index, string column, float added)
@@ -85,6 +86,6 @@ sealed record BlueprintReveal(HeistWing Wing, int Markers, int Reveals)
             Buy((uint)i, escape ? "__col15" : "__col14", escape ? 1 : 2.5f);
             rooms[i] = rooms[i] with { Revealed = true };
         }
-        return count == 0 ? null : new(wing with { Revealed = true, Rooms = rooms }, cost, count);
+        return count == 0 || cost > int.MaxValue ? null : new(wing with { Revealed = true, Rooms = rooms }, (int)cost, count);
     }
 }

@@ -19,6 +19,8 @@ public static partial class Game
         return ActorScale.Saturate(perPoison > 0 ? Math.Min(100L, pct) : pct);
     }
 
+    static readonly string[] BeastProjectileChanceInputs = ["raw_chance"];
+
     static MonsterPoisons.Settings PoisonSettingsFrom(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get,
         IReadOnlyDictionary<uint, int>? local = null, bool projectileAttack = false,
         bool applyTriggeredSpellPoison = false, Player? player = null, bool melee = false, string? weaponClass = null)
@@ -33,6 +35,13 @@ public static partial class Game
         }
         var settings = MonsterPoisons.Settings.From(rows, hand, get, local, projectileAttack,
             UnappliedAilmentDurationPct(player, StatConditions.PoisonedEnemy, get));
+        if (projectileAttack && settings.ProjectileChance > 0 && Quantities.HasOverrides)
+        {
+            int raw = get(Stat.ProjectileAttacksChanceToPoisonOnHitPctIfYouHaveBeastMinion);
+            int chance = (int)Math.Clamp(Quantities.Of("poison_beast_projectile_chance_clamped",
+                settings.ProjectileChance, BeastProjectileChanceInputs, [raw], player is null ? null : LeagueFor(player)), 0, 100);
+            settings = settings with { ProjectileChance = chance };
+        }
         double factor = Math.Max(0, 1 + get(Stat.UniqueVolkuursClutchPoisonDurationPlusPctFinal) / 100d);
         bool alwaysPoisons = applyTriggeredSpellPoison && get(Stat.TriggeredSpellsPoisonOnHit) != 0;
         var duration = settings.RecentDuration is { } recent ? recent with { VolkuurFactor = factor } : (MonsterPoisons.DurationInputs?)null;

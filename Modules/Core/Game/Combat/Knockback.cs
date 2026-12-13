@@ -214,7 +214,8 @@ static partial class Game
         double distIncPct = Stat(KnockbackDistanceStat) + (double)skillDistance;
         double cells = baseCells * Math.Max(0, 1 + distIncPct / 100d);
         if (Quantities.HasOverrides)
-            cells = Quantities.OfDouble("knockback_distance_cells", cells, KnockbackDistanceCellsInputs, [baseCells, distIncPct]);
+            cells = Math.Max(0, Quantities.OfDouble("knockback_distance_cells", cells, KnockbackDistanceCellsInputs,
+                [baseCells, distIncPct], LeagueFor(player)));
         int size = Math.Max(0, LivingCollision.Size(m));
         int effAttackerSize = Math.Max(0, attackerSize);
         int minSeparation = reversed ? Math.Max(1, effAttackerSize + size + 1) : 0;

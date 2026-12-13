@@ -204,7 +204,7 @@ public static class BlightTowers
         int effect = ringStats?.GetValueOrDefault(Stat.BlightEmpoweringTowerBuffEffectPlusPct) ?? 0;
         int code = (int)Math.Round((basePct + extra) * (1.0 + effect / 100.0));
         return !Quantities.HasOverrides ? code
-            : (int)Math.Clamp(Quantities.Of("blight_empower_aura_bonus", code, BlightEmpowerBonusInputs, [basePct, extra, effect]), int.MinValue, int.MaxValue);
+            : (int)Math.Clamp(Quantities.OfDouble("blight_empower_aura_bonus", code, BlightEmpowerBonusInputs, [basePct, extra, effect]), int.MinValue, int.MaxValue);
     }
 
     /// <summary>Exact 3.29.3c Empowering Tower cast speed bonus percent (+20/30/40%, scaled by Empowering ring anoints).</summary>
@@ -216,7 +216,7 @@ public static class BlightTowers
         int effect = ringStats?.GetValueOrDefault(Stat.BlightEmpoweringTowerBuffEffectPlusPct) ?? 0;
         int code = (int)Math.Round((basePct + extra) * (1.0 + effect / 100.0));
         return !Quantities.HasOverrides ? code
-            : (int)Math.Clamp(Quantities.Of("blight_empower_aura_bonus", code, BlightEmpowerBonusInputs, [basePct, extra, effect]), int.MinValue, int.MaxValue);
+            : (int)Math.Clamp(Quantities.OfDouble("blight_empower_aura_bonus", code, BlightEmpowerBonusInputs, [basePct, extra, effect]), int.MinValue, int.MaxValue);
     }
 
     /// <summary>Computes the highest Empowering Tower tier (0..3) covering a given cell among finished towers (honoring Empowering range anoints).</summary>

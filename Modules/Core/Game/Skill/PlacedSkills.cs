@@ -987,8 +987,8 @@ public static partial class Game
                 + GolemStat(next.Own, Stat.MineDetonationSpeedPlusPct);
             delay = MineSequenceGap(time, next.Chain) / Math.Max(.01, 1 + speed / 100d);
             if (Quantities.HasOverrides)
-                delay = Quantities.OfDouble("mine_sequence_detonation_delay", delay, MineSequenceDetonationDelayInputs,
-                    [time, next.Chain, speed]);
+                delay = Math.Max(0, Quantities.OfDouble("mine_sequence_detonation_delay", delay, MineSequenceDetonationDelayInputs,
+                    [time, next.Chain, speed], LeagueFor(player)));
         }
         next.DetonateAt = now + delay;
         player.Placed.NextChain = next.DetonateAt;

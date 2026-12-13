@@ -228,7 +228,7 @@ public static partial class Game
                 int threshold = (int)Math.Clamp((long)baseThreshold * Math.Max(0L, 100L + modPct) / 100, 1, int.MaxValue);
                 if (Quantities.HasOverrides)
                     threshold = (int)Math.Clamp(Quantities.Of("cwdt_trigger_threshold", threshold,
-                        CwdtTriggerThresholdInputs, [baseThreshold, modPct]), 1, int.MaxValue);
+                        CwdtTriggerThresholdInputs, [baseThreshold, modPct], LeagueFor(player)), 1, int.MaxValue);
                 counter.Damage += damage;
                 if (counter.Damage < threshold) continue;
             }

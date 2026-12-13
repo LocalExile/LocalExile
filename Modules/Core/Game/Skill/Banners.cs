@@ -363,7 +363,7 @@ public static partial class Game
                 double effect = Math.Max(0, 1 + auraEffectPct / 100) * Math.Max(0, 1 + valour * perValourPct / 100);
                 if (Quantities.HasOverrides)
                     effect = Quantities.OfDouble("placed_banner_aura_effect", effect, PlacedBannerAuraEffectInputs,
-                        [auraEffectPct, valour, perValourPct]);
+                        [auraEffectPct, valour, perValourPct], LeagueFor(player));
                 uint[] fields = row switch
                 {
                     WarBannerAuraRow => [Stat.WarBannerPhysicalDamagePlusPctFinalWithMeleeSkills, Stat.AccuracyRatingPlusPct],

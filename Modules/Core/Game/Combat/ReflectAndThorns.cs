@@ -4,7 +4,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     static readonly RuleTable<Player, MapThornsWindow> PlayerMapThornsReceived = new();
-    static readonly string[] ReflectedHitDamageInputs = ["raw_damage", "prevent_pct", "taken_factor"];
+    static readonly string[] ReflectedHitDamageInputs = ["raw_damage", "prevent_pct", "taken_factor", "physical"];
 
     static readonly (DamageType Type, uint Flat, uint Min, uint Max)[] MeleeThornsStats =
     [
@@ -386,9 +386,9 @@ public static partial class Game
         {
             int preventPhys = PlayerReflectReductionPct(player, DamageType.Physical, playerStats, now, skillStats, critical);
             int finalPhys = preventPhys >= 100 ? 0 : (int)Math.Round(rawPhys * (100 - preventPhys) / 100d);
-            if (Quantities.HasOverrides)
+            if (preventPhys < 100 && Quantities.HasOverrides)
                 finalPhys = (int)Math.Clamp(Quantities.OfDouble("reflected_hit_taken_damage", finalPhys,
-                    ReflectedHitDamageInputs, [rawPhys, preventPhys, 1d]), 0, int.MaxValue);
+                    ReflectedHitDamageInputs, [rawPhys, preventPhys, 1, 1], LeagueFor(player)), 0, int.MaxValue);
             if (finalPhys > 0)
                 ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Physical, finalPhys, finalPhys), now,
                     "death from reflected physical damage", reflectedPhysical: true);
@@ -406,11 +406,11 @@ public static partial class Game
             foreach (var (type, range) in rawElem.Components)
             {
                 int preventElem = PlayerReflectReductionPct(player, type, playerStats, now, skillStats, critical);
-                if (preventElem >= 100 && !Quantities.HasOverrides) continue;
-                int amount = preventElem >= 100 ? 0 : (int)Math.Round(range.Min * ((100 - preventElem) / 100d) * takenFactor);
+                if (preventElem >= 100) continue;
+                int amount = (int)Math.Round(range.Min * ((100 - preventElem) / 100d) * takenFactor);
                 if (Quantities.HasOverrides)
                     amount = (int)Math.Clamp(Quantities.OfDouble("reflected_hit_taken_damage", amount,
-                        ReflectedHitDamageInputs, [range.Min, preventElem, takenFactor]), 0, int.MaxValue);
+                        ReflectedHitDamageInputs, [range.Min, preventElem, takenFactor, 0], LeagueFor(player)), 0, int.MaxValue);
                 if (amount > 0)
                 {
                     finalElem = finalElem.Add(type, new(amount, amount));

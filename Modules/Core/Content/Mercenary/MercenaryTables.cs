@@ -426,9 +426,9 @@ public static class MercenaryTables
         return row.Level84;
     }
 
-    /// <summary>Retail-calibrated wager gold cost for a mercenary duel (deducted on duel start, refunded on win).</summary>
     static readonly string[] MercenaryWagerGoldCostInputs = ["base_cost", "infamous", "wager_pct"];
 
+    /// <summary>Retail-calibrated wager gold cost for a mercenary duel (deducted on duel start, refunded on win).</summary>
     public static uint WagerGoldCost(byte level, bool infamous, int wagerAmountPlusPct = 0)
     {
         int lvl = Math.Clamp((int)level, 1, 100);

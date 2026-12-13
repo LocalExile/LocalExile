@@ -108,10 +108,11 @@ public static class HarvestLifeforce
     {
         if (!DropDataProvider.Default.Current.BossItems.TryGetValue((drop.Monster.VarietyId, BlossomId), out var row)
             || row.Chance is not { } chance) return;
-        double scaledChance = chance * Math.Max(0, 1 + stats.Quantity / BlossomQuantityDivisor.Value);
+        double divisor = BlossomQuantityDivisor.Value;
+        double scaledChance = chance * Math.Max(0, 1 + stats.Quantity / divisor);
         if (Quantities.HasOverrides)
             scaledChance = Quantities.OfDouble("harvest_blossom_drop_chance", scaledChance,
-                HarvestBlossomDropChanceInputs, [chance, stats.Quantity, BlossomQuantityDivisor.Value]);
+                HarvestBlossomDropChanceInputs, [chance, stats.Quantity, divisor], LeagueFor(drop.Player));
         if (AreaRng(drop.Player).NextDouble() >= scaledChance) return;
         drop.Items.Add(BlossomId);
         Console.WriteLine($"[harvest] {drop.Monster.VarietyId} dropped a Sacred Blossom");
@@ -124,7 +125,7 @@ public static class HarvestLifeforce
         double scaled = Math.Clamp(gain.Experience * (1 + stats.ExperienceIncrease / 100.0), 0, uint.MaxValue);
         if (Quantities.HasOverrides)
             scaled = Math.Clamp(Quantities.OfDouble("harvest_grove_xp_scaled", scaled,
-                HarvestGroveXpScaledInputs, [gain.Experience, stats.ExperienceIncrease]), 0, uint.MaxValue);
+                HarvestGroveXpScaledInputs, [gain.Experience, stats.ExperienceIncrease], LeagueFor(gain.Player)), 0, uint.MaxValue);
         gain.Experience = (uint)scaled;
     }
 }

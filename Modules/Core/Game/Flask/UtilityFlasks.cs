@@ -302,12 +302,12 @@ public static partial class Game
             : [];
     }
 
-    /// <summary>The one area quantity and rarity (percent) rule: map mods, Eldritch altars, Meticulous Appraiser (altar
-    /// quantity becomes 3 times as much rarity for maps) and the Zana final quantity multiplier. Loot modifiers, map drops
-    /// and strongboxes all use this.</summary>
     static readonly string[] MapAreaEffectiveIiqInputs = ["mods_iiq", "altar_iiq", "appraiser", "zana_final_pct"];
     static readonly string[] MapAreaEffectiveIirInputs = ["mods_iir", "altar_iir", "appraiser", "altar_iiq"];
 
+    /// <summary>The one area quantity and rarity (percent) rule: map mods, Eldritch altars, Meticulous Appraiser (altar
+    /// quantity becomes 3 times as much rarity for maps) and the Zana final quantity multiplier. Loot modifiers, map drops
+    /// and strongboxes all use this.</summary>
     public static (int Iiq, int Iir) AreaQuantityRarityPct(MapMods? mods, InstanceState? instance)
     {
         var instanceLoot = LootStateIfAny(instance);

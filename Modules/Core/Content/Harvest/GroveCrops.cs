@@ -17,22 +17,21 @@ public static class GroveCrops
     /// <summary>A crop: its site (the pair it belongs to), its slot in the pair (0 or 1), its colour and its seeds.</summary>
     public sealed record Crop(int Site, int Slot, int Colour, IReadOnlyList<SeedCount> Seeds);
 
-    /// <summary>The number of crop pairs: 3 or 4 at equal odds, one more at the additional plot chance, plus the flat
-    /// additional plots, at most <paramref name="sites"/>.</summary>
     static readonly string[] HarvestPlotPairCountInputs = ["pairs", "extra", "sites"];
     static readonly string[] HarvestTierSeedChanceInputs = ["base_permyriad", "inc_pct", "flat_pct"];
     static readonly string[] HarvestSeedColourWeightInputs = ["weight_pct"];
 
+    /// <summary>The number of crop pairs: 3 or 4 at equal odds, one more at the additional plot chance, plus the flat
+    /// additional plots, at most <paramref name="sites"/>.</summary>
     public static int Pairs(Random random, HarvestStats stats, int sites)
     {
         int pairs = 3 + random.Next(2);
         if (random.Next(100) < stats.AdditionalPlotChance) pairs++;
         int extra = Math.Max(0, stats.AdditionalPlots);
-        pairs += extra;
-        int code = Math.Clamp(pairs, 0, sites);
+        int code = Math.Clamp(pairs + extra, 0, sites);
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.Of("harvest_plot_pair_count", code,
-                HarvestPlotPairCountInputs, [pairs - extra, extra, sites]), 0, sites);
+                HarvestPlotPairCountInputs, [pairs, extra, sites]), 0, sites);
     }
 
     /// <summary>The two colours of a pair. Each crop's colour is weighted 1 × (1 + its plot chance / 100), at least 0;

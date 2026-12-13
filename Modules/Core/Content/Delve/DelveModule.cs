@@ -115,6 +115,7 @@ public sealed partial class DelveModule : IModule
         public readonly Dictionary<uint, (int X, int Y)> FlareLights = [];
         public (int CrawlerRadius, int FlareRadius, int DarknessResistancePct)? LightStats;
         public int? LightDepth;
+        public int LightVersion;
         public readonly Dictionary<uint, uint> LitMonsters = [];
         public readonly HashSet<uint> DarkImmuneMonsters = [];
         public uint PlayerLightSource;
@@ -734,7 +735,7 @@ public sealed partial class DelveModule : IModule
             double durationSec = Math.Clamp(baseSec * (100 + incPct) / 100.0, 4.0, 35.0);
             if (Quantities.HasOverrides)
                 durationSec = Math.Clamp(Quantities.OfDouble("delve_flare_duration_sec", durationSec,
-                    DelveFlareDurationInputs, [baseSec, incPct]), 4.0, 35.0);
+                    DelveFlareDurationInputs, [baseSec, incPct], LeagueFor(player)), 4.0, 35.0);
             _ = ExpireFlareAsync(player, modPlayer, state, flareId, durationSec, valid);
         }
         else
@@ -750,7 +751,7 @@ public sealed partial class DelveModule : IModule
             int dmgPct = Math.Max(100, 100 + dynDmgInc);
             if (Quantities.HasOverrides)
                 dmgPct = (int)Math.Clamp(Quantities.Of("delve_dynamite_damage_pct", dmgPct,
-                    DelveDynamiteDamageInputs, [dynDmgInc]), 100, int.MaxValue);
+                    DelveDynamiteDamageInputs, [dynDmgInc], LeagueFor(player)), 100, int.MaxValue);
             _ = DetonateDynamiteAsync(player, modPlayer, dynId, spot, radius, dmgPct, valid);
         }
     }

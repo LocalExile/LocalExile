@@ -332,7 +332,7 @@ static class LegionDomain
         if (bonus <= 0) bonus = Math.Clamp(factionCount, 2, 5) * 60;
         double code = Math.Max(30.0, BaseTimerSeconds + bonus);
         return !Quantities.HasOverrides ? code
-            : Quantities.OfDouble("legion_domain_timer_sec", code, LegionDomainTimerInputs, [BaseTimerSeconds, bonus]);
+            : Math.Max(30, Quantities.OfDouble("legion_domain_timer_sec", code, LegionDomainTimerInputs, [BaseTimerSeconds, bonus]));
     }
 
     /// <summary>GUESS, to check in the client: the stacks of the per-revival stats stop at this many revivals (the tables give no cap; uncapped, a

@@ -571,7 +571,7 @@ public static class SanctumCombat
             int restored = Math.Max(1, (int)Math.Round(run.MaxResolve * 0.75));
             if (Quantities.HasOverrides)
                 restored = (int)Math.Clamp(Quantities.Of("sanctum_defy_death_resolve", restored,
-                    SanctumDefyDeathInputs, [run.MaxResolve]), 1, int.MaxValue);
+                    SanctumDefyDeathInputs, [run.MaxResolve]), 1, Math.Max(1, run.MaxResolve));
             run.Resolve = restored;
         }
         else if (run.Resolve <= 0 && run.ConsumeEffect("BoonDefyDeathRemoveBoon"))

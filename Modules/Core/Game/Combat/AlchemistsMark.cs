@@ -110,7 +110,7 @@ public static partial class Game
         double groundDps = strongest * markPct / 100d;
         if (Quantities.HasOverrides)
             groundDps = Quantities.OfDouble("alchemists_mark_ground_dps", groundDps,
-                AlchemistsMarkGroundDpsInputs, [strongest, markPct]);
+                AlchemistsMarkGroundDpsInputs, [strongest, markPct], LeagueFor(player));
         ProjectilesFor(player).PlaceDamageGround(new(at.X, at.Y), ground.Radius, ground.Seconds, type,
             groundDps, ProjectileRuntime.Time(now),
             fire ? ground.FireArt : ground.CausticArt, loot: KillLootSupport.Read(mark.Stats));

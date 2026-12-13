@@ -433,7 +433,7 @@ public static partial class Game
         double rate = Math.Max(0.05, (1 + increased / 100.0) * more);
         if (Quantities.HasOverrides)
             rate = Math.Max(0.05, Quantities.OfDouble("brand_activation_rate_factor", rate,
-                BrandActivationRateInputs, [increased, more]));
+                BrandActivationRateInputs, [increased, more], LeagueFor(player)));
         double due = BrandsurgeTimeFor(overchargeElapsed, baseMs / 1000.0 / rate, overchargeFasterPctPerSec);
         return Math.Max(BrandMinActivationSeconds, due - overchargeElapsed);
     }

@@ -46,7 +46,7 @@ public static partial class Game
             + (hit.MinTotal + hit.MaxTotal) * .5 * skill.AverageHitPercentPerMinute / 6000d;
         if (Quantities.HasOverrides)
             dps = Quantities.OfDouble("corrupted_blood_on_hit_dps", dps, CorruptedBloodOnHitDpsInputs,
-                [skill.PhysicalPerMinute, hit.MinTotal, hit.MaxTotal, skill.AverageHitPercentPerMinute]);
+                [skill.PhysicalPerMinute, hit.MinTotal, hit.MaxTotal, skill.AverageHitPercentPerMinute], LeagueFor(player));
         if (dps <= 0 || RandomRolls.Chance(Get(Stat.AvoidCorruptedBloodPctChance), 100, player.IncomingHitRandom)) return;
         var state = Blood.GetValue(player, _ => new());
         state.Settle(now, GuardDamageOverTime(player, DamageType.Physical));

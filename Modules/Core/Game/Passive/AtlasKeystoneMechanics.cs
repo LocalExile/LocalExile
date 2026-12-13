@@ -478,24 +478,17 @@ public static class AtlasKeystoneMechanics
         lock (map) stacks = map.TryGetValue(charName, out var st) ? st.VeinsMined : 0;
         if (stacks <= 0) return sources;
 
-        int perMaxRes = mods.Get(Stat.MapAdditionalMaximumAllElementalResistancesPctPerSulphiteVeinMined);
-        int perDmg = mods.Get(Stat.MapDamagePlusPctPerSulphiteVeinMined);
-        int perSpd = mods.Get(Stat.MapMovementVelocityPlusPctPerSulphiteVeinMined);
-        int maxRes = perMaxRes * stacks;
-        int dmg = perDmg * stacks;
-        int spd = perSpd * stacks;
-        if (Quantities.HasOverrides)
+        int Bonus(uint stat)
         {
-            if (perMaxRes != 0)
-                maxRes = (int)Math.Clamp(Quantities.Of("packed_energy_vein_bonus", maxRes,
-                    PackedEnergyVeinBonusInputs, [perMaxRes, stacks]), int.MinValue, int.MaxValue);
-            if (perDmg != 0)
-                dmg = (int)Math.Clamp(Quantities.Of("packed_energy_vein_bonus", dmg,
-                    PackedEnergyVeinBonusInputs, [perDmg, stacks]), int.MinValue, int.MaxValue);
-            if (perSpd != 0)
-                spd = (int)Math.Clamp(Quantities.Of("packed_energy_vein_bonus", spd,
-                    PackedEnergyVeinBonusInputs, [perSpd, stacks]), int.MinValue, int.MaxValue);
+            int perVein = mods.Get(stat);
+            int code = perVein * stacks;
+            return perVein == 0 || !Quantities.HasOverrides ? code
+                : (int)Math.Clamp(Quantities.Of("packed_energy_vein_bonus", code,
+                    PackedEnergyVeinBonusInputs, [perVein, stacks], LeagueFor(player)), int.MinValue, int.MaxValue);
         }
+        int maxRes = Bonus(Stat.MapAdditionalMaximumAllElementalResistancesPctPerSulphiteVeinMined);
+        int dmg = Bonus(Stat.MapDamagePlusPctPerSulphiteVeinMined);
+        int spd = Bonus(Stat.MapMovementVelocityPlusPctPerSulphiteVeinMined);
         if (maxRes != 0)
         {
             sources[Stat.BaseMaximumFireDamageResistancePct] = sources.GetValueOrDefault(Stat.BaseMaximumFireDamageResistancePct) + maxRes;

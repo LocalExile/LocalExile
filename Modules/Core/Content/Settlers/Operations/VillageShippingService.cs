@@ -110,11 +110,11 @@ public sealed class VillageShippingService(IOperationsHost host)
 
     public static uint[] ParseCargo(string cargoJson) => ParseCargoBlob(cargoJson).Exports;
 
-    /// <summary>Exact shipment value formula (<c>0x1424c60e0</c>).</summary>
     static readonly string[] ShipmentDustMultInputs = ["base_val", "dust"];
     static readonly string[] ShipmentRiskInputs = ["eff_val", "expected_ship", "crew_power", "expected_crew", "risk_mult"];
     static readonly string[] ShipmentTravelSecInputs = ["progress_target", "speed_stat", "speed_mult"];
 
+    /// <summary>Exact shipment value formula (<c>0x1424c60e0</c>).</summary>
     public static (ulong BaseValue, double DustMultiplier, ulong ShipmentValue) ComputeShipmentValue(ReadOnlySpan<uint> exportAmounts)
     {
         OperationsData.EnsureLoaded();
@@ -136,8 +136,8 @@ public sealed class VillageShippingService(IOperationsHost host)
         else
             dustMult = Math.Sqrt(dust / (double)baseValue) + 1.0;
         if (Quantities.HasOverrides)
-            dustMult = Quantities.OfDouble("settlers_shipment_dust_multiplier", dustMult,
-                ShipmentDustMultInputs, [baseValue, dust]);
+            dustMult = Math.Max(0, Quantities.OfDouble("settlers_shipment_dust_multiplier", dustMult,
+                ShipmentDustMultInputs, [baseValue, dust]));
 
         ulong total = (ulong)Math.Round(baseValue * dustMult);
         return (baseValue, dustMult, total);

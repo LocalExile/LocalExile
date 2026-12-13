@@ -648,7 +648,7 @@ public static partial class Game
     {
         if (freeze && MonsterPetrifiedByStatue(m, now)) return 0;
         bool isFrozen = freeze && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0;
-        double slowPct = m.Effects[Stat.ActionSpeedMinusPct] + PetrificationStatueGazeSlowPct(m, now)
+        double slowPct = isFrozen ? 0 : m.Effects[Stat.ActionSpeedMinusPct] + PetrificationStatueGazeSlowPct(m, now)
             + GlimpseOfEternityActionSlowPct(m, now)
             + m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now);
         double received = now < m.ReceivedActionUntil ? m.ReceivedActionFactor : 1;
@@ -658,13 +658,13 @@ public static partial class Game
         // A row-stated floor (CannotBeSlowedBelowValueBosses: "Action Speed cannot be modified to below 50% of base
         // value") holds against freeze, chill, and every other slow (except petrification statues above).
         // Looked up only when slowed below base, so unslowed monsters pay nothing.
-        if (factor < 1 && BossMods.ActionFloor(m.Variety) is double actionFloor) factor = Math.Max(factor, actionFloor);
         double floor = m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1 : 0;
+        if (factor < 1 && BossMods.ActionFloor(m.Variety) is double actionFloor) floor = Math.Max(floor, actionFloor);
         double code = Math.Max(floor, factor);
         if (!Quantities.HasOverrides) return code;
-        double effectiveFloor = factor < 1 && BossMods.ActionFloor(m.Variety) is double bf ? Math.Max(floor, bf) : floor;
-        return Math.Max(effectiveFloor, Quantities.OfDouble("monster_action_speed_factor", code, MonsterActionSpeedInputs,
-            [isFrozen ? 1 : 0, slowPct, received, cap90 ? 1 : 0, effectiveFloor]));
+        double result = Quantities.OfDouble("monster_action_speed_factor", code, MonsterActionSpeedInputs,
+            [isFrozen ? 1 : 0, slowPct, received, cap90 ? 1 : 0, floor]);
+        return Math.Max(floor, cap90 ? Math.Min(result, 0.9) : result);
     }
 
     /// <summary>Maim's relative walk factor and the movement_velocity_+% the client should hold. Maim adds -30 into the

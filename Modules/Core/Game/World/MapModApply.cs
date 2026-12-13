@@ -70,18 +70,18 @@ public static partial class Game
 
     internal static bool ScarabsDisabled(MapMods? mods) => (mods?.Get(Stat.MapDisableScarabDrops) ?? 0) > 0;
 
-    static readonly string[] MapScarabQuantityInputs = ["disabled", "inc_pct"];
+    static readonly string[] MapScarabQuantityInputs = ["inc_pct"];
     static readonly string[] MapKillExperienceInputs = ["base_xp", "inc_pct"];
     static readonly string[] MapDropChanceIiqScaleInputs = ["iiq_pct"];
 
     public static double MapScarabQuantity(MapMods? mods)
     {
-        bool disabled = ScarabsDisabled(mods);
+        if (ScarabsDisabled(mods)) return 0;
         int incPct = mods?.Get(Stat.MapPlusPctIncreasedScarabDrops) ?? 0;
-        double code = disabled ? 0 : Math.Max(0, 1 + incPct / 100d);
+        double code = Math.Max(0, 1 + incPct / 100d);
         return !Quantities.HasOverrides ? code
             : Math.Max(0, Quantities.OfDouble("map_scarab_quantity_factor", code,
-                MapScarabQuantityInputs, [disabled ? 1 : 0, incPct]));
+                MapScarabQuantityInputs, [incPct]));
     }
 
     public static ItemDrops.Drop? MapScarab(ItemDrops drops, Random random, int level, MapMods? mods) =>
@@ -116,7 +116,7 @@ public static partial class Game
         double scaled = Math.Clamp(gain.Experience * Math.Max(0, 100 + inc) / 100.0, 0, uint.MaxValue);
         if (Quantities.HasOverrides)
             scaled = Math.Clamp(Quantities.OfDouble("map_kill_experience_scaled", scaled,
-                MapKillExperienceInputs, [gain.Experience, inc]), 0, uint.MaxValue);
+                MapKillExperienceInputs, [gain.Experience, inc], LeagueFor(gain.Player)), 0, uint.MaxValue);
         gain.Experience = (uint)scaled;
     }
 
@@ -390,7 +390,7 @@ public static partial class Game
                 double scale = Math.Max(0, 100 + 2 * mapIiqPct) / 100.0;
                 if (Quantities.HasOverrides)
                     scale = Math.Max(0, Quantities.OfDouble("map_drop_chance_iiq_scale", scale,
-                        MapDropChanceIiqScaleInputs, [mapIiqPct]));
+                        MapDropChanceIiqScaleInputs, [mapIiqPct], league));
                 chanceFactor *= scale;
             }
         }

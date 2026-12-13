@@ -692,12 +692,15 @@ public sealed partial class UltimatumModule : IModule
         var mods = WaveModifiers(p, live);
         // Server population calibration; the original server's kill quota is not exported in client tables.
         var kind = ObjectiveKind(live);
-        int extermPct = Stats(p).GetValueOrDefault(Stat.MapUltimatumExterminateEncounterMonstersRequiredPlusPct);
-        int quota = live.Run.BossRound ? 1 : kind == UltimatumObjective.Kind.Exterminate
-            ? ScaledPopulation(24, extermPct) : 24;
-        if (!live.Run.BossRound && kind == UltimatumObjective.Kind.Exterminate && Quantities.HasOverrides)
-            quota = (int)Math.Clamp(Quantities.Of("ultimatum_exterminate_monster_count", quota,
-                UltimatumExterminateInputs, [extermPct]), 1, 200);
+        int quota = live.Run.BossRound ? 1 : 24;
+        if (!live.Run.BossRound && kind == UltimatumObjective.Kind.Exterminate)
+        {
+            int extermPct = Stats(p).GetValueOrDefault(Stat.MapUltimatumExterminateEncounterMonstersRequiredPlusPct);
+            quota = ScaledPopulation(24, extermPct);
+            if (Quantities.HasOverrides)
+                quota = (int)Math.Clamp(Quantities.Of("ultimatum_exterminate_monster_count", quota,
+                    UltimatumExterminateInputs, [extermPct], LeagueFor(p)), 1, 200);
+        }
         int count = live.Run.BossRound ? 1 : WavePopulation(p);
         if (replenish) count = Math.Max(0, count - live.Run.Living.Count);
         bool wager = Stats(p).GetValueOrDefault(Stat.MapUltimatumAlwaysRuinMonsters) > 0;

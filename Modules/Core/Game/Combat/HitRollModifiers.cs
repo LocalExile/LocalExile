@@ -345,13 +345,14 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         {
             if (type == DamageType.Physical) return range;
             var r = resistance(type);
-            int effective = DamageModel.Capped(r.Value, r.Maximum);
-            if (invert && DamageTypes.IsElemental(type)) effective = -effective;
-            if (Quantities.HasOverrides && DamageTypes.IsElemental(type))
+            int capped = DamageModel.Capped(r.Value, r.Maximum);
+            int effective = capped;
+            if (DamageTypes.IsElemental(type))
             {
-                int rawCapped = DamageModel.Capped(r.Value, r.Maximum);
-                effective = (int)Math.Clamp(Quantities.Of("elemental_resistance_inverted", effective,
-                    InvertElementalResInputs, [rawCapped, invert ? 1 : 0]), int.MinValue, int.MaxValue);
+                if (invert) effective = -capped;
+                if (Quantities.HasOverrides)
+                    effective = (int)Math.Clamp(Quantities.Of("elemental_resistance_inverted", effective,
+                        InvertElementalResInputs, [capped, invert ? 1 : 0]), int.MinValue, int.MaxValue);
             }
             effective -= r.Penetration;
             return new(DamageModel.MitigateBy(range.Min, effective), DamageModel.MitigateBy(range.Max, effective));

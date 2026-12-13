@@ -54,7 +54,7 @@ public static partial class Game
         int code = (int)Math.Clamp(bonus, 1, SkillGemLevel.MaxEffectiveLevel);
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.Of("effective_gem_level", code, EffectiveGemLevelInputs,
-                [bonus, SkillGemLevel.MaxEffectiveLevel]), 1, SkillGemLevel.MaxEffectiveLevel);
+                [bonus, SkillGemLevel.MaxEffectiveLevel], LeagueFor(player)), 1, SkillGemLevel.MaxEffectiveLevel);
     }
 
     // The attribute gem-level stat for a SkillGems GemColour (Active gems only: support gems have their own).
@@ -72,7 +72,7 @@ public static partial class Game
         int code = ActorScale.Saturate((long)quality + minionQuality);
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.Of("active_gem_quality_bonus", code, ActiveGemQualityBonusInputs,
-                [quality, minionQuality]), int.MinValue, int.MaxValue);
+                [quality, minionQuality], LeagueFor(player)), int.MinValue, int.MaxValue);
     }
 
     public static int RawGemStat(Player player, uint stat) => RawGemStats(player).GetValueOrDefault(stat);
