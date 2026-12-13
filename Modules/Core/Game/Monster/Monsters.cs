@@ -2922,7 +2922,7 @@ public static partial class Game
         }
         if (IsSprigganPod(m.Variety, a.Effect))
         {
-            await RunSprigganPod(player, id, m, action, startedAt, seconds, beamAim);
+            await RunSprigganPod(player, id, m, action, startedAt, seconds, beamAim, seq);
             return false;
         }
         if (IsHarvestChimeralSpikes(m.Variety, a.Effect))

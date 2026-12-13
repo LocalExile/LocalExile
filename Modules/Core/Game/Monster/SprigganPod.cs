@@ -11,14 +11,16 @@ public static partial class Game
         variety?.Row == 9600 && effect == SprigganPodEffect;
 
     static async Task RunSprigganPod(Player player, uint id, SpawnedMonster monster, int action,
-        double startedAt, double seconds, (int X, int Y) aim)
+        double startedAt, double seconds, (int X, int Y) aim, ushort sequence)
     {
         if (monster.Variety is not { } variety
             || ClientTables.TableOrNull("MiscObjects")?.Row(599)?.TextOrNull("EffectVirtualPath") is not { } path
             || QuestObjectTypes.Find(path) is not { } type || !QuestObject.CanSerialize(type.Components)
             || ClientTables.TableOrNull("GeometryAttack")?.Row(889) is not { } geometry)
             return;
-        if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, startedAt + seconds * .5))) return;
+        double contact = SkillsFor(player).MonsterContact(variety.Id, "SpellAreaOfEffect", sequence)?.ContactFraction ?? .5;
+        if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action,
+            startedAt + seconds * contact))) return;
 
         var at = WalkableNear(player, aim);
         if (player.Barrier.Contains(at) || !player.Layout.WalkableFor(at.X, at.Y, 0)) return;
@@ -37,6 +39,6 @@ public static partial class Game
         };
         await PlaceMonsterMarker(player, id, monster, hit,
             new MonsterDelayedStrike(.644, null,
-                ClientTables.TableOrNull("MiscAnimated")?.Row(geometry.Ints("Animation").FirstOrDefault())?.TextOrNull("AOFile"), .6, StrikesTogether: false), at);
+                ClientTables.TableOrNull("MiscAnimated")?.Row(geometry.Ints("Animation").FirstOrDefault())?.TextOrNull("AOFile"), .6, StrikesTogether: false), at, sequence: sequence);
     }
 }
