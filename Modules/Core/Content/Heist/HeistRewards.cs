@@ -161,7 +161,10 @@ static class HeistRewards
 
     static Item? Gear(Player p, ItemCatalog.BaseType type, byte level, Random rng)
     {
-        var rare = RollsFor(p).Roll(ItemCatalog.Create(type) with { ItemLevel = level }, ItemRarity.Rare, rng);
+        // Roll the sockets before any Heist enchant changes their count, colours or links.
+        var (sockets, links) = ItemsFor(p).DropSockets(type, level, rng);
+        var item = ItemCatalog.Create(type, sockets, links, random: rng) with { ItemLevel = level };
+        var rare = RollsFor(p).Roll(item, ItemRarity.Rare, rng);
         return rare.Rarity == ItemRarity.Rare && rare.Mods.Any(m => m.Section == ModSection.Explicit)
             ? rare with { Identified = true } : null;
     }
