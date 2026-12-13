@@ -334,12 +334,39 @@ static class TempleRewards
         {
             if (ItemsFor(player).Find(Keg) is { Supported: true } keg) Drop(ItemCatalog.Create(keg));
         }
-        else if (RoomUniques.TryGetValue(cache.Kind, out string? name) || cache.Kind == "Storm")
+        else if (RoomUniques.TryGetValue(cache.Kind, out string? name))
         {
             var rng = AreaRng(player);
-            var unique = name is null ? null : UniquesFor(player).Create(name, rng);
-            unique ??= DropsFor(player).UniqueDrop(level, rng)?.Item;
-            if (unique is not null) Drop(unique with { ItemLevel = (byte)level, Identified = false });
+            var catalog = ItemsFor(player);
+            var uniques = UniquesFor(player);
+            // [ESTIMATE] Roomba's six T3 samples total 446 uniques in 1,647 chests.
+            // No separate Ruthless rate is known. A failed roll there can yield a Sacrifice
+            // fragment instead of equipment with Incursion modifiers.
+            bool named = false;
+            if (rng.Next(1647) < 446 && uniques.Find(name) is { } definition
+                && catalog.Find(definition.BaseTypeId) is { Supported: true } type && type.DropLevel <= level
+                && uniques.Create(definition with { ItemLevel = (byte)level }, rng) is { } unique)
+            {
+                var item = UniqueCatalog.WithUniqueSockets(unique, type, catalog, rng, naturalDropSockets: true);
+                Drop(item with { Identified = false });
+                named = true;
+            }
+            if (!LeagueFor(player).HardMode)
+            {
+                foreach (var item in IncursionRares.Room(player, cache.Kind, !named, level, rng)) Drop(item);
+            }
+            else if (!named)
+            {
+                var fragments = Enumerable.Range(1, 4)
+                    .Select(i => catalog.Find($"Metadata/Items/MapFragments/CurrencyVaalFragment1_{i}"))
+                    .Where(t => t is { Supported: true } && t.DropLevel <= level).ToArray();
+                if (fragments.Length > 0) Drop(ItemCatalog.Create(fragments[rng.Next(fragments.Length)]!));
+            }
+        }
+        else if (cache.Kind == "Storm")
+        {
+            if (DropsFor(player).UniqueDrop(level, AreaRng(player)) is { } unique)
+                Drop(unique.Item with { ItemLevel = (byte)level, Identified = false });
         }
         else
             foreach (var prize in ItemDrops.Stacked(TempleLoot.Roll(player, cache.Chest.Type, cache.Kind, level, at)))
