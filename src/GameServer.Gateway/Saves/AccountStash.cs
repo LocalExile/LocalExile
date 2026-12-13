@@ -1433,11 +1433,12 @@ public sealed partial class AccountStash
     /// <summary>Exchange unchanged single-cell inputs in one grid tab without exposing partial removals.</summary>
     public InventoryItem? CombineCells(int tab, InventoryItem[] inputs, Item result, Func<Item, PlayerInventories.Shape?> shapeOf)
     {
+        if (!PlayerInventories.CanCombineCells(inputs, result, shapeOf)) return null;
         InventoryItem? added;
         lock (_lock)
         {
-            if (tab < 0 || tab >= _tabs.Count || !StashRules.IsGrid(_tabs[tab].Saved.Type)) return null;
-            added = PlayerInventories.CombineCells(_tabs[tab].Items, inputs, result, shapeOf, ref _nextItemId);
+            if (!IsShownTab(tab) || !StashRules.IsGrid(_tabs[tab].Saved.Type)) return null;
+            added = PlayerInventories.CombineCells(_tabs[tab].Items, inputs, result, ref _nextItemId);
             if (added is null) return null;
             if (inputs.Any(i => i.Item.Note is { Length: > 0 }) || result.Note is { Length: > 0 }) _itemNotesDirty = true;
         }
