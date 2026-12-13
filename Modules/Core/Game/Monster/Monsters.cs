@@ -2896,6 +2896,12 @@ public static partial class Game
             await RunSiloGasMortar(player, id, m, a, gas, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (IsSewerGoliathCascade(m.Variety, a.Effect))
+        {
+            double contact = StanceContact(player, m, a, seq, "GroundSlam") ?? .6;
+            await RunSewerGoliathCascade(player, id, m, action, startedAt + seconds * contact, beamOrigin, beamAim);
+            return false;
+        }
         if (IsSprigganPod(m.Variety, a.Effect))
         {
             await RunSprigganPod(player, id, m, action, startedAt, seconds, beamAim);
