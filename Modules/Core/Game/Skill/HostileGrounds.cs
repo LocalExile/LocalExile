@@ -379,9 +379,10 @@ public static partial class Game
         var area = player.Area;
         HostileGrounds.TryGetValue(area, out var grounds);
         var holders = GroundHolders.GetValue(player, _ => []);
+        WickerBurns.TryGetValue(area, out var wickerBurns);
         EncounterGrounds.TryGetValue(player.Instance, out var shared);
         if ((grounds is null || grounds.IsEmpty) && shared is not { IsEmpty: false } && holders.Count == 0 && !player.InCausticCloud
-            && !IsPlayerInHostileSmoke(player) && !HasGroundContact(player, GroundContactSource.MonsterSkill)) return;
+            && wickerBurns?.Count is not > 0 && !IsPlayerInHostileSmoke(player) && !HasGroundContact(player, GroundContactSource.MonsterSkill)) return;
         Dictionary<ushort, MonsterPlacedObjects.Ground?> standing = [];
         List<(uint Id, uint Life)>? peerLifeUpdates = null;
         await SendWorldBatch(player, [], admission =>
@@ -472,6 +473,7 @@ public static partial class Game
                         (peerLifeUpdates ??= []).Add((id, life));
                     }
                 });
+            SampleWickerRighteousFire(area, wickerBurns, playerAt, now, exposed, standing);
             bool onBurning = (contact & GroundContact.Burning) != 0;
             bool burningChanged = player.OnBurningGround != onBurning;
             player.OnBurningGround = onBurning;

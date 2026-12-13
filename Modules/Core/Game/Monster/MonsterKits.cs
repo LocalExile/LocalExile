@@ -334,6 +334,17 @@ public static class MonsterKits
                 }, Math.Max(4, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
                 continue;
             }
+            if (IsWickerRighteousFire(variety, effect))
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                double radius = BossKits.AreaRadius(catalog, effect, level) ?? 18;
+                primaries.Add((2, new MonsterKitSkill(effect, raw with
+                {
+                    Range = radius, AreaRadius = radius, AreaAtSelf = true, StationaryAttack = true,
+                    Ranged = false, Projectile = null, Damage = DamagePacket.Empty,
+                }, 2.5)));
+                continue;
+            }
             if (KaruiDashSlam.Handles(variety, effect))
             {
                 var dash = KaruiDashSlam.Build(player, variety, level, 0x4000);

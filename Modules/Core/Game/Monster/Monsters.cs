@@ -2896,6 +2896,13 @@ public static partial class Game
             await RunSiloGasMortar(player, id, m, a, gas, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (IsWickerRighteousFire(m.Variety, a.Effect))
+        {
+            double contact = StanceContact(player, m, a, seq) ?? .6;
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact))
+                ArmWickerRighteousFire(player, id, m, a);
+            return false;
+        }
         if (IsSewerGoliathCascade(m.Variety, a.Effect))
         {
             double contact = StanceContact(player, m, a, seq, "GroundSlam") ?? .6;
