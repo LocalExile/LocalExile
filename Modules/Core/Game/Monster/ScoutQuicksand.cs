@@ -37,10 +37,7 @@ internal static class ScoutQuicksand
             || ClientTables.TableOrNull("GeometryAttack")?.Row(222) is not { } shape
             || shape.Int("Id") != 222) return;
         var instance = player.Instance;
-        bool Present(Player peer) => !peer.Closed && !peer.LeavingArea
-            && ReferenceEquals(peer.Instance, instance) && ReferenceEquals(peer.Area, area);
-        IEnumerable<Player> Viewers() => instance.Presence.PlayersExcept(player.Id).Prepend(player).Where(Present);
-        if (Viewers().FirstOrDefault() is not { } viewer || !MonsterPresent(viewer, id, scout)) return;
+        if (StagedAttack.Viewer(player, instance, area) is not { } viewer || !MonsterPresent(viewer, id, scout)) return;
 
         var hit = BossKits.TriggeredHit(viewer, scout, variety, Explosion);
         double radius = shape.Int("__col6") * scout.Effects.AreaScaleFactor;

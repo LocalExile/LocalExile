@@ -37,10 +37,8 @@ internal static class SinPurgerGroundBeams
 
         var instance = player.Instance;
         var area = player.Area;
-        bool Present(Player peer) => ReferenceEquals(peer.Instance, instance) && ReferenceEquals(peer.Area, area)
-            && !peer.Closed && !peer.LeavingArea;
-        IEnumerable<Player> Viewers() => instance.Presence.PlayersExcept(player.Id).Prepend(player).Where(Present);
-        bool Current() => Present(player) && MonsterActionCurrent(player, id, purger, action);
+        bool Current() => StagedAttack.Present(player, instance) && ReferenceEquals(player.Area, area)
+            && MonsterActionCurrent(player, id, purger, action);
         int count = Math.Clamp(trigger.Int("__col3"), 1, 16);
         double deployAt = start + seconds * Contact / CastTime;
         double span = trigger.Int("__col4") / 1000d;
@@ -97,7 +95,7 @@ internal static class SinPurgerGroundBeams
             queued = true;
             StagedAttack.After(player, triggerDelay, async () =>
             {
-                if (Viewers().FirstOrDefault() is not { } viewer) { cleanup.Dispose(); return; }
+                if (StagedAttack.Viewer(player, instance, area) is not { } viewer) { cleanup.Dispose(); return; }
                 try
                 {
                     bool SourcePresent() => MonsterPresent(viewer, id, purger);

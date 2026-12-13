@@ -34,10 +34,7 @@ internal static class RocMortarMarker
             || ClientTables.TableOrNull("GeometryAttack")?.Row(264) is not { } shape
             || sentinel.Variety is not { } variety) return;
         var instance = player.Instance;
-        bool Present(Player peer) => !peer.Closed && !peer.LeavingArea
-            && ReferenceEquals(peer.Instance, instance) && ReferenceEquals(peer.Area, area);
-        IEnumerable<Player> Viewers() => instance.Presence.PlayersExcept(player.Id).Prepend(player).Where(Present);
-        if (Viewers().FirstOrDefault() is not { } viewer || !MonsterPresent(viewer, id, sentinel)) return;
+        if (StagedAttack.Viewer(player, instance, area) is not { } viewer || !MonsterPresent(viewer, id, sentinel)) return;
 
         var visuals = new List<CampaignBossHelpers.TimedEffect>();
         uint marker = 0;
@@ -65,7 +62,7 @@ internal static class RocMortarMarker
         });
         StagedAttack.After(viewer, Impact, async () =>
         {
-            if (Viewers().FirstOrDefault() is not { } observer || !MonsterPresent(observer, id, sentinel))
+            if (StagedAttack.Viewer(player, instance, area) is not { } observer || !MonsterPresent(observer, id, sentinel))
             {
                 cleanup.Dispose();
                 return;

@@ -29,16 +29,14 @@ static class SanctusShatterShield
             || boss.Variety is not { } variety) return;
 
         var instance = player.Instance;
-        bool Present(Player peer) => !peer.Closed && !peer.LeavingArea
-            && ReferenceEquals(peer.Instance, instance) && ReferenceEquals(peer.Area, area);
-        Player? Viewer() => Present(player) ? player : instance.PlayersExcept(player.Id).FirstOrDefault(Present);
         var position = WalkableNear(player, at);
         if (!player.Layout.WalkableFor(position.X, position.Y, 0) || player.Barrier.Contains(position)) return;
         uint shieldId = player.TakeObjectId();
         var body = new QuestObject(position.X, position.Y, type.Components);
         if (!await SendWorldCreate(player, shieldId, () => InstanceEntities.CreateObject(shieldId,
             InstanceEntities.ObjectTypeHash(Shield), body.Blob()), null,
-            still: () => Present(player) && MonsterPresent(player, id, boss), wake: true, awaitBirth: false)) return;
+            still: () => StagedAttack.Present(player, instance) && ReferenceEquals(player.Area, area)
+                && MonsterPresent(player, id, boss), wake: true, awaitBirth: false)) return;
 
         var shields = Shields.GetOrCreateValue(boss);
         StagedAttack? shield = null;
@@ -52,7 +50,7 @@ static class SanctusShatterShield
         StagedAttack.After(player, Math.Max(.5, spawn?.Int("__col3") ?? 4), async () =>
         {
             if (!shields.Contains(shield)) return;
-            if (Viewer() is not { } viewer || !MonsterPresent(viewer, id, boss) || StagedAttack.HeldGeneral(boss))
+            if (StagedAttack.Viewer(player, instance, area) is not { } viewer || !MonsterPresent(viewer, id, boss) || StagedAttack.HeldGeneral(boss))
             {
                 shield.Dispose();
                 return;

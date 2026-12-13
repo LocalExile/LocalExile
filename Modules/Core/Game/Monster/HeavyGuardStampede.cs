@@ -43,9 +43,6 @@ internal static class HeavyGuardStampede
         StagedAttack.After(player, .05, AwaitContact);
         return Task.CompletedTask;
 
-        bool Present(Player peer) => ReferenceEquals(peer.Instance, instance) && ReferenceEquals(peer.Area, area)
-            && !peer.Closed && !peer.LeavingArea && peer.PendingTransfer is null && !peer.RageRetired;
-        IEnumerable<Player> Viewers() => instance.Presence.PlayersExcept(player.Id).Prepend(player).Where(Present);
         bool Current(Player viewer) => MonsterPresent(viewer, id, body);
 
         bool InStrip((int X, int Y) point, double start, double end, double width)
@@ -57,7 +54,7 @@ internal static class HeavyGuardStampede
 
         async Task AwaitContact()
         {
-            if (Viewers().FirstOrDefault() is not { } viewer || !Current(viewer)) return;
+            if (StagedAttack.Viewer(player, instance, area) is not { } viewer || !Current(viewer)) return;
             double now = AreaTime(viewer);
             if (now > until) return;
             if (!instance.PlayersSnapshot.Any(peer => StagedAttack.Eligible(peer, instance)
@@ -81,7 +78,7 @@ internal static class HeavyGuardStampede
 
             async Task Sample()
             {
-                if (Viewers().FirstOrDefault() is not { } observer) return;
+                if (StagedAttack.Viewer(player, instance, area) is not { } observer) return;
                 if (Current(observer))
                 {
                     double elapsed = Math.Min(WaveSeconds, slice * WaveInterval);

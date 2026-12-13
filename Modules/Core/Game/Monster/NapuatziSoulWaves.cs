@@ -46,9 +46,6 @@ static class NapuatziSoulWaves
         if (Monsters.Find(rowId.ToString()) is not { Supported: true } kind) return;
         var instance = player.Instance;
         var area = player.Area;
-        bool Present(Player peer) => !peer.Closed && !peer.LeavingArea
-            && ReferenceEquals(peer.Instance, instance) && ReferenceEquals(peer.Area, area);
-        Player? Viewer() => Present(player) ? player : instance.PlayersExcept(player.Id).FirstOrDefault(Present);
 
         double facing = explosion is null ? heading + row.Int("__col4") * Math.PI / 180 : heading;
         double distance = row.Int("__col3");
@@ -77,7 +74,7 @@ static class NapuatziSoulWaves
 
         async Task Step()
         {
-            if (Viewer() is not { } viewer) { wave.Dispose(); return; }
+            if (StagedAttack.Viewer(player, instance, area) is not { } viewer) { wave.Dispose(); return; }
             double frame = AreaTime(viewer);
             bool Current() => MonsterPresent(viewer, id, boss) && !StagedAttack.HeldGeneral(boss)
                 && ReferenceEquals(area.Monsters.GetValueOrDefault(daemon), body);

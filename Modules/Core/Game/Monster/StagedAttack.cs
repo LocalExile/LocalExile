@@ -111,7 +111,19 @@ internal sealed class StagedAttack : IDisposable
         && (monster.Variety?.Row is 7723 or 7754
             || monster.Variety?.Id.StartsWith("Metadata/Monsters/LegionLeague/", StringComparison.Ordinal) == true);
 
-    internal static bool Eligible(Player peer, InstanceState instance) =>
+    internal static bool Present(Player peer, InstanceState instance) =>
         ReferenceEquals(peer.Instance, instance) && InstancePresence.IsInGame(peer)
-        && peer.PendingTransfer is null && !peer.Paused && !peer.Immune && peer.PlayerLife > 0 && !InGracePeriod(peer);
+        && peer.PendingTransfer is null && !peer.RageRetired;
+
+    // A departing target can still be in the instance snapshot while a guest is playing.
+    internal static Player? Viewer(Player target, InstanceState instance, GameArea area)
+    {
+        if (Present(target, instance) && ReferenceEquals(target.Area, area)) return target;
+        foreach (var peer in instance.PlayersSnapshot)
+            if (Present(peer, instance) && ReferenceEquals(peer.Area, area)) return peer;
+        return null;
+    }
+
+    internal static bool Eligible(Player peer, InstanceState instance) =>
+        Present(peer, instance) && !peer.Paused && !peer.Immune && peer.PlayerLife > 0 && !InGracePeriod(peer);
 }

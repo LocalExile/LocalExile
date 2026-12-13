@@ -15,9 +15,6 @@ sealed class ValakoMoltenArrows(Player player, uint id, SpawnedMonster owner)
 
     sealed record Rock(uint Id, (int X, int Y) At, byte StateComponent, StagedAttack Visual);
 
-    bool Present(Player peer) => !peer.Closed && !peer.LeavingArea
-        && ReferenceEquals(peer.Instance, instance) && ReferenceEquals(peer.Area, area);
-    Player? Viewer() => Present(player) ? player : instance.PlayersExcept(player.Id).FirstOrDefault(Present);
 
     internal async Task Deploy((int X, int Y) aim)
     {
@@ -36,14 +33,15 @@ sealed class ValakoMoltenArrows(Player player, uint id, SpawnedMonster owner)
             var body = new QuestObject(at.X, at.Y, objectType.Components) { StateMachine = Idle };
             if (!await SendWorldCreate(player, rockId, () => InstanceEntities.CreateObject(rockId,
                 InstanceEntities.ObjectTypeHash(Type), body.Blob()), null,
-                still: () => Present(player) && MonsterPresent(player, id, owner), wake: true, awaitBirth: false)) continue;
+                still: () => StagedAttack.Present(player, instance) && ReferenceEquals(player.Area, area)
+                    && MonsterPresent(player, id, owner), wake: true, awaitBirth: false)) continue;
 
             var rock = new Rock(rockId, at, (byte)component, StagedAttack.Visual(player, rockId));
             rocks.Add(rock);
             StagedAttack.After(player, 8, async () =>
             {
                 if (!rocks.Remove(rock)) return;
-                if (Viewer() is not { } viewer) { rock.Visual.Dispose(); return; }
+                if (StagedAttack.Viewer(player, instance, area) is not { } viewer) { rock.Visual.Dispose(); return; }
                 rock.Visual.ExpireAfter(viewer, .35);
                 await State(viewer, rock, 2);
             });
@@ -85,7 +83,7 @@ sealed class ValakoMoltenArrows(Player player, uint id, SpawnedMonster owner)
             await State(player, rock, 1);
             StagedAttack.After(player, delay, async () =>
             {
-                if (Viewer() is not { } viewer) return;
+                if (StagedAttack.Viewer(player, instance, area) is not { } viewer) return;
                 bool Active() => MonsterPresent(viewer, id, owner);
                 await StagedAttack.HitPlayers(instance, id, owner, hit,
                     at => ArenaHazards.Distance(at, rock.At) <= radius, Active);
