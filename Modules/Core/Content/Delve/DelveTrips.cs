@@ -156,11 +156,11 @@ public sealed partial class DelveModule
             await global::Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, start.X, start.Y, 0x7fffffff, InstanceProtocol.FollowTerrainZ), "Place Crawler at rail start");
         await global::Game.SendWorldRecord(player, state.Crawler, InstanceProtocol.Orientation(state.Crawler, trip.Heading(0), locked: false), null);
         Console.WriteLine($"[gateway] {player.Connection.Remote} Delve trip armed (smooth motion + trail): {rail.Points.Count} rail points, {trip.Length:0.0} cells, cost {cost}, monster level {level}");
-        _ = RunTrip(module, modPlayer, state, trip, depthScale, rail.Encounters, attempt);
+        _ = RunTrip(module, modPlayer, state, trip, depthScale, rail, attempt);
     }
 
     async Task RunTrip(IModuleContext module, IPlayer modPlayer, State state, DelveJourney trip,
-        DelveMine.DepthScale depthScale, IReadOnlyList<DelveRailRoute.Encounter> encounters, Attempt attempt)
+        DelveMine.DepthScale depthScale, DelveRailRoute rail, Attempt attempt)
     {
         byte level = depthScale.Level;
         var player = PlayerOf(modPlayer);
@@ -168,8 +168,10 @@ public sealed partial class DelveModule
         int epoch = player.ProjectileEpoch;
         var spawned = new HashSet<int>();
         bool vaultDestination = IsAzuriteVault(attempt.Plan.DestinationFeature);
-        // Ordinary tier-one Azurite rooms leave their spawn names empty. Reuse the native Mines quest-room
-        // Weta/Spider pool there; both the route and its defence draw from this same supported pool.
+        var encounters = rail.Encounters;
+        var nativeWaves = attempt.Plan.DestinationFeature is >= 14 and <= 20
+            ? AzuriteWaves(ServerLevels.For(player.Layout.Id, player.Seed), rail.DestinationRoom, trip.Depth) : [];
+        // Ordinary tier-one Azurite rooms leave their spawn names empty. Reuse the native Mines quest-room Weta/Spider pool there.
         var questPacks = encounters.Select(e => e.Pack).Where(n => n.Length > 0).Distinct()
             .Select(Packs.Find).OfType<PackCatalog.Pack>()
             .Where(p => p.Entries.Any(e => Monsters.Find(e.Variety.ToString()) is { Supported: true })).ToArray();
@@ -212,8 +214,7 @@ public sealed partial class DelveModule
                 if (!valid() || player.PlayerLife == 0) return;
                 if (player.Paused || seconds <= 0) continue;
                 double departed = trip.Travelled;
-                (int X, int Y) position;
-                position = player.Walk.Position(now);
+                var position = player.Walk.Position(now);
                 if (!trip.Started)
                 {
                     if (!trip.TryStart(position)) continue;
@@ -269,7 +270,7 @@ public sealed partial class DelveModule
                 for (int encounterIndex = 0; encounterIndex < encounters.Count; encounterIndex++)
                 {
                     var encounter = encounters[encounterIndex];
-                    if (vaultDestination && encounter.Destination || spawned.Contains(encounterIndex)
+                    if ((vaultDestination || nativeWaves.Length > 0) && encounter.Destination || spawned.Contains(encounterIndex)
                         || DelveRailRoute.Distance(target, (encounter.X, encounter.Y)) > 60) continue;
                     spawned.Add(encounterIndex);
                     spawnQueue.Enqueue(encounter);
@@ -293,22 +294,27 @@ public sealed partial class DelveModule
                                 if (valid() && Monsters.Find(pack.PickVariety(AreaRng(player)).ToString()) is { Supported: true } variety)
                                 {
                                     var spawn = player.Layout.Near((encounter.X, encounter.Y));
-                                    uint monster = await SpawnMonster(player, variety, level, GameServer.Core.Protocol.Instance.MonsterRarity.Normal,
-                                        spawn.X, spawn.Y, extraMods: depthScale.EncounterMods);
-                                    if (monster == 0) continue;
-                                    created++;
-                                    trip.EncounterMonsters.Add(monster);
-                                    if (encounter.Destination) trip.DestinationMonsters.Add(monster);
-                                    if (!valid())
-                                    {
-                                        if (player.Area.Monsters.Remove(monster, out var retired)) { retired.Life = 0; retired.Dead = true; retired.ActionGeneration++; }
-                                        player.Instance.World.MonsterOrigins.TryRemove(monster, out _);
-                                        if (!player.Closed && !player.LeavingArea) await RemoveSceneObject(modPlayer, monster);
-                                        return created;
-                                    }
+                                    if (await TrackEncounterSpawn(variety, spawn, encounter.Destination)) created++;
+                                    if (!valid()) return created;
                                 }
                     }
                     return created;
+                }
+                async Task<bool> TrackEncounterSpawn(MonsterCatalog.Variety variety, (int X, int Y) cell, bool destination,
+                    float rotation = 0, MonsterRarity rarity = MonsterRarity.Normal)
+                {
+                    uint monster = await SpawnMonster(player, variety, level, rarity, cell.X, cell.Y,
+                        rotation: rotation, extraMods: depthScale.EncounterMods);
+                    if (monster == 0) return false;
+                    trip.EncounterMonsters.Add(monster);
+                    if (destination) trip.DestinationMonsters.Add(monster);
+                    if (!valid())
+                    {
+                        if (player.Area.Monsters.Remove(monster, out var retired)) { retired.Life = 0; retired.Dead = true; retired.ActionGeneration++; }
+                        player.Instance.World.MonsterOrigins.TryRemove(monster, out _);
+                        if (!player.Closed && !player.LeavingArea) await RemoveSceneObject(modPlayer, monster);
+                    }
+                    return true;
                 }
                 if (trip.Finished)
                 {
@@ -321,7 +327,7 @@ public sealed partial class DelveModule
                     await global::Game.SendWorldRecord(player, state.Crawler, InstanceProtocol.AnimationUpdate(state.Crawler, 0, 0, 1), "Delve Crawler arrived", valid);
                     Console.WriteLine($"[gateway] {player.Connection.Remote} Delve trip finished at {target}, sulphite {trip.Charged}/{trip.Cost}");
                     await BlockCrawler(module, modPlayer, state, target.X, target.Y, heading);
-                    if (questPacks.Length == 0) throw new InvalidOperationException("The Delve route has no supported encounter packs for its final waves.");
+                    if (questPacks.Length == 0 && nativeWaves.Length == 0) throw new InvalidOperationException("The Delve route has no supported encounter packs for its final waves.");
                     if (ClientHasQuestFlag(player, DelveInProgressFlag))
                         await SetQuestFlags(player, [DelveInProgressFlag], on: false);
                     if (!ClientHasQuestFlag(player, DelvePathCompleteFlag))
@@ -349,13 +355,25 @@ public sealed partial class DelveModule
                             if (queuedWaves > 0 && !player.Paused)
                             {
                                 queuedWaves--;
-                                var pack = questPacks[AreaRng(player).Next(questPacks.Length)];
-                                position = player.Walk.Position(now);
-                                var waveAt = player.Layout.Near((position.X + AreaRng(player).Next(-25, 26), position.Y + AreaRng(player).Next(-25, 26)));
                                 finalWaveWork = SpawnWave();
                                 async Task SpawnWave()
                                 {
-                                    int created = await SpawnEncounters([new DelveRailRoute.Encounter(pack.Id, waveAt.X, waveAt.Y, Destination: true)]);
+                                    int created = 0;
+                                    if (nativeWaves.Length > 0)
+                                    {
+                                        foreach (var marker in nativeWaves[trip.WavesSpawned])
+                                            if (valid() && await TrackEncounterSpawn(marker.Variety, (marker.Site.X, marker.Site.Y),
+                                                true, marker.Site.Rotation, marker.Boss ? MonsterRarity.Unique : MonsterRarity.Normal))
+                                                created++;
+                                    }
+                                    else
+                                    {
+                                        var pack = questPacks[AreaRng(player).Next(questPacks.Length)];
+                                        var at = player.Walk.Position(now);
+                                        var waveAt = player.Layout.Near((at.X + AreaRng(player).Next(-25, 26), at.Y + AreaRng(player).Next(-25, 26)));
+                                        created = await SpawnEncounters([new DelveRailRoute.Encounter(pack.Id, waveAt.X, waveAt.Y, Destination: true)]);
+                                    }
+                                    if (!valid()) return;
                                     if (created == 0) throw new InvalidOperationException("A Delve final wave spawned no monsters; the checkpoint cannot be saved.");
                                     trip.WaveSpawned();
                                     module.Log($"Delve final wave {trip.WavesSpawned}/{DelveJourney.FinaleWaveCount}, depth {trip.Depth}, level {level}");
