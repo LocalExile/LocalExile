@@ -330,7 +330,7 @@ public static partial class Game
                 balance.EquipmentRarityMultiplier * (modded?.Rarity ?? 1) * synthesised.Unique,
                 mapTier, mapMods, cardArea, MapScarabQuantity(mapMods),
                 characterLevel: player.Pools.Level,
-                areaLevel: areaLevel, weights: modded?.Weights, context: killContext,
+                areaLevel: areaLevel, weights: modded?.Weights, context: MapDropContext(killContext, mapMods),
                 equipmentLevelBonus: Math.Max(0, m.Mods.Effects[Stat.MonsterDropHigherLevelGear] - ItemDrops.ItemLevelBonus(m.Rarity))
                     + Math.Max(0, mapMods?.Get(Stat.MapMonsterDropHigherLevelGear) ?? 0)
                     // "Final Boss drops higher Level Items" (Olmec's Sanctum: +4 item level).

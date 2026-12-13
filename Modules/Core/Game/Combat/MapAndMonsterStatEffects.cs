@@ -39,14 +39,23 @@ public static partial class Game
         return factor;
     }
 
+    // Roll separately for each generated item, before item level determines sockets and affix tiers.
+    internal static DropContext MapDropContext(DropContext context, MapMods? map)
+    {
+        if (map?.Get(Stat.MapPlus1ItemLevelDropsPctChance) is not (> 0 and var chance)) return context;
+        return context with { AdjustItemLevel = LevelRoll(Math.Min(100, chance)) };
+
+        static Func<int, Random, int> LevelRoll(int pct) => (level, rng) =>
+            level is > 0 and < 100 && RandomRolls.Chance(pct, 100, rng) ? level + 1 : level;
+    }
+
     internal static void ApplyMapDropTransforms(MapMods? mapMods, Player player, List<ItemDrops.Drop> drops, Random rng)
     {
         if (mapMods is null || drops.Count == 0) return;
         bool equipIdentified = mapMods.Get(Stat.MapEquipmentDropsIdentified) != 0;
-        int plusOneIlvlPct = Math.Clamp(mapMods.Get(Stat.MapPlus1ItemLevelDropsPctChance), 0, 100);
         int alchToChaosPct = Math.Clamp(mapMods.Get(Stat.MapAlchemyToChaosPct), 0, 100);
         int corruptRareMapsPct = Math.Clamp(mapMods.Get(Stat.MapRareMapsDropCorruptedChancePct), 0, 100);
-        if (!equipIdentified && plusOneIlvlPct == 0 && alchToChaosPct == 0 && corruptRareMapsPct == 0) return;
+        if (!equipIdentified && alchToChaosPct == 0 && corruptRareMapsPct == 0) return;
 
         ItemCatalog.BaseType? chaosType = alchToChaosPct > 0
             ? ItemsFor(player).ById("Metadata/Items/Currency/CurrencyRerollRare") : null;
@@ -66,12 +75,6 @@ public static partial class Game
             if (equipIdentified && !drop.Item.Identified && ItemDrops.EquipmentClasses.Contains(drop.Type.Class))
             {
                 drop = drop with { Item = drop.Item with { Identified = true } };
-            }
-            if (plusOneIlvlPct > 0 && drop.Item.ItemLevel > 0 && drop.Item.ItemLevel < 100
-                && !drop.Type.Stackable && drop.Type.Class != ItemDrops.GoldClass
-                && RandomRolls.Chance(plusOneIlvlPct, 100, rng))
-            {
-                drop = drop with { Item = drop.Item with { ItemLevel = (byte)(drop.Item.ItemLevel + 1) } };
             }
             if (corruptRareMapsPct > 0 && !drop.Item.Corrupted && drop.Type.Class == "Map"
                 && drop.Item.Rarity == ItemRarity.Rare
