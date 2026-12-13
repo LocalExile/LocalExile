@@ -391,16 +391,13 @@ static class HeistRewards
         // first item cannot leave a consumed chest with only part of its loot.
         var instance = p.Instance;
         var loot = ChestLoot(p, plan, kind, rewardRoom, AreaRng(p));
-        var pending = new List<(uint Id, WorldItemObject Item)>();
+        var pending = new List<(uint Id, WorldItemObject Item, string Log)>(loot.Count);
         foreach (var item in loot)
         {
             var ground = new WorldItemObject(x, y, item);
-            pending.Add((instance.Ground.Add(ground, p), ground));
+            uint id = instance.Ground.Add(ground, p);
+            pending.Add((id, ground, $"Heist {kind} chest drops {ItemsFor(p).ByHash(ground.Item.TypeHash)?.Name}"));
         }
-        foreach (var (id, ground) in pending)
-        {
-            if (p.Closed || p.LeavingArea || instance != p.Instance) return;
-            await SendGroundItem(p, id, ground, $"Heist {kind} chest drops {ItemsFor(p).ByHash(ground.Item.TypeHash)?.Name}", justDropped: true);
-        }
+        await PresentDrops(p, pending);
     }
 }

@@ -271,11 +271,8 @@ public sealed class HeistCacheEncounter
             await SetLeagueQuestFlags(player, [Quests.League.HeistFoundCoin]);
         var placed = await PlaceLoot(player, box, opened);
         if (placed.Count > 0)
-            await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, async viewer =>
-            {
-                foreach (var (id, ground, log) in placed)
-                    await SendGroundItem(viewer, id, ground, log, justDropped: true);
-            });
+            await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
+                viewer => PresentDrops(viewer, placed));
         return true;
     }
 
