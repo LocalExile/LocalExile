@@ -168,13 +168,25 @@ internal static class Investigation
         if (Monsters.Find(actor) is not { Supported: true } variety || !player.Instance.ContentState.TryAdd(JunKey, "")) return;
         var cell = run.ChoiceCell ?? run.Plan.MemberCell;
         var at = player.Layout.Near((cell.X + 8, cell.Y - 4));
-        uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Normal, at.X, at.Y,
-            friendly: true, alone: false, instanceOwned: true, scripted: actor == CatarinaJun,
-            shape: m => m with { HasDialogue = true, InteractionFlags = 1 },
-            owned: (_, m) => { m.NonBlocking = true; m.NoRewards = true; m.DamageImmune = true; });
-        if (id == 0) { player.Instance.ContentState.TryRemove(JunKey, out _); return; }
-        player.Instance.ContentState[JunKey] = id.ToString();
-        foreach (var client in BetrayalEncounter.Clients(player)) RegisterJun(client);
+        // The runner may leave before spawn admission or during publication.
+        // Release an empty reservation, but retain a Jun already in the instance.
+        uint id = 0;
+        try
+        {
+            await SpawnMonster(player, variety, run.Level, MonsterRarity.Normal, at.X, at.Y,
+                friendly: true, alone: false, instanceOwned: true, scripted: actor == CatarinaJun,
+                shape: m => m with { HasDialogue = true, InteractionFlags = 1 },
+                owned: (admitted, m) => { id = admitted; m.NonBlocking = true; m.NoRewards = true; m.DamageImmune = true; });
+        }
+        finally
+        {
+            if (id == 0) player.Instance.ContentState.TryRemove(JunKey, out _);
+            else
+            {
+                player.Instance.ContentState[JunKey] = id.ToString();
+                foreach (var client in BetrayalEncounter.Clients(player)) RegisterJun(client);
+            }
+        }
     }
 
     public static async Task OnMapCompleted(Player player)
