@@ -462,14 +462,65 @@ public static partial class Game
         }
     }
 
-    /// <summary>Scatters a dropped item 3 to 6 cells around <paramref name="at"/>, falling back to <paramref name="at"/>
-    /// if the scattered cell is unwalkable.</summary>
+    /// <summary>Scatter 3 to 6 cells from the kill, keeping the kill cell as the first fallback.</summary>
     public static (int X, int Y) ScatterDropPosition(Player player, (int X, int Y) at, Random rng)
     {
         double angle = rng.NextDouble() * Math.Tau, radius = 3 + rng.NextDouble() * 3;
         int x = at.X + (int)Math.Round(Math.Cos(angle) * radius);
         int y = at.Y + (int)Math.Round(Math.Sin(angle) * radius);
-        if (player.Layout.Walkable is { } walks && !walks(x, y)) return at;
-        return (x, y);
+        return DropPosition(player, at, (x, y));
+    }
+
+    internal static (int X, int Y) DropPosition(Player player, (int X, int Y) at, (int X, int Y) rolled)
+    {
+        var layout = player.Layout;
+        var walk = player.Walk;
+        bool Floor(int x, int y) =>
+            (layout.GridW <= 0 || (uint)x < (uint)layout.GridW) && (layout.GridH <= 0 || (uint)y < (uint)layout.GridH)
+            && walk.Floor(x, y) && (layout.Walkable is not null || !player.Barrier.Contains((x, y)));
+
+        // A scatter across a thin wall can end on floor in a different room. Keep ordinary drops
+        // within pickup sight of the kill, without starting a path search for each item.
+        if (Floor(at.X, at.Y))
+            return Floor(rolled.X, rolled.Y) && CanPickUp(at, rolled) ? rolled : at;
+
+        // A boss can die inside solid terrain. Approach from the player's side so the nearest
+        // walkable pocket behind the wall cannot win the search. Stop on the first obstruction.
+        var here = walk.Position(AreaTime(player));
+        var anchor = here;
+        bool onFloor = Floor(here.X, here.Y);
+        if (onFloor)
+        {
+            int dx = rolled.X - here.X, dy = rolled.Y - here.Y;
+            int steps = Math.Max(Math.Abs(dx), Math.Abs(dy));
+            for (int i = 1; i <= steps; i++)
+            {
+                int x = here.X + i * dx / steps, y = here.Y + i * dy / steps;
+                if (!Floor(x, y)) break;
+                anchor = (x, y);
+            }
+            if (anchor == rolled) return rolled;
+            if (Math.Abs(anchor.X - rolled.X) > PickupReach || Math.Abs(anchor.Y - rolled.Y) > PickupReach)
+                return anchor;
+        }
+
+        // Search around the roll to preserve spread and the area's RNG sequence.
+        bool Fits(int x, int y) => Floor(x, y) && CanPickUp(anchor, (x, y));
+        bool CanPickUp((int X, int Y) from, (int X, int Y) target) =>
+            ClientPathfinder.InReach(from, target, 0, (int)PickupReach, 1, layout.Sight, 1);
+
+        // A movement skill can leave the player over a gap for this frame. In that case
+        // search from the player, who still has pickup range, instead of a distant kill.
+        var (rx, ry) = onFloor ? rolled : here;
+        if (Fits(rx, ry)) return (rx, ry);
+        for (int r = 1; r <= PickupReach; r++)
+            for (int i = -r; i < r; i++)
+            {
+                if (Fits(rx + i, ry - r)) return (rx + i, ry - r);
+                if (Fits(rx + r, ry + i)) return (rx + r, ry + i);
+                if (Fits(rx - i, ry + r)) return (rx - i, ry + r);
+                if (Fits(rx - r, ry - i)) return (rx - r, ry - i);
+            }
+        return anchor;
     }
 }

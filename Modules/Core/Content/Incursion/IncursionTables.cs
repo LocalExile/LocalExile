@@ -92,6 +92,11 @@ public static class IncursionTables
 
     static Dictionary<string, IReadOnlyList<PackEntry>> _packs = [];
     static IReadOnlyList<Architect> _architects = [];
+    static int? _upgradeIcon, _replaceIcon;
+
+    // Killing the challenger upgrades a resident's room. Both kills in a tier-zero room change it.
+    internal static int? ArchitectIcon(IncursionTemple.PickedRoom pick, int row) =>
+        pick.Resident.HasValue && row == pick.First ? _upgradeIcon : _replaceIcon;
     static IReadOnlyList<Room> _rooms = [];
     static IReadOnlyList<Room> _fillers = [];
     static IReadOnlyDictionary<int, IReadOnlyDictionary<int, int>> _families = new Dictionary<int, IReadOnlyDictionary<int, int>>();
@@ -114,6 +119,11 @@ public static class IncursionTables
     public static void LoadGameData()
     {
         var all = global::Game.Monsters.All;
+        // monster_minimap_icon uses a one-based MinimapIcons index.
+        static int? Icon(string id) => ClientTables.TableOrEmpty("MinimapIcons")
+            .Where(r => r.TextOrNull("Id") == id).Select(r => (int?)(r.Index + 1)).FirstOrDefault();
+        _upgradeIcon = Icon("IncursionArchitectUpgrade");
+        _replaceIcon = Icon("IncursionArchitectReplace");
         _architects = [.. ClientTables.TableOrEmpty("IncursionArchitect")
             .Where(r => r.IntOrNull("MonsterVarietiesKey") is int key && key >= 0 && key < all.Count)
             .Select(r => new Architect(r.Index, all[r.Int("MonsterVarietiesKey")].Id, r.IntOrNull("MinLevel") ?? 0))];

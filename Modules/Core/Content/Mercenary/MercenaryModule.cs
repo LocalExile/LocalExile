@@ -28,7 +28,7 @@ public sealed partial class MercenaryModule : IModule
     public enum Stage { None, Met, Talk, Countdown, Duel, Hired, Failed }
 
     /// <summary>The duel outcome chosen in the encounter window before the countdown starts.</summary>
-    public enum DuelOfferKind { None, TakeGearItem, TakeRucksack, Rematch, Hire }
+    public enum DuelOfferKind { None, TakeGearItem, TakeRucksack, Rematch, Hire, Custom }
 
     public sealed class Run
     {
@@ -59,6 +59,8 @@ public sealed partial class MercenaryModule : IModule
         /// <summary>A campaign zone's guaranteed encounter (100% chance): no level gate and an empty Rucksack.</summary>
         public bool Guaranteed { get; set; }
         public DuelOfferKind ChosenOffer { get; set; }
+        public string? CustomOfferId { get; set; }
+        public string? CustomWinVoiceEvent { get; set; }
         public uint ChosenItemId { get; set; }
         public bool ShouldRecruit { get; set; }
         public bool HireJoinImmediately { get; set; }
@@ -77,6 +79,7 @@ public sealed partial class MercenaryModule : IModule
         public bool Approached { get; set; }
         public bool RetreatSpoken { get; set; }
         [System.Text.Json.Serialization.JsonIgnore] public bool Busy;
+        [System.Text.Json.Serialization.JsonIgnore] public bool OutcomeDispatched;
         /// <summary>The duel opponent's last swing a combat line was considered for, and when one was last called.</summary>
         [System.Text.Json.Serialization.JsonIgnore] public int VoiceSwing;
         [System.Text.Json.Serialization.JsonIgnore] public double LastCombatVoice = double.NegativeInfinity;
@@ -223,6 +226,10 @@ public sealed partial class MercenaryModule : IModule
         GameEvents.Kill.Add(id, KillUniqueVoice);
         GameEvents.MapOpening.Add(id, Opening);
         GameEvents.MapDeviceAcceptsItem.Add(id, AcceptsMapDeviceItem);
+        GameEvents.MercenaryEncounterInspect.Add(id, InspectEncounter);
+        GameEvents.MercenaryEncounterAction.Add(id, HandleEncounterActionRequest);
+        GameEvents.MercenaryExiledAttributesRead.Add(id, ReadExiledAttributes);
+        GameEvents.MercenaryExiledAttributesWrite.Add(id, WriteExiledAttributes);
     }
 
     sealed record KeptCompanion(uint Id, byte Key, int Seed, EnergyShield.Snapshot Shield,

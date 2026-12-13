@@ -12,6 +12,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Bladefall of Trarthus needs a live check of prop breaks and co-op cleanup. Predictive rain can outlast mana exhaustion.
+
 - Verify passive summon retirement on refund and competing spectral companion sources at the family limit.
 
 - Verify minion and owner damage with both transfer rates while crossing a five-Dexterity boundary.

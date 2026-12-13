@@ -16,7 +16,9 @@ public static partial class Game
             // Stage 2: Contact geometry, delegated skill schedules & target selection
             if (!SelectAreaHitTargetsLocked(state)) return;
 
-            if (CampaignChests.HasBreakables(state.Player))
+            // Trarthus already dispatches one breakable hit for the entire volley at contact.
+            if (CampaignChests.HasBreakables(state.Player)
+                && !(state.Overlay.ScheduledSession is not null && IsBladefallTrarthus(state.Gem.Effect)))
             {
                 int breakRadius = state.Cleave is { } cleaveArea ? Math.Max(2, cleaveArea.Radius)
                     : state.ReaveArc is { } reaveArea ? Math.Max(2, reaveArea.Radius)

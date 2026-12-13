@@ -3,6 +3,38 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    const int BestiaryRootSpiderIceCrash = 4821;
+
+    internal static bool UsesMonsterIceCrash(MonsterCatalog.Variety? variety, int? effect) =>
+        (variety?.Row, effect) is (6574, BestiaryRootSpiderIceCrash);
+
+    static async Task RunMonsterIceCrash(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        int action, double startsAt, double duration, (int X, int Y) origin, (int X, int Y) aim)
+    {
+        const int effect = BestiaryRootSpiderIceCrash;
+        var stats = GolemData.Skill(SkillsFor(player), effect, monster.Level).Stats;
+        var centre = IceCrashUse.Impact(player, origin, aim, Math.Min(monster.Variety?.AttackRange ?? 12,
+            (int)Math.Ceiling(Dist(origin, aim))));
+        // RootSpiderBestiary's GroundSlam uses attack2, with contact at 708 ms in its 1500 ms clip.
+        const double fraction = 708d / 1500;
+        double contact = startsAt + duration * fraction;
+        monster.BusyUntil = Math.Max(monster.BusyUntil, contact + 2 * IceCrashUse.Interval + player.LockstepActionTail);
+        uint[] multipliers = [Stat.IceCrashFirstStageDamagePlusPctFinal, Stat.IceCrashSecondHitDamagePlusPctFinal,
+            Stat.IceCrashThirdHitDamagePlusPctFinal];
+        var attempted = new HashSet<uint>();
+        bool Current() => MonsterActionCurrent(player, id, monster, action);
+
+        var instance = player.Instance;
+        for (int phase = 0; phase < multipliers.Length; phase++)
+        {
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, contact + phase * IceCrashUse.Interval))) return;
+            double radius = SkillArea.Radius(IceCrashUse.BaseRadius(phase, stats), stats.GetValueOrDefault, spell: false)
+                * monster.Effects.AreaScaleFactor;
+            var hit = attack with { Damage = attack.Damage.Scale(DamageFactor(stats.GetValueOrDefault(multipliers[phase]))) };
+            await StagedAttack.HitPlayers(instance, id, monster, hit, at => Dist(centre, at) <= radius, Current, attempted.Add);
+        }
+    }
+
     // The IceCrash_ contact fixes the impact cell. Its update advances to the next ring every 0.4 seconds.
     internal sealed class IceCrashUse
     {

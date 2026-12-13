@@ -1592,6 +1592,12 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
   after the skill's duration; when the mana runs out it removes the buffs, sets the rate back to 0 and sends 0x2ca for
   the use. The Gateway does the same (`BladefallTrarthus.cs`) without the 0x2ca and the blob's one base-data entry
   (raw u32 `0x4ac375a4`), whose meaning is unknown; a second use while it runs is answered with nothing, as there.
+  The server checks affordability before spending the cooldown and collects the first frame of cost before
+  acknowledging the press with 0x1ce. It credits any rounding excess against later drain. For this skill the manual
+  cast hook sees only paid mana, after Energy Shield or Life conversion. A repeated press leaves the toggle running.
+  Each volley checks breakable props at impact, even without a monster target.
+  The server removes the buffs and shared objects on exhaustion. The contributor observed that Predictive mode can
+  keep drawing local rain and bursts until the gem is removed or the area changes (2026-12-13). Lockstep stopped both.
 - **Cooldowns.** The client keeps a skill's cooldown itself (manager +0x170 records, cooldown group from the data, 36 =
   per skill; entries `{remaining s, total s, recovery rate, -NaN}` added by `0x141ef2840` when the skill is used), but
   only when the skill's stats have **`virtual_total_cooldown_count`** (0x4806; `0x141ef0ca0` returns no cooldown

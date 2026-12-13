@@ -228,7 +228,11 @@ no effect could be put on a gem. The Gateway sends one slot per active gem type 
 picks per gem type and slot type (`SkillCosmetics`, `PickSkillCosmetic`), sends 0x1f3 again (the slot shows the effect)
 and the skill list, which puts the worn effect's stats (`skill_art_variation` …) in that gem's skill only.
 **Server-made art follows the variation:** Righteous Fire's ring and buff visuals (a burning fire is lit again at
-once), and a projectile skill's projectile and explosion: `ProjectilesArtVariations` gives the projectile object for
+once), Bladefall of Trarthus and projectile skills. Bladefall captures the worn variation for each volley.
+`MiscAnimatedArtVariations` pairs `bladefall_ground_blade` with `bladefall_ground_blade_audio` by array index
+(Sawblade variant 5 has four pairs). Each pair shares a position and rotation. The burst uses `bladefall_aoe`.
+The default blade already carries its own sound. The `bladefall_self_buff` visual is common to all variants.
+For projectile skills, `ProjectilesArtVariations` gives the projectile object for
 (Id, Variant), found by its variant 0 (Fireball: `fireball` → `Metadata/Projectiles/StygianFireball` …; the object has
 no .ot, the client builds it from its Projectiles.dat row and its AOFiles, sounds included), and
 `MiscAnimatedArtVariations` the explosion in place of the default .ao (`fireball_standard`: `explode_new2.ao` →

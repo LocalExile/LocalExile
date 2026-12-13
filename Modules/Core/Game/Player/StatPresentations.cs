@@ -136,8 +136,7 @@ public static partial class Game
         if (player.QuestNearSpawns.Count > 0) await CheckQuestNearSpawns(player, at);
     }
 
-    // Death ends the auras, Righteous Fire and Bladefall of Trarthus; an empty mana pool ends Bladefall (the resource
-    // writer spends it). Both are stat conditions, so their flip runs this.
+    // Death ends the auras, Righteous Fire and Bladefall of Trarthus. The recovery step owns drain exhaustion.
     static async Task SendLifeAndManaEndings(Player player)
     {
         if (player.PlayerLife == 0)
@@ -147,14 +146,6 @@ public static partial class Game
             rf = player.RighteousFire;
             if (rf is not null) await EndRighteousFire(player, "death", rf);
             if (player.BladefallTrarthus is not null) await EndBladefallTrarthus(player, "death");
-        }
-        else if (player.BladefallTrarthus is { PaysLife: false } bladefall)
-        {
-            bool freeMana = NoManaCostFor(player, CharacterPlayerStats(player).GetValueOrDefault(Stat.NoManaCost));
-            if (!freeMana && player.PlayerMana == 0)
-                await EndBladefallTrarthus(player, "out of mana");
-            else
-                await SendBladefallCost(player, life: false, freeMana ? 0 : bladefall.CostPerMinute);
         }
     }
 

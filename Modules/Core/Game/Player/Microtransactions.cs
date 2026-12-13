@@ -509,11 +509,15 @@ public sealed class CosmeticEffects(string folder = "data")
 public sealed class SkillArt
 {
     readonly (Dictionary<(string, int), string> Animated, Dictionary<(string, int), ushort> BuffVisuals,
-        Dictionary<(string, int), string> Projectiles, Dictionary<(string, int), string> MonsterVarieties) _data = Load();
+        Dictionary<(string, int), string> Projectiles, Dictionary<(string, int), string> MonsterVarieties) _data;
+    readonly Dictionary<(string, int), int[]> _animatedRows = [];
+
     readonly Dictionary<string, int> _radii = Radii();
     readonly Dictionary<string, int> _miscRows = Rows("MiscAnimated")
         .Select(row => (Id: row.TextOrNull("Id"), Row: row.Index))
         .Where(r => r.Id is { Length: > 0 }).GroupBy(r => r.Id!).ToDictionary(g => g.Key, g => g.First().Row);
+
+    public SkillArt() => _data = Load(_animatedRows);
 
     /// <summary>The MiscAnimated row of this Id, or null: what an Animated component sends in place of an .ao path.</summary>
     public int? MiscAnimatedRow(string id) => _miscRows.TryGetValue(id, out int row) ? row : null;
@@ -538,6 +542,11 @@ public sealed class SkillArt
     /// <summary>The .ao this MiscAnimatedArtVariations Id draws for the variation, or null when it has no row (the
     /// variation draws nothing there, e.g. Righteous Fire's NoRing).</summary>
     public string? Animated(string id, int variation) => _data.Animated.GetValueOrDefault((id, variation));
+
+    // Keep the referenced row indices. Different rows can share an AOFile, and some variants
+    // have several matching visuals and sounds in the same order.
+    internal int[] AnimatedRows(string id, int variation) =>
+        _animatedRows.GetValueOrDefault((id, variation)) ?? [];
 
     /// <summary>The BuffVisuals row this BuffVisualsArtVariations Id shows for the variation, or null for the buff's own.</summary>
     public ushort? BuffVisual(string id, int variation) =>
@@ -589,7 +598,8 @@ public sealed class SkillArt
         return result;
     }
 
-    static (Dictionary<(string, int), string>, Dictionary<(string, int), ushort>, Dictionary<(string, int), string>, Dictionary<(string, int), string>) Load()
+    static (Dictionary<(string, int), string>, Dictionary<(string, int), ushort>, Dictionary<(string, int), string>, Dictionary<(string, int), string>) Load(
+        Dictionary<(string, int), int[]> animatedRows)
     {
         var animated = new Dictionary<(string, int), string>();
         var buffs = new Dictionary<(string, int), ushort>();
@@ -602,9 +612,13 @@ public sealed class SkillArt
                 projectiles.TryAdd((row.Text("Id") ?? "", v), pid);
         var misc = Rows("MiscAnimated");
         foreach (var row in Rows("MiscAnimatedArtVariations"))
-            if (Int(row, "Variant") is int v && row.Ints("Animation") is [int m, ..] && m >= 0 && m < misc.Count
+            if (Int(row, "Variant") is int v && row.Ints("Animation") is [int m, ..] indices && m >= 0 && m < misc.Count
                 && misc[m].Text("AOFile") is { Length: > 0 } ao)
-                animated.TryAdd((row.Text("Id") ?? "", v), ao);
+            {
+                var key = (row.Text("Id") ?? "", v);
+                if (animated.TryAdd(key, ao) && indices.All(i => i >= 0 && i < misc.Count))
+                    animatedRows.Add(key, indices);
+            }
         foreach (var row in Rows("BuffVisualsArtVariations"))
             if (Int(row, "__col2") is int v && row.Ints("BuffVisual") is [int b, ..])
                 buffs.TryAdd((row.Text("Buff") ?? "", v), (ushort)b);

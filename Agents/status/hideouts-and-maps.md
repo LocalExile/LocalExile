@@ -402,6 +402,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Dannig (discounted exchanges `0x0173`) persist stock across restarts and refresh via `0x0171`
   ([protocol](../docs/protocol/21-hideouts.md#expedition-logbooks-explosives-and-vendors-3293cd)).
   Map and Act 6 Coast encounters are client-verified; Logbook, subarea, boss and vendor flows need live checks.
+- [Incursion](../docs/game/league-encounters.md) architects carry upgrade or replacement minimap icons.
 - [Alva and Chronicles](../docs/game/league-encounters.md) on 3.29.3d. Two clients completed 12 incursions across
   four tier 16 maps, including a guest opening a passage, owner disconnect and retry, and a Timelines Chronicle.
   A shared level 83 temple verified guest caches, explosives, owner-only corruption and re-entry after logout.
@@ -415,6 +416,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   in the two-player probe. Offline checks also verified that interrupted cache openings and departures
   preserved loot and unused kegs exactly once. Room modifiers matched 85 room types in Standard
   and Ruthless, including the separate roaming and possession counts.
+  Alva stays interactive at spent sites. The kill bar clears on return, death or area transfer.
 - All four Betrayal map missions use the member choice flow ([league encounters](../docs/game/league-encounters.md)).
   Act 9 requests a fort with breakable walls, turrets and healing totems. Siege, convoy and assassination
   reinforcements use level-based groups. A party death during a field ambush, destroyed evidence

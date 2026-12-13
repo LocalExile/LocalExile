@@ -112,7 +112,10 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   maps: retail calibration of Resplendent Tempest placement/decay and Wildwood Wisp selection/scaling;
   live checks of the Act 7 Trialmaster introduction and party re-entry at both campaign altars;
   retail calibration for Ultimatum density, hazard placement, remaining boss contacts and reward weights;
-  retail calibration of Alva’s one-entry fallback, cache and Vial odds, normal Sadist’s Den possession count, wall volleys, phantasm count and shield per sacrifice,
+  check both architect icons on a late join and their removal on a kill or timeout,
+  compare Alva’s dialogue at earlier sites with retail and check for a separate exit portal in timed rooms,
+  calibrate Alva’s one-entry fallback, cache and Vial odds, normal Sadist’s Den possession count,
+  wall volleys, phantasm count and shield per sacrifice,
   Betrayal board calibration,
   and retail calibration of Essence enhancement scaling (#505);
   Bestiary follow-up: the recipes' two unlock groups (BestiaryRecipes `Achievements`), exact red-beast weights and
