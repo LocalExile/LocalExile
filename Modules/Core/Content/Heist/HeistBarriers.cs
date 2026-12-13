@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Data.Ggpk;
+using GameServer.Data.Terrain;
 using GameServer.Data.Terrain.Generation;
 using GameServer.Modding;
 
@@ -107,8 +109,8 @@ static class HeistBarriers
 
     // The 5-cell blocker covers only the doorway's centre: a closed door also closes its model's Hull cells to every
     // member's walk and sight, as CampaignDoors does. The tile's frame and walls are in its own walkability; an open door
-    // keeps its swung leaves closed (the tile's event-driven blocker, same spot and angle; at once, Estimated: retail
-    // fires it from the "open" animation's remove_blocking event).
+    // keeps its swung leaves closed (the tile's event-driven blocker, same spot and angle), from the "open" animation's
+    // remove_blocking event on (see Update).
     static (HashSet<(int X, int Y)> Walk, HashSet<(int X, int Y)> Sight) Cells(Site site, bool closed) =>
         (closed ? site.Tile : site.Leaves) is { Model.Length: > 0 } tile && ServerLevels.HasModelHull(tile.Model)
             ? (ServerLevels.ModelWalkCells(tile.Model, tile.X, tile.Y, tile.Rotation, tile.Scale, tile.Flip),
@@ -251,18 +253,66 @@ static class HeistBarriers
 
     static async Task Update(Player p, Site site, bool alarm, bool closed)
     {
-        if (site.Blocks)
-        {
-            Wall(p, site, closed, party: true);
-            await SendWorldRecord(p, site.Id, InstanceEntities.BlockageUpdate(site.Id, closed), null);
-            if (site.LeavesId != 0)
-                await SendWorldRecord(p, site.LeavesId, InstanceEntities.BlockageUpdate(site.LeavesId, !closed), null);
-        }
+        // An opening door starts its animation first and frees its doorway (closing its leaves) at the animation's
+        // remove_blocking event, as retail does; a closing door (lockdown) blocks at once (no event for it in the data).
+        int delay = closed || !site.Blocks ? 0 : OpenEventMs(site.Tile.Model);
+        if (delay == 0) await Blockage(p, site, closed);
         await UpdateSeal(p, site, closed ? 0 : 2);
         byte index = (byte)Array.IndexOf(site.Shape.Components, "StateMachine");
         await SendWorldRecord(p, site.Id, InstanceEntities.StateMachineUpdate(site.Id, index, Machine(site.Shape, alarm, closed)),
-            $"Heist door {site.Id} {(closed ? "closed" : "opened")}{(site.Blocks ? Counts(site) : "")}");
+            $"Heist door {site.Id} {(closed ? "closed" : "opened")}{(site.Blocks ? Counts(site) : "")}{(delay > 0 ? $", doorway frees in {delay} ms" : "")}");
+        if (delay > 0) _ = FreeLater(p, p.Instance, site, delay);
     }
+
+    static async Task Blockage(Player p, Site site, bool closed)
+    {
+        if (!site.Blocks) return;
+        Wall(p, site, closed, party: true);
+        await SendWorldRecord(p, site.Id, InstanceEntities.BlockageUpdate(site.Id, closed), null);
+        if (site.LeavesId != 0)
+            await SendWorldRecord(p, site.LeavesId, InstanceEntities.BlockageUpdate(site.LeavesId, !closed), null);
+    }
+
+    // The door state is already saved as open: whoever enters later gets the open blocking from Show. If the opener
+    // left meanwhile, a party member still in the instance sends it.
+    static async Task FreeLater(Player p, InstanceState instance, Site site, int delay)
+    {
+        try
+        {
+            await Task.Delay(delay);
+            static bool Here(Player m, InstanceState i) => m.Instance == i && !m.Closed && !m.LeavingArea;
+            var sender = Here(p, instance) ? p : p.Frames.Players().FirstOrDefault(m => Here(m, instance));
+            if (sender is not null) await Blockage(sender, site, false);
+        }
+        // The player's connection closed meanwhile: nothing left to send to.
+        catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or ObjectDisposedException) { }
+    }
+
+    static readonly ConcurrentDictionary<string, int> OpenEvents = new(StringComparer.OrdinalIgnoreCase);
+
+    // The time (ms) of the remove_blocking event in the model's "open" animation (or its only animation that has one,
+    // e.g. a demolition wall's), from the .ao's AnimationController; 0 when the data has none.
+    static int OpenEventMs(string model) => string.IsNullOrEmpty(model) ? 0 : OpenEvents.GetOrAdd(model, static m =>
+    {
+        if (GamePack.Default.TryRead(m) is not { } data) return 0;
+        string text = TerrainText.Decode(data);
+        int start = text.IndexOf("AnimationController", StringComparison.Ordinal);
+        if (start < 0) return 0;
+        int end = text.IndexOf("\n}", start, StringComparison.Ordinal);
+        var section = end < 0 ? text[start..] : text[start..end];
+        double? first = null, open = null;
+        foreach (System.Text.RegularExpressions.Match anim in System.Text.RegularExpressions.Regex.Matches(section,
+            @"""name""\s*:\s*""(?<name>[^""]+)""\s*,\s*""events""\s*:\s*\[(?<events>[^\]]*)\]"))
+        {
+            var hit = System.Text.RegularExpressions.Regex.Match(anim.Groups["events"].Value,
+                @"""time""\s*:\s*(?<t>[0-9.]+)\s*,\s*""name""\s*:\s*""remove_blocking""");
+            if (!hit.Success) continue;
+            double t = double.Parse(hit.Groups["t"].Value, System.Globalization.CultureInfo.InvariantCulture);
+            first ??= t;
+            if (anim.Groups["name"].Value == "open") open = t;
+        }
+        return (int)Math.Round((open ?? first ?? 0) * 1000);
+    });
 
     static string Counts(Site site)
     {
