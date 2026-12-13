@@ -293,6 +293,14 @@ public static class MonsterKits
                 continue;
             }
             if (variety.Row == 7750 && RocMortarMarker.IsPayload(effect)) continue;
+            if (variety.Row == 7777 && SinPurgerGroundBeams.IsPayload(effect)) continue;
+            if (SinPurgerGroundBeams.Handles(variety, effect))
+            {
+                var cast = SinPurgerGroundBeams.Build(player, variety, level, 0x4000);
+                primaries.Add((1, new MonsterKitSkill(effect, cast,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                continue;
+            }
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
 
             if (DefiledExtractorSawblade.Handles(variety, effect))

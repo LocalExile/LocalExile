@@ -2632,6 +2632,11 @@ public static partial class Game
             await KaruiDashSlam.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
             return false;
         }
+        if (SinPurgerGroundBeams.Handles(m.Variety, a.Effect))
+        {
+            await SinPurgerGroundBeams.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
+            return false;
+        }
         if (m.Variety?.Row == 7747 && a.Effect == ScorpionBackstab.Teleport)
         {
             await ScorpionBackstab.Play(player, id, m, action, startedAt, seconds);

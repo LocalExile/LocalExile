@@ -685,6 +685,12 @@ public static class BossKits
                 continue;
             }
             if (variety.Row == 7750 && RocMortarMarker.IsPayload(effect)) continue;
+            if (variety.Row == 7777 && SinPurgerGroundBeams.IsPayload(effect)) continue;
+            if (SinPurgerGroundBeams.Handles(variety, effect))
+            {
+                kit.Add(new(effect, SinPurgerGroundBeams.Build(player, variety, level, id), cooldown));
+                continue;
+            }
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
             {
                 if (player.Layout.Id != "MapWorldsHydra") continue;
