@@ -350,11 +350,12 @@ public static class MonsterKits
             // 2. Direct offensive / summon / trap / totem skills
             if (MonsterSkills.IsCorpseSkill(effect)) continue;
             if (!(catalog.IsAttack(effect) || catalog.IsSpell(effect) || catalog.IsProjectile(effect))
-                && effect != BossSummons.SummonEyeEffect) continue;
+                && effect is not (BossSummons.SummonEyeEffect or ParasiteTreeSummonEffect)) continue;
 
             int lvl = catalog.MaxLevelAt(effect, level);
             double cd = catalog.CooldownMs(effect, lvl) / 1000d;
             var rawAttack = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
+            if (effect == ParasiteTreeSummonEffect && rawAttack.Summon is null) continue;
             if (rawAttack.Damage.IsZero && rawAttack.Projectile is null && rawAttack.Summon is null && rawAttack.Ground is null
                 && MonsterCombos.GeometryTriggerChildEffect(catalog, effect) is int geoChild)
             {
@@ -387,7 +388,8 @@ public static class MonsterKits
                 shaped = effect == BossSummons.SummonEyeEffect
                     ? rawAttack with { Range = Math.Max(rawAttack.Range, Math.Min(variety.AggroRange, 45)) }
                     : rawAttack;
-                cd = Math.Max(cd, Math.Max(rawAttack.Summon.CooldownSeconds, 6.0));
+                cd = Math.Max(cd, rawAttack.Summon.CooldownSeconds);
+                if (effect != ParasiteTreeSummonEffect) cd = Math.Max(cd, 6.0);
             }
             else
             {
