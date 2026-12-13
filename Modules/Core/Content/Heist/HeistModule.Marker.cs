@@ -153,10 +153,25 @@ public sealed partial class HeistModule
             return true;
         }
 
+        // CurrencyItems: "Creates a portal to the Rogue Harbour from a Town or Hideout". It opens beside the player, as a
+        // Portal Scroll's, and replaces the one an earlier marker opened. The marker is spent only once its portal stands.
+        if (AreaTransitionCatalog.HashOf(WaypointCatalog.HeistHub) is not { } harbour || player.Layout.Hash == harbour) return true;
+        var (px, py) = player.Walk.Position(AreaTime(player));
+        var (x, y) = player.Layout.Walkable is { } walkable && walkable(px + 3, py) ? (px + 3, py) : (px, py);
+        if (!await OpenMarkerPortal(player, x, y, harbour))
+        {
+            module.Log($"{PlayerOf(player).Character}: Rogue's Marker portal could not be created; the marker is kept");
+            return true;
+        }
+
         var items = ItemsOf(player);
         PlayerInventories.Consumption? consumed = null;
         Saves.Atomically(() => consumed = items.ConsumeOne(row, item.Id));
-        if (consumed is null) return true;
+        if (consumed is null)
+        {
+            await CloseMarkerPortal(player);
+            return true;
+        }
 
         uint invId = PlayerInventories.InventoryId(row);
         await PlayerOf(player).Send(
@@ -175,17 +190,7 @@ public sealed partial class HeistModule
             await SetLeagueQuestFlags(player, missing);
 
         await PlayerOf(player).Send(InstanceItems.ItemUsed(item.Item.TypeHash, invId, item.Id), "0x0263 Rogue's Marker used");
-
-        // CurrencyItems: "Creates a portal to the Rogue Harbour from a Town or Hideout". It opens beside the player, as a
-        // Portal Scroll's, and replaces the one an earlier marker opened here. It looks like the client's own marker portal
-        // (Heist/Objects/CoinPortal.ot).
-        if (AreaTransitionCatalog.HashOf(WaypointCatalog.HeistHub) is { } harbour && player.Layout.Hash != harbour)
-        {
-            var (px, py) = player.Walk.Position(AreaTime(player));
-            var (x, y) = player.Layout.Walkable is { } walkable && walkable(px + 3, py) ? (px + 3, py) : (px, py);
-            await OpenMarkerPortal(player, x, y, harbour);
-            module.Log($"{PlayerOf(player).Character} used Rogue's Marker: portal to the Rogue Harbour");
-        }
+        module.Log($"{PlayerOf(player).Character} used Rogue's Marker: portal to the Rogue Harbour");
         return true;
     }
 }
