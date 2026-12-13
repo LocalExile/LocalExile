@@ -3424,10 +3424,15 @@ public static partial class Game
             int overheatPerThree = overheatStat is var overheatKey
                 ? SupportedSkill(player, skillId).Stats.GetValueOrDefault(overheatKey) : 0;
             byte channelActionByte = 0;
+            // A deadline exactly three frames away can subtract to 0.09900000000000375.
+            // AreaDelay rounds up to frames, so tolerate the same roundoff on both sides
+            // of the wait. Keep the fractional deadline for the next hit.
+            const double frameEpsilon = 1e-9;
             while (true)
             {
                 if (!Running()) return;
-                double wait = player.NextChannelHitAt - AreaTime(player);
+                double tolerance = player.Frames.Running ? frameEpsilon : 0;
+                double wait = player.NextChannelHitAt - AreaTime(player) - tolerance;
                 if (wait > 0)
                 {
                     if (snipe)
@@ -3451,7 +3456,7 @@ public static partial class Game
                             session.Enqueue(() => SendNativeCooldownRefresh(player));
                     }
                 uint cost, lifeCost;
-                if (!Running() || player.Paused || now < player.NextChannelHitAt) continue;
+                if (!Running() || player.Paused || now + tolerance < player.NextChannelHitAt) continue;
                 // A freeze or a stun's hit recovery interrupts the channelled action: no stage is paid or swept until it
                 // ends. The client's updates are dropped meanwhile, so a longer one ends the channel by silence.
                 bool blocked = PlayerActionBlocked(player, now, now);
