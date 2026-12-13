@@ -1,5 +1,4 @@
 using GameServer.Core;
-using GameServer.Core.World;
 using GameServer.Core.Projectiles;
 
 public static partial class Game
@@ -30,15 +29,7 @@ public static partial class Game
             || ClientTables.Table("Projectiles").Row(geometry.Int("Projectile")) is not { } row
             || row.TextOrNull("Id") is not { } art) return profile;
 
-        var attack = BossKits.AttackFor(player, variety, monster.Level, childEffect, parent.SkillId);
-        var stats = GolemData.Skill(SkillsFor(player), childEffect, monster.Level).Stats;
-        int lightning = stats.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToLightning);
-        var damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning, lightning));
-        var hit = attack with
-        {
-            Effect = childEffect, Ranged = true,
-            Damage = monster.Effects.Hit(damage, monster.Level, attack.SkillPhysicalToCold),
-        };
+        var hit = BossKits.TriggeredHit(player, monster, variety, childEffect, parent.SkillId) with { Ranged = true };
         int range = geometry.Int("__col3");
         var shards = new ProjectileProfile(art)
         {

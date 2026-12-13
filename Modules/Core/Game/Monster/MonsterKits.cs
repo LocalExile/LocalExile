@@ -249,6 +249,7 @@ public static class MonsterKits
         return atk with
         {
             Damage = damage,
+            AreaRadius = atk.Effect == ExpeditionEgg ? atk.AreaRadius * aoeScale : atk.AreaRadius,
             Seconds = Math.Max(0.25, seconds),
             Range = atk.Spell && atk.Ranged && atk.Summon is null ? atk.Range * MonsterSpellReachFactor(mods) : atk.Range,
             Projectile = proj,
@@ -325,109 +326,17 @@ public static class MonsterKits
                 continue;
             }
             if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id)) continue;
-            if (IsHayoxiGrenadeContinuation(variety, effect)) continue;
-            if (variety.Row == 7709 && effect == 1543)
-            {
-                var rain = BossKits.AttackFor(player, variety, level, effect, 0x4000) with
-                {
-                    Effect = effect, Projectile = null, Range = 50, Ranged = true, StationaryAttack = true,
-                };
-                primaries.Add((2, new MonsterKitSkill(effect, rain, NativeCooldown(player, effect, level))));
-                continue;
-            }
-            if (IsLegionDeceleratingShield(variety, effect))
-            {
-                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
-                if (BuildLegionDeceleratingShield(player, variety, level, raw, effect) is { } shield)
-                    primaries.Add((2, new MonsterKitSkill(effect, shield, Math.Max(4,
-                        catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
-                continue;
-            }
-            if (variety.Row == 7750 && effect == RocDeceleratingBurst) continue;
-            if (variety.Row == 7750 && effect == RocDeceleratingShot)
-            {
-                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
-                if (BuildRocDeceleratingShot(player, variety, level, raw) is { } shot)
-                    primaries.Add((2, new MonsterKitSkill(effect, shot, Math.Max(4,
-                        catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
-                continue;
-            }
-            if (IsExpeditionLaser(variety, effect))
-            {
-                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
-                primaries.Add((2, new MonsterKitSkill(effect, BuildExpeditionLaser(catalog, raw),
-                    Math.Max(4, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
-                continue;
-            }
-            if (IsExpeditionBallChild(variety, effect)) continue;
-            if (IsExpeditionBalls(variety, effect))
-            {
-                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
-                primaries.Add((2, new MonsterKitSkill(effect, BuildExpeditionBalls(catalog, raw),
-                    Math.Max(6, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
-                continue;
-            }
-            if (IsExpeditionReap(variety, effect))
-            {
-                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
-                primaries.Add((2, new MonsterKitSkill(effect, BuildExpeditionReap(catalog, raw, effect),
-                    Math.Max(3, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
-                continue;
-            }
-            if (variety.Row == 9299 && effect == ExpeditionScytheDashHit) continue;
-            if (variety.Row == 9299 && effect == ExpeditionScytheDash)
-            {
-                var cast = BuildExpeditionScytheDash(catalog, BossKits.AttackFor(player, variety, level, effect, 0x4000));
-                primaries.Add((2, new MonsterKitSkill(effect, cast,
-                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
-                continue;
-            }
-            if (variety.Row == 9276 && effect is ExpeditionSnipePod or ExpeditionSnipeBurst or ExpeditionArrowFall or ExpeditionRainCircle) continue;
-            if (variety.Row == 9276 && effect == ExpeditionRain)
-            {
-                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
-                primaries.Add((2, new MonsterKitSkill(effect, BuildExpeditionRain(catalog, raw),
-                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
-                continue;
-            }
-            if (variety.Row == 9276 && effect == ExpeditionSnipe)
-            {
-                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
-                if (BuildExpeditionSnipe(player, raw) is { } attack)
-                    primaries.Add((2, new MonsterKitSkill(effect, attack,
-                        catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
-                continue;
-            }
-            if (variety.Row == 9290 && effect is ExpeditionOrbBurst or ExpeditionEggBurst) continue;
-            if (variety.Row == 9290 && effect == ExpeditionEgg)
-            {
-                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
-                if (BuildExpeditionEgg(player, variety, level, raw) is { } attack)
-                    primaries.Add((2, new MonsterKitSkill(effect, attack,
-                        catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
-                continue;
-            }
-            if (variety.Row == 9290 && effect == ExpeditionOrb)
-            {
-                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
-                if (BuildExpeditionOrb(player, variety, level, raw) is { } attack)
-                    primaries.Add((1, new MonsterKitSkill(effect, attack,
-                        catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
-                continue;
-            }
             if (variety.Row == 9262 && effect == ExpeditionIceQuake)
             {
-                var attack = BuildExpeditionIceQuake(player, variety, level, 0x4000);
-                primaries.Add((2, new MonsterKitSkill(effect, attack,
-                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                var quake = BuildExpeditionIceQuake(player, variety, level, 0x4000);
+                primaries.Add((2, new(effect, quake, NativeCooldown(player, effect, level))));
                 continue;
             }
-            if (effect == HayoxiGrenade)
+            if (BossKits.IsStagedCast(variety, effect))
             {
-                var grenade = BossKits.AttackFor(player, variety, level, effect, 0x4000);
-                if (BuildHayoxiGrenade(player, variety, level, grenade) is { } cast)
-                    primaries.Add((2, new MonsterKitSkill(effect, cast,
-                        catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
+                if (BossKits.Shaped(player, variety, level, effect, raw) is { } cast)
+                    primaries.Add((effect == ExpeditionOrb ? 1 : 2, new(effect, cast, NativeCooldown(player, effect, level))));
                 continue;
             }
             bool comboParent = effect != MonsterSkills.BramblebackEnrage && MonsterCombos.HasCombo(catalog, variety, effect);

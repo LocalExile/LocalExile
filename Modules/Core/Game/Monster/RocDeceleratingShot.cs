@@ -24,7 +24,7 @@ public static partial class Game
         MonsterCatalog.Variety variety, MonsterAttack cast, ProjectileProfile profile)
     {
         if (ClientTables.TableOrNull("GeometryAttack")?.Row(266) is not { } geometry) return (profile, null);
-        var hit = BossKits.AttackFor(player, variety, monster.Level, RocDeceleratingBurst, cast.SkillId);
+        var hit = BossKits.TriggeredHit(player, monster, variety, RocDeceleratingBurst, cast.SkillId);
         double speed = profile.Speed;
         return (profile with
         {
@@ -33,10 +33,6 @@ public static partial class Game
             HideVisual = false,
             EndArea = new("Roc Sentinel decelerating arrow", geometry.Int("__col6") * monster.Effects.AreaScaleFactor),
             EndAreaReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Distance, ProjectileEndReason.Terrain },
-        }, hit with
-        {
-            Effect = RocDeceleratingBurst, Ranged = true,
-            Damage = monster.Effects.Hit(hit.Damage, monster.Level, hit.SkillPhysicalToCold),
-        });
+        }, hit with { Ranged = true });
     }
 }

@@ -23,11 +23,8 @@ public static partial class Game
     {
         if (!ReferenceEquals(player.Area, area) || !MonsterPresent(player, id, m) || m.Variety is not { } variety
             || ClientTables.TableOrNull("GeometryAttack")?.Row(751) is not { } geometry) return;
-        var hit = BossKits.AttackFor(player, variety, m.Level, ExpeditionSnipeBurst, 0);
-        hit = hit with
+        var hit = BossKits.TriggeredHit(player, m, variety, ExpeditionSnipeBurst) with
         {
-            Effect = ExpeditionSnipeBurst,
-            Damage = m.Effects.Hit(hit.Damage, m.Level, hit.SkillPhysicalToCold),
             AreaRadius = geometry.Int("__col6") * m.Effects.AreaScaleFactor,
         };
         const string pod = "Metadata/Effects/Spells/monsters_effects/League_Expedition/general/arbalest/ao/virulent_arrow_pod.ao";

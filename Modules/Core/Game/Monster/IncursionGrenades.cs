@@ -1,4 +1,3 @@
-using GameServer.Core.World;
 using GameServer.Core;
 using GameServer.Core.Projectiles;
 
@@ -38,14 +37,8 @@ public static partial class Game
         if (architect.Variety is not { } variety
             || table?.Row(25) is not { } initial || table.Row(26) is not { } next
             || catalog.Projectile(ChildGrenadeArt) is not { } art) return (profile, attack, null);
-        MonsterAttack Payload(int effect)
-        {
-            var source = BossKits.AttackFor(player, variety, architect.Level, effect, attack.SkillId);
-            int fire = GolemData.Skill(catalog, effect, architect.Level).Stats.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToFire);
-            var converted = source.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, fire));
-            return source with { Effect = effect, Spell = true,
-                Damage = architect.Effects.Hit(converted, architect.Level, source.SkillPhysicalToCold) };
-        }
+        MonsterAttack Payload(int effect) =>
+            BossKits.TriggeredHit(player, architect, variety, effect, attack.SkillId) with { Spell = true };
 
         var stats = GolemData.Skill(catalog, HayoxiGrenadeChild, architect.Level).Stats;
         double distance = Math.Max(1, stats.GetValueOrDefault(Stat.MortarProjectileDistanceOverride));

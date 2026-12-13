@@ -2599,7 +2599,10 @@ public static partial class Game
         (int X, int Y)? summonAim = null;
         (int X, int Y) beamOrigin = default, beamAim = default;
         bool sharedContact = (m.Variety?.Row, a.Effect) is (6869, IncursionSummonPipe)
-            or (>= 6962 and <= 6964, IncursionPipeSpark) or (6588, 1688) or (7969, 1856) or (10665, FungoidArtillery);
+            or (>= 6962 and <= 6964, IncursionPipeSpark) or (6588, 1688) or (7969, 1856) or (10665, FungoidArtillery)
+            or (9290, ExpeditionOrb or ExpeditionEgg) or (9276, ExpeditionSnipe) or (7780, 8890) or (7783, 8891)
+            || a.Effect is HayoxiGrenade or IncursionWaterVortex or ArchitectTotems
+            || a.Summon is { Variety: 3274 or 3275 } || DefiledExtractorSawblade.Handles(m.Variety, a.Effect);
         bool viperSnakes = a.Effect == BossSummons.ViperSnakes && m.Variety?.Row == 7816;
         bool hillockSlam = a.Effect == MonsterNativeCombatCues.HillockSlam && MonsterNativeCombatCues.IsHillock(m.Variety);
         bool wheelAttack = MonsterNativeCombatCues.UsesBoulder(m.Variety, a.Effect);
@@ -2623,7 +2626,7 @@ public static partial class Game
             if (sharedContact || RetainsMonsterProjectileAim(SkillsFor(player), a))
                 projectileAim = playerAt;
             // A storm is aimed where the player stood when the cast began; its falls scatter around that cell.
-            if (a.Storm is { } storm) stormAim = a.AreaAtSelf || storm.SelfTargeted ? from : playerAt;
+            if (a.Storm is not null) stormAim = a.AreaAtSelf ? from : playerAt;
             // An area skill lands where its action aims (a nova around its user), wherever the player goes meanwhile.
             areaAim = a.AreaAtSelf ? from : playerAt;
             seq = MonsterSwingSequence(player, m, walkUp, seq);
@@ -2975,7 +2978,7 @@ public static partial class Game
         if (IsLegionArrowRain(m.Variety, a.Effect))
         {
             double release = startedAt + seconds * (m.Variety!.Row == 7709 ? 1.28421 / 1.6 : .992994 / 2);
-            if (await WaitMonsterActionTime(player, id, m, action, release))
+            if (ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action, release)))
                 ScheduleLegionArrowRain(player, id, m, a, beamAim);
             return false;
         }
@@ -3208,7 +3211,9 @@ public static partial class Game
                 }
                 return false;
             }
-            await PlaceMonsterMarker(player, id, m, a, strike, areaAim);
+            if (a.Effect == ExpeditionEgg && m.Variety?.Row == 9290)
+                await PlaceMonsterMarker(player, id, m, a with { Effect = ExpeditionEggBurst }, strike, areaAim, action, seq);
+            else await PlaceMonsterMarker(player, id, m, a, strike, areaAim);
             return false;
         }
         if (a.Projectile is { } projectile)
@@ -3511,7 +3516,6 @@ public static partial class Game
             modifiers = modifiers with { Effects = modifiers.Effects.Plus(Stat.MaximumLifePlusPct, life) };
         }
         int created = 0;
-        bool hurricane = IsIncursionHurricane(variety.Row);
         double angle = summon.PlacementRadiusPercent.HasValue ? AreaRng(player).NextDouble() * Math.Tau : 0;
         var member = variety;
         for (int k = 0; k < summon.Count; k++)
@@ -3544,6 +3548,7 @@ public static partial class Game
                     spot = candidate;
             }
             var spawnedAt = spot;
+            bool hurricane = IsIncursionHurricane(member.Row);
             bool healing = member.Row == 2634 && m.Variety?.GrantedEffects?.Contains(ArchitectTotems) == true;
             SpawnedMonster? summonBody = null;
             uint spawnedId = await SpawnMonster(player, member, m.Level, MonsterRarity.Normal, spot.X, spot.Y, alone: true,
@@ -3553,7 +3558,7 @@ public static partial class Game
                 extraMods: modifiers,
                 ownedSkills: skills,
                 shape: member.Row == EmpireBannerVariety ? body => body with { StateMachine = body.StateMachine?.Set("banner_state", 1) } : null,
-                scripted: healing || hurricane || member.Row == EmpireBannerVariety, nonBlocking: hurricane, instanceOwned: hurricane,
+                scripted: healing || hurricane || member.Row == EmpireBannerVariety, nonBlocking: hurricane, instanceOwned: hurricane || healing,
                 extraKit: summon.Effect >= 0 || IsChasingSuicideMonster(member.Id) ? null : BossKits.SummonKit(player, member, m.Level),
                 ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, member),
                 owned: (childId, summoned) =>
@@ -3570,7 +3575,7 @@ public static partial class Game
             if (summonBody is not null)
             {
                 if (healing) StartArchitectHealingBeam(player, spawnedId, summonBody, id, m);
-                else await StartIncursionHurricane(player, spawnedId, summonBody, variety, spawnedAt, playerAt);
+                else await StartIncursionHurricane(player, spawnedId, summonBody, member, spawnedAt, aim ?? playerAt);
             }
             if (onSpawn is not null) await onSpawn(spawnedId, spawnedAt);
         }

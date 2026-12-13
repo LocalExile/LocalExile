@@ -112,6 +112,17 @@ public static class MonsterCandidateCues
         (variety?.Row, effect) is (7696, 1906 or 1907 or 4480 or 9130 or 9266 or 9267)
             or (7699, 9249 or 9666) or (7726, 10423) or (7754, 10738) or (7783, 8993 or 6987)
             or (7816, NapuatziSpectralVipers.Summon or (>= 8606 and <= 8611) or 9667)
+        || effect == MonsterCombos.AtmohuaFirestorm && variety?.GrantedEffects?.Contains(MonsterCombos.AtmohuaArmour) == true
+        || (variety?.Row, effect) is (7699, ValakoMoltenArrows.Rain or ValakoMoltenArrows.Snipe)
+            or (7720, 9191 or 9193 or 9195 or 9197)
+            or (>= 7750 and <= 7752, Game.RocDeceleratingShot or Game.RocDeceleratingBurst)
+            or (7780, 1838) or (7783, 1839)
+            or (9262, Game.ExpeditionIceQuakeAftershock)
+            or (9276, Game.ExpeditionSnipePod or Game.ExpeditionSnipeBurst or Game.ExpeditionArrowFall or Game.ExpeditionRainCircle)
+            or (9290, Game.ExpeditionOrbBurst or Game.ExpeditionEggBurst)
+            or (9299, Game.ExpeditionScytheDashHit)
+        || variety is not null && effect is int child
+            && (Game.IsHayoxiGrenadeContinuation(variety, child) || Game.IsExpeditionBallChild(variety, child))
         || variety?.Row == 7738 && effect is int sand && ScoutQuicksand.IsPayload(sand)
         || variety?.Row == 7750 && effect is int arrow && RocMortarMarker.IsPayload(arrow)
         || variety?.Row == 7777 && effect is int beam && SinPurgerGroundBeams.IsPayload(beam)
