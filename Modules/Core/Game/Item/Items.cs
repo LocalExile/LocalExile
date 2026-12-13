@@ -895,6 +895,28 @@ public static partial class Game
         return percent == 0 ? active : [.. active.Select(i => IsQuiver(i) ? CachedScaledQuiver(i, percent) : i)];
     }
 
+    static readonly RuleTable<Item, ScaledJewel> BoundArmour = new();
+
+    static Item WithBoundModifierEffect(Item item, string? itemClass, int glovesEffect, int bootsEffect)
+    {
+        int percent = itemClass switch { "Gloves" => glovesEffect, "Boots" => bootsEffect, _ => 0 };
+        if (percent == 0) return item;
+        if (BoundArmour.TryGetValue(item, out var kept) && kept.Percent == percent) return kept.Item;
+        var scaled = ScaledModifiers(item, percent);
+        BoundArmour.AddOrUpdate(item, new(percent, scaled));
+        return scaled;
+    }
+
+    static IReadOnlyList<Item> WithWornModifierEffects(IReadOnlyList<Item> active, ItemCatalog catalog,
+        IReadOnlyDictionary<uint, int> passives)
+    {
+        active = WithQuiverModifierEffect(active, catalog, passives);
+        int gloves = passives.GetValueOrDefault(Stat.GlovesModEffectPlusPct);
+        int boots = passives.GetValueOrDefault(Stat.BootsModEffectPlusPct);
+        return gloves == 0 && boots == 0 ? active : [.. active.Select(item =>
+            WithBoundModifierEffect(item, catalog.ByHash(item.TypeHash)?.Class, gloves, boots))];
+    }
+
     sealed record ScaledJewel(int Percent, Item Item);
     static readonly RuleTable<Item, ScaledJewel> AdornedJewels = new();
     static readonly RuleTable<Item, ScaledJewel> ScaledQuivers = new();
