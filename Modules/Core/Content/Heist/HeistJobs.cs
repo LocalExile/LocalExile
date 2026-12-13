@@ -64,26 +64,32 @@ static class HeistJobs
         public double Retry = double.PositiveInfinity;
     }
 
-    // Each job's skills on the rogues' monster varieties, by GrantedEffects Id
-    // prefix (Estimated: matched by name; HeistJobs has no skill column). The
-    // client's HeistLockPick action (0x141af41c0) times the work on the target
-    // and drives the rogue's channel and the progress bar from it.
-    static readonly string[][] JobSkills =
-    [
-        ["HeistLockPick"], ["HeistDoorSmash", "GAHeistTibbsSlamObjectives"],
-        ["EGHeistPerceptionDiscoverHidden", "HeistFindDoor"], ["HeistSetupBarrel"], ["HeistDisableMagic"],
-        ["HeistDemolitionistTrapDisarm"], ["EGHeistAgilityPullLever"], ["EGHeistDeceptionTrickGuard"], ["HeistEngineer"],
-    ];
+    // The client's HeistLockPick action (ActionTypes, 0x141af41c0) drives every
+    // timed job: it reads the target's heist_lock_type, takes the job from that
+    // HeistLockType row and times the work and the progress bar from it
+    // (0x141af4920), so the skill only picks the rogue's animation. Every
+    // rogue owns at least one skill of that action. The other job skills
+    // (HeistDoorSmash's charge, the execute_geal lever/trick/discover skills,
+    // Tibbs' smash attacks) run without a bar and are not used for timed work.
+    internal static bool IsJobSkill(int effect) => SkillCatalog.ActionTypeId(effect) == "HeistLockPick";
 
-    internal static bool IsJobSkill(string? effect) =>
-        effect is not null && JobSkills.Any(job => job.Any(effect.StartsWith));
+    // Which of the rogue's HeistLockPick skills each job plays first
+    // (Estimated: matched by GrantedEffects Id, as HeistJobs has no skill
+    // column); a rogue without one plays any HeistLockPick skill it owns.
+    static readonly string[][] JobArt =
+    [
+        ["HeistLockPick"], ["HeistLockPickSlideDoor"], ["HeistFindDoor"], ["HeistSetupBarrel"], ["HeistDisableMagic"],
+        ["HeistDemolitionistTrapDisarm"], ["HeistLockPickGround"], ["HeistDisableMagic"], ["HeistEngineer"],
+    ];
 
     static ushort JobSkill(Player p, SpawnedMonster ally, int job)
     {
         var skills = SkillsFor(p);
-        foreach (string prefix in JobSkills[job])
+        foreach (string prefix in JobArt[job])
             foreach (var (effect, id) in ally.SkillIds)
-                if (skills.EffectId(effect)?.StartsWith(prefix) == true) return id;
+                if (skills.EffectId(effect)?.StartsWith(prefix) == true && IsJobSkill(effect)) return id;
+        foreach (var (effect, id) in ally.SkillIds)
+            if (IsJobSkill(effect)) return id;
         return 0;
     }
     static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<uint, Order>> Orders = new();

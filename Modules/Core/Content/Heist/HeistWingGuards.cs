@@ -361,7 +361,7 @@ static partial class HeistWingGuards
         }
         if (plan.Quest?.Index == 33 && hired == 10 && type.Row == 8776) Grant(HeistQuest.KuraiExecute);
         foreach (int effect in type.GrantedEffects ?? [])
-            if (HeistJobs.IsJobSkill(skills.EffectId(effect))) Grant(effect);
+            if (HeistJobs.IsJobSkill(effect)) Grant(effect);
         await SpawnRogue(player, slot, type, level, gear, kit, player.Walk.Position(AreaTime(player)),
             added > 0 ? actor : null);
     }
