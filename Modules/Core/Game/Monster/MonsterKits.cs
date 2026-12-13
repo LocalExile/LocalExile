@@ -326,7 +326,15 @@ public static class MonsterKits
                 continue;
             }
             if (IsHayoxiGrenadeContinuation(variety, effect)) continue;
-            if (variety.Row == 9290 && effect == ExpeditionOrbBurst) continue;
+            if (variety.Row == 9290 && effect is ExpeditionOrbBurst or ExpeditionEggBurst) continue;
+            if (variety.Row == 9290 && effect == ExpeditionEgg)
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                if (BuildExpeditionEgg(player, variety, level, raw) is { } attack)
+                    primaries.Add((2, new MonsterKitSkill(effect, attack,
+                        catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                continue;
+            }
             if (variety.Row == 9290 && effect == ExpeditionOrb)
             {
                 var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);

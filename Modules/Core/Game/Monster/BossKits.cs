@@ -366,6 +366,7 @@ public static class BossKits
             if (IsHayoxiGrenadeContinuation(variety, effect)) continue;
             if (variety.Row == 9262 && effect == ExpeditionIceQuakeAftershock) continue;
             if (variety.Row == 9290 && effect == ExpeditionOrbBurst) continue;
+            if (variety.Row == 9290 && effect == ExpeditionEggBurst) continue;
             if ((IsUsable(catalog, variety, effect, auraAttacks: includeCompanionExtras)
                     || effect == MonsterDirectedAttacks.ArchitectSawblades
                     || effect == IncursionWaterVortex
@@ -373,6 +374,7 @@ public static class BossKits
                     || effect == HayoxiGrenade
                     || variety.Row == 9262 && effect == ExpeditionIceQuake
                     || variety.Row == 9290 && effect == ExpeditionOrb
+                    || variety.Row == 9290 && effect == ExpeditionEgg
                     || (allowCombos && MonsterCombos.HasCombo(catalog, variety, effect)))
                 && !effects.Contains(effect))
                 effects.Add(effect);
@@ -1389,6 +1391,8 @@ public static class BossKits
         }
         if (variety.Row == 9290 && effect == ExpeditionOrb)
             return BuildExpeditionOrb(player, variety, level, attack);
+        if (variety.Row == 9290 && effect == ExpeditionEgg)
+            return BuildExpeditionEgg(player, variety, level, attack);
         if (effect == BossMoves.GreustSpearBarrageEffect && ArtShot(catalog, effect, level) is { } spear)
             return attack with
             {
