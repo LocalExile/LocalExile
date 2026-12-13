@@ -30,19 +30,25 @@ public static partial class Game
         if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return Task.CompletedTask;
         var bits = UsedCurrencyBits(player);
         if (bits.All(b => b == 0)) return Task.CompletedTask;
-        return SendWorldRecord(player, player.Id, PlayerUsedCurrencyUpdate(player.Id, bits), "0x02bc player used currencies");
+        return SendOwnWorldRecord(player, PlayerUsedCurrencyUpdate(player.Id, bits), "0x02bc player used currencies");
     }
 
-    /// <summary>A currency's use was committed: records its bit for the account (a currency no orb tier names is not
-    /// recorded) and, when it is new, sends the bits so the Cosmetics tab offers that orb at once.</summary>
-    internal static async Task NoteCurrencyUsed(Player player, uint currencyTypeHash)
+    /// <summary>Runs in the same save transaction as consumption. Only a new unlock needs a private update.</summary>
+    internal static bool RecordCurrencyUse(Player player, uint currencyTypeHash)
     {
         if (player.Character.Account is not { } account || ItemsFor(player).ByHash(currencyTypeHash)?.Name is not { } name
-            || CosmeticEffects.CurrencyUseBit(name) is not int bit) return;
-        if (AccountStash.For(account, ItemsFor(player)).ChangeModuleData(UsedCurrenciesKey,
-                text => ParseUsedCurrencies(text) is var used && used.Add(bit) ? string.Join(",", used) : null))
-            await SendUsedCurrencies(player);
+            || CosmeticEffects.CurrencyUseBit(name) is not int bit) return false;
+        return AccountStash.For(account, ItemsFor(player)).ChangeModuleData(UsedCurrenciesKey, text =>
+        {
+            var used = ParseUsedCurrencies(text);
+            return used.Add(bit) ? string.Join(",", used) : null;
+        });
     }
+
+    // Validate picks and old saves before caching the worn list. No stash reads on the per-hit stat path.
+    public static byte AllowedCosmeticOption(Player player, uint hash, byte option) =>
+        option <= 1 || MtxEffects.Of(hash) is not { ActiveTierStat: > 0 }
+            || CosmeticEffects.CurrencyTierUnlocked(option, UsedCurrencyBits(player)) ? option : (byte)1;
 
     static SortedSet<int> ParseUsedCurrencies(string? text) =>
         [.. (text ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)

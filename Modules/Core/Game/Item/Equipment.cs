@@ -450,7 +450,7 @@ public static partial class Game
                 if (!flask || petStat != Stat.FlaskEffectVariation) Add(petStat, fx.Pet);
             }
             // The Currency Orb Charge Effect's picked orb (its option; the first when none is picked).
-            if (fx.ActiveTierStat != 0) Add(fx.ActiveTierStat, Math.Max(1, (int)w.Option));
+            if (fx.ActiveTierStat != 0) (sums ??= []).TryAdd(fx.ActiveTierStat, Math.Max(1, (int)w.Option));
             if (fx.TierCount > 0)
             {
                 var tierStats = fx.StatsAtTier(fx.ResolveTier(w.Option));

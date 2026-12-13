@@ -231,10 +231,6 @@ public sealed class CosmeticEffects(string folder = "data")
     /// <summary>The Cosmetics tab slot with this MicrotransactionSlot Id, or null.</summary>
     public Slot? SlotOf(byte id) => _data.Slots.GetValueOrDefault(id);
 
-    /// <summary>The Player component's used-currency bit (+0x1e8) for a currency, by its name: the
-    /// <c>TieredMicrotransactionsVisuals</c> row of that name (<c>Description</c>, e.g. "Chaos Orb") with <c>__col4</c>
-    /// below 66 (Transmutation 42 … Annulment 56), which the Cosmetics tab tests to offer that Currency Orb Charge Effect
-    /// tier. Null for a currency no tier names.</summary>
     /// <summary>The past leagues' challenge counts, each at the highest <c>TieredMicrotransactions</c> threshold that
     /// names it: the Cosmetics tab greys out a tier whose threshold the player's stat (<c>__col2</c>, a
     /// <c>…_league_challenges_completed</c> count, or its <c>virtual_effective_</c> form with the base count in
@@ -260,14 +256,23 @@ public sealed class CosmeticEffects(string folder = "data")
         return [.. counts.Where(c => c.Value > 0).OrderBy(c => c.Key).Select(c => (c.Key, c.Value))];
     }
 
-    public static int? CurrencyUseBit(string currencyName) =>
-        (_currencyBits ??= Rows("TieredMicrotransactionsVisuals")
-            .Where(r => Int(r, "__col4") is >= 0 and < 66 && r.TextOrNull("Description") is { Length: > 0 })
-            .GroupBy(r => r.TextOrNull("Description")!, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => Int(g.First(), "__col4")!.Value, StringComparer.Ordinal))
-        .TryGetValue(currencyName, out int bit) ? bit : null;
+    // MtxTypes 4079. Tier order differs from the currency bit order (e.g. Alteration is tier 3, bit 55).
+    static readonly Lazy<Dictionary<string, (int Tier, int Bit)>> CurrencyOrbs = new(() =>
+        Rows("TieredMicrotransactionsVisuals")
+            .Where(r => Int(r, "MTX") == 4079 && Int(r, "__col4") is >= 0 and < 72
+                && Int(r, "Tier") is > 0 and <= byte.MaxValue && r.TextOrNull("Description") is { Length: > 0 })
+            .ToDictionary(r => r.Text("Description")!, r => (r.Int("Tier"), r.Int("__col4")), StringComparer.Ordinal));
 
-    static Dictionary<string, int>? _currencyBits;
+    public static int? CurrencyUseBit(string currencyName) =>
+        CurrencyOrbs.Value.TryGetValue(currencyName, out var orb) ? orb.Bit : null;
+
+    internal static bool CurrencyTierUnlocked(byte tier, ReadOnlySpan<byte> bits)
+    {
+        if (tier <= 1) return true;
+        foreach (var orb in CurrencyOrbs.Value.Values)
+            if (orb.Tier == tier) return (bits[orb.Bit >> 3] & (1 << (orb.Bit & 7))) != 0;
+        return false;
+    }
 
     static (Dictionary<uint, Effect>, Dictionary<byte, Slot>) Load(string folder)
     {
@@ -361,7 +366,7 @@ public sealed class CosmeticEffects(string folder = "data")
     /// (<c>Delay( t, { AddEffectPack( "….epk", d ); } )</c>) ends it at t + d (d 1.5 s when unnamed); a corpse sink
     /// variation (<c>CorpseSinkVariations.__col6</c>, ms) at its own time; any other after
     /// <see cref="DefaultCorpseSeconds"/>. The official client plays those packs on the corpse itself; this server
-    /// only takes the corpse away when they would have finished.</summary>
+    /// fades the body when they would have finished.</summary>
     public static double CorpseSecondsOf(ClientRow objectEffect, IReadOnlyList<ClientRow> sinks, IReadOnlyList<ClientRow>? packs = null) =>
         Math.Max(ScriptOrSinkSeconds(objectEffect, sinks), PackEventSeconds(objectEffect, packs));
 
