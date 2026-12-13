@@ -282,6 +282,52 @@ public sealed partial class InstanceState
         return false;
     }
 
+    IReadOnlyDictionary<uint, int>? _levelStats;
+
+    /// <summary>Takes <paramref name="source"/>'s composed area stats, display stats, league category and terrain plugin
+    /// states before this instance composes its own (<see cref="InstanceCopy"/>). <paramref name="extraStats"/> are
+    /// added to (summed with) the area stats but not to <see cref="LevelStats"/>; a copy of a copy starts from the
+    /// first source's level stats, so it gets only its own extras. False when the source has not composed them yet or
+    /// this instance already has.</summary>
+    public bool CopyAreaFrom(InstanceState source, IReadOnlyDictionary<uint, int>? extraStats = null)
+    {
+        if (ReferenceEquals(source, this)) return false;
+        IReadOnlyDictionary<uint, int>? stats, display;
+        int? category;
+        IReadOnlyList<(ushort Plugin, byte[] State)>? plugins;
+        lock (source._areaStatsGate)
+        {
+            stats = source._levelStats ?? source._areaStats;
+            display = source._areaDisplayStats;
+            category = source._leagueCategory;
+            plugins = source._terrainPluginStates;
+        }
+        if (stats is null) return false;
+        lock (_areaStatsGate)
+        {
+            if (_areaStats is not null) return false;
+            _levelStats = stats;
+            if (extraStats is { Count: > 0 })
+            {
+                var merged = new Dictionary<uint, int>(stats);
+                foreach (var (key, value) in extraStats) merged[key] = merged.GetValueOrDefault(key) + value;
+                _areaStats = System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(merged);
+            }
+            else _areaStats = stats;
+            _areaDisplayStats = display;
+            _leagueCategory = category;
+            _terrainPluginStates = plugins;
+        }
+        return true;
+    }
+
+    /// <summary>The area stats the instance's level is generated with: <paramref name="areaStats"/>, or a copied
+    /// instance's source stats without its extra stats (<see cref="CopyAreaFrom"/>).</summary>
+    public IReadOnlyDictionary<uint, int> LevelStats(IReadOnlyDictionary<uint, int> areaStats)
+    {
+        lock (_areaStatsGate) return _levelStats ?? areaStats;
+    }
+
     /// <summary>The instance is played without terrain plugin states from now on (0x1d carries other extra data).</summary>
     public void DropTerrainPluginStates()
     {

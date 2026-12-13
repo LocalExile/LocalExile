@@ -125,8 +125,8 @@ public partial class Program
         // screen.
         var (seed, layout) = instance.PreparedLayout(authSeed, areaLevel, () =>
         {
-            uint playable = AreaLayouts.PlayableSeed(areaHash, authSeed, areaLevel, areaStats, leagueCategory, pluginStates,
-                areaLeague.HardMode);
+            uint playable = AreaLayouts.PlayableSeed(areaHash, authSeed, areaLevel, instance.LevelStats(areaStats),
+                leagueCategory, pluginStates, areaLeague.HardMode);
             return (playable, AreaLayouts.For(areaHash, playable));
         }, knownSeed => AreaLayouts.For(areaHash, knownSeed), Instances.Now);
         return new(instance, map, areaLevel, areaStats, leagueCategory, pluginStates, seed, layout, areaDisplayStats,

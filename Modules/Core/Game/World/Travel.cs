@@ -1467,7 +1467,7 @@ public static partial class Game
             await Game.SendWorldRemoval(player, id, $"0x02bd remove projectile 0x{id:x} (leaving area)",
                 still: () => !player.Closed);
         if (player.Closed || player.Character.HardcoreDeathRecorded || !ReferenceEquals(player.PendingTransfer, t)) return;
-        await Send(player, InstanceTransfer.ChangeArea(t.Area), $"0x02b4 change area to 0x{t.Area:x4} ({why})");
+        await Send(player, InstanceTransfer.ChangeArea(t.Area, t.LoadingScreen), $"0x02b4 change area to 0x{t.Area:x4} ({why})");
         // If the client never acknowledges, move it anyway after a moment.
         _ = AreaFrames.Start(async () => { await AreaDelayCore(player, 2, default, playerOwned: true); if (ReferenceEquals(player.PendingTransfer, t)) await RunTransfer(player, t); });
     }
@@ -1633,6 +1633,16 @@ public static partial class Game
         string characterName = CharacterName(player);
         string? league = player.Character.League;
         string? leagueForm = player.Character.LeagueForm;
+        // A copy of an instance (InstanceCopy) is a new instance at the source's seed, with the source's composed area.
+        var copy = t.New && t.Instance == 0 ? t.CopyOf : null;
+        uint seed = copy is { Seed: not 0 } && t.Seed == 0 ? copy.Seed : t.Seed;
+        if (copy is not null && (copy.Source.KeptAreaStats is null || seed == 0))
+        {
+            var fail = new ControlResponse { Ok = false, Error = "nothing to copy" };
+            Console.WriteLine($"[gateway] {remote} transfer refused: the instance to copy has no composed area or seed");
+            await FailOnFrame(fail, restoreSession: true, resumeVitals: true).ConfigureAwait(false);
+            return;
+        }
 
         // Run Auth's transfer request off the area frame so other players keep stepping and a disconnect that stops
         // AreaFrames.Drive() still releases any newly issued ticket.
@@ -1641,12 +1651,12 @@ public static partial class Game
         {
             r = await call(new ControlRequest
             {
-                Op = "transfer", Ticket = sourceTicket, Area = t.Area, Instance = join != 0 ? join : t.Instance, New = t.New, Seed = t.Seed,
+                Op = "transfer", Ticket = sourceTicket, Area = t.Area, Instance = join != 0 ? join : t.Instance, New = t.New, Seed = seed,
                 Owner = t.InstanceOwner,
             }).ConfigureAwait(false);
             // The party member's instance may be gone or closed to this player: the default choice then.
             if (join != 0 && !r.Ok)
-                r = await call(new ControlRequest { Op = "transfer", Ticket = sourceTicket, Area = t.Area, Instance = t.Instance, New = t.New, Seed = t.Seed, Owner = t.InstanceOwner }).ConfigureAwait(false);
+                r = await call(new ControlRequest { Op = "transfer", Ticket = sourceTicket, Area = t.Area, Instance = t.Instance, New = t.New, Seed = seed, Owner = t.InstanceOwner }).ConfigureAwait(false);
             else if (join != 0) Console.WriteLine($"[gateway] {remote} transfer: joins party instance {join}");
         }
         catch (Exception ex)
@@ -1670,10 +1680,24 @@ public static partial class Game
             await FailOnFrame(fail, restoreSession: hcDead, resumeVitals: hcDead).ConfigureAwait(false);
             return;
         }
+        // A copy fills the new instance before anyone can be sent to it: a new instance of the same area at the source's
+        // seed, which has not composed its own area yet.
+        if (copy is not null
+            && (r.Area != t.Area || r.Seed != seed || r.IsTown
+                || !Program.Instances.Prepare(r.Instance, r.Created, soloOwner).CopyAreaFrom(copy.Source, copy.ExtraStats)))
+        {
+            Console.WriteLine($"[gateway] {remote} transfer failed: instance {r.Instance} (area 0x{r.Area:x4}, seed {r.Seed}) cannot be a copy");
+            Program.Instances.ClearPreparedLayoutIfEmpty(r.Instance, r.Created, soloOwner);
+            await TryLeaveTicket(r.Ticket).ConfigureAwait(false);
+            var fail = new ControlResponse { Ok = false, Error = "instance copy failed" };
+            await FailOnFrame(fail, restoreSession: true, resumeVitals: true).ConfigureAwait(false);
+            return;
+        }
         // Publish the destination instance immediately so following party members join the same instance while
-        // pre-generation runs, and record only TicketArrivals (not t.Done) before PrepareTransferArea.
+        // pre-generation runs, and record only TicketArrivals (not t.Done) before PrepareTransferArea. A copy without its
+        // own map run keeps the source's (its level is part of the layout).
         player.TransferredTo = (r.Area, r.Instance);
-        if (t.Map is { } map) MapDevice.TicketArrivals[r.Ticket] = map;
+        if ((t.Map ?? copy?.Source.Map) is { } map) MapDevice.TicketArrivals[r.Ticket] = map;
         // Generate the destination seed and layout before 0x27 opens the client's loading screen, so the new connection
         // can send 0x11 and 0x1d immediately when the client connects.
         Program.PreparedArea prepared;
