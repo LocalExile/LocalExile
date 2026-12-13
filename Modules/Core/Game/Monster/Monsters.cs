@@ -2622,6 +2622,11 @@ public static partial class Game
             await NapuatziSpectralVipers.Play(player, id, m, vipers, action, beamAim, startedAt, seconds);
             return false;
         }
+        if (ScoutQuicksand.Handles(m, a.Effect) && a.Projectile is { } snipe)
+        {
+            await ScoutQuicksand.Play(player, id, m, a, snipe, action, beamAim, startedAt, seconds, seq);
+            return false;
+        }
         if (KaruiDashSlam.Handles(m.Variety, a.Effect))
         {
             await KaruiDashSlam.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);

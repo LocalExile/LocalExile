@@ -280,6 +280,7 @@ public static class MonsterKits
                 continue;
             }
             if (variety.Row == 7699 && effect is 9249 or 9666) continue;
+            if (variety.Row == 7738 && ScoutQuicksand.IsPayload(effect)) continue;
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
 
             if (DefiledExtractorSawblade.Handles(variety, effect))

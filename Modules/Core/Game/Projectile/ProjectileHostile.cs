@@ -339,6 +339,9 @@ public static partial class Game
             profile = profile with { ContactCells = SkillsFor(player).ProjectileContactCells(projectile.Metadata) };
         bool defiledSaw = DefiledExtractorSawblade.Handles(m.Variety, a.Effect);
         if (defiledSaw) profile = DefiledExtractorSawblade.Flight(profile);
+        bool scoutSnipe = ScoutQuicksand.Handles(m, a.Effect);
+        if (scoutSnipe)
+            profile = profile with { Range = Math.Max(.5, (target - origin).Length), Pierce = -1, StopOnEnemy = false };
         var projectileArea = player.Area;
         var owner = session.ActorKey(id, m);
         double flightCells = projectile.Lobbed ? landing : (aim - origin).Length;
@@ -369,6 +372,8 @@ public static partial class Game
                         OnEnd = defiledSaw ? at => DefiledExtractorSawblade.Land(player, projectileArea, id, m, a, at)
                             : SanctusShatterShield.Handles(m, a.Effect)
                                 ? at => SanctusShatterShield.Land(player, projectileArea, id, m, at)
+                            : scoutSnipe ? at => ScoutQuicksand.Land(player, projectileArea, id, m, at,
+                                ((int)Math.Round(target.X), (int)Math.Round(target.Y)))
                             : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
                             : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
     }

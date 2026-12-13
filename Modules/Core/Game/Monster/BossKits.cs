@@ -674,6 +674,7 @@ public static class BossKits
                 continue;
             }
             if (variety.Row == 7699 && effect is 9249 or 9666) continue;
+            if (variety.Row == 7738 && ScoutQuicksand.IsPayload(effect)) continue;
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
             {
                 if (player.Layout.Id != "MapWorldsHydra") continue;
