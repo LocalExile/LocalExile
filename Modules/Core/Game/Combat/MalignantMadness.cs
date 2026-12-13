@@ -39,6 +39,7 @@ public static partial class Game
         public readonly Dictionary<(Player Caster, ushort Skill), double> ReadyAt = [];
         public readonly HashSet<Player> NearbyPresence = [];
         public bool Applied;
+        public AreaTimer? HitExpiry;
 
         public void Present(SpawnedMonster monster, bool active)
         {
@@ -93,11 +94,24 @@ public static partial class Game
         return wake;
     }
 
+    static void InflictMalignantMadness(GameArea area, SpawnedMonster monster, double now)
+    {
+        var state = MalignantMadness.GetValue(monster, _ => new(area));
+        if (state.HitExpiry is null)
+            state.HitExpiry = area.Timers.After(area.Frame, AreaDelayFrames(4), _ =>
+            {
+                state.HitExpiry = null;
+                RefreshMalignantMadness(monster, state, area.Time);
+            }, source: CombatLifetime);
+        else state.HitExpiry.EndFrame = area.Frame + AreaDelayFrames(4);
+        RefreshMalignantMadness(monster, state, now);
+    }
+
     static void RefreshMalignantMadness(SpawnedMonster monster, MalignantMadnessState state, double now)
     {
         state.Present(monster, monster.Hostile && !monster.Dead && monster.Life > 0
-            && (state.NearbyPresence.Count > 0 || state.ReadyAt.Values.Any(ready => ready <= now)));
-        if (state.ReadyAt.Count == 0 && state.NearbyPresence.Count == 0) MalignantMadness.Remove(monster);
+            && (state.HitExpiry is not null || state.NearbyPresence.Count > 0 || state.ReadyAt.Values.Any(ready => ready <= now)));
+        if (state.HitExpiry is null && state.ReadyAt.Count == 0 && state.NearbyPresence.Count == 0) MalignantMadness.Remove(monster);
     }
 
     static void ForgetMalignantMadnessSource(Player player, SpawnedMonster monster, double now)

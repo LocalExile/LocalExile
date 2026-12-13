@@ -326,8 +326,8 @@ public static partial class Game
     {
         if (target.MaxLife == 0) return chance;
         double now = at ?? ProjectileWorldTime(player);
-        if (!CriticalProhibitedBy(playerStats, !spell, skillStats)
-            && AlwaysCritShockedTarget(target, playerStats, skillStats, now))
+        if (AlwaysCritShockedTarget(target, playerStats, skillStats, now)
+            && !CriticalProhibitedBy(playerStats, !spell, skillStats))
             return 10_000;
         if (!TargetStateModifiers.HasAnyCriticalModifier(playerStats, skillStats, spell, melee, includeFullLifeIncrease)
             && extraIncreased == 0 && MaimCriticalChanceMore(target, now) == 0)
@@ -669,6 +669,7 @@ public static partial class Game
         using var celestialAttack = PlayerActionCurrent(player, action) ? BeginCelestialAttack(player, use.SkillId) : null;
         var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
             still: () => PlayerActionCurrent(player, action), attack: true);
+        criticalRoll.Forced |= ConsumeLashOfRetributionCritLocked(player, begun);
         RecordUsedSkillLocked(player, begun);
         player.RecentEvents.Record("attacked", begun);
         RecordFanaticismAttack(player, begun);
@@ -884,10 +885,9 @@ public static partial class Game
                     applyTargetStateFactors: false),
                     playerStats, ownPenetration, spell: false, includeFullLifeIncrease: true, at: contactAt, targetId: targetId, melee: weapon.Melee);
                 critical = CanCritTarget(m, playerStats, contactAt)
-                    && ((RollCriticalStrike(player, WeaponCriticalChanceOverride(defaultCritChance, weapon.LocalSources),
-                            ownPenetration, skillRoll: criticalRoll)
-                        && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom))
-                        || ConsumeLashOfRetributionCritLocked(player, attack: true, channelled: false, contactAt));
+                    && RollCriticalStrike(player, WeaponCriticalChanceOverride(defaultCritChance, weapon.LocalSources),
+                        ownPenetration, skillRoll: criticalRoll)
+                    && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
                 ownRolled = damageRoll.CompleteCriticalMultiplier(ownRolled, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
                 ownRolled = HitRollModifiers.ApplyStrikeDamage(ownRolled, critical, playerStats);
                 double partyScale = m.Hostile ? PartyOutgoingDamageFactor(player) : 1;
@@ -1024,9 +1024,7 @@ public static partial class Game
                 RecordOwnerEnemyHitLocked(player, m, m.PlayerHitAt);
                 // The "recently" stats (issue #504): hit an enemy, and crit with it when the roll was a critical one.
                 player.RecentEvents.RecordHit(m.PlayerHitAt, critical, attack: true);
-                ClawStealChargeOnHitLocked(player, weapon, playerStats, m);
-                OnUniqueHitPlayerHitMonsterLocked(player, m, playerStats, isAttack: true,
-                    isCrit: critical, inflictedElementalAilment: false, at);
+                ClawStealChargeOnHitLocked(player, weapon.ItemClass, weapon.LocalSources, playerStats, m, at);
                 if (m.Hostile)
                 {
                     player.RecentEvents.Record(OwnedEnemyHitRecently, m.PlayerHitAt);
@@ -2023,8 +2021,8 @@ public static partial class Game
     // Record only after payment/cooldown/effect admission. The instant-location path calls this after its own
     // final 0x1ce at-gate commit, so a stale or cancelled Frostblink cannot activate a recent event.
     static (int X, int Y)? RecordAcceptedGemUse(Player player, int effect, (int X, int Y) aim, bool activated = true,
-        ushort? manualSkill = null, SkillCriticalRoll? criticalRoll = null, bool triggered = false) =>
-        RecordAcceptedGemUseAt(player, effect, aim, AreaTime(player), activated, manualSkill, criticalRoll, triggered);
+        ushort? manualSkill = null, SkillCriticalRoll? criticalRoll = null, bool triggered = false, uint manaCost = 0) =>
+        RecordAcceptedGemUseAt(player, effect, aim, AreaTime(player), activated, manualSkill, criticalRoll, triggered, manaCost);
 
     const string UsedTravelSkillRecently = "used_travel_skill";
 
@@ -2041,9 +2039,9 @@ public static partial class Game
     }
 
     internal static (int X, int Y)? RecordAcceptedGemUseAt(Player player, int effect, (int X, int Y) aim, double acceptedAt,
-        bool activated = true, ushort? manualSkill = null, SkillCriticalRoll? criticalRoll = null, bool triggered = false)
+        bool activated = true, ushort? manualSkill = null, SkillCriticalRoll? criticalRoll = null, bool triggered = false, uint manaCost = 0)
     {
-        RecordUsedSkillLocked(player, acceptedAt, effect, activated, manualSkill);
+        RecordUsedSkillLocked(player, acceptedAt, effect, activated, manualSkill, triggered, manaCost);
         bool movement = SkillsFor(player).IsMovement(effect);
         if (movement)
         {

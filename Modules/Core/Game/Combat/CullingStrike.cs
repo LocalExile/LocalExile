@@ -94,9 +94,6 @@ public static partial class Game
             if (Get(Stat.CulledIfHitWhileUnder10PctLife) != 0 && m.Life * 100L <= m.MaxLife * 10L) applies = true;
             if (applies) threshold = 10;
         }
-        if (threshold < 15 && !cull.CannotKill && cullStats is not null
-            && EternalStruggleExarchCullThresholdPct(player, cullStats) is int eternalCull && eternalCull > threshold)
-            threshold = eternalCull;
         if (cull.CannotKill)
         {
             // Pacifism: the hit cannot kill, so it leaves one Life and the cull below has nothing left to take.

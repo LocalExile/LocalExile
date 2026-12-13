@@ -1546,6 +1546,8 @@ public static partial class Game
                 if (ownHit && !immune && WeaponIdentity.CountsAs(shot.WeaponClass, shot.WeaponLocal, "Claw"))
                     Player.RecentEvents.Record(ClawHitRecently, at);
                 RecordWeaponContactLocked(Player, at, shot.SkeletonWeaponContactSource, ownHit && !immune && critical);
+                if (ownHit && !immune && shot.WeaponAttack)
+                    ClawStealChargeOnHitLocked(Player, shot.WeaponClass, shot.WeaponLocal, player, target, at);
                 if (ownHit && !immune && shot.WeaponHitTriggers is { } weaponTriggers)
                     ReleaseWeaponHitTriggers(Player, weaponTriggers, target, at, critical);
                 if (ownHit && !immune && !string.IsNullOrEmpty(shot.WeaponClass))

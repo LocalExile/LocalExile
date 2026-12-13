@@ -555,7 +555,10 @@ public static partial class Game
         // "#% increased Damage per 1% Chance to Block Attack Damage": the capped attack block chance in Pools.
         Step(PlayerStatStep.BlockDamage, (player, stats, _) =>
         {
-            int block = Math.Clamp(player.Pools.BlockChance, 0, player.Pools.BlockChanceMax);
+            double now = AreaTime(player);
+            int block = RecentFireBlock(player, stats, Math.Clamp(player.Pools.BlockChance, 0, player.Pools.BlockChanceMax), now);
+            if (GetIn(stats, Stat.AttackBlockPctPer200FireHitDamageTakenRecently) != 0
+                && player.RecentEvents.NextExpiry(now) is double expiry) StatsChangeIn(expiry - now);
             if (GetIn(stats, Stat.DamagePlusPctPer1PctBlockChance) is int perBlock and not 0)
                 AddTo(stats, Stat.DamagePlusPct, (long)perBlock * block);
             if (GetIn(stats, Stat.SpellDamagePlusPctPer5PctBlockChance) is int spellPerBlock and not 0)
@@ -627,7 +630,17 @@ public static partial class Game
         Step(PlayerStatStep.VaalPrevention, (player, stats, _) => WithVaalPrevention(player, stats));
         Step(PlayerStatStep.VaalAura, (player, stats, _) => WithTemporaryAuraStats(player, stats));
         Step(PlayerStatStep.SpiritLeadership, (player, stats, _) => AddSpiritLeadershipStats(player, stats));
-        Step(PlayerStatStep.TotemAura, (player, stats, _) => AddTotemAuraStats(player, stats));
+        Step(PlayerStatStep.TotemAura, (player, stats, _) =>
+        {
+            AddTotemAuraStats(player, stats);
+            int perTotem = GetIn(stats, Stat.DamageTakenPlusPctFinalPerTotem);
+            if (perTotem == 0) return;
+            double now = AreaTime(player);
+            int active = 0;
+            foreach (var totem in player.Totems.All)
+                if (totem.Alive(now)) active++;
+            if (active > 0) AddTo(stats, Stat.DamageTakenPlusPctFinal, (long)perTotem * active);
+        });
         Step(PlayerStatStep.Rage, (player, stats, _) => WithRage(player, stats));
         Step(PlayerStatStep.Blind, (player, stats, _) => WithBlind(player, stats));
         Step(PlayerStatStep.UsingFlask, (player, stats, _) => WithUsingFlask(player, stats));

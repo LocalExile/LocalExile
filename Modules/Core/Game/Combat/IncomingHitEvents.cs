@@ -149,6 +149,7 @@ public static partial class Game
     {
         if (enemy)
         {
+            if (critical && !blocked) RecordUniqueTriggerCritHitLocked(player, stats, now);
             player.RecentEnemyHits.Record(now);
             CountArsenalHitLocked(player, now);
             if (attack) player.RecentEvents.Record(EnemyAttackHit, now);

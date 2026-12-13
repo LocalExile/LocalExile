@@ -342,6 +342,7 @@ public static partial class Game
         player.DeathNotificationEpoch = deathEpoch = player.IncomingHitEpoch;
         RaiseDeathRuleEvent(player, "self");
         ClearTimedBuffsOnDeath(player);
+        ClearUniqueCombatEffects(player);
         ClearCountedCharges(player);
         RecoverAlliesOnPlayerDeath(player);
         player.PlayerDeaths++;
@@ -2624,6 +2625,15 @@ public static partial class Game
         int total = modifier + ResistancePenalty(player) + PlayerScorchedResistance(player, type);
         if (player.Pools.HalveColdAndLightningResistance && type is DamageType.Cold or DamageType.Lightning)
             total /= 2;
+        if (type == DamageType.Chaos && player.StatSourcesCache?.Sources is { } sources)
+        {
+            int fire = sources.GetValueOrDefault(Stat.ChaosDamageResistancePctPer1PctFireResistance);
+            int cold = sources.GetValueOrDefault(Stat.ChaosDamageResistancePctPer1PctColdResistance);
+            if (fire != 0) total = ActorScale.Saturate((long)total + (long)fire
+                * Math.Clamp(Resistance(player, DamageType.Fire), 0, MaxResistance(player, DamageType.Fire)));
+            if (cold != 0) total = ActorScale.Saturate((long)total + (long)cold
+                * Math.Clamp(Resistance(player, DamageType.Cold), 0, MaxResistance(player, DamageType.Cold)));
+        }
         if (type == DamageType.Chaos && player.Pools.ChaosResistancePerLightningResistance is int perLightning and not 0)
         {
             int lightning = Math.Clamp(Resistance(player, DamageType.Lightning), 0, MaxResistance(player, DamageType.Lightning));

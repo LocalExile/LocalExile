@@ -977,6 +977,8 @@ public static partial class Game
                     if (snap.ClawAttack) player.RecentEvents.Record(ClawHitRecently, at);
                     if (snap.WeaponAttack)
                     {
+                        ClawStealChargeOnHitLocked(player, snap.SweepWeaponClass, snap.WeaponLocal, playerStats, m, at,
+                            snap.SecondSweepWeaponClass, snap.OffHandLocal);
                         RecordWeaponContactLocked(player, at, snap.WeaponContactSource, handCrits?.Main ?? critical,
                             snap.SecondWeaponContactSource, handCrits?.Off == true);
                         if (m.Hostile)

@@ -27,10 +27,6 @@ public static partial class Game
             AddTo(stats, Stat.FireDamagePlusPct, (long)fireAbove75 * (fireRes - 75));
         if (stats.GetValueOrDefault(Stat.ColdDamagePlusPctPerColdResistanceAbove75) is int coldAbove75 and not 0 && coldRes > 75)
             AddTo(stats, Stat.ColdDamagePlusPct, (long)coldAbove75 * (coldRes - 75));
-        if (stats.GetValueOrDefault(Stat.ChaosDamageResistancePctPer1PctFireResistance) is int chaosPerFire and not 0 && fireRes > 0)
-            AddTo(stats, Stat.BaseChaosDamageResistancePct, (long)chaosPerFire * fireRes);
-        if (stats.GetValueOrDefault(Stat.ChaosDamageResistancePctPer1PctColdResistance) is int chaosPerCold and not 0 && coldRes > 0)
-            AddTo(stats, Stat.BaseChaosDamageResistancePct, (long)chaosPerCold * coldRes);
         if (stats.GetValueOrDefault(Stat.ColdDamagePlusPctPer1PctBlockChance) is int coldPerBlock and not 0 && blockChance > 0)
             AddTo(stats, Stat.ColdDamagePlusPct, (long)coldPerBlock * blockChance);
     }

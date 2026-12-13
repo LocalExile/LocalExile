@@ -4,8 +4,8 @@ public static partial class Game
 {
     sealed class UniqueTriggerPlayerState
     {
-        public int ManastormMaxLightning;
-        public double ManastormUntil = double.NegativeInfinity;
+        public readonly List<(int Maximum, double Until)> Manastorm = [];
+        public double StunEsRegenFrom;
         public double StunEsRegenPerSecond;
         public double StunEsRegenUntil = double.NegativeInfinity;
         public double StunEsCarry;
@@ -17,21 +17,24 @@ public static partial class Game
     static UniqueTriggerPlayerState UniqueTriggerStateOf(Player player) => UniqueTriggerStates.GetValue(player, static _ => new());
 
     /// <summary>Manastorm: sacrifices all current Mana on spell cast to grant Added Maximum Lightning Damage for 4 seconds.</summary>
-    internal static void OnUniqueTriggerSkillUseLocked(Player player, int effect, bool activated,
+    static void OnManualSpellCastLocked(Player player, ushort skillId, int effect,
         IReadOnlyDictionary<uint, int> raw, double now)
     {
-        if (!activated || player.PlayerLife == 0 || effect < 0) return;
-        var skills = SkillsFor(player);
-        if (!skills.IsSpell(effect) || skills.IsAttack(effect)) return;
-
         if (raw.GetValueOrDefault(Stat.OnCastLoseAllManaGainPctAsMaximumLightningDamageFor4Seconds) is int manastormPct and > 0
             && player.PlayerMana > 0)
         {
+            var skills = SkillsFor(player);
+            if (!skills.IsSpell(effect) || skills.IsAttack(effect) || IsTotemSkill(player, skillId)
+                || skills.HasType(effect, "Triggered") || skills.HasType(effect, "InbuiltTrigger")
+                || PlacedKind(SupportedSkill(player, skillId)) != (false, false)) return;
             uint sacrificed = player.PlayerMana;
             player.PlayerMana = 0;
             var st = UniqueTriggerStateOf(player);
-            st.ManastormMaxLightning = ActorScale.Saturate((long)sacrificed * manastormPct / 100);
-            st.ManastormUntil = now + 4.0;
+            int maximum = ActorScale.Saturate((long)sacrificed * manastormPct / 100);
+            // A weaker cast must neither replace the stronger buff nor refresh its duration.
+            for (int i = st.Manastorm.Count - 1; i >= 0; i--)
+                if (st.Manastorm[i].Until <= now || st.Manastorm[i].Maximum <= maximum) st.Manastorm.RemoveAt(i);
+            st.Manastorm.Add((maximum, now + 4));
             MarkPlayerStats(player, PlayerStatStep.Sources);
             player.Frames.Area?.Life.Resend(player);
         }
@@ -47,13 +50,13 @@ public static partial class Game
         if (UniqueTriggerStates.TryGetValue(player, out var state) && state.StunEsRegenPerSecond > 0
             && state.StunEsRegenUntil > from)
         {
-            double activeDt = Math.Max(0, Math.Min(now, state.StunEsRegenUntil) - from);
+            double activeDt = Math.Max(0, Math.Min(now, state.StunEsRegenUntil) - Math.Max(from, state.StunEsRegenFrom));
             if (activeDt > 0 && stats.GetValueOrDefault(Stat.CannotRecoverEnergyShield) == 0
                 && stats.GetValueOrDefault(Stat.NoEnergyShieldRecovery) == 0)
             {
                 double gain = state.StunEsRegenPerSecond * activeDt + state.StunEsCarry;
-                uint whole = (uint)Math.Floor(gain);
-                state.StunEsCarry = gain - whole;
+                uint whole = (uint)Math.Min(uint.MaxValue, Math.Floor(gain));
+                state.StunEsCarry = gain - Math.Floor(gain);
                 if (whole > 0)
                     player.EnergyShield.Gain(whole, EnergyShieldCapForKeystones(player, player.EnergyShield.Maximum, stats));
             }
@@ -72,6 +75,7 @@ public static partial class Game
         if (pct <= 0 || player.EnergyShield.Maximum == 0) return;
         var st = UniqueTriggerStateOf(player);
         st.StunEsRegenPerSecond = player.EnergyShield.Maximum * (pct / 100.0);
+        st.StunEsRegenFrom = now;
         st.StunEsRegenUntil = now + 1.0;
     }
 
@@ -83,58 +87,45 @@ public static partial class Game
         UniqueTriggerStateOf(player).GuaranteedAttackCritUntil = now + ms / 1000.0;
     }
 
-    internal static bool ConsumeLashOfRetributionCritLocked(Player player, bool attack, bool channelled, double now)
+    internal static bool ConsumeLashOfRetributionCritLocked(Player player, double now)
     {
-        if (!attack || channelled || !UniqueTriggerStates.TryGetValue(player, out var st)) return false;
+        if (!UniqueTriggerStates.TryGetValue(player, out var st)) return false;
         if (st.GuaranteedAttackCritUntil <= now) return false;
         st.GuaranteedAttackCritUntil = double.NegativeInfinity;
         return true;
     }
 
-    /// <summary>Notable: Claw hits have #% chance to Steal a Power, Frenzy, or Endurance Charge on Hit.</summary>
-    internal static void ClawStealChargeOnHitLocked(Player player, SkillCatalog.Unarmed weapon,
-        IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster target)
+    static void ClawStealChargeOnHitLocked(Player player, string? weaponClass, IReadOnlyDictionary<uint, int>? local,
+        IReadOnlyDictionary<uint, int> stats, SpawnedMonster target, double now,
+        string? secondClass = null, IReadOnlyDictionary<uint, int>? secondLocal = null)
     {
-        if (!target.Hostile) return;
-        int chance = playerStats.GetValueOrDefault(Stat.ClawStealPowerFrenzyEnduranceChargesOnHitPct);
-        if (chance <= 0 || !WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Claw")) return;
-        if (!RandomRolls.Chance(chance, 100, AreaRng(player))) return;
-        var stolen = (ChargeType)AreaRng(player).Next(3);
-        ChargesOf(player).Enqueue(new ChargeEvent.Grant(stolen, 1, "claw steal charge"));
+        int chance = stats.GetValueOrDefault(Stat.ClawStealPowerFrenzyEnduranceChargesOnHitPct);
+        if (chance > 0 && (WeaponIdentity.CountsAs(weaponClass, local, "Claw")
+            || secondClass is not null && WeaponIdentity.CountsAs(secondClass, secondLocal, "Claw")))
+            StealMonsterChargesOnHitLocked(player, target, now, chance, AreaRng(player));
+    }
+
+    static int RecentFireBlock(Player player, IReadOnlyDictionary<uint, int> stats, int block, double now)
+    {
+        int per200 = stats.GetValueOrDefault(Stat.AttackBlockPctPer200FireHitDamageTakenRecently);
+        if (per200 == 0) return block;
+        long steps = player.RecentEvents.Amount(StatConditions.TakenFireHitDamage, now) / 200;
+        long uncapped = Math.Max(player.Pools.BlockChanceUncapped, player.Pools.BlockChance);
+        return (int)Math.Clamp(uncapped + block - player.Pools.BlockChance + steps * per200, 0, player.Pools.BlockChanceMax);
     }
 
     /// <summary>Applies derived and timed unique/notable stats in PlayerStatStep.Sources.</summary>
     internal static void ApplyUniqueTriggerPlayerStats(Player player, StatMap stats, double now)
     {
-        static int Get(StatMap s, uint k) => s.GetValueOrDefault(k);
-
-        // Dawnbreaker: -1% Attack Block per 200 Fire Damage Taken from Hits Recently (reuses StatConditions.TakenFireHitDamage).
-        int blockPerFire = Get(stats, Stat.AttackBlockPctPer200FireHitDamageTakenRecently);
-        if (blockPerFire != 0)
-        {
-            long fireTaken = player.RecentEvents.Amount(StatConditions.TakenFireHitDamage, now);
-            long steps = fireTaken / 200;
-            if (steps > 0) AddTo(stats, Stat.AdditionalBlockPct, steps * blockPerFire);
-        }
-
-        // Notable: #% less/more Damage Taken per active Totem.
-        int takenPerTotem = Get(stats, Stat.DamageTakenPlusPctFinalPerTotem);
-        if (takenPerTotem != 0)
-        {
-            int activeTotems = 0;
-            foreach (var totem in player.Totems.All)
-                if (totem.Alive(now)) activeTotems++;
-            if (activeTotems > 0)
-                AddTo(stats, Stat.DamageTakenPlusPctFinal, (long)takenPerTotem * activeTotems);
-        }
-
         if (!UniqueTriggerStates.TryGetValue(player, out var st)) return;
 
         // Manastorm: Added maximum lightning damage for 4s.
-        if (st.ManastormUntil > now && st.ManastormMaxLightning > 0)
+        foreach (var buff in st.Manastorm)
         {
-            AddTo(stats, Stat.GlobalMaximumAddedLightningDamage, st.ManastormMaxLightning);
-            StatsChangeIn(st.ManastormUntil - now);
+            if (buff.Until <= now) continue;
+            AddTo(stats, Stat.GlobalMaximumAddedLightningDamage, buff.Maximum);
+            StatsChangeIn(buff.Until - now);
+            break;
         }
     }
 }
