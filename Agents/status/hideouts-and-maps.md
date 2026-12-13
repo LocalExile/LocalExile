@@ -382,7 +382,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Riker's Fortification stash lets the owner take one item.
   Timers, opened caches and Catarina rune progress survive module reloads. Death or departure ends a started timer.
   Trapped caches cast eight kinds of spells or summon guards. Members use all 49 equipment upgrades.
-  Party members share takedown experience and record ranked victories. The owner keeps Atlas upgrades and makes board choices.
+  Party members share takedown XP and record ranked victories. The owner keeps Atlas upgrades and directs the board.
   In a two-client run the guest entered first, both players charged Catarina's four runes and only the owner
   could execute her for one payout. Research conduits project beams through destructible evidence rooms.
   Both clients saw the beams stop on victory and the caches expire on failure across a module reload.
