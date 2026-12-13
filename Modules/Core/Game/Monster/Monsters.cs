@@ -1194,6 +1194,7 @@ public static partial class Game
             StatsTrailingFloat = 3.0f,
             StatsTrailingFlag = 1,
             ActorStance = carriesBoulder ? MonsterNativeCombatCues.BoulderStance
+                : ShavronneBrutusEncounter.StartsRestrained(player, variety) ? ShavronneBrutusEncounter.CradleStance
                 : MonsterCandidateCues.IsMalice(variety) ? MonsterCandidateCues.MaliceDeathStance : Arakaali.Stance(player, variety),
             AnimationSeed = animationSeed,
             HasDialogue = waitingForBanditChoice,
