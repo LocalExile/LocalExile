@@ -451,7 +451,9 @@ Each phantasm that arrives begins a 1.5 second sacrifice (7940). Its 1,048 ms co
 the explosion (6915, GeometryAttack 35, radius 20). A kill before contact prevents both the explosion
 and that share of the shield refill. The wave keeps its original timeout and shield progress across reloads.
 The eight starting positions come from the boss room's movement markers.
-Wave size, shield increments and the timeout for blocked phantasms are estimates.
+Each arrival grants the difference between successive eighths of maximum shield. Together all eight
+grant a full pool, preserving damage taken between arrivals. Wave size, the one-eighth share and the
+timeout for blocked phantasms are estimates.
 The Forge and Lightning rooms activate attacks at the Omnitect's turret and wall positions.
 Each lightning initiator starts five pairs of wall turrets. Tier III starts both banks together
 (IncursionRoomBossFightEvents 8). Each turret charges for 1.5 seconds, then fires 250 ms into

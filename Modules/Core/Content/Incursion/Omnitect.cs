@@ -120,7 +120,7 @@ static class Omnitect
                 // [ESTIMATE] One wave from the eight native ring markers. A blocked add times out without
                 // contributing shield. The normal recharge restriction applies again after the phase.
                 // The actor survives a module reload. Keep the original timeout and the
-                // rounding parity of the phantasms already absorbed on it.
+                // number of phantasms already absorbed on it.
                 double cutoff = boss.SourceMarks(wave).FirstOrDefault(mark => mark.Source == fight.BossId).Until;
                 bool resume = cutoff > 0 || boss.ScriptHeld || fight.Adds.Count > 0;
                 fight.Deadline = cutoff > 0 ? cutoff : now + 12;
@@ -161,9 +161,9 @@ static class Omnitect
                 if (!IncursionEncounter.DetachRoomMonster(player, id)) continue;
                 if (arrived && !boss.Dead)
                 {
-                    // [ESTIMATE] One eighth of maximum ES per arrival. Alternate rounding to avoid losing 4%.
+                    // [ESTIMATE] One eighth of maximum ES per arrival.
                     boss.SetSourceValue(fight.BossId, wave, ++fight.Joined);
-                    RestoreMonsterEnergyShieldLocked(player.Area, fight.BossId, boss, fight.Joined % 2 == 0 ? 13 : 12);
+                    RestoreMonsterEnergyShieldLocked(player.Area, fight.BossId, boss, fight.Joined - 1, fight.Joined, 8);
                 }
                 await SendWorldRemoval(player, id, arrived ? "Energised Phantasm reaches the Omnitect" : "Energised Phantasm expires");
             }
