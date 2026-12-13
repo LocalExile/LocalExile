@@ -499,7 +499,8 @@ Stealing uses the partner's rank without a leader bonus. Free Prisoners pays the
 each division. Interrogation lasts three subsequent encounters. A fourth prisoner displaces the oldest.
 Only a term that existed when an encounter was created can earn its turn. The revision distinguishes
 a second interrogation of the same member from the first one.
-The initial leaders come from `BetrayalTargets`. Vacancies go to a free member of highest rank, or a
+The initial leaders come from `BetrayalTargets`. [Leaders](https://www.poewiki.net/wiki/Immortal_Syndicate)
+join field fights as reinforcements. Vacancies go to a free member of highest rank, or a
 free unassigned recruit if an empty division has full intelligence. When all members are assigned,
 a non-leader can move from a division with several members. Succession, the 40% reinforcement
 base, relationship weights and choice frequencies are server estimates.

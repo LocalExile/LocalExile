@@ -124,7 +124,10 @@ public static class BetrayalPlan
 
     internal static Member? Pick(BetrayalBoard board, Random rng, Job? planned = null)
     {
-        var available = board.Available().Where(m => Monsters.Find(m.Variety) is { Supported: true }).ToArray();
+        // Division leaders join field encounters as reinforcements. Only filter
+        // primary targets here, so leaders still defend their own safehouses.
+        var available = board.Available().Where(m => !board.Leaders.ContainsValue(m.Row)
+            && Monsters.Find(m.Variety) is { Supported: true }).ToArray();
         var eligible = available.Where(m => planned is { } job ? m.Job == job || m.Job == Job.Unassigned
             : m.Job is Job.Unassigned or Job.Transportation or Job.Intervention).ToArray();
         // With every available member in Research or Fortification, an area without a native
