@@ -78,9 +78,9 @@ scales each target's roll after the outgoing-damage hooks, on the area and proje
 Hypothermia against a chilled enemy, Behead against an enemy at half its maximum Life or less (PoB
 `LowPoolThreshold`), Damage on Full Life for an attack while the player's Life is full, Lifetap while the player
 has its buff, and Vile Toxins for every poison on the enemy (at most the support's eight).
-The ailment share of "Hits and Ailments" follows the hit for chill, freeze and shock; ignite still takes its damage
-from the skill's ailment rows, without these multipliers.
-Channelled attacks pay the supported cost on subsequent channel hits.
+The ailment rows and skill damage over time use the caster's Lifetap, Power Charges and Energy Leech conditions.
+Iron Will adds the Strength bonus to eligible spell damage. Bloodlust checks the victim before applying the melee
+physical-origin multiplier. A new bleed from the same hit cannot qualify it.
 
 Culling Strike is the server's alone: the client's hit logic never reads the culling stats.
 After a player's melee, area or projectile hit deals its damage, a surviving enemy at or below the threshold share of
@@ -91,13 +91,9 @@ A boss stage that the hit starts, or one still running, keeps the boss alive, an
 Executioner archnemesis mod) stops the cull.
 The support's quality stat `recover_%_maximum_life_on_cull` (0.1 per 1% quality) recovers that share of maximum Life
 on a cull, applied at once and sent with the next vitals update like instant leech.
-Hits from minions, warcries, passive-granted skills and Rampage do not cull yet, nor do the bow-attack, cleave,
-tincture, weapon-local (critical, bleeding and crit-recently), flask and stun conditional sources, the "Culled
-Recently" stats or the onslaught buff on cull. The target-state conditional sources (burning — including Righteous
-Fire's own burn — frozen, cursed, marked and poacher's-marked enemies, and a hit that leaves the enemy under 10% Life)
-now cull at 10%, and flat Life and Mana gained on cull are granted. The weapon-local bleeding source
-(`local/main_hand/off_hand_culling_strike_vs_bleeding_enemies`) needs the hit's weapon context and remains outside
-this implementation.
+Warcry corpse explosions, damaging passive grants and player-owned Rampage effects use the source's culling
+stats. Animated weapons and other minions use their own grants and nearby ally bonuses. Weapon attacks retain
+the striking hand for bleeding and critical cull conditions. A spell never inherits the equipped weapon's local cull.
 
 Green supports with a condition or an execution of their own now run: Cull the Weak culls normal and magic enemies at
 `kill_normal_or_magic_enemy_on_hit_if_under_x%_life` (Culling Strike's share still applies to every rarity), Pacifism's
@@ -128,9 +124,9 @@ A successfully paid travel use consumes the buff.
 Its speed is captured for that action, so reading release timing
 after payment keeps the bonus. A refused use preserves it, and a travel skill supported by Close Combat consumes it
 without gaining the speed bonus. Block Chance Reduction's `support_reduce_enemy_block_and_spell_block_%` lowers the
-monster's block roll and a blocked supported hit applies Overpowered
-(`apply_overpowered_on_enemy_block_reduced_block_and_spell_block_%` for `support_overpowered_base_duration_ms`); monster
-spell block does not exist, so the spell-block half has nothing to lower. Machinations counts the character's allocated
+monster's attack or spell block chance. A blocked supported hit applies Overpowered
+(`apply_overpowered_on_enemy_block_reduced_block_and_spell_block_%` for `support_overpowered_base_duration_ms`).
+Machinations counts the character's allocated
 keystones (`KeystoneCount`) for its chaos gain.
 Its increased cost joins the supported skill's `base_cost_+%`, additive with ordinary increased/reduced Mana cost
 before the final floor.
@@ -181,8 +177,8 @@ stats. Captured from the 3.29.3b client on 2026-11-04 (`scripts/re/frida/sniff-s
 effective radius placed its five Awakened areas 28-29 cells apart (three along the aim, two across it), the aimed cell
 in the middle; the client draws each effect half a radius toward the caster, so the hit centres are the aim +- radius.
 `LaunchProjectile` schedules one `AreaSkillHit` per area with the use's critical roll, so overlapping areas each hit.
-Not built: the client's per-area delay (`support_spell_cascade_area_delay_+%`) and whether the damage penalty applies
-to the centre area as well as the repeats (the stat is applied to every area, as PoB does).
+The centre resolves first. Forward and backward areas follow after 100 ms and the sideways pair after 200 ms,
+scaled by `support_spell_cascade_area_delay_+%`. The damage modifier applies to each area, including the centre.
 
 Arrow Nova turns a supported bow attack into one payload arrow that lands at the aimed cell and fires the skill's
 whole volley in a circle from there (`projectiles_rain` and `skill_is_rain_skill`). Captured from the 3.29.3b client
@@ -195,7 +191,8 @@ stand at the player, not at the bow's release point). The
 rig's `Animated` bit3 id is 6 at the caster and 0 at the landing, and the attachment record sends kind 0 and mask 3
 (`EffectObject.AnimationId`, `AttachKind`, `AttachFlags`); sending 0 on both ends played the landing backwards. The
 landing comes 415 ms after the use and the nova 221 ms later; `ArrowNovaChildren` uses `EndEmission.Delay` and takes
-the shared modifier pass's extra arrows. Not built: the per-child launch order.
+the shared modifier pass's extra arrows. The first child takes the aim ray and subsequent rays follow in angular
+order within one simulation tick. That interval is an estimate pending a native timestamp capture.
 
 Red and blue supports whose stats had no consumer now apply too: Maim's `maim_on_hit_%` maims for 4 s and a maimed
 monster takes its `support_maimed_enemies_physical_damage_taken_+%` extra physical damage and 30% reduced movement
@@ -245,11 +242,9 @@ This verifies the native display path, not every support's special execution or 
 
 Ruthless makes every `support_ruthless_big_hit_max_count`-th use (3) of each supported skill a Ruthless Blow: that
 use's melee hits, spirit strikes included, take `support_ruthless_big_hit_damage_+%_final` as more damage (70% at
-level 1, 98% at 20; poedb). Each skill keeps its own count, counted as the use starts, so a use that misses still
-counts (the wiki: the count advances whether or not the hit lands); that a use cancelled before its contact counts
-too is not verified. The count is server state only;
-the client's invisible `ruthless_big_hit_counter` buff is not sent. Not built: the blow's 0.8 s stun duration, its
-more damage with bleeding, poison and ignite.
+level 1, 98% at 20; poedb). The first released contact commits the use even on a miss. Repeats reuse that
+result and cancellation before release leaves the counter alone. The blow overrides base stun duration with the
+support's 800 ms value and applies its separate melee ailment multiplier. The invisible counter remains server-side.
 
 PoEDB comparisons: [Second Wind](https://poedb.tw/us/Second_Wind_Support) (200% cost multiplier,
 +1 non-instant use, 24% reduced recovery at level 1, 5% at 20 and up to 5% increased recovery from quality),
@@ -292,11 +287,11 @@ rounding: in 3.29.3c, `0x142706610` reads the count (`0x2d5`, or bow alias `0x2d
 `100 / (100 + count * penalty)` at `0x142708769..0x1427087fd` before rounding to an integer percent.
 Generic trigger supports outside CWDT, CoC, CwC, Cast on Melee Kill, Cast when Stunned, Manaforged Arrows, Hextouch
 and Mark on Hit remain open, as do unmodelled specialised supports.
-Persistent damage effects, including Righteous Fire, do not yet refresh every derived parameter on link changes.
-Only the unconditional damage keys listed by `GemSupportDamage` and the conditional support hooks receive
-multiplicative processing.
-Lifetap's spent-Life counter and buff are server state: the hidden `lifetap_life_spent` buff is not sent, minions do
-not gain the buff, and its more damage does not reach damage over time.
+Righteous Fire refreshes its linked profile while the original gem remains active. Its damage history integrates
+Lifetap over time, so a snapshot must exclude the same multiplier. The hidden `lifetap_life_spent` row (1845)
+tracks the outstanding payment. Supported minions pay their own action cost, never a repeat or a free action.
+Advanced Traps uses the placement cooldown and throwing speed paths. At level 20 its two inputs are 107% recovery
+and 34% increased throwing speed. The placement flags are compatibility metadata.
 The native catalogue includes historical and placeholder variants; their presence does not make them obtainable.
 Do not describe the entire support catalogue as mechanically complete.
 

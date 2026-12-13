@@ -78,7 +78,10 @@ public sealed record MonsterComboControl(
 
 /// <summary>Original inputs for a live monster's skill kit. The monster can outlive the rules that built it.</summary>
 public sealed record MonsterKitSource(int Effect, MonsterAttack? Primary, DamagePacket Damage, double Swing,
-    IReadOnlyDictionary<uint, int>? Native);
+    IReadOnlyDictionary<uint, int>? Native)
+{
+    public IReadOnlyList<MonsterKitSkill>? Extra { get; init; }
+}
 
 /// <summary>One skill of a boss's kit (BossKits): the granted effect it is built from, its action, and how long the
 /// tables make it wait between two uses (0: the plain attack every monster has).</summary>
@@ -453,7 +456,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public IReadOnlyList<int>? OwnedSkillEffects { get; init; }
     /// <summary>The effect behind each id on the actor's skill list, so a mod's command can play any of the monster's own
     /// skills by the GrantedEffects Id the client shows. Empty when the spawn named none.</summary>
-    public IReadOnlyList<(int Effect, ushort Id)> SkillIds { get; init; } = [];
+    public IReadOnlyList<(int Effect, ushort Id)> SkillIds { get; set; } = [];
     /// <summary>When each kit skill is ready again, by granted effect (Clock seconds), in the area's frame.</summary>
     public readonly Dictionary<int, double> KitReadyAt = [];
     /// <summary>Slot-indexed mirror of <see cref="KitReadyAt"/> aligned with <see cref="Kit"/> for O(1) zero-hash AI selection.</summary>

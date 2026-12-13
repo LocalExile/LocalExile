@@ -83,7 +83,6 @@ public static partial class Game
             int radius = shot.FromTrapOrMine
                 ? SkillArea.Radius(20, SkillAreaStats(Player, own, shot.Effect, shot.ActualCaster ?? player).GetValueOrDefault, false)
                 : SkillArea.Radius(20, Get, false);
-            dps *= LifetapDamageOverTimeMore(Player, ProjectileWorldTime(Player), Own);
             // Grounds do not stack, so one almost on top of another of the same attack adds nothing but client objects.
             var placed = CausticImpacts.GetOrCreateValue(p.Use);
             if (placed.Any(at => (at - value.Position).Length < radius / 3.0)) return;

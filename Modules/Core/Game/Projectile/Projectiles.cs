@@ -1046,14 +1046,7 @@ public static partial class Game
         public TerrainContact? TraceTerrain(ProjectileVector from, ProjectileVector to) =>
             ProjectileGeometry.TraceGrid(from, to, gridWall);
 
-        // The area's cells and heights, looked up once for the session (a connection plays one area): by the area's name
-        // it was a string and two dictionary lookups for every cell every flight crossed at every step. Kept only once
-        // found, and the heights asked for again after a capture was forgotten (TerrainHeights.Forget).
         ProjectileGrid.Area? blocking;
-        TerrainHeights.Area? heights;
-        int heightsAsOf = -1;
-        string? heightsAreaId;
-        uint heightsSeed;
         readonly string? projectileHeightOverride = Environment.GetEnvironmentVariable("Game_PROJECTILE_HEIGHT");
         readonly int? projectileHeightOverrideSteps = int.TryParse(Environment.GetEnvironmentVariable("Game_PROJECTILE_HEIGHT"), out int up) ? up : null;
 
@@ -1064,13 +1057,7 @@ public static partial class Game
             || (blocking ??= ProjectileGrid.Of(Player.Layout.Id, Player.Seed))?.Blocks(x, y, clearance) == true
             || Player.ProjectileWalls.Contains((x, y)) || Player.SightBarrier.Contains((x, y));
 
-        int? Height(int x, int y)
-        {
-            int asOf = TerrainHeights.Forgotten;
-            if (heightsAsOf != asOf || heightsAreaId != Player.Layout.Id || heightsSeed != Player.Seed)
-                (heights, heightsAsOf, heightsAreaId, heightsSeed) = (TerrainHeights.AreaOf(Player.Layout.Id, Player.Seed), asOf, Player.Layout.Id, Player.Seed);
-            return heights?.At(x, y);
-        }
+        int? Height(int x, int y) => Player.SurfaceSteps(x, y);
 
         // Ground-crawling skills bind projectile vtable +0x548 to return 0 in 3.29.3c: they sample terrain height each
         // frame (0x7fffffff) and never block on explicit 3D terrain height.
@@ -1194,8 +1181,11 @@ public static partial class Game
                         allyAt: shot.Spell ? null : RoundCell(contact.Projectile.Use.Origin), byMinion: true);
                     return ProjectileHitResult.Blocked;
                 }
-                var ownedHit = ApplyMonsterHitLocked(Player, target, ownedDamage, rampageSource: true,
-                    allyAt: shot.Spell ? null : RoundCell(contact.Projectile.Use.Origin));
+                var ownerStats = CharacterPlayerStats(Player);
+                var origin = RoundCell(contact.Projectile.Use.Origin);
+                var ownedHit = ApplyMonsterHitLocked(Player, target, ownedDamage, rampageSource: true, playerStats: ownerStats,
+                    allyAt: shot.Spell ? null : origin, cull: shot.Spell ? Cull.Of(ownerStats, shot.SkillStats, crit, spell: true)
+                        : MinionCullLocked(Player, null, origin, contactTime));
                 if (ownedHit is null) return ProjectileHitResult.Miss;
                 ApplyFlameWallBurn(contact, target, Player.Area);
                 Player.RecentEvents.RecordCriticalOutcome(
@@ -1401,6 +1391,9 @@ public static partial class Game
                     Bleed = RepeatAilment(shot.Bleed, ailmentMore),
                     Poison = RepeatAilment(shot.Poison, ailmentMore),
                 };
+            if (exertedAttack && shot.CriticalRoll is { } attackRoll
+                && InfernalIgniteMore(MeleeWarcryTriggersFor(attackRoll), player) is var igniteMore && igniteMore != 1)
+                shot = shot with { Ignite = RepeatAilment(shot.Ignite, igniteMore) };
             if (shot.DamageMorePerGroundBounce != 0 && contact.Projectile.GroundBounces > 0)
                 shot = shot.ScaleDamage(Math.Max(0, 1 + shot.DamageMorePerGroundBounce * (double)contact.Projectile.GroundBounces / 100));
             if (shot.DamageMoreAfterPierce != 0 && contact.Projectile.EnemiesPierced > 0)
@@ -1564,7 +1557,8 @@ public static partial class Game
             var hit = ApplyMonsterHitCoreLocked(Player, target, damage, rampageSource: null, playerStats: player,
                 allyAt: shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage ? null : ((int)contact.Projectile.Use.Origin.X, (int)contact.Projectile.Use.Origin.Y),
                 cull: Cull.Of(player, shot.SkillStats, critical, shot.Spell, weaponHit: !shot.Spell,
-                    bowAttack: shot.WeaponAttack && shot.DirectAttackContact && shot.WeaponClass == "Bow").WithWeapon(weaponLocal),
+                    bowAttack: shot.WeaponAttack && shot.DirectAttackContact && shot.WeaponClass == "Bow").WithWeapon(weaponLocal)
+                    .WithHand(player, shot.WeaponAttack ? shot.OffHandWeapon ? AttackHand.Off : AttackHand.Main : null),
                 cullPlayer: null, chaosDamage: chaosDamage,
                 bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune, critical: critical,
                 onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at),

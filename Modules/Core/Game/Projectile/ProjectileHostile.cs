@@ -176,6 +176,10 @@ public static partial class Game
                 nativeTargets[i] = MonsterMortarTarget(from, origin, target, 0, lobSpread, sequence, id, i);
         }
         var profile = MonsterProjectileProfile(projectile, speed, landing, Math.Max(distance, a.Range) * 1.5 + 5);
+        // ShaperProjectile (row 220) starts at 5 world units/s. Estimate acceleration from the
+        // Shaper-touched version's mean 375 units/s over the first second, preserving speed modifiers.
+        if (nativeEffect is AtlasBosses.AcceleratingProjectilesEffect or AtlasBosses.FragmentProjectilesEffect)
+            profile = profile with { Acceleration = speed * (2 * (375d / 5 - 1)), Range = 150 };
         if (nativeEffect == ArchitectProjectiles.Nova && SkillStat(Stat.ProjectilesNova) != 0)
             profile = profile with { SpreadRadians = Math.Tau, Range = 150 };
         else if (ArchitectProjectiles.Child(m.Variety, nativeEffect))
@@ -679,6 +683,20 @@ public static partial class Game
         int action = m.ActionGeneration;
         session.Schedule(session.Runtime.Now + ProjectileRuntime.Time(delay), () => still() && player.PlayerLife > 0 && !InGracePeriod(player),
             () => MonsterProjectileUse(session, id, m, a, projectile, action, sequence: sequence, releasedFrom: origin));
+    }
+
+    // Each projectile session tests its own player. All sessions use the cast's aim and only one draws the volley.
+    internal static void ReleaseSharedVolley(Player target, uint actor, SpawnedMonster source, MonsterAttack attack,
+        SkillCatalog.MonsterProjectileInfo shot, int action, (int X, int Y) aim, ushort sequence)
+    {
+        var from = source.Walk.Position(AreaTime(target));
+        LaunchMonsterProjectile(target, actor, source, attack, shot, action, aim, sequence: sequence);
+        foreach (var peer in target.Instance.PlayersExcept(target.Id))
+        {
+            if (!ReferenceEquals(peer.Instance, target.Instance) || peer.PlayerLife == 0 ||
+                !InWakeZone(from, peer.Walk.Position(AreaTime(peer)))) continue;
+            LaunchMonsterProjectile(peer, actor, source, attack, shot, action, aim, sequence: sequence, hideVisual: true);
+        }
     }
 
     public static void LaunchMonsterProjectile(Player player,

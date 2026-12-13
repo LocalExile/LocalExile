@@ -14,15 +14,18 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   areas are populated with their MonsterPacks and unique boss ([14](../docs/protocol/14-monster-packs.md));
   Twilight Strand has a provisional 45-monster calibration cap; complete official population and placement rules
   remain unresolved because the reference capture misses its opening.
+  Verify the weighting of extra members in packs without flagged entries against an official spawn.
   emerge monsters rise near the player ([10](../docs/protocol/10-chat-and-commands.md) §5).
+  Compare Abyss pit clearance on the Blood Aqueduct stairs with the client after a pit opens.
   Act 2's Oversoul uses its native burrow and rise during the campaign encounter. Calibrate its attack weights
   and cooldowns against an official encounter ([status](../status/monsters.md#partly-working)).
   Act 10 has three heart intervals and the allied finale; calibrate HP thresholds, AI weights and hazard geometry.
+  Check Malachai’s two Act 4 cleanses, estimated heart thresholds and recovery against a reference fight.
   Act 5 Kitava has the body/heart and rescue sequence; calibrate phase thresholds and AI weights against a reference.
   Arakaali has the Silk/stance transition and linked turret rails; corner travel and laser/HP calibration remain.
-  Yugul has mirror intervals, pool chill, Fearful orbs and turret volleys; calibrate Fearful magnitudes and orb AI.
+  Yugul still needs calibration of Fearful magnitudes, orb escalation and aura radii.
   Solaris/Lunaris have celestial fire/cold hazards; calibrate original handoff timing, target distribution and radii.
-  Shaper still needs live co-op checks of bubble coverage, portal timing and the Uber ring cadence.
+  Verify Shaper projectile acceleration, bubble coverage, portal timing and Uber ring cadence in live co-op.
   Check late joins during the Caer Blaidd revival and after Renkarr changes stance in Silo.
   Check Tower and Iceberg after party handoff and Distant Memory shields after a game module reload on a live client.
   Check Betrayal combo impacts, wheel state on re-entry and Malice's death spikes in both client networking modes.
@@ -44,7 +47,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Ordinary Melee follows resolved native clip clocks, including slow spans and published action-speed changes.
 - **Start:** the systems the 74 unsupported monster mods need (auras on allies, retaliation and on-death skills, ailments and
   curses on the player; [14](../docs/protocol/14-monster-packs.md) §5), live calibration of Act 1–10 boss controllers,
-  pack `Grounds`, the varieties with BlightTower components
+  ground sampling on mixed tiles and pack draw order, the varieties with BlightTower components
   (each needs its deserializer, schema.md; NPC, InteractionAction and Timer are written), tile spawner bosses
   (Marceus), and wiring campaign Bestiary, Blight, Delirium and Vaal Side Area encounters once their league
   modules are implemented.

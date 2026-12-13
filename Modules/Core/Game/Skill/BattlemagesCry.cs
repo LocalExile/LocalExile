@@ -7,9 +7,10 @@ public static partial class Game
     sealed record BattlemagesCrySource(LinkedTriggerSource Link, GemSourceLifetimes.SourceLifetime Lifetime);
 
     // The same critical roll identifies a paid attack through every melee contact and projectile it releases.
-    sealed class MeleeWarcryTriggers(int count, CombustSource? combust, BattlemagesCrySource? spell)
+    sealed class MeleeWarcryTriggers(bool infernal, int count, CombustSource? combust, BattlemagesCrySource? spell)
     {
         public readonly int Count = count;
+        public readonly bool Infernal = infernal;
         public readonly CombustSource? Combust = combust;
         public readonly BattlemagesCrySource? Spell = spell;
         public bool Triggered;
@@ -52,7 +53,7 @@ public static partial class Game
             if (infernal) cry.InfernalExerts--;
             if (battlemages) cry.BattlemagesExerts--;
         }
-        var triggers = new MeleeWarcryTriggers((infernal ? 1 : 0) + (battlemages ? 1 : 0),
+        var triggers = new MeleeWarcryTriggers(infernal, (infernal ? 1 : 0) + (battlemages ? 1 : 0),
             infernal ? cry.Combust : null, battlemages ? cry.BattlemagesSource : null);
         ExertedMeleeTriggers.Add(attack, triggers);
         return triggers;
@@ -60,6 +61,10 @@ public static partial class Game
 
     static MeleeWarcryTriggers? MeleeWarcryTriggersFor(SkillCriticalRoll attack) =>
         ExertedMeleeTriggers.TryGetValue(attack, out var triggers) ? triggers : null;
+
+    static double InfernalIgniteMore(MeleeWarcryTriggers? triggers, IReadOnlyDictionary<uint, int> stats) =>
+        triggers?.Infernal == true
+            ? 1 + stats.GetValueOrDefault(Stat.InfernalCryExertedAttacksIgniteDamagePlusPctFinalFromJewel) / 100d : 1;
 
     static void ExertedMeleeHitLocked(Player player, MeleeWarcryTriggers? triggers, (int X, int Y) contact, double at)
     {

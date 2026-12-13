@@ -217,6 +217,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Packs with only fixed entries now roll their extra slots from those entries when the size range is positive.
+- Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.
 - Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
   Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.
@@ -239,6 +241,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Bestiary: maps use their mission and Bestiary Atlas rules, including Bestial Rage on spawned beasts.
 - Abyss: pit, crack arms, wave, reward chest per instance. [Docs](../docs/game/league-encounters.md)
+  Pit placement checks that players can walk around the rotated blockage on narrow paths.
   3.29: Abyss is the only source of Abyss Jewels and Stygian Vises (not checked in the client).
   3.29: level 78+ final pits can open the Depths unaided (10% ESTIMATED), adding the Consort or a Crystal Spire.
   Atlas and Eagon pit stats add pits: Additional Pit Chance, Sustained Horde, Trail of Destruction
@@ -317,7 +320,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Betrayal combos, Hillock's leap and Stitched Brute wheel attacks follow their clip contacts in automated checks.
 - Native ranged actions receive final projectile counts, including `MonsterProjectileSpell` and `rolling_magma`
-  server-published projectiles; other than simulated mortars and spell projectiles, flight damage remains incomplete.
+  server-published projectiles. Shaper volleys and the Bow Lieutenant’s Split Arrow hit on flight contact.
 - Weapon projectile attacks with a `monster_projectile_variation` fly their `MonsterProjectileAttack` projectile through
   kit shaping (`BossKits.ArtShot`, including `ScavengerThrow` variation 0, sibling `ActionType`s, `SkillArtProjectile`
   variant-0 fallback, ahead of the shared-skill borrow); the default attack (`MavenNucleus.Shot`) still has none.
@@ -392,7 +395,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   `TeleportMarkerSerialized1..4` scene objects for native `ArakaaliHide[6885]` corner travel (with server-hidden fallback).
   Campaign Yugul finishes his native entrance before generic AI, making him targetable on first entry as on reentry;
   his two mirror intervals hide the body until ten images die; pools chill, Fearful orbs chase and four native turrets
-  fire piercing volleys with terminal bursts. Fearful magnitudes, orb escalation and aura radii remain calibrated.
+  fire piercing volleys with terminal bursts. Orbs and turrets ignore players under entry protection.
   Solaris/Lunaris hand off corporeal/celestial forms; celestial fire sweeps/flares and lunar darkness/ice cascades
   have typed contacts. Official cadence, heading distribution and some hazard radii remain calibrated.
   Effects that hit for nothing, summon nothing and fire nothing (a breath's own segments, geometry triggers,
@@ -481,7 +484,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   into ordinary monster creation.
   The combined object-types format retains the stationary collision footprints and models alongside Life data.
   Explicit false, native defaults, missing inheritance and the Player veto have focused extraction and Core tests.
-  The ordinary corpse path requires zero Life; a life-1 boss stage remains alive, with sinking handled independently.
+  Desecrate and itemised corpses start at zero Life in the dead pose. A boss stage at one Life stays alive.
   Six integrated native cases at source `dbfe717`, recorded by `53edc77`, cover ordinary alive/dead, Raised Zombie
   false, Hillock life 1, sinking and an owned Spectral Wolf forced false by that source's separate summon runtime.
   This branch preserves the ordinary flag math and fields; it has no independent native pass or owned-actor runtime.

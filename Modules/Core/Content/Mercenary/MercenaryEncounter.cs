@@ -100,7 +100,7 @@ public sealed partial class MercenaryModule
         GameEvents.ResolveEncounterSpawn(spawnRequest);
 
         var none = new Plan(false, -1, -1, spawnRequest.Level, guaranteed, null);
-        bool placed = spawnRequest.Allowed && (spawnRequest.Force || spawnRequest.Chance >= 100
+        bool placed = !spawnRequest.Vetoed && spawnRequest.Allowed && (spawnRequest.Force || spawnRequest.Chance >= 100
             || spawnRequest.Chance > 0 && new Random(seed ^ RollTag).Next(100) < spawnRequest.Chance);
         if (!placed) return none;
 
@@ -109,7 +109,8 @@ public sealed partial class MercenaryModule
         var rng = new Random(seed ^ PlanTag);
         bool infamous = stats.GetValueOrDefault(Stat.MapMercenariesAreInfamous) > 0
             || rng.Next(10000) < InfamousChanceBasisPoints(isMap ? mapTier : 0, stats.GetValueOrDefault(Stat.MapMercenaryInfamousChancePlusPct));
-        return (MercenaryTables.Pick(rng, infamous, stats) ?? MercenaryTables.Pick(rng, false, stats)) is { } pick
+        var excluded = spawnRequest.ExcludedAttributeMasks;
+        return (MercenaryTables.Pick(rng, infamous, stats, excluded) ?? MercenaryTables.Pick(rng, false, stats, excluded)) is { } pick
             ? new Plan(true, pick.Kind.Row, pick.Build.Row, spawnRequest.Level, guaranteed, null) : none;
     }
 
@@ -285,7 +286,60 @@ public sealed partial class MercenaryModule
         await SendEncounterVisuals(player, run, kind, build, gear);
 
         context.Log($"{player.Layout.Id}: mercenary {build.Name} ({kind.House}, {kind.Path.Split('/')[^1]}) at ({at.X}, {at.Y}), level {level}, id {id}, wager {run.WagerCost}g");
+        await GameEvents.RunMercenaryEncounterSpawned(player, BuildEncounterInfo(player, run, kind, build));
         return true;
+    }
+
+    static MercenaryEncounterInfo BuildEncounterInfo(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build)
+    {
+        Stage stage;
+        byte level;
+        uint wager;
+        bool warrant;
+        string? owner;
+        uint firstName, secondName;
+        lock (run)
+        {
+            stage = run.Stage;
+            level = run.Level;
+            wager = run.WagerCost;
+            warrant = run.IsWarrantCall;
+            owner = run.OwnerName;
+            firstName = run.FirstNameHash32;
+            secondName = run.SecondNameHash32;
+        }
+        string displayName = MercenaryTables.FormatName(firstName, secondName) ?? build.Name;
+        return new MercenaryEncounterInfo(
+            player.Layout.Id,
+            kind.Row,
+            build.Row,
+            kind.Attribute,
+            MercenaryGear.Attributes(kind),
+            build.Name,
+            displayName,
+            level,
+            wager,
+            warrant,
+            build.Infamous,
+            (MercenaryEncounterStage)(int)stage,
+            owner);
+    }
+
+    MercenaryEncounterInfo? InspectEncounter(Player player)
+    {
+        if (Peek(player) is not { } run) return null;
+        int classRow, buildRow;
+        Stage stage;
+        lock (run)
+        {
+            stage = run.Stage;
+            classRow = run.Class;
+            buildRow = run.Build;
+        }
+        if (stage == Stage.None) return null;
+        if (MercenaryTables.ClassOf(classRow) is not { } kind || MercenaryTables.BuildOf(buildRow) is not { } build)
+            return null;
+        return BuildEncounterInfo(player, run, kind, build);
     }
 
     // [ESTIMATE] Retail's Rucksack table is server-side. The wiki (Mercenary, 2026-11) gives its shape: four slots that roll
@@ -631,27 +685,77 @@ public sealed partial class MercenaryModule
         }
 
         // Take Item, Rematch, Hire: owner-only in retail 3.29 (IsMapOwner / 0xbd0b7d78)
-        if (!IsEncounterOwner(player, run)) return true;
+        DuelOfferKind offerKind = action.Kind switch
+        {
+            InstanceMercenaries.EncounterActionKind.TakeGearItem => DuelOfferKind.TakeGearItem,
+            InstanceMercenaries.EncounterActionKind.TakeRucksack => DuelOfferKind.TakeRucksack,
+            InstanceMercenaries.EncounterActionKind.Rematch => DuelOfferKind.Rematch,
+            InstanceMercenaries.EncounterActionKind.Hire => DuelOfferKind.Hire,
+            _ => DuelOfferKind.None,
+        };
+        if (offerKind == DuelOfferKind.None) return true;
+        await StartEncounterChoiceAsync(player, run, offerKind, action.ItemId, action.ShouldRecruit, action.JoinImmediately);
+        return true;
+    }
+
+    async Task<MercenaryEncounterActionResult?> HandleEncounterActionRequest(MercenaryEncounterRequest request)
+    {
+        var player = request.Player;
+        if (Peek(player) is not { } run) return MercenaryEncounterActionResult.NoEncounter;
+        Stage stage;
+        lock (run) stage = run.Stage;
+        if (stage == Stage.None) return MercenaryEncounterActionResult.NoEncounter;
+        if (stage != Stage.Talk) return MercenaryEncounterActionResult.WrongStage;
+        DuelOfferKind offerKind = request.OfferKind switch
+        {
+            MercenaryEncounterOfferKind.TakeGearItem => DuelOfferKind.TakeGearItem,
+            MercenaryEncounterOfferKind.TakeRucksack => DuelOfferKind.TakeRucksack,
+            MercenaryEncounterOfferKind.Rematch => DuelOfferKind.Rematch,
+            MercenaryEncounterOfferKind.Hire => DuelOfferKind.Hire,
+            MercenaryEncounterOfferKind.Custom => DuelOfferKind.Custom,
+            _ => DuelOfferKind.None,
+        };
+        if (offerKind == DuelOfferKind.None) return MercenaryEncounterActionResult.Unavailable;
+        return await StartEncounterChoiceAsync(
+            player, run, offerKind, request.ChosenItemId, request.ShouldRecruit, request.JoinImmediately,
+            request.CustomOfferId, request.CustomWinVoiceEvent);
+    }
+
+    async Task<MercenaryEncounterActionResult> StartEncounterChoiceAsync(
+        Player player,
+        Run run,
+        DuelOfferKind offerKind,
+        uint itemId,
+        bool shouldRecruit,
+        bool joinImmediately,
+        string? customOfferId = null,
+        string? customWinVoiceEvent = null)
+    {
+        if (!Alive(player)) return MercenaryEncounterActionResult.PlayerDead;
+        if (!IsEncounterOwner(player, run)) return MercenaryEncounterActionResult.NotOwner;
 
         // Rematch "is only available in maps" (wiki), and not for a Mercenary a Warrant called.
-        if (action.Kind == InstanceMercenaries.EncounterActionKind.Rematch && (!MapDevices.IsMapArea(player.Layout.Hash) || run.IsWarrantCall))
-            return true;
-        if (action.Kind == InstanceMercenaries.EncounterActionKind.TakeRucksack && run.RucksackItems.Count == 0)
-            return true;
-        if (action.Kind == InstanceMercenaries.EncounterActionKind.TakeGearItem
-            && run.GearItems.Count > 0 && !run.GearItems.Any(i => i.Id == action.ItemId))
-            return true;
-        if (action.Kind == InstanceMercenaries.EncounterActionKind.Hire)
+        if (offerKind == DuelOfferKind.Rematch && (!MapDevices.IsMapArea(player.Layout.Hash) || run.IsWarrantCall))
+            return MercenaryEncounterActionResult.Unavailable;
+        if (offerKind == DuelOfferKind.TakeRucksack && run.RucksackItems.Count == 0)
+            return MercenaryEncounterActionResult.Unavailable;
+        if (offerKind == DuelOfferKind.TakeGearItem
+            && run.GearItems.Count > 0 && !run.GearItems.Any(i => i.Id == itemId))
+            return MercenaryEncounterActionResult.Unavailable;
+        if (offerKind == DuelOfferKind.Hire)
         {
-            if (!CanHavePermanentFollower(player)) return true;
+            if (!CanHavePermanentFollower(player)) return MercenaryEncounterActionResult.Unavailable;
             var roster = LoadRoster(player);
-            if (FirstFreePermanentKey(roster) is null) return true;
+            if (FirstFreePermanentKey(roster) is null) return MercenaryEncounterActionResult.RosterFull;
         }
+        if (offerKind == DuelOfferKind.Custom && string.IsNullOrWhiteSpace(customOfferId))
+            return MercenaryEncounterActionResult.Unavailable;
 
-        // Atomically claim Stage.Talk before deducting wager gold so rapid duplicate 0x2ca packets cannot double-charge
+        // Atomically claim Stage.Talk before deducting wager gold so rapid duplicate requests cannot double-charge
         lock (run)
         {
-            if (run.Stage != Stage.Talk || run.Busy) return true;
+            if (run.Stage != Stage.Talk) return MercenaryEncounterActionResult.WrongStage;
+            if (run.Busy) return MercenaryEncounterActionResult.Busy;
             run.Busy = true;
         }
         uint wagerPaid = 0;
@@ -661,7 +765,7 @@ public sealed partial class MercenaryModule
             if (run.WagerCost > 0)
             {
                 remainingGold = PersonalStashOf(player).TrySpendGold(run.WagerCost);
-                if (remainingGold is null) return true;
+                if (remainingGold is null) return MercenaryEncounterActionResult.InsufficientGold;
                 wagerPaid = run.WagerCost;
             }
             lock (run)
@@ -671,34 +775,37 @@ public sealed partial class MercenaryModule
                 run.Steps = 0;
                 run.DuelInitiator = CharacterName(player);
                 run.WagerPaidByInitiator = wagerPaid;
-                run.ShouldRecruit = action.ShouldRecruit;
-                run.HireJoinImmediately = action.JoinImmediately;
-                run.ChosenItemId = action.ItemId;
-                run.ChosenOffer = action.Kind switch
-                {
-                    InstanceMercenaries.EncounterActionKind.TakeGearItem => DuelOfferKind.TakeGearItem,
-                    InstanceMercenaries.EncounterActionKind.TakeRucksack => DuelOfferKind.TakeRucksack,
-                    InstanceMercenaries.EncounterActionKind.Rematch => DuelOfferKind.Rematch,
-                    InstanceMercenaries.EncounterActionKind.Hire => DuelOfferKind.Hire,
-                    _ => DuelOfferKind.None,
-                };
+                run.ShouldRecruit = shouldRecruit;
+                run.HireJoinImmediately = joinImmediately;
+                run.ChosenItemId = itemId;
+                run.ChosenOffer = offerKind;
+                run.CustomOfferId = offerKind == DuelOfferKind.Custom ? customOfferId : null;
+                run.CustomWinVoiceEvent = offerKind == DuelOfferKind.Custom ? customWinVoiceEvent : null;
             }
         }
         finally
         {
             lock (run) run.Busy = false;
         }
-        if (remainingGold is uint goldLeft)
-            await Send(player, InstanceEntities.Gold(goldLeft),
-                $"0x026e gold {goldLeft} after mercenary duel wager ({wagerPaid})");
-        await SetStates(player, run.Body, MercenaryWire.CountdownStates, "(7, 0, 1, 1): the duel was chosen");
-        // The "3, 2, 1, Fight!" banner: CountdownTimers row 0 (MercenaryCountdown) shown by S→C 0x162 from 3; the client
-        // steps it down itself (retail 3.29: 3 at the choice, Fight! about 1.6 s later, as the duel switch lands).
-        foreach (var member in Members(player))
-            await Send(member, InstanceTimers.CountdownTimer(3),
-                "0x0162 countdown timer: 3 (MercenaryCountdown)");
+        // Persist committed wager + Countdown state before any fallible network presentation awaits.
         Save(player, run);
-        return true;
+        try
+        {
+            if (remainingGold is uint goldLeft)
+                await Send(player, InstanceEntities.Gold(goldLeft),
+                    $"0x026e gold {goldLeft} after mercenary duel wager ({wagerPaid})");
+            await SetStates(player, run.Body, MercenaryWire.CountdownStates, "(7, 0, 1, 1): the duel was chosen");
+            // The "3, 2, 1, Fight!" banner: CountdownTimers row 0 (MercenaryCountdown) shown by S→C 0x162 from 3; the client
+            // steps it down itself (retail 3.29: 3 at the choice, Fight! about 1.6 s later, as the duel switch lands).
+            foreach (var member in Members(player))
+                await Send(member, InstanceTimers.CountdownTimer(3),
+                    "0x0162 countdown timer: 3 (MercenaryCountdown)");
+        }
+        catch (Exception ex)
+        {
+            context.Log($"{player.Layout.Id}: mercenary countdown presentation failed after commitment: {ex.Message}");
+        }
+        return MercenaryEncounterActionResult.Accepted;
     }
 
     // ---- Countdown & Duel -----------------------------------------------------------------------------------------------------
@@ -905,6 +1012,7 @@ public sealed partial class MercenaryModule
     {
         uint body;
         Wild[] escorts;
+        MercenaryDuelOutcome? outcome;
         lock (run)
         {
             if (run.Stage is not (Stage.Duel or Stage.Countdown)) return;
@@ -912,8 +1020,11 @@ public sealed partial class MercenaryModule
             body = run.Body;
             escorts = [.. run.Wilds.Where(w => w.Escort && !w.Paid)];
             foreach (var wild in escorts) wild.Paid = true;
+            outcome = CaptureDuelOutcomeLocked(player, run, won: false);
         }
         Save(player, run);
+        if (outcome is not null)
+            await GameEvents.RunMercenaryDuelResolved(outcome);
         context.Log($"{player.Layout.Id}: mercenary duel lost ({why}); 0x{body:x} and {escorts.Length} escort(s) leave");
         uint[] leavers = [.. new[] { body }.Concat(escorts.Select(w => w.Body)).Where(id => id != 0)];
         await RemoveEncounterInventories(player, run);
@@ -1045,20 +1156,25 @@ public sealed partial class MercenaryModule
         uint bodyId;
         lock (run) bodyId = run.Body;
         if (bodyId != 0 && kill.Player.Area.Monsters.TryGetValue(bodyId, out var body) && !ReferenceEquals(body, kill.Monster)) return;
+        // The reward is the owner's who paid the wager, not the party member who landed the kill.
+        var owner = Members(kill.Player).FirstOrDefault(m => IsDuelInitiator(m, run)) ?? kill.Player;
+        MercenaryDuelOutcome? outcome;
         lock (run)
         {
             if (run.Stage != Stage.Duel || run.Body != bodyId) return;
             run.Stage = Stage.Hired;
+            outcome = CaptureDuelOutcomeLocked(owner, run, won: true);
         }
         ClearEncounterShrines(kill.Player, kill.Monster);
         Save(kill.Player, run);
-        // The reward is the owner's who paid the wager, not the party member who landed the kill.
-        var owner = Members(kill.Player).FirstOrDefault(m => IsDuelInitiator(m, run));
-        kill.Later(() => CompleteDuelWin(owner ?? kill.Player, run, kill.At));
+        kill.Later(() => CompleteDuelWin(owner, run, kill.At, outcome));
     }
 
-    async Task CompleteDuelWin(Player player, Run run, (int X, int Y) at)
+    async Task CompleteDuelWin(Player player, Run run, (int X, int Y) at, MercenaryDuelOutcome? outcome = null)
     {
+        // Authoritative victory notification runs once before any fallible presentation or departure checks.
+        if (outcome is not null)
+            await GameEvents.RunMercenaryDuelResolved(outcome);
         if (MercenaryTables.ClassOf(run.Class) is not { } kind || MercenaryTables.BuildOf(run.Build) is not { } build) return;
         foreach (var member in Members(player))
             if (ClientHasQuestFlag(member, MercenaryCombatStartedFlag))
@@ -1123,6 +1239,9 @@ public sealed partial class MercenaryModule
             case DuelOfferKind.Hire:
                 await CompletePermanentHire(player, run, kind, build, at);
                 return;
+
+            case DuelOfferKind.Custom:
+                break;
         }
 
         // An over-level recruit cannot follow. Leave the current follower and its inventory intact.
@@ -1135,9 +1254,42 @@ public sealed partial class MercenaryModule
         // Otherwise still spawn the allied body at the duel spot (for non-recruit completions / legacy test expectations)
         await SpawnLegacyAlliedBody(player, run, kind, build, at);
         // Mercenary.ot says these at encounter_state 5 (TakeItemRare for an Infamous one) and 6 (Banish) on the beaten body;
-        // here that body died, so the line comes from the one standing in its place. A Warrant rematch parts ways.
-        string evt = run.ChosenOffer == DuelOfferKind.Rematch ? "Banish" : build.Infamous ? "TakeItemRare" : "TakeItemGeneric";
+        // here that body died, so the line comes from the one standing in its place. A Warrant rematch or Banish parts ways.
+        string evt = run.ChosenOffer == DuelOfferKind.Custom
+            ? (string.IsNullOrWhiteSpace(run.CustomWinVoiceEvent) ? "Banish" : run.CustomWinVoiceEvent)
+            : run.ChosenOffer == DuelOfferKind.Rematch ? "Banish" : build.Infamous ? "TakeItemRare" : "TakeItemGeneric";
         await SayVoice(player, kind, build, evt, $"duel won ({run.ChosenOffer})", run.Hired);
+    }
+
+    static MercenaryDuelOutcome? CaptureDuelOutcomeLocked(Player player, Run run, bool won)
+    {
+        if (run.OutcomeDispatched) return null;
+        run.OutcomeDispatched = true;
+        if (MercenaryTables.ClassOf(run.Class) is not { } kind || MercenaryTables.BuildOf(run.Build) is not { } build)
+            return null;
+        string displayName = MercenaryTables.FormatName(run.FirstNameHash32, run.SecondNameHash32) ?? build.Name;
+        var mappedOffer = run.ChosenOffer switch
+        {
+            DuelOfferKind.TakeGearItem => MercenaryEncounterOfferKind.TakeGearItem,
+            DuelOfferKind.TakeRucksack => MercenaryEncounterOfferKind.TakeRucksack,
+            DuelOfferKind.Rematch => MercenaryEncounterOfferKind.Rematch,
+            DuelOfferKind.Hire => MercenaryEncounterOfferKind.Hire,
+            DuelOfferKind.Custom => MercenaryEncounterOfferKind.Custom,
+            _ => MercenaryEncounterOfferKind.None,
+        };
+        return new MercenaryDuelOutcome(
+            player,
+            player.Layout.Id,
+            kind.Row,
+            build.Row,
+            kind.Attribute,
+            MercenaryGear.Attributes(kind),
+            build.Name,
+            displayName,
+            run.Level,
+            won,
+            mappedOffer,
+            run.CustomOfferId);
     }
 
     async Task CompletePermanentHire(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build, (int X, int Y) at)

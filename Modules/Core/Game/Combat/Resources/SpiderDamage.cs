@@ -22,6 +22,7 @@ public static partial class Game
         bool hasTargetConditions = required || inputs.Conversion.HasRandomElementGain
             || HasSpiderDamage(inputs.Get) || HasTypedTargetDamage(inputs.Get)
             || !inputs.Secondary && HasStormfireFlatDamage(inputs.Get)
+            || inputs.Melee && inputs.Get(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) != 0
             || HasConditionalHitDamage(inputs) || HasLocalTargetDamage(local)
             || TargetStateModifiers.HasAnyHitModifier(inputs.Get, local);
         if (!hasTargetConditions && !forMarkedTarget) return null;
@@ -144,6 +145,7 @@ public static partial class Game
         var context = new AilmentPanelStats.Context(hand, Spell: !source.Attack && !source.Secondary, source.Melee)
         {
             WeaponStats = source.Local,
+            TargetBleeding = bleeding,
             CapturePoisonAgainstVines = true,
             AilmentSourceType = ailmentSourceType,
             PoisonOnlyIncrease = contact.PoisonOnlyIncrease,

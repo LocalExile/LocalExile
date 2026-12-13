@@ -145,7 +145,7 @@ static partial class HideoutEditingFeature
         var areaDecorations = DecorationsOf(player);
         lock (areaDecorations) areaDecorations[id] = doodad;
         foreach (var member in AreaPlayers(player))
-            lock (member.HideoutDoodads) member.HideoutDoodads[id] = doodad;
+            member.SetHideoutDoodad(id, doodad);
     }
 
     /// <summary>Copies the area's spawned custom hideout decorations into an entering player's doodad lookup and
@@ -161,7 +161,7 @@ static partial class HideoutEditingFeature
         foreach (var (id, doodad) in snapshot)
         {
             if (!player.Area.Objects.Has(id)) continue;
-            lock (player.HideoutDoodads) player.HideoutDoodads[id] = doodad;
+            player.SetHideoutDoodad(id, doodad);
             inUseHashes.Add(doodad.Hash);
             if (doodad.Type is { } type && !player.HideoutEditor.TryGet(id, out _))
                 await global::Game.RegisterPlayerCollision(player, id, type, doodad.X, doodad.Y, doodad.Rotation,
@@ -704,7 +704,7 @@ static partial class HideoutEditingFeature
                     member.Npcs[move.ObjectId] = npc with { X = p.X, Y = p.Y };
             lock (member.HideoutDoodads)
                 if (member.HideoutDoodads.TryGetValue(move.ObjectId, out var doodad))
-                    member.HideoutDoodads[move.ObjectId] = doodad with { X = p.X, Y = p.Y, Rotation = p.Rotation };
+                    member.SetHideoutDoodad(move.ObjectId, doodad with { X = p.X, Y = p.Y, Rotation = p.Rotation });
             if (move.ObjectId == WaypointCatalog.ObjectId && member.Layout.Waypoint is { } waypoint)
                 member.MoveWaypoint(waypoint with { GridX = p.X, GridY = p.Y, Rotation = p.Rotation });
             member.Furniture = null;
@@ -865,7 +865,7 @@ static partial class HideoutEditingFeature
                 if (objId == member.CraftingBenchObject) member.CraftingBenchAt = (p.X, p.Y);
                 lock (member.HideoutDoodads)
                     if (member.HideoutDoodads.TryGetValue(objId, out var memberDoodad))
-                        member.HideoutDoodads[objId] = memberDoodad with { X = p.X, Y = p.Y, Rotation = p.Rotation };
+                        member.SetHideoutDoodad(objId, memberDoodad with { X = p.X, Y = p.Y, Rotation = p.Rotation });
                 if (objId == WaypointCatalog.ObjectId && member.Layout.Waypoint is { } waypoint)
                     member.MoveWaypoint(waypoint with { GridX = p.X, GridY = p.Y, Rotation = p.Rotation });
             }

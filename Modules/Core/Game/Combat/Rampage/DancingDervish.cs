@@ -221,7 +221,8 @@ public static partial class Game
                     critical: false, attack: true, now, HitResistMods(playerStats, null), default, false, rng,
                     trapOrMine: false, spell: false);
                 int chaos = MonsterHitChaosDamage(target.Value, resisted, spell: false, now, damage, takenRules);
-                if (ApplyTypedMonsterHitLocked(player, target.Value, damage, chaos, playerStats: playerStats) is { } accepted)
+                if (ApplyTypedMonsterHitLocked(player, target.Value, damage, chaos, playerStats: playerStats,
+                    cull: Cull.Of(null, gemNow.Stats, false, spell: false).WithAllyCull(MinionCullLocked(player, null, from, now))) is { } accepted)
                     CommitAcceptedHitLocked(player, target.Key, target.Value, accepted, damage, now, ManifestDancingDervishesEffect,
                         playerKill: false, skill: gemNow.Stats);
 

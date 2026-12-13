@@ -1640,7 +1640,7 @@ public static partial class Game
         more *= 1.0 + Math.Max(0, stages) * perStage / 100.0;
         double dotMult = Math.Max(0, 1.0 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ColdDotMultiplierPlus)) / 100.0);
         double dps = baseDps * Math.Max(0, 1 + increased / 100.0) * more * dotMult
-            * DamageStats.SkillDotMore(DamageType.Cold, Get);
+            * Game.SupportedDotMore(DamageType.Cold, Get, lifetap: false);
         return new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Cold, dps, 1)).DamagePerSecond;
     }
 

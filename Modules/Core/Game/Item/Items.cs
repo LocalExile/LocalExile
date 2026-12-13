@@ -1160,19 +1160,18 @@ public static partial class Game
                     ? ClusterSlotOpen(player, item.X) && JewelFitsCell(item.X, item.Item)
                     : Passives.JewelNodeForSlot(item.X) is { } node && allocated.Contains(node) && JewelFitsCell(item.X, item.Item));
             if (valid) continue;
-            var removed = items.Remove(PlayerInventories.PassiveJewels, item.Id);
-            if (removed is null) continue;
-            var shape = ShapeOf(removed.Item);
-            if (shape is { } s && items.FreeCell(PlayerInventories.MainInventory, s.Width, s.Height, ShapeOf) is { } cell)
+            if (ShapeOf(item.Item) is not { } shape
+                || items.FreeCell(PlayerInventories.MainInventory, shape.Width, shape.Height, ShapeOf) is not { } cell)
             {
-                var placed = items.Add(PlayerInventories.MainInventory, cell.X, cell.Y, removed.Item);
-                Console.WriteLine($"[gateway] passive jewel {removed.Id} at slot {removed.X} is not in an allocated ordinary socket; moved to the inventory as {placed.Id}");
+                Console.WriteLine($"[gateway] passive jewel {item.Id} at slot {item.X} retained in the pane without stats; no inventory space");
+                continue;
             }
-            else
+            Saves.Atomically(() =>
             {
-                items.Put(PlayerInventories.PassiveJewels, removed);
-                Console.WriteLine($"[gateway] passive jewel {removed.Id} at slot {removed.X} is not valid and the inventory is full; its stats are not counted");
-            }
+                if (items.Remove(PlayerInventories.PassiveJewels, item.Id) is not { } removed) return;
+                items.Put(PlayerInventories.MainInventory, removed with { X = cell.X, Y = cell.Y });
+                Console.WriteLine($"[gateway] passive jewel {item.Id} at unallocated slot {item.X} moved to the inventory");
+            });
         }
     }
 
@@ -1916,12 +1915,37 @@ public static partial class Game
             "pickup inventory", restId, rest);
     }
 
+    /// <summary>Whether <paramref name="player"/> may claim ground item <paramref name="id"/> (alive, exists, visible by
+    /// origin, not allocated to another party member, and permitted by hardcore and loot rules).</summary>
+    public static bool CanClaimGroundItem(Player player, uint id)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife <= 0
+            || HardcoreProgressBlocked(player) || !GameEvents.AllowsLoot(player)) return false;
+        if (player.Instance.Ground.Get(id) is null) return false;
+        var origin = player.Instance.Ground.Origin(id);
+        if (!origin.Shared && !ReferenceEquals(origin.By, player)) return false;
+        if (player.Instance.Ground.AllocatedToOther(id, player)) return false;
+        return true;
+    }
+
+    /// <summary>Whether ground item <paramref name="id"/> is currently published and visible to <paramref name="player"/>
+    /// (covering both direct per-connection output and per-connection shared-area creates, excluding uncreated reservations,
+    /// placeholders, removals, and items hidden from this viewer).</summary>
+    public static bool IsGroundItemPublishedTo(Player player, uint id)
+    {
+        if (player.Closed || player.LeavingArea || !GameEvents.AllowsLoot(player)) return false;
+        var origin = player.Instance.Ground.Origin(id);
+        if (!origin.Shared && !ReferenceEquals(origin.By, player)) return false;
+        if (!player.Connection.WorldOutput.Started) return false;
+        return player.Connection.WorldOutput.IsPublished(id) || player.Connection.IsAreaObjectPublished(id);
+    }
+
     // A pickup whose save fails puts the item back on the ground before the error closes the connection: it left the ground
     // first, and the items are loaded again as saved (Saves).
     public static T KeepOnGroundIfNotSaved<T>(Player player, WorldItemObject ground, Func<T> pickUp, uint? originalId = null)
         => KeepOnGroundIfNotSaved(player, ground, pickUp, originalId, (null, true));
 
-    static T KeepOnGroundIfNotSaved<T>(Player player, WorldItemObject ground, Func<T> pickUp, uint? originalId,
+    public static T KeepOnGroundIfNotSaved<T>(Player player, WorldItemObject ground, Func<T> pickUp, uint? originalId,
         (object? By, bool Shared) origin, GroundAllocation? held = null)
     {
         try { return pickUp(); }
@@ -2874,7 +2898,8 @@ public static partial class Game
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, affixError);
             }
             if (type?.Id is CurrencyEffects.OrbOfFusing or CurrencyEffects.JewellersOrb or CurrencyEffects.TaintedJewellersOrb
-                || refusedAction is "reroll_socket_links" or "reroll_socket_numbers")
+                || refusedAction is "reroll_socket_links" or "reroll_socket_numbers"
+                    or "heist_weapon_enchant" or "heist_armour_enchant")
             {
                 if (target.Item.Sockets.Any(s => s.Gem is not null))
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorSocketsNotEmpty);

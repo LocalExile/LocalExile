@@ -53,14 +53,9 @@ public sealed record TileGrounds(int TileWidth, int TileHeight, string[] Palette
         return false;
     }
 
-    /// <summary>True when the corner nearest to (<paramref name="cellX"/>, <paramref name="cellY"/>) matches an excluded ground.</summary>
-    public bool CellExcluded(int cellX, int cellY, IReadOnlyList<string> grounds)
-    {
-        if (grounds.Count == 0 || AtCell(cellX, cellY) is not { } g) return false;
-        for (int i = 0; i < grounds.Count; i++)
-            if (string.Equals(g, grounds[i], StringComparison.OrdinalIgnoreCase)) return true;
-        return false;
-    }
+    /// <summary>Exclusions sample the same four corners as required ground types.</summary>
+    public bool CellExcluded(int cellX, int cellY, IReadOnlyList<string> grounds) =>
+        CellMatchesAny(cellX, cellY, grounds);
 }
 
 /// <summary>The area transitions and waypoints of a generated grid, placed as <see cref="DoodadStage"/>'s tile lines
@@ -162,7 +157,7 @@ public static class AreaObjects
 
     // 0x14211f200 + 0x142053420: the room's scaled base height offset (room +0x18 * StoreyHeight), matching the last
     // non-plain placed slot's final tile HeightOffset less its authored slot Height scaled by StoreyHeight.
-    static short RoomHeight(TileGrid grid, IReadOnlyList<DoodadRecord> records, DoodadRecord record, PlacedRoom room)
+    internal static short RoomHeight(TileGrid grid, IReadOnlyList<DoodadRecord> records, DoodadRecord record, PlacedRoom room)
     {
         int w = room.Room.Width, h = room.Room.Height;
         if (w <= 0 || h <= 0) return 0;

@@ -279,7 +279,7 @@ static class Gate
         var walk = Walkability.Build(result.Grid, tile => files.Walk(tile.Path));
         var stage = new DoodadStage(files, rng, result.Grid, walk, []);
         stage.Run(result.Records);
-        var heights = CellHeights.Build(result.Grid, tile => files.Walk(tile.Path));
+        var heights = stage.BuildHeights(out _);
         return new Result("ok", FirstDiff: $"{result.Grid.Width}x{result.Grid.Height} tiles, {stage.Placed.Count} doodads, " +
             $"heights {(heights.Length == 0 ? 0 : heights.Min())} … {(heights.Length == 0 ? 0 : heights.Max())}");
     }
@@ -467,7 +467,7 @@ static class Gate
             }
             if (File.Exists(stem + ".heights.bin"))
             {
-                var heights = CellHeights.Build(result.Grid, tile => files.Walk(tile.Path));
+                var heights = stage.BuildHeights(out _);
                 var recorded = File.ReadAllBytes(stem + ".heights.bin");
                 heightDiff = recorded.Length != heights.Length * 2 ? int.MaxValue
                     : heights.Where((v, i) => v != BitConverter.ToInt16(recorded, i * 2)).Count();

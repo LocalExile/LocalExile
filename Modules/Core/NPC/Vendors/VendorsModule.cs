@@ -51,7 +51,7 @@ public sealed class VendorsModule : IModule
             if (npc is null) return false;
             if (talk.Category == "BuyAsyncTrade") await OpenAsyncTradeShop(player, player.TalkingTo, npc);
             else if (talk.Category == "BuyItems" && Gambling.Gambles(npc.Npc.Id)) await OpenGamble(player, player.TalkingTo, npc);
-            else if (talk.Category == "BuyItems") await OpenNpcShop(player, player.TalkingTo, npc);
+            else if (talk.Category is "BuyItems" or "EndlessHeistContracts") await OpenNpcShop(player, player.TalkingTo, npc);
             else if (talk.Category == "SellItems") await OpenNpcSale(player, npc);
             else return false;
             return true;
@@ -194,5 +194,9 @@ public sealed class VendorsModule : IModule
                 return new VendorQuoteResult([], [], ex.Message);
             }
         });
+        GameEvents.VendorReveal.Add(module.Manifest.Id, (player, rewards) =>
+            VendorsRules.VendorSales.Reveal(rewards, global::Game.AreaRng(player), player));
+        GameEvents.VendorSaleCompleted.Add(module.Manifest.Id, (player, _, paid) =>
+            CheckVendorRecipeAchievements(player, paid));
     }
 }

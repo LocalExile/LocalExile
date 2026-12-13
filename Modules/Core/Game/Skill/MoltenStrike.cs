@@ -340,6 +340,7 @@ public static partial class Game
                 }
 
             totalTargets = targets.Count;
+            ruthless = ruthless.Release();
             if (targets.Count == 0 && !vaalBehaviour)
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: melee swing whiffed at ({to.X}, {to.Y}), no projectiles emitted (t={AreaTime(player):0.000})");
@@ -508,7 +509,7 @@ public static partial class Game
                 uint lifeBefore = m.Life;
                 uint shieldBefore = MonsterEnergyShieldOf(m).Current;
                 var applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, playerStats, allyAt: null,
-                    cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local), cullPlayer: null,
+                    cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local).WithHand(playerStats, hand), cullPlayer: null,
                     chaosDamage: chaosDamage, critical: critical, onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, now),
                     breakdown: taken, impaleBonus: damage - directDamage);
                 if (applied is not { } hit) continue;
@@ -566,6 +567,8 @@ public static partial class Game
                     ? RepeatAilment(SupportedIgnite(player, skillId, spell: false, playerStats, swingWeapon, exertedIncreased,
                         capturedInputs: resolvedMain), ailmentMore)
                     : ignite;
+                if (InfernalIgniteMore(warcryTriggers, playerStats) is var igniteMore && igniteMore != 1)
+                    hitIgnite = RepeatAilment(hitIgnite, igniteMore);
                 int ignitedBleedChance = IgnitedBleedChance(m, now, swingWeapon?.LocalSources);
                 if (m.Life > 0 && hitIgnite.CanIgnite(rolled) && IgniteOnHitLocked(player, id, m, hitIgnite, critical, now, attackGains: attackAilmentGains) is { } ignitePackets)
                     (ignited, igniteLog) = (ignitePackets, IgnitedLog(id, m, critical, now));

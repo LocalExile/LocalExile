@@ -3,10 +3,9 @@
 **Status: the six attribute-conversion jewels, five damage/defence-conversion jewels, three notable-replacement
 jewels, ten passive-addition jewels, eleven per-node-scaling jewels, one passive-effect/notable-suppression jewel,
 three allocation/tree-rule jewels and three special/global-only jewels (Might in All Forms, Pitch Darkness, Sudden
-Ignition) are implemented (`/radius_jewel`). The 33 threshold rows now have generated item sources, the client applies
-their local threshold mods and the server counts the radius attributes and adds the mapped target stats; the
-skill-specific consumers remain partial. Lioneye's Fall has an item source and client conversion, but its server flag
-model is missing; Inspired Learning's rare-mod steal remains open. Impossible Escape is a generated special
+Ignition) are implemented (`/radius_jewel`). All 33 threshold rows have item sources and skill consumers listed in
+[radius-jewel-list.md](radius-jewel-list.md). Lioneye's Fall converts mapped melee modifiers, Inspired Learning
+steals rare modifiers and Warrior's Tale scales tattoos. Impossible Escape is a generated special
 outside the 78-row PoB list and is implemented with 48 keystone variants (`/impossible_escape`).** The socket, save and global-stat path
 already works,
 and the timeless jewels provide a reusable
@@ -68,9 +67,8 @@ read **unallocated** nodes:
 - Unnatural Instinct: allocated small passives in radius grant nothing; unallocated small passives in radius grant their
   bonuses.
 - Tempered/Transcendent Flesh/Mind/Spirit: part of the effect counts attributes on **unallocated** passives in radius.
-- The threshold jewels count "X in Radius"; the implementation must use the client's allocated-only rule (Path of
-  Building's `getThreshold` accumulates the node stats it iterates, so use it as the reference and verify the exact set
-  against the client).
+- Threshold jewels count ordinary passives in radius whether allocated or unallocated. A mixed requirement uses
+  the sum of the named attributes, so 19 Strength and 21 Intelligence satisfy a combined requirement of 40.
 
 ## What already works
 
@@ -87,12 +85,7 @@ read **unallocated** nodes:
   damage/defence-conversion, three notable-replacement, ten passive-addition, eleven per-node-scaling, one
   passive-effect/notable-suppression, three allocation/tree-rule and three special/global-only jewels have
   `/radius_jewel` (`RadiusJewelCatalogue`), and their server-side effects run in `EquipmentStatSources`. The 33
-  threshold items are generated into `ThresholdJewelCatalogue`; the client applies their local 40-attribute mods, while
-  the server threshold layer is still partial. All three special jewels (Lioneye's Fall, Inspired Learning and Warrior's Tale) have item sources.
-
-A hand-made/saved item with plain global mods would already apply those mods; a threshold item's client mods are now
-present, but the server's own threshold counting is not. This is why the generated list distinguishes the 42 rows with
-server-side effects from the 33 threshold items.
+  threshold items use the same socket validation and separate local modifiers from unconditional item stats.
 
 ## Pilot: attribute conversion (implemented)
 
@@ -467,11 +460,16 @@ line records each application. Live: `Combat Focus Cobalt` in socket 36634 logge
 `elemental_hit_cannot_roll_fire_damage 1` (60 Intelligence in radius); `Collateral Damage` in socket 60735 logged
 `galvanic_arrow_area_damage_+% 50` and `shrapnel_shot_radius_+% 25` (60 Dexterity).
 
-Path of Building's `jewelThresholdFuncs` in `ModParser.lua` is the exact reference for the stat, value and skill name.
-The remaining work is the skill-scoped consumer layer: the target stats are present in the server's stat view, but the
-damage/area calculations still read only some of them, so the skill-specific projectile, cooldown, minion and charge
-behaviors remain partial. Targets with no matching client stat (for example Spreading Rot's two-second wither or the
-`*_final` more-multipliers without a stat row) are skipped by `ThresholdJewels.Read`.
+The original item retains the local modifier. The server adds its projection once to the cached passive sources.
+At full player-stat publication, `RemoveLocalThresholdBonuses` subtracts only that contribution from raw target
+keys because the client already has the local modifier. Other sources of the same stat, computed skill results
+and unconditional item stats survive. Partial recovery updates do not contain jewel projections.
+
+Spreading Rot maps the two-second flag to 2000 ms and scales Hinder as a secondary duration. The Vigil uses the
+rolled duration and the shared ally radius at contact. Winter's Bounty changes kill grants and cooldown payment.
+The periodic Vaal Cold Snap grant stays separate. Dead Reckoning currently adds chaos from shield ES. The legacy
+mage roll uses the same summon limit and skill source as the warriors it replaces. Native tooltip and party
+presentation still need a live check.
 
 ### Per-node scaling (11)
 
@@ -569,9 +567,8 @@ are ordinary global stats and the radius label is unused.
 4. **Per-node scaling.** Implemented with allocated and unallocated attribute totals, `getPerStat`-style floors and the
    global stat source. The remaining work here is only the unread target stats and the unallocated-node tests for
    Tempered/Transcendent corner cases.
-5. **Thresholds.** The 33 item sources, client local mods and server attribute counting (`ThresholdJewels`) are
-   implemented; the mapped target stats reach the server stat view. Remaining: skill-specific consumers for the mapped
-   projectile count, cooldown, minion, charge and damage/area stats, and aliases for targets with no client stat row.
+5. **Thresholds.** See the per-item consumer list and the publication rule above. Check mixed totals at 39 and 40
+   and confirm that socketing and refunding restore the original tooltip.
 6. **Allocation rules.** Implemented: Intuitive Leap/Thread of Hope add their allocated disc/ring nodes as roots
    (neighbours become reachable), the ring variants use `NodesInRing`, and taking the jewel out is refused while a
    bypass-allocated passive remains. Unnatural Instinct's small swap is separate and implemented in the stat layer.

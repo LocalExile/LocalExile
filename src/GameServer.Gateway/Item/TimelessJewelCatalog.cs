@@ -37,11 +37,17 @@ public static class TimelessJewelCatalog
 
     public static Entry? ForTreeVersion(int version) => All.FirstOrDefault(entry => entry.TreeVersion == version);
 
-    public static Conqueror? FindConqueror(Entry entry, string text) =>
-        int.TryParse(text, out int index)
-            ? entry.Conquerors.FirstOrDefault(c => c.Index == index)
-            : entry.Conquerors.FirstOrDefault(c => c.Name.Equals(text, StringComparison.OrdinalIgnoreCase))
-              ?? entry.Conquerors.FirstOrDefault(c => c.Name.Contains(text, StringComparison.OrdinalIgnoreCase));
+    // Name lookup and creation exchange a single integer. Negative selectors distinguish the old owner
+    // of a reused index. Only the positive client index and the item revision go into the mod.
+    public static Conqueror? FindConqueror(Entry entry, string text)
+    {
+        if (int.TryParse(text, out int index)) return entry.Conquerors.FirstOrDefault(c => c.Index == index);
+        foreach (var current in entry.Conquerors)
+            if (LegacyName(entry, current.Index) is { } legacy && legacy.Equals(text, StringComparison.OrdinalIgnoreCase))
+                return new(legacy, -current.Index, 0);
+        return entry.Conquerors.FirstOrDefault(c => c.Name.Equals(text, StringComparison.OrdinalIgnoreCase))
+            ?? entry.Conquerors.FirstOrDefault(c => c.Name.Contains(text, StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>The item a timeless jewel is: the unique base type, regardless of whether its mod is readable.</summary>
     public static bool IsTimeless(Item item, ItemCatalog items) =>
@@ -81,6 +87,12 @@ public static class TimelessJewelCatalog
             shown = real * entry.DisplayMultiplier;
         }
 
+        bool legacy = conquerorIndex is < 0;
+        if (legacy)
+        {
+            if (conquerorIndex == int.MinValue || LegacyName(entry, -conquerorIndex!.Value) is null) return null;
+            conquerorIndex = -conquerorIndex;
+        }
         var conqueror = conquerorIndex is int index
             ? entry.Conquerors.FirstOrDefault(c => c.Index == index)
             : entry.Conquerors[0];
@@ -91,7 +103,7 @@ public static class TimelessJewelCatalog
             // The internal revision is the item-data generation, not the conqueror version: current items are 1.
             // The client picks the highest alternate keystone version <= this value (so v0-only conquerors still work).
             new ItemMod(ModSection.Explicit, mod.Hash,
-                [entry.TreeVersion, real, conqueror.Index, 1500, 1, 1]),
+                [entry.TreeVersion, real, conqueror.Index, 1500, 1, legacy ? 0 : 1]),
         };
         if (entry.Name == "Militant Faith")
         {

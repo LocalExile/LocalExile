@@ -3,14 +3,11 @@ using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Modules.Heist;
 
-/// <summary>
-/// Whakano, the Barber (Rogue Harbour; NPCShop row 31) vendor stock provider: sells finite, level-scaled
-/// Heist Blueprints with valid <see cref="HeistBlueprintState"/> wings/jobs/rooms using cached
-/// <see cref="HeistTables"/> data (registered via <see cref="VendorStock.Provide(string, string, Func{VendorStock.NpcWindowContext, VendorStock.Window})"/>).
-/// </summary>
-static class WhakanoStock
+/// <summary>Finite, per-character Rogue Harbour stock. Each NPC has its own saved offers and purchase tokens.</summary>
+static class HeistStock
 {
-    public const string NpcId = "Metadata/NPC/League/Heist/Barber";
+    public const string Whakano = "Metadata/NPC/League/Heist/Barber";
+    public const string Adiyah = "Metadata/NPC/League/Heist/Driver";
     const int SlotCount = 6;
 
     static readonly string[] BlueprintRewardImplicits =
@@ -25,11 +22,24 @@ static class WhakanoStock
         var (character, league, npc, level, items, rules, hardMode, notes, nextId, random) =
             (ctx.Character, ctx.League, ctx.Npc, ctx.Level, ctx.Items, ctx.Rules, ctx.HardMode, ctx.Notes, ctx.NextId, ctx.Random);
         string key = VendorStock.Key(npc, league);
-        byte bpLevel = (byte)Math.Clamp(Math.Max(level, 50), 50, 83);
+        bool contracts = npc == Adiyah;
+        byte stockLevel = (byte)Math.Clamp(level, contracts ? 48 : 50, 83);
         ItemCatalog.BaseType? currency = hardMode
-            ? items.Find(bpLevel >= 61 ? "Orb of Chance" : "Orb of Transmutation") ?? items.Find(NpcShops.Currency)
-            : items.Find(bpLevel >= 61 ? "Orb of Alchemy" : "Orb of Chance") ?? items.Find(NpcShops.Currency);
+            ? items.Find(stockLevel >= 61 ? "Orb of Chance" : "Orb of Transmutation") ?? items.Find(NpcShops.Currency)
+            : items.Find(stockLevel >= 61 ? "Orb of Alchemy" : "Orb of Chance") ?? items.Find(NpcShops.Currency);
         IReadOnlyList<(uint TypeHash, uint Amount)> fallbackPrice = currency is not null ? [(currency.Hash, 1u)] : [];
+
+        HeistContractDrops? pool = null;
+        Item? GenerateContract()
+        {
+            if (fallbackPrice.Count == 0 || rules.ShopExcludedClasses.Contains("HeistContract")) return null;
+            pool ??= new HeistContractDrops(items, stockLevel, atlas: null);
+            return pool.Roll(random) is { } drop ? drop.Item with { Price = fallbackPrice } : null;
+        }
+
+        bool Valid(Item item) => contracts
+            ? items.ByHash(item.TypeHash) is { Class: "HeistContract" } type && HeistContractPlan.CanSign(item, type.Row)
+            : item.HeistBlueprint is { Wings.Count: > 0 };
 
         // Lazily filter the cached Heist tables only when at least one slot actually needs generating.
         HeistTables.BlueprintAreaInfo[]? areaRows = null;
@@ -41,14 +51,14 @@ static class WhakanoStock
         {
             int escape = HeistTables.EscapeRoomRow;
             if (escape is < 0 or >= 128 || fallbackPrice.Count == 0) return null;
-            tiers ??= HeistJobTiers.At(bpLevel);
+            tiers ??= HeistJobTiers.At(stockLevel);
             areaRows ??= HeistTables.BlueprintAreas
                 .Select(a => a with { Jobs = [.. a.Jobs.Where(tiers.ContainsKey)] })
                 .Where(a => a.Jobs.Length > 0 && items.Row(a.BaseRow) is { Supported: true } t && !rules.ShopExcludedClasses.Contains(t.Class))
                 .ToArray();
             if (areaRows.Length == 0) return null;
             rewardRooms ??= HeistTables.BlueprintRewardRooms
-                .Where(r => r.HardModeOnly == hardMode && r.MinLevel <= bpLevel && r.MaxLevel >= bpLevel)
+                .Where(r => r.HardModeOnly == hardMode && r.MinLevel <= stockLevel && r.MaxLevel >= stockLevel)
                 .ToArray();
             if (rewardRooms.Length == 0) return null;
             implicitPool ??= BlueprintRewardImplicits.Select(items.Mods.ById).OfType<ModCatalog.Mod>().ToArray();
@@ -88,8 +98,8 @@ static class WhakanoStock
             uint seed = (uint)random.NextInt64(1, (long)uint.MaxValue + 1);
             var bp = ItemCatalog.Create(type) with
             {
-                ItemLevel = bpLevel,
-                HeistBlueprint = new HeistBlueprintState(seed, bpLevel, 1, false, wings),
+                ItemLevel = stockLevel,
+                HeistBlueprint = new HeistBlueprintState(seed, stockLevel, 1, false, wings),
                 Price = fallbackPrice,
             };
             if (implicitPool.Length > 0)
@@ -103,15 +113,15 @@ static class WhakanoStock
             var old = json is null ? null : JsonSerializer.Deserialize<VendorStock.State>(json);
             var entries = old is null ? new List<VendorStock.Entry>() : new List<VendorStock.Entry>(old.Entries);
             bool changed = old is null;
-            int refreshLevels = SystemSettings.Default.VendorRefreshLevels;
+            int refreshLevels = contracts ? 1 : SystemSettings.Default.VendorRefreshLevels;
             for (int i = 0; i < SlotCount; i++)
             {
                 bool validSaved = i < entries.Count && entries[i].RefreshAt > level
-                    && entries[i].Item.HeistBlueprint is { Wings.Count: > 0 };
+                    && Valid(CharacterSaves.FromSaved(entries[i].Item, items));
                 if (validSaved) continue;
-                if (GenerateBlueprint(i) is not { } bp)
+                if ((contracts ? GenerateContract() : GenerateBlueprint(i)) is not { } offer)
                 {
-                    notes.Add($"No blueprint generated for {npc} slot {i}");
+                    notes.Add($"No offer generated for {npc} slot {i}");
                     continue;
                 }
                 int next = refreshLevels <= 1
@@ -119,8 +129,8 @@ static class WhakanoStock
                     : (i < entries.Count && entries[i].RefreshAt > 0
                         ? entries[i].RefreshAt + ((level - entries[i].RefreshAt) / refreshLevels + 1) * refreshLevels
                         : level + i % refreshLevels + 1);
-                var entry = new VendorStock.Entry(Guid.NewGuid(), next, CharacterSaves.ToSaved(bp, items.Mods),
-                    Price: [.. bp.Price.Select(p => new VendorStock.Cost(p.TypeHash, p.Amount))]);
+                var entry = new VendorStock.Entry(Guid.NewGuid(), next, CharacterSaves.ToSaved(offer, items.Mods),
+                    Price: [.. offer.Price.Select(p => new VendorStock.Cost(p.TypeHash, p.Amount))]);
                 if (i < entries.Count) entries[i] = entry; else entries.Add(entry);
                 changed = true;
             }
@@ -136,7 +146,7 @@ static class WhakanoStock
         foreach (var entry in state.Entries.Where(e => !e.Sold))
         {
             var item = CharacterSaves.FromSaved(entry.Item, items);
-            if (item.HeistBlueprint is not { Wings.Count: > 0 }) continue;
+            if (!Valid(item)) continue;
             IReadOnlyList<(uint TypeHash, uint Amount)> itemPrice = entry.Price is { Count: > 0 }
                 ? [.. entry.Price.Select(p => (p.Currency, p.Amount))]
                 : fallbackPrice;
@@ -150,6 +160,6 @@ static class WhakanoStock
             finite[id] = entry.Token;
             x += type.Width;
         }
-        return new([new("Blueprints", page)], key, finite, Labelled: true);
+        return new([new(contracts ? "Contracts" : "Blueprints", page)], key, finite, Labelled: true);
     }
 }

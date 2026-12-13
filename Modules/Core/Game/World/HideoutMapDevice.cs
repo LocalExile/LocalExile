@@ -33,7 +33,7 @@ public static partial class Game
         await SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(d.Type!), obj.Blob()),
             $"0x02bb create hideout doodad 0x{id:x} {d.Name} ({d.Type}) at ({d.X}, {d.Y}), components {string.Join(", ", components)}");
         await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 hideout doodad 0x{id:x} enters wake zone");
-        lock (player.HideoutDoodads) player.HideoutDoodads[id] = d;
+        player.SetHideoutDoodad(id, d);
         await RegisterStationaryCollision(player, id, d.Type!, d.X, d.Y, d.Rotation, MapDeviceKey, d.Model);
         // The server's blocker is one circle around the model's whole hull; a button or portal place inside it (Sun's
         // button: 20 cells, hull 26; the Precursors' portal at the centre) could not be reached, so the circle stops short
@@ -202,7 +202,7 @@ public static partial class Game
             {
                 last = doodad;
                 targets.Add((id, doodad.Type));
-                player.HideoutDoodads.Remove(id);
+                player.SetHideoutDoodad(id, null);
             }
         }
         lock (ButtonsOf(player))

@@ -557,8 +557,53 @@ public static partial class Game
         return new(championFort, km.Fortify, km.Culling, km.CritMulti, km.Iir);
     }
 
+    sealed class VigilFortification { public double Until; }
+    static readonly RuleTable<GolemState.Golem, VigilFortification> VigilFortifications = new();
+
+    // The Vigil is a timed grant at the hit, not an aura that follows the attacker.
+    static void FortifyVigilAlliesLocked(Player player, int seconds, double now)
+    {
+        var origin = player.Walk.Position(now);
+        void FortifyMinions(Player owner, double at)
+        {
+            foreach (var minion in owner.Golems.All.Values.Concat(owner.Summons.Fighters.Values)
+                .Concat(owner.Reservations.Fighters.Values))
+            {
+                if (minion.Monster.Dead || Dist(origin, minion.Monster.Walk.Position(at)) > GuardianShareRadius) continue;
+                var buff = VigilFortifications.GetOrCreateValue(minion);
+                buff.Until = Math.Max(buff.Until, at + seconds);
+            }
+        }
+        FortifyMinions(player, now);
+        if (HumanPartyMembers(player) is not { } party) return;
+        var area = player.Area;
+        foreach (var peer in party)
+        {
+            if (!IsAlliedAreaPeer(player, peer) || peer.PlayerLife == 0) continue;
+            int epoch = peer.IncomingHitEpoch;
+            ProjectilesFor(player).Enqueue(async () =>
+            {
+                using (ProjectileMutation(peer, advance: false))
+                {
+                    if (!CurrentGameWork || !ReferenceEquals(peer.Area, area) || !IsAlliedAreaPeer(player, peer)
+                        || peer.PlayerLife == 0 || peer.IncomingHitEpoch != epoch) return;
+                    double at = AreaTime(peer);
+                    FortifyMinions(peer, at);
+                    if (Dist(origin, peer.Walk.Position(at)) > GuardianShareRadius) return;
+                    var stats = CharacterPlayerStats(peer);
+                    if (!FortificationOf(peer).GrantFromAlly(at, seconds, stats.GetValueOrDefault)) return;
+                    EnsureFortificationPools(peer);
+                    AfterFortificationGainLocked(peer, stats);
+                }
+                await SendFortification(peer);
+            });
+        }
+    }
+
     public static int MinionFortificationStacksLocked(Player player, GolemState.Golem? golem, (int X, int Y) minionAt, double now)
     {
+        if (golem is not null && VigilFortifications.TryGetValue(golem, out var buff) && now < buff.Until)
+            return FortificationState.BaseMaximum;
         var ally = MinionAllyFortificationLocked(player, golem, minionAt, now);
         int kingmaker = Math.Min(FortificationState.BaseMaximum, ally.KingmakerFortify);
         return Math.Max(kingmaker, ally.ChampionFortification);
@@ -574,9 +619,10 @@ public static partial class Game
     }
 
     public static IReadOnlyDictionary<uint, int>? WithStrikeFortifySkillStat(IReadOnlyDictionary<uint, int> playerStats,
-        IReadOnlyDictionary<uint, int>? skillStats, bool strike)
+        IReadOnlyDictionary<uint, int>? skillStats, bool strike, bool cleave = false)
     {
-        if (!strike || GolemStat(playerStats, Stat.StrikeSkillsFortifyOnHit) == 0
+        if (!(strike && GolemStat(playerStats, Stat.StrikeSkillsFortifyOnHit) != 0
+                || cleave && GolemStat(playerStats, Stat.CleaveFortifyOnHit) != 0)
             || (skillStats is not null && GolemStat(skillStats, FortificationSession.OnMeleeHit) != 0))
             return skillStats;
         var copy = skillStats is not null ? new Dictionary<uint, int>(skillStats) : new Dictionary<uint, int>();

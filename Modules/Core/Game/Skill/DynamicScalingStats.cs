@@ -30,6 +30,7 @@ public static class DynamicScalingStats
 
     static readonly AttributeRule[] AttributeRules =
     [
+        new(Stat.MinionDamagePlusPctPer5Dex, Stat.MinionDamagePlusPct, AttributeSource.Dexterity, Divisor: 5),
         new(Stat.SkillEffectDurationPlusPctPer10Strength, Stat.SkillEffectDurationPlusPct, AttributeSource.Strength, Divisor: 10),
         new(Stat.ColdDamagePlusPctPer25Strength, Stat.ColdDamagePlusPct, AttributeSource.Strength, Divisor: 25),
         new(Stat.ColdDamagePlusPctPer25Dexterity, Stat.ColdDamagePlusPct, AttributeSource.Dexterity, Divisor: 25),

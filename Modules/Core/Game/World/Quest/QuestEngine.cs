@@ -1220,7 +1220,7 @@ public static partial class Game
             await UpdateQuestNpcs(player, $"quest threshold {string.Join(", ", instanceFlags)}");
             await UpdateShownTransitions(player, $"quest threshold {string.Join(", ", instanceFlags)}");
         }
-        // The Harvest: Malachai's first form leaves at its 70% threshold and the gate into the Black Core opens with it
+        // The Harvest: Malachai's first form leaves after Piety’s second cleanse and the gate into the Black Core opens with it
         // (MalachaiEncounter.GateShown); before that the arena behind it is empty and his second form forms there later.
         bool malachaiP1Done = m.Variety?.Id == MalachaiEncounter.MalachaiP1 && player.Layout.Id == MalachaiEncounter.Area
             && instance.SetState(MalachaiEncounter.Act4P1DoneFlag);
