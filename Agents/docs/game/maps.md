@@ -25,9 +25,9 @@ Their item class is `MapKey` (ItemClassCategory 63, which StashtabAffinityByItem
 - **Nightmare Map:** modifiable only with Chaos, Vaal and Delirium Orbs, chisels and Scrolls of Wisdom (client string
   7277); corrupted ones take nothing. Tier 16 maps have a chance to drop as a Nightmare Map when Voidstones are
   socketed into the Atlas. It is the tier-17 map item.
-- **Originator influence:** the `MapZanaInfluenced` implicit (`map_zana_influence`) makes the area "Influenced by the
-  Originator's Memories"; the client shows that line on the map item. The map device does not read this implicit yet,
-  so Nessa's stock only carries the item identity for now.
+- **Originator influence** can roll on non-unique Tier 16 and Nightmare map drops. The two Atlas passives multiply the
+  estimated 5% base chance. The device carries the `MapZanaInfluenced` implicit and its density roll into the area,
+  including on maps from Nessa.
 - **Shaper Guardian Map:** the area is influenced by the Shaper.
 - **Vaal Temple Map:** the area contains 10 additional guarded Vaal Vessels. Obtained by corrupting tier 16 maps
   (~2.25%, rare) or by vendoring five corrupted magic/rare ones of one base into an uncorrupted one.
@@ -72,6 +72,22 @@ into that list (`AtlasStats`, `Game.MapAreaStats`) from the active preset:
 - `atlas_keystone_no_extra_content` (Back to Basics) needs nothing more: the level generator already rolls no league
   content with it. Its 0–80% more mod effect, Growing Hordes, Eye of the Djinn's per-empty-slot scarab effect and the
   device gates (Unwavering Vision) are not applied.
+
+### Vaal side areas
+
+Lucid Dreams permits the map owner to craft an unvisited entrance. The 3.29.3d client checks
+AreaTransition bit 5 before sending `0x74` or `0x79`. The first transfer locks the roll for the party.
+The end portal released by a Vaal Vessel uses MiscObjects 701, with a trailing Transitionable byte.
+The entrance still leads back to the parent even when the end portal continues an Endless Nightmare.
+
+Words 1484–1486 and Mods 5392–5400 identify three unique outcomes. Grand Dreams adds 20 architects
+and a fractured Incursion item from the boss. Endless Nightmare adds random affixes and has an 80%
+chance to continue. Bane of Chaos uses standalone Atziri. Its vessel gives The Adorned, as stat
+description 9236 specifies despite the older `tower_of_ordeals` stat name. Ordinary vessel bonuses
+(Mods 5380–5391) join the loot before the duplication roll.
+
+The unique roll uses the server's Orb of Chance rate. Equal weights among the three areas, their
+difficulty modifier groupings, the number of extra random affixes and the Temple base weights are estimates.
 
 ## Drops
 
@@ -168,22 +184,27 @@ cloud reveals the same boss once the reinforcements are gone.
 
 Facts from poewiki (Atlas anomaly, Nameless Seer, Ipaatiki, Ventor's Strongbox); marked items are local policy.
 - Completing a T16+ map on a normal map node (also Nightmare, Guardian, Vaal Temple) in a quadrant elevated by a
-  socketed Voidstone can manifest only that quadrant's anomalies. Each rolls an independent 5% (local policy, the
-  source is unknown): about 23/23/10/10% for at least one per quadrant. Mansion has no walkable layout.
-  The Caravan Syndicate Hideout uses seed 980030625 in place of seed 1 (overlap failure); the usual server-level
-  retry handles other failed random seeds.
-- An anomaly opens with no item at area level 83 with the T16 tier block (`MapArea.TierStats`), without the Atlas
-  tree, fragments or scarabs. Content anomalies are combat only.
-- Entering a normal anomaly removes it for the run owner. River's End (Nameless Seer: one free unique of 3) and Forgotten
-  Shrine (Ipaatiki: one free twice-corrupted unique of 3) stay until their reward is taken.
+  socketed Voidstone can manifest only that quadrant's anomalies. Each eligible anomaly rolls an independent
+  5% (local estimate), about 23/23/10/10% for at least one per quadrant. Discovery needs a supported generator.
+  The Caravan Syndicate Hideout uses seed 980030625 when seed 1 overlaps. The usual server-level retry handles
+  other failed random seeds.
+- An anomaly opens at area level 83 without an item, Atlas tree, fragments or scarabs. Most use T16 tier stats.
+- **Planned Heist** (AtlasNode 178, MapDeviceRecipes 86, league flag 1850) opens Mansion through the map device.
+  The invitation describes an existing plan. We infer one fully revealed wing with a qualified crew and the same
+  room rolls as a dropped Blueprint. The device portals lead back to the source area. No Rogue's Markers are due.
+  Adiyah's contracts can use the same area without consuming the invitation.
+- Entering a normal anomaly removes it for the run owner. River's End (Nameless Seer: one free unique of 3), Forgotten
+  Shrine (Ipaatiki: one free twice-corrupted unique of 3) and Gambling District stay until their reward is taken.
 - Gambling District stays open until Ventor's Strongbox is spent. The box uses its unique model and modifiers.
   Its label shows the owner's saved price and remaining reopens after each payment, even when a guest enters first.
   The first of five opens costs 250 Gold. Each subsequent open costs 6 to 12 times as much as the last.
   Rewards include Ventor's Gamble, a unique, a thread, 20 threads or an exceptional support gem.
   Only the run owner can use Lockpick (local policy). It spends all remaining opens without charging Gold, even
   on failure. A success (estimated 50% chance) draws once from the paid reward pool.
-- Rewards need the run owner online with the anomaly open. Manor Foyer, Court of Chaos and Lake Islet keep the old
-  simple reward.
+- Manor Foyer offers the owner one gold purchase through Cadiro's native panel. Closing it keeps the same offer.
+  A purchase or rejecting the last offer consumes the anomaly. Stock size (three), the level 83 unique pool and
+  pricing from `GoldPriceFromItemLevel` (1,228 gold) are local tuning.
+- Rewards need the run owner online with the anomaly open. Court of Chaos and Lake Islet keep the old simple reward.
 
 ## Monster hit modifiers
 

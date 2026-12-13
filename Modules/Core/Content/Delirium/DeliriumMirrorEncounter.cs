@@ -319,7 +319,7 @@ public sealed class DeliriumMirrorEncounter
             var rng = new Random(AreaPopulation.PopulationSeed(request.Area, request.Seed) ^ 0x44656c69);
             if (LeagueChances.Current.Count(id, LeagueChances.Delirium, rng, alternate: request.HardMode,
                 increased: S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? -100 : S(Stat.MapLeagueBaseChancePlusPctFinal),
-                added: S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapAfflictionEncounterAdditionalChancePct),
+                added: AdditionalLeagueChance(id, LeagueChances.Delirium, stats, S(Stat.MapAfflictionEncounterAdditionalChancePct)),
                 encounterIncrease: S(Stat.MapAfflictionEncounterChancePlusPct)) <= 0) return null;
         }
         return [(plugin, [0])];

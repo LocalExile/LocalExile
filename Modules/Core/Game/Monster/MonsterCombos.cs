@@ -427,7 +427,13 @@ public static class MonsterCombos
                     }
                     var hookOcc = new Dictionary<string, int>(StringComparer.Ordinal);
                     var hookEvents = new List<ResolvedComboEvent>();
-                    foreach (var ev in pi.CombatEvents)
+                    // A clip's movement can also trigger a bound child. Keep the displacement
+                    // on the control so the child doesn't apply it again as an origin offset.
+                    IEnumerable<SkillCatalog.ClipNamedEvent> triggers = pi.CombatEvents;
+                    if (byEvent.ContainsKey("move"))
+                        triggers = triggers.Concat(pi.Controls.Where(c => c.Kind == "MoveEventType")
+                            .Select(c => new SkillCatalog.ClipNamedEvent("move", c.Ms, null)));
+                    foreach (var ev in triggers)
                     {
                         string en = NormalizeEventName(ev.Name);
                         if (!byEvent.TryGetValue(en, out var bList)) continue;
@@ -944,9 +950,43 @@ public static class MonsterCombos
             var step = steps[idx];
             var eventOrigin = ComputeEventOrigin(monsterPos, step.Point, facingAngle);
             var stepAim = trackingFace ? playerPos : aim;
+            if (step.Dispatch == MonsterComboDispatch.Projectile && step.ChildAttack.Projectile is { } shot)
+            {
+                // Thane uses the cast bearing and each numbered cue's own scatter.
+                // Give it the original aim, never a second roll on a scattered target.
+                var catalog = SkillsFor(player);
+                if (BetrayalCombatCues.ThaneMortarAim(catalog, m.Variety, m.Level, id, seq,
+                    step, monsterPos, eventOrigin, stepAim) is { } thane)
+                    stepAim = thane;
+                else if (shot is { Lobbed: true, Count: 1 })
+                {
+                    int distance = NativeMonsterSkillStats(catalog, step.ChildEffect, m.Level)
+                        ?.GetValueOrDefault(Stat.MortarProjectileDistanceOverride) ?? 0;
+                    if (distance > 0 || shot.SpreadRadius > 0 && steps.Count > 1)
+                        stepAim = ComboMortarTarget(monsterPos, eventOrigin, stepAim, distance, shot.SpreadRadius, seq, id, idx);
+                }
+            }
 
             await FireComboStepAsync(player, id, m, parent.Effect ?? -1, action, seq, step, monsterPos, eventOrigin, stepAim);
         }
+    }
+
+    // A clip can release one mortar at each of many points. With a fixed distance
+    // the rotating contacts give each shot its direction. Scatter per release using
+    // the same seeded roll as a single multi-projectile mortar.
+    internal static (int X, int Y) ComboMortarTarget((int X, int Y) at, (int X, int Y) from, (int X, int Y) aim,
+        int distance, int spread, ushort sequence, uint owner, int index)
+    {
+        var actor = ProjectileSession.Vector(at);
+        var origin = ProjectileSession.Vector(from);
+        var target = ProjectileSession.Vector(aim);
+        if (distance > 0)
+        {
+            var point = actor + ((from == at ? target : origin) - actor).Unit * distance;
+            target = new(Math.Round(point.X), Math.Round(point.Y));
+        }
+        var landing = MonsterMortarTarget(actor, origin, target, 0, Math.Clamp(spread, 0, 40), sequence, owner, index);
+        return ((int)landing.X, (int)landing.Y);
     }
 
     static void ApplyRootMotionMove(
@@ -1046,11 +1086,7 @@ public static class MonsterCombos
             {
                 // Authoritative S->C 0x2bb projectile spawn without duplicate 0x1ce.
                 if (child.Projectile is { } proj)
-                {
-                    var aim = BetrayalCombatCues.ThaneMortarAim(SkillsFor(player), m.Variety, m.Level, id, seq,
-                        step, monsterPos, eventOrigin, stepAim) ?? stepAim;
-                    LaunchMonsterProjectile(player, id, m, child, proj, action, orderedAim: aim, sequence: seq, releasedFrom: customOrigin);
-                }
+                    LaunchMonsterProjectile(player, id, m, child, proj, action, orderedAim: stepAim, sequence: seq, releasedFrom: customOrigin);
                 else if (child.AreaRadius > 0)
                     await MonsterAreaHit(player, id, m, child, action, customOrigin ?? stepAim, child.AreaRadius * m.Effects.AreaScaleFactor, seq);
                 break;

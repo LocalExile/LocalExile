@@ -26,7 +26,10 @@ static class HeistEnchantments
 
     /// <summary>The enchant is applied; null when the target is refused (corrupted, mirrored, not a weapon / body armour,
     /// or no enchant fits the item level and the gems in its sockets), so no orb is spent.</summary>
-    static Item? Apply(ItemCatalog catalog, string action, Item item, ItemCatalog.BaseType type, Random random)
+    internal static Item? Roll(ItemCatalog catalog, ItemCatalog.BaseType type, Item item, Random rng, bool? multiple = null) =>
+        Apply(catalog, type.Class == "Body Armour" ? ArmourAction : WeaponAction, item, type, rng, multiple);
+
+    static Item? Apply(ItemCatalog catalog, string action, Item item, ItemCatalog.BaseType type, Random random, bool? multiple = null)
     {
         var mods = catalog.Mods;
         bool weapon = action == WeaponAction;
@@ -43,6 +46,7 @@ static class HeistEnchantments
         foreach (var mod in mods.All)
             if (mod.Domain == 1 && mod.GenerationType == 3 && mod.Level <= item.ItemLevel
                 && mod.Id.StartsWith(prefix, StringComparison.Ordinal) && !IsExcluded(mod)
+                && (multiple is null || multiple == (mod.Stats.Count > 1))
                 && !currentEnchants.Contains(mod.Hash))
                 pool.Add(mod);
         var kept = item.Mods.Where(m => m.Section != ModSection.Enchant).ToList();

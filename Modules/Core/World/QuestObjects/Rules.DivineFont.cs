@@ -111,8 +111,10 @@ static partial class QuestobjectsRules
     static bool HasCraftFlag(DivineFontOption option, string flag) =>
         option.Argument.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Contains(flag);
 
-    /// <summary>A Divine Font window is open for the player (C→S 0x0245 is also Jun's Unveiling choice).</summary>
-    internal static bool HasDivineFontSession(Player player) => TryGetDivineFontSession(player) is not null;
+    const string FontWindow = "divine-font";
+
+    /// <summary>The session survives closing the panel. Only an active Font owns the index packet shared with Unveiling (C→S 0x0245).</summary>
+    internal static bool HasDivineFontSession(Player player) => player.ModuleWindow == FontWindow && TryGetDivineFontSession(player) is not null;
 
     static DivineFontSession? TryGetDivineFontSession(Player player)
     {
@@ -149,6 +151,9 @@ static partial class QuestobjectsRules
             return;
         }
         var session = GetOrCreateDivineFontSession(player, tier);
+        player.ModuleWindow = FontWindow;
+        var here = player.Walk.Position(AreaTime(player));
+        player.ModuleWindowAnchor = (FontWindow, here.X, here.Y);
         await SendDivineFontOptions(player, session);
         await SendFont(player, InstanceWaypoints.OpenUi(InstanceWaypoints.LabyrinthCraftingUi), "0x007b open the Divine Font");
         List<Item> pending;

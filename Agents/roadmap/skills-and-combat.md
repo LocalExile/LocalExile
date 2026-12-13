@@ -38,6 +38,7 @@ Each needs its sources, consumers and lifecycle traced; no completion follows fr
 matching source name.
 The issue #75 native matrices were run on the source LocalExile revisions, not repeated on this port.
 
+- Verify Kalisa’s Grace, damage per 500 maximum Mana and Evasion-based block recovery in the live client.
 - **Accuracy and criticals:** review the remaining ordinary-bow snapshots and special repeats, complete the remaining
   accuracy conditions, correct off-hand sources and publish all chance/always-hit rows; dual-hand, multi-hit and
   integer-roll expectations are open ([20](../docs/protocol/20-damage.md) §2h).
@@ -200,6 +201,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 - **Known:** the [framework](../docs/game/projectile-framework.md) owns production routing and the only simulator;
   [registered skills](../docs/game/projectile-skills.md) add special behaviour.
 - **Open:**
+  - Returning Tornado Shot ran within budget in the paced double-Legion Dunes run. A forced 1.55 s catch-up
+    still spends hundreds of milliseconds resolving simultaneous hits. The reporter's exact save is unavailable (#2134).
   - Remaining intrinsic attack repeats; per-skill duration before the 150-cell cap and a
     native check of the continuation boundary; the action-speed/Tailwind contract (#246).
   - Combat body geometry: actor positions use integer walk estimates and Gateway actor radii are zero, so area

@@ -1404,12 +1404,22 @@ public static partial class Game
             GrandSpectrum.Apply(sources, Stats);
         }
         sourcesKey = sourcesKey with { Flags = conditionFlags };
-        if (sources.GetValueOrDefault(Stat.GlobalDefencesPlusPctIfNoDefenceModifiersOnEquipmentExceptBodyArmour)
-                is int noDefenceModsBonus and not 0
+        if (sources.GetValueOrDefault(Stat.ElementalDamagePctToAddAsChaosPerShaperItemEquipped) is int perShaper and not 0
+            && conditionSubject.Value?.Invoke("equipped_shaper") is int shaperItems and > 0)
+            sources[Stat.ElementalDamagePctToAddAsChaos] = ActorScale.Saturate(
+                sources.GetValueOrDefault(Stat.ElementalDamagePctToAddAsChaos) + (long)perShaper * shaperItems);
+
+        int defences = sources.GetValueOrDefault(Stat.GlobalDefencesPlusPctIfNoDefenceModifiersOnEquipmentExceptBodyArmour);
+        int extraShield = sources.GetValueOrDefault(Stat.MaximumEnergyShieldPlusIfNoDefenceModifiersOnEquipmentExceptBodyArmour);
+        if ((defences != 0 || extraShield != 0)
             && !equipment.Any(e => e.Row != PlayerInventories.BodyArmour && !inactive.Contains(e.Item.Id)
                 && e.Item.Item.Mods.Any(mod => catalog.Mods.ByHash(mod.Hash)?.Tags.Contains("defences") == true)))
-            sources[Stat.GlobalDefencesPlusPct] = ActorScale.Add(Stat.GlobalDefencesPlusPct,
-                sources.GetValueOrDefault(Stat.GlobalDefencesPlusPct), noDefenceModsBonus);
+        {
+            if (defences != 0)
+                sources[Stat.GlobalDefencesPlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.GlobalDefencesPlusPct) + defences);
+            if (extraShield != 0)
+                sources[Stat.BaseMaximumEnergyShield] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + extraShield);
+        }
         if (!ItemEffectRules.Enabled)
         {
             // The legacy trigger reads the item-local level from actual active equipment.
@@ -2338,6 +2348,8 @@ public static partial class Game
         int MagebloodGet(uint k) => sources.GetValueOrDefault(k);
         var utilityStats = UtilityStats(player, MagebloodGet, level);
         bonus = ApplyItemUtilityFlaskBonuses(bonus, utilityStats);
+        if (GameEvents.PoolBonuses.Any)
+            foreach (var apply in GameEvents.PoolBonuses.For(player)) bonus = apply(player, bonus);
         // Set on pool builds as well as RecomputePoolsAndSpeed so new area entry activates Quartz phasing at spawn.
         player.Phasing = UtilityFlasks.Phasing(utilityStats);
         bool fixedCriticalMultiplier = EquipmentInput(Stat.CriticalStrikeMultiplierIs300) != 0;

@@ -1,0 +1,87 @@
+using GameServer.Core.Protocol.Instance;
+
+namespace GameServer.Modules.Heist;
+
+sealed partial class HeistTravel
+{
+    const string MissionPortal = "Metadata/Terrain/Leagues/Heist/Objects/MissionEntryPortal";
+    const string OpenFlag = "HeistMissionPortalOpen";
+    sealed record Passage(uint Id, int X, int Y, PendingTransfer Visit, Route? Trip, byte Slot, uint Item, string? Payload);
+
+    // One Adiyah per Harbour view. Only an admitted, paid instance is
+    // available to guests. A pending signature still belongs to its signer.
+    static string PortalKey(Player p) => $"Heist.portal.{p.VitalsSessionId}";
+
+    bool Valid(Player p, Passage passage) => passage.Trip is { } route ? Available(p, route)
+        : ItemsOf(p).Items(passage.Slot).FirstOrDefault() is { } item && item.Id == passage.Item
+            && Convert.ToHexString(item.Item.Payload()) == passage.Payload;
+
+    public static Task<bool> Sign(Player p, PendingTransfer transfer, byte slot, uint item, string payload) =>
+        Offer(p, transfer, null, slot, item, payload);
+
+    static async Task<bool> Offer(Player p, PendingTransfer transfer, Route? route, byte slot = 0, uint item = 0,
+        string? payload = null)
+    {
+        if (p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == MissionPortal) is not { } tile) return false;
+        var view = harbours.GetOrCreateValue(p);
+        var instance = p.Instance;
+        await view.Gate.WaitAsync();
+        var previous = Program.ViewOf.Value;
+        Program.ViewOf.Value = p;
+        try
+        {
+            if (instance != p.Instance || p.LeavingArea || p.Closed || p.PendingTransfer is not null) return true;
+            if (route is not null && view.Adiyah is not null) return view.Adiyah.Trip == route;
+            if (view.Adiyah is not null || instance.ContentState.ContainsKey(PortalKey(p)))
+                await Dismiss(p, view);
+
+            // MissionEntryPortal.ot drives the driver's local open_portal state
+            // and the three client-only socket animations on the 0 -> 1 edge.
+            var states = new StateMachineData([0], 0, ["open"]);
+            var obj = new QuestObject(tile.X, tile.Y,
+                ["Positioned", "BaseEvents", "Animated", "StateMachine", "MinimapIcon", "InteractionAction"],
+                tile.Rotation, tile.Z) { StateMachine = states, InteractionFlags = 1 };
+            uint id = p.TakeObjectId();
+            if (!await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id,
+                InstanceEntities.ObjectTypeHash(MissionPortal), obj.Blob()), $"Heist Adiyah portal 0x{id:x} at ({tile.X}, {tile.Y})",
+                wake: true, awaitBirth: false)) return false;
+            instance.ContentState[PortalKey(p)] = id.ToString();
+            view.Adiyah = new(id, tile.X, tile.Y, transfer, route, slot, item, payload);
+            await SendPlayerQuestFlags(p, "Heist mission portal enabled");
+            await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id, 3, states.Set("open", 1)),
+                $"Heist Adiyah opens portal 0x{id:x}");
+            return true;
+        }
+        finally
+        {
+            Program.ViewOf.Value = previous;
+            view.Gate.Release();
+        }
+    }
+
+    static async Task ClosePortal(Player p, Harbour view, Passage? stale)
+    {
+        await view.Gate.WaitAsync();
+        var previous = Program.ViewOf.Value;
+        Program.ViewOf.Value = p;
+        try
+        {
+            if (!p.Closed && !p.LeavingArea && ReferenceEquals(view.Adiyah, stale)) await Dismiss(p, view);
+        }
+        finally
+        {
+            Program.ViewOf.Value = previous;
+            view.Gate.Release();
+        }
+    }
+
+    // If the module reloaded, remove the old private create. Paid routes
+    // are reconstructed from the instance, unpaid items remain in their slots.
+    static async Task Dismiss(Player p, Harbour view)
+    {
+        view.Adiyah = null;
+        if (!p.Instance.ContentState.TryRemove(PortalKey(p), out var value) || !uint.TryParse(value, out var id)) return;
+        await SendPlayerQuestFlags(p, "Heist mission portal disabled");
+        await SendWorldRemoval(p, id, $"Heist close Adiyah portal 0x{id:x}");
+    }
+}

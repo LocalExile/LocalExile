@@ -255,12 +255,14 @@ sealed class UtilityAbilitySelector : IAbilitySelector
         // Kits are small in practice; keep the common path on the stack and fall back to the heap for a modded kit
         // large enough to risk a stack overflow.
         Span<bool> eligible = count <= 128 ? stackalloc bool[count] : new bool[count];
+        eligible.Clear();
         Span<double> ready = count <= 128 ? stackalloc double[count] : new double[count];
         Span<int> tier = count <= 128 ? stackalloc int[count] : new int[count];
         int eligibleCount = 0;
         for (int i = 0; i < count; i++)
         {
             var entry = kit[i];
+            if (entry.ContinuationOnly) continue;
             var attack = entry.Attack;
             if (attack.Range < context.Distance) continue;
             if (BossKits.BlocksRanged(attack, context.RangedBlocked)) continue;

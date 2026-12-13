@@ -286,6 +286,7 @@ public static class TargetStateModifiers
         || get(Stat.MeleePhysicalDamagePlusPctVsIgnitedEnemies) != 0
         || get(Stat.HitAndAilmentDamagePlusPctVsChilledEnemies) != 0
         || get(Stat.HitAndAilmentDamagePlusPctVsUniqueEnemies) != 0
+        || get(Stat.DamageVsEnemiesOnFullLifePlusPct) != 0
         || get(Stat.FlameSurgeDamagePlusPctVsBurningEnemies) != 0
         || get(Stat.ArrowDamagePlus50PctVsPiercedTargets) != 0
         || get(Stat.ProjectileDamagePlusPctVsNearbyEnemies) != 0
@@ -361,6 +362,13 @@ public static class TargetStateModifiers
 
         if (context.Melee && state.Ignited)
             physicalIncreased = ActorScale.Saturate((long)physicalIncreased + Sum(Stat.MeleePhysicalDamagePlusPctVsIgnitedEnemies));
+
+        if (state.FullLife)
+        {
+            int full = Sum(Stat.DamageVsEnemiesOnFullLifePlusPct);
+            hitIncreased += full;
+            ailmentIncreased += full;
+        }
 
         if (state.Chilled)
         {

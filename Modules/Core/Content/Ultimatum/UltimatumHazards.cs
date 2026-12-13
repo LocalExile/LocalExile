@@ -14,6 +14,17 @@ public sealed partial class UltimatumModule
         }
     }
 
+    // Ruinous Wager names both monsters and modifiers. Scripted hazards bypass
+    // the wave's MonsterModEffects, including the runes' individual storm hits.
+    static double ModifierDamageFactor(Player p) =>
+        p.Instance is null ? 1 : Math.Max(0, 1 + Stats(p).GetValueOrDefault(Stat.MapUltimatumMonsterDamagePlusPctFinal) / 100d);
+
+    static MonsterAttack ModifierAttack(Player p, MonsterAttack attack)
+    {
+        double factor = ModifierDamageFactor(p);
+        return factor == 1 ? attack : attack with { Damage = attack.Damage.Scale(factor) };
+    }
+
     public static MonsterAttack RuneAttack(Player p, MonsterCatalog.Variety variety, byte level)
     {
         int effect = variety.GrantedEffects!.Single();
@@ -24,6 +35,7 @@ public sealed partial class UltimatumModule
         if (duration <= 0 || delay <= 0 || attack.Damage.IsZero)
             throw new InvalidDataException($"Ultimatum rune {variety.Id} has invalid storm data");
         double radius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, true);
+        attack = ModifierAttack(p, attack);
         return attack with { AreaAtSelf = true, Storm = new(duration, delay, radius, attack.Damage)
         {
             ImpactRadius = radius,
@@ -43,7 +55,7 @@ public sealed partial class UltimatumModule
             var variety = config.Variety;
             int effect = variety.GrantedEffects!.Single();
             var attack = RuneAttack(p, variety, live.Level);
-            if (attack.Storm is null || attack.Damage.IsZero)
+            if (attack.Storm is null)
                 throw new InvalidDataException($"Ultimatum rune {variety.Id} has no storm executor");
             for (int i = 0; i < config.Count; i++)
             {

@@ -233,7 +233,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   `fx_aura_effects`, `fx_rules`) and league-scoped `ModFxData` overlays drive conditional stats, charge scaling, aura
   effects, aliases, per-attribute stats, slot-gated item local stats, skill-specific stats, area modifiers, projected
   bundle `fx_rules` (`Bundles.ResolveBundleRules`, `MonsterRules` / `Grants` / `AreaGrants` with `include_rules`
-  guard), and 182 active built effect rules (verified against `world.db`, `ModCompat`, and Gateway tests).
+  guard), and 183 active built effect rules, including Energy Shield recovery from Evasion on block.
 - Map stats now cover monster ailments and conversion, player fire conversion and four-second Onslaught on kill.
 - Skill modifiers extend Frost Bomb debuffs and Viper Strike poisons and scale Lightning Trap shock and sap.
 - Warden shocks, failed freezes and ignite replacement now use their own ailment rules. See the combat roadmap.
@@ -970,6 +970,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Critical strikes. Docs: [11](../docs/protocol/11-skills.md) Â§5.
 - Overcapped-resistance modifiers. Docs: [11](../docs/protocol/11-skills.md) Â§4, Â§5 and Â§12.
 - Projectiles: release, contact, lockstep client shots and monster mortars.
+  Dense volleys defer repeat sweeps until a possible contact. Returning Tornado Shot at 10 and 20 releases/s
+  in a live double-Legion Dunes fixture took 17.7 and 27.9 ms per full frame at p95. Seventy simultaneous
+  releases peaked at 189 ms. Paired offline replays preserved hit order and damage (#2134).
+  Geometry projectiles use the skill variation. All 103 effects matched the client projectile, speed and radius.
   Docs: [framework](../docs/game/projectile-framework.md), [11](../docs/protocol/11-skills.md) Â§6 and Â§10.
 - Combat: server-side damage, monster AI and player hit recovery. Real and synthetic enemy hits share recent-hit,
   attack/spell block, suppression, charge and automatic-flask event bookkeeping.

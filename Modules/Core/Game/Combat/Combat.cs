@@ -4272,6 +4272,8 @@ public static partial class Game
         int chaosDamage, uint lifeBefore, uint shieldBefore, bool critical, bool directPlayerHit, bool reflected,
         double now, DamagePacket? breakdown = null, DamageType? singleType = null)
     {
+        if (damage > 0 && !reflected && m.Hostile && m.Mods.Effects[Stat.UniqueGainOnslaughtWhenHitDurationMs] is int ms and > 0)
+            GrantEnemyBuff(player.Area, targetId, m, EnemyOnslaughtRow, ms / 1000d);
         if (!GameEvents.MonsterHitDealt.Any) return;
         int lifeLost = (int)Math.Min(int.MaxValue, Math.Max(0L, (long)lifeBefore - m.Life));
         int shieldLost = shieldBefore > 0
@@ -5277,13 +5279,27 @@ public static partial class Game
         var rng = AreaRng(player);
         var stacked = RollKillLoot(player, m, at, rng, firstBossKill, award: true);
         if (stacked.Count == 0) return;
+        int delay = m.Effects[Stat.MonsterDelayItemDropsMillis];
+        List<(uint Id, WorldItemObject Item, string Log)>? deferred = delay > 0 ? new(stacked.Count) : null;
         foreach (var drop in stacked)
         {
             var (x, y) = ScatterDropPosition(player, at, rng);
             var ground = new WorldItemObject(x, y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground,
-                $"0x02bb create world item 0x{id:x} {drop.Type.Name} (item level {drop.Item.ItemLevel}) dropped by {m.Label} at ({x}, {y})", justDropped: true);
+            string log = $"0x02bb create world item 0x{id:x} {drop.Type.Name} (item level {drop.Item.ItemLevel}) dropped by {m.Label} at ({x}, {y})";
+            if (deferred != null) deferred.Add((id, ground, log));
+            else await SendGroundItem(player, id, ground, log, justDropped: true);
         }
+        if (deferred != null) await PresentAfterDeath(player, delay, deferred);
     }
+
+    // Roll and commit once at death. Only presentation waits for the animation. On
+    // re-entry an already rebuilt area may have shown these same ground objects.
+    static Task PresentAfterDeath(Player player, int delay, List<(uint Id, WorldItemObject Item, string Log)> drops) =>
+        ChestAnimations.DropAfterOpen(player, delay / 1000d, async viewer =>
+        {
+            foreach (var (id, item, log) in drops)
+                if (!viewer.Area.Objects.Has(id) && ReferenceEquals(viewer.Instance.Ground.Get(id), item))
+                    await SendGroundItem(viewer, id, item, log, justDropped: true);
+        });
 }
