@@ -65,18 +65,20 @@ public sealed partial class BetrayalEncounter
     static async Task PlaceApproach(Player player, BetrayalRun leader)
     {
         if (player.Layout.Level is not { } level) return;
+        bool mastermind = leader.Plan.MastermindStage == 1;
+        string entrance = mastermind ? Investigation.CatarinaJun : EntranceJun;
         foreach (var point in level.RoomObjects)
         {
-            if (point.Type == EntranceJun && leader.Jun == 0 && Monsters.Find(point.Type) is { Supported: true } jun)
+            if (point.Type == entrance && leader.Jun == 0 && Monsters.Find(point.Type) is { Supported: true } jun)
             {
-                // NPCs 369 has no talk options. Jun's conversational actor (343) appears in
-                // the arena after the fight, as in a field encounter.
+                // The entrance actor has no conversation. Jun's options belong to
+                // the defeated encounter, including the Mastermind's epilogue.
                 leader.Jun = await SpawnMonster(player, jun, leader.Level, MonsterRarity.Normal, point.X, point.Y,
                     friendly: true, instanceOwned: true, scripted: true, nonBlocking: true,
                     rotation: point.Rotation, bulk: true, placement: MonsterPlacement.Established,
                     owned: (_, body) => { body.DamageImmune = true; body.NoRewards = true; });
             }
-            else if (point.Type is Escort or Scientist + "1" or Scientist + "2"
+            else if (!mastermind && point.Type is (Escort or Scientist + "1" or Scientist + "2")
                      && Monsters.Find(point.Type) is { Supported: true } guard)
                 await SpawnMonster(player, guard, leader.Level, MonsterRarity.Normal, point.X, point.Y,
                     rotation: point.Rotation, bulk: true, placement: MonsterPlacement.Established);

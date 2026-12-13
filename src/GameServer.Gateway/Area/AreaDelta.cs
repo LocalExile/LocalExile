@@ -14,6 +14,8 @@ public sealed class AreaDelta(GameArea area)
         Remove,
         /// <summary>A private NPC Talk which a newer direct Talk may supersede before its frame is written.</summary>
         NpcTalk,
+        /// <summary>Withdraw a viewer's copy until the next create, leaving the area object intact.</summary>
+        Hide,
     }
 
     /// <param name="Entity">The object the record is about (0 for a message).</param>
@@ -54,6 +56,15 @@ public sealed class AreaDelta(GameArea area)
         area.AssertOwner();
         lock (viewers) viewers.Remove(entity);
         Add(entity, bytes, log, Kind.Remove);
+    }
+
+    /// <summary>Retire just one client's copy, preserving the object's replay, components and private viewers.</summary>
+    public void HideFor(uint entity, Player viewer, string? log = null)
+    {
+        area.AssertOwner();
+        var bytes = GameServer.Core.Protocol.Instance.InstanceProtocol.RemoveObject(entity, uint.MaxValue, 0);
+        var record = new Record(entity, bytes, log, WorldOrder.Last, Kind.Hide, Only: viewer);
+        if (!HoldForCreate(record)) records.Add(record);
     }
 
     /// <summary>Forgets a departed player from every private-entity viewer list and purges any pending <see cref="Record.Only"/>

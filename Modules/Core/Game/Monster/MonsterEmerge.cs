@@ -81,6 +81,7 @@ public sealed class MonsterEmerge
     /// <see cref="EmergeKind.Buried"/> (except scripted encounter actors), because buried types start untargetable or
     /// with rendering disabled until transitioned.</summary>
     public EmergeKind Kind(MonsterCatalog.Variety v, MonsterRarity rarity = MonsterRarity.Normal) =>
+        DropBearAmbush.IsUrsa(v) && v.ComponentsOrBase.Contains("Transitionable") ? EmergeKind.Buried :
         v.TransitionStates <= 1 && v.ComponentsOrBase.Contains("Transitionable") && SkillId is not null
             && _types.TryGetValue(v.BaseType, out var kind)
             && (rarity != MonsterRarity.Unique || (kind == EmergeKind.Buried && !IsScriptedUniqueEmerge(v)))
@@ -102,6 +103,7 @@ public sealed class MonsterEmerge
 
     /// <summary>How long the variety's Emerge clip plays, in seconds (<see cref="DefaultSeconds"/> when unknown).</summary>
     public double Seconds(MonsterCatalog.Variety v) =>
+        DropBearAmbush.IsUrsa(v) ? DropBearAmbush.ClipSeconds :
         _clips.TryGetValue(MonsterCatalog.TimingId(v.Id), out var clip) && clip.Seconds > 0 ? clip.Seconds : DefaultSeconds;
 
     /// <summary>The variety's Emerge clip's index in its rig (0x1b2 plays it), or null when unknown.</summary>

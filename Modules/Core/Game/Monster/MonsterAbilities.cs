@@ -208,6 +208,7 @@ sealed class UtilityAbilitySelector : IAbilitySelector
         score = 0;
         policy = null;
         var monster = context.Monster;
+        if (StagedAttack.HeldGeneral(monster)) return null;
         if (monster.Kit.Count == 0)
             return MonsterCandidateCues.IsPayloadOnly(monster.Variety, monster.Attack?.Effect) ? null : monster.Attack;
 

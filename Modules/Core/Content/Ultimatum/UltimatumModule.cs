@@ -16,6 +16,7 @@ public sealed partial class UltimatumModule : IModule
     // Stage 2 retains the selection and locks the panel until the player decides.
     const uint PreviewStage = 0, CombatStage = 1, DecisionStage = 2, ClosedStage = 4;
     const uint PreviewInventory = 0x554c, BankInventory = 0x554d;
+    static readonly string[] UltimatumExterminateInputs = ["inc_pct"];
     static string PreviewKey(Player p) => $"Ultimatum/Preview/{p.Id}";
     readonly ConditionalWeakTable<InstanceState, Live> runs = new();
     readonly ConditionalWeakTable<Player, View> views = new();
@@ -691,8 +692,15 @@ public sealed partial class UltimatumModule : IModule
         var mods = WaveModifiers(p, live);
         // Server population calibration; the original server's kill quota is not exported in client tables.
         var kind = ObjectiveKind(live);
-        int quota = live.Run.BossRound ? 1 : kind == UltimatumObjective.Kind.Exterminate
-            ? ScaledPopulation(24, Stats(p).GetValueOrDefault(Stat.MapUltimatumExterminateEncounterMonstersRequiredPlusPct)) : 24;
+        int quota = live.Run.BossRound ? 1 : 24;
+        if (!live.Run.BossRound && kind == UltimatumObjective.Kind.Exterminate)
+        {
+            int extermPct = Stats(p).GetValueOrDefault(Stat.MapUltimatumExterminateEncounterMonstersRequiredPlusPct);
+            quota = ScaledPopulation(24, extermPct);
+            if (Quantities.HasOverrides)
+                quota = (int)Math.Clamp(Quantities.Of("ultimatum_exterminate_monster_count", quota,
+                    UltimatumExterminateInputs, [extermPct], LeagueFor(p)), 1, 200);
+        }
         int count = live.Run.BossRound ? 1 : WavePopulation(p);
         if (replenish) count = Math.Max(0, count - live.Run.Living.Count);
         bool wager = Stats(p).GetValueOrDefault(Stat.MapUltimatumAlwaysRuinMonsters) > 0;
@@ -836,12 +844,7 @@ public sealed partial class UltimatumModule : IModule
                 return;
             }
             if (live.Run.Current != UltimatumRun.Stage.Fighting) return;
-            bool changed = false;
-            foreach (var member in live.Party.Active.Where(member => member.Ruin >= 7).ToArray())
-            {
-                live.Party.Fail(member.Name); changed = true;
-                await TrialResult(p, member.Name, won: false);
-            }
+            bool changed = await FailRuined(p, live);
             foreach (uint id in live.Run.Living.ToArray())
                 if (p.Area.Monsters.TryGetValue(id, out var monster) && (monster.Dead || monster.Life == 0))
                 { live.Run.Killed(id); changed = true; }
@@ -921,6 +924,12 @@ public sealed partial class UltimatumModule : IModule
             return;
         }
         await RemoveFighters(p, live);
+        // The last kill can beat the next area tick, or the final contact can land during cleanup.
+        if (await FailRuined(p, live) && !live.CanContinue)
+        {
+            await EndFight(p, live, fightersRemoved: true);
+            return;
+        }
         if (!live.Run.Finish(live.Preview, live.Encounter, OfferRules(p))) return;
         if (live.Inscription is null)
             live.Party.Bank(name => new Random(RewardSeed(live.Run.Seed, name, live.Run.Completed)).Next(100)
@@ -1003,7 +1012,7 @@ public sealed partial class UltimatumModule : IModule
         }
     }
 
-    async Task EndFight(Player p, Live live, bool objectiveLost = false)
+    async Task EndFight(Player p, Live live, bool objectiveLost = false, bool fightersRemoved = false)
     {
         // Disconnect can reject output; the forfeiture is authoritative before any cleanup packet is awaited.
         live.Run.Fail();
@@ -1013,7 +1022,7 @@ public sealed partial class UltimatumModule : IModule
         if (objectiveLost)
             await Task.WhenAll(active.Select(member => TrialResult(p, member.Name, won: false)));
         await Pause(p, live);
-        await RemoveFighters(p, live);
+        if (!fightersRemoved) await RemoveFighters(p, live);
         await ShowAllObjectives(p, live);
     }
 

@@ -31,18 +31,18 @@ sealed record HeistContractPlan(string Area, byte AreaLevel, uint Seed, int Cont
 
     public byte[] State() => (Layout ?? new HeistLayout(Seed, (byte)ContractRow, Objective, [Wing])).State();
 
-    public static HeistContractPlan? Restore(string area, byte level, byte[] state)
+    public static HeistContractPlan? Restore(string area, byte level, byte[] state, bool hardMode)
     {
         if (HeistLayout.Read(state) is not { } layout) return null;
         foreach (var biome in ClientTables.Table("HeistAreas"))
-            if (Destination(biome, level) == area) return Create(biome, level, layout);
+            if (Destination(biome, level) == area) return Create(biome, level, layout, hardMode);
         return null;
     }
 
-    internal static HeistContractPlan? Create(ClientRow biome, byte level, HeistLayout layout)
+    internal static HeistContractPlan? Create(ClientRow biome, byte level, HeistLayout layout, bool hardMode = false)
     {
         if (layout.Seed == 0 || Destination(biome, level) is not { } area
-            || layout.Place(biome.Index, level) is not { } map) return null;
+            || layout.Place(biome.Index, level, hardMode) is not { } map) return null;
         var result = new HeistContractPlan[map.Wings.Count];
         for (int i = 0; i < result.Length; i++)
         {
@@ -94,7 +94,7 @@ sealed record HeistContractPlan(string Area, byte AreaLevel, uint Seed, int Cont
 
     public static bool CanSign(Item item, int baseRow) => ReadUnsigned(item, baseRow) is not null;
 
-    public static HeistContractPlan? Build(Item item, int baseRow, byte[] crew)
+    public static HeistContractPlan? Build(Item item, int baseRow, byte[] crew, bool hardMode)
     {
         if (crew is not [_] || ReadUnsigned(item, baseRow) is not { } contract) return null;
         var (data, area, contractRow) = contract;
@@ -103,6 +103,6 @@ sealed record HeistContractPlan(string Area, byte AreaLevel, uint Seed, int Cont
         var wing = new HeistWing(true, [new(data[8], data[9])], crew, []);
         var layout = new HeistLayout(seed, (byte)contractRow, data[5], [wing]);
         if (HeistLayout.Read(layout.State()) is null) return null;
-        return Create(area, level, layout);
+        return Create(area, level, layout, hardMode);
     }
 }

@@ -4,6 +4,34 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    public sealed partial class ProjectileSession
+    {
+        // A burst can roll charges thousands of times with the same equipped items. Re-read the
+        // immutable inventory snapshot for each event. Transforms, inactive requirements, formula
+        // hooks and unarmed passives can change independently of that snapshot.
+        sealed record ChargeWeapon(object Equipment, ItemCatalog Catalog, long Revision, object? Rules, WeaponProfile Profile);
+        ChargeWeapon? chargeWeapon;
+
+        internal WeaponProfile ChargeWeaponForHit()
+        {
+            if (Quantities.HasOverrides || GameEvents.ItemExtraMods.Any || CurrentEnergyBlade(Player) is not null
+                || InactiveItems.GetValueOrDefault(CharacterName(Player)) is { Count: > 0 })
+                return WeaponProfileFor(Player);
+            var items = ItemsOf(Player).EquipmentSnapshot();
+            var catalog = ItemsFor(Player);
+            long revision = catalog.Revision;
+            var rules = Program.GameLogicOrNull;
+            if (chargeWeapon is { } cached && ReferenceEquals(cached.Equipment, items)
+                && ReferenceEquals(cached.Catalog, catalog) && cached.Revision == revision
+                && ReferenceEquals(cached.Rules, rules))
+                return cached.Profile;
+            var profile = WeaponProfileFor(Player);
+            if (!profile.Unarmed)
+                chargeWeapon = new(items, catalog, revision, rules, profile);
+            return profile;
+        }
+    }
+
     public static void CommitBossStage(Player player, uint id, SpawnedMonster monster, double at)
     {
         var session = ProjectilesFor(player);
@@ -87,7 +115,7 @@ public static partial class Game
             var final = CharacterPlayerStats(player);
             int Get(uint key) => final.GetValueOrDefault(key);
             charges.Observe(Get);
-            var step = charges.Step(now, Get, () => WeaponProfileFor(player), player.PlayerLife > 0,
+            var step = charges.Step(now, Get, session.ChargeWeaponForHit, player.PlayerLife > 0,
                 player.Walk.Moving(now), InTown(player), random);
             foreach (string line in step.Log) Console.WriteLine($"[gateway] {player.Connection.Remote} {line} (projectile hit)");
             ChargeSideEffectsLocked(player, charges, now);
@@ -229,6 +257,7 @@ public static partial class Game
             // the projectile step's world group, and the first kill's life update went a frame before the others.
             if (GameEvents.MonsterKilled.Any)
                 session.EnqueueLater(() => GameEvents.RunMonsterKilled(new(PlayerOf(killer), modMonster)));
+            if (monster.TauntedAtDeath) RecordTauntedKillLocked(player, now);
             if (OnslaughtOnKill(player, now, monster.TauntedAtDeath))
                 session.EnqueueLater(() => SendKillOnslaught(player));
             GainChaoticMightOnKill(player, now);

@@ -66,9 +66,18 @@ static class LegionSkillHooks
         Bind("EmptyActionLegionKaruiAxeCombo",
             ("wave1", "LegionKaruiAxeCleave1"),
             ("wave2", "LegionKaruiAxeCleave2"));
-        Bind("EmptyActionLegionKaruiSnipeRain",
-            ("rain", "LegionKaruiSergeantRainOfArrows"),
-            ("snipe", "LegionKaruiSergeantArcherTriggerBeam"));
+        // The rain marks the target. The snipe detonates it. Both explosion effects have
+        // generic_skill_trigger_id 1 at 100%. The caster has no standalone GroundSlam clip.
+        if (Ge("EmptyActionLegionKaruiSnipeRain") is int opener and >= 0
+            && Ge("LegionKaruiSergeantRainOfArrows") is int rain and >= 0
+            && Ge("LegionKaruiSergeantArcherTriggerBeam") is int beam and >= 0
+            && Ge("LegionKaruiSergeantRockExplode") is int explosion and >= 0
+            && Ge("LegionKaruiSergeantGealExplode") is int detonate and >= 0)
+            table.Combos[opener] =
+            [
+                new("rain", rain) { AreaHitsAllPlayers = true },
+                new("snipe", beam) { AlsoTrigger = [explosion, detonate], AreaHitsAllPlayers = true },
+            ];
         Bind("EmptyActionLegionHyrrisFishRocketJump",
             ("trigger_proj", "LegionHyrriRocketJumpProjectile"));
 
@@ -98,7 +107,8 @@ static class LegionSkillHooks
             ("sandstorm", "LegionMarakethSandstorm2"));
         Bind("EmptyActionMarakethRangedDashLeft", ("contact", "LegionMarakethRangedDashProjectile"));
         Bind("EmptyActionMarakethRangedDashRight", ("contact", "LegionMarakethRangedDashProjectile"));
-        Bind("EmptyActionMarakethRangedMultiShot", ("trigger_proj", "LegionMarakethRangedDashProjectile"));
+        // maloney_multiple_01 uses OnAct_Decelerating and releases five shots, unlike either dash.
+        Bind("EmptyActionMarakethRangedMultiShot", ("trigger_proj", "DeceleratingProjectileLegionMarakethSergeant"));
         Bind("EmptyActionLegionMultipleShoot", ("trigger_proj", "LegionMarakethGeneralMultishot"));
         Bind("EmptyActionMarakethGeneralScreech", ("screech", "LegionMarakethGeneralScreechGeometrySpell"));
         Bind("LegionMarakethGeneralEmptyActionCleave",
@@ -139,7 +149,8 @@ static class LegionSkillHooks
         Bind("EmptyActionLegionVaalReversePulse", ("contact", "LegionVaalViperRetractingPulse"));
         Bind("EmptyActionVaalViperWaveCombo",
             ("left", "LegionVaalViperDualImpact"),
-            ("right", "LegionVaalViperDualImpact"));
+            ("right", "LegionVaalViperDualImpact"),
+            ("move_daemons", "LegionViperWaveMoveDaemon1"));
         // Sweeping barrage (10x contact): alternate physical and chaos/poison projectiles across the clip.
         if (Ge("EmptyActionLegionVaalViperProjectileSpam") is int spamParent and >= 0
             && Ge("LegionVaalViperProjectilePhys") is int phys and >= 0
@@ -171,6 +182,10 @@ static class LegionSkillHooks
     static bool AllowEffect(MonsterCatalog.Variety variety, int effect, string? effectId)
     {
         if (Loaded is not { } table) return true;
+        // GeometryAttack 222, 264 and 266 belong to projectile impacts. The Rider and
+        // Sergeant rigs cannot play their GroundSlam as an independent actor action.
+        if (effectId is "LegionMarakethQuicksandExplosion" or "LegionMarakethSergeantMortarExplode"
+            or "LegionMarakethSergeantRangedDeceleratingProjectileExplode") return false;
         if (table.HyrriRiderRows.Contains(variety.Row) && table.HyrriRiderBlockedEffects.Contains(effect))
             return false;
         if (table.HyrriBodyRows.Contains(variety.Row) && effect == table.HyrriRocketJumpEffect)

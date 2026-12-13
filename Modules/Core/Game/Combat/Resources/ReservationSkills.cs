@@ -312,6 +312,7 @@ public static partial class Game
                 if (m.Hostile != true || m.Dead || m.Life == 0 || m.Invulnerable || m.Asleep
                     || MonsterAsleep(player, id)
                     || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)) continue;
+                int blockedPct = -1;
                 if (tempest && MonsterBlocks(m, AreaRng(player), spell: true, now, skill.Stats, playerStats, player.Id))
                 {
                     var atBlock = m.Walk.Position(now);
@@ -319,7 +320,8 @@ public static partial class Game
                         flags: MonsterHitFlags(blocked: true, critical: false), kind: 0x03,
                         angle: HitAngle(atBlock.X - origin.X, atBlock.Y - origin.Y)),
                         aura.Name + " blocked hit", id, m, WorldId: player.Id));
-                    continue;
+                    blockedPct = MonsterBlockedDamagePct(m);
+                    if (blockedPct == 0) continue;
                 }
                 // Select the target profile before applying this contact's own Blind or Chill.
                 bool targetWasBlinded = Blinded(player, id, now);
@@ -365,6 +367,11 @@ public static partial class Game
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage, takenRules);
                 uint lifeBefore = m.Life;
                 var cull = thunder || tempest ? Cull.Of(playerStats, skill.Stats, critical, spell) : default;
+                if (blockedPct > 0)
+                {
+                    ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, cannotKill: cull.CannotKill, skillStats: skill.Stats);
+                    continue;
+                }
                 var counterLeech = thunder ? thunderLeech : tempest ? leech : null;
                 Action? onAccepted = counterLeech is { } sources && damage > 0
                     ? () => LeechOnHitTargetLocked(player, m, MonsterTakenComponents(m, mitigated, spell, now, takenRules),

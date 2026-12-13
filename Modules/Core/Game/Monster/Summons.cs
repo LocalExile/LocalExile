@@ -24,6 +24,7 @@ public static partial class Game
         LoadAnimatedGuardianPanelSlots();
         LoadSpectreChildrenData();
         LoadSpectreConstructs();
+        LoadAbyssalVarieties();
         LoadSpectrePassiveAuras();
         LoadVaalAnimatedWeaponPool();
     }
@@ -563,7 +564,7 @@ public static partial class Game
         if (definition.LimitStat == 0) return definition.LimitWithoutStat;
         uint final = definition.FinalLimitStat;
         long value = (long)GolemStat(skillStats, definition.LimitStat) + GolemStat(playerStats, definition.LimitStat)
-            + GolemStat(playerStats, final);
+            + GolemStat(playerStats, final) + ExtraDominatedLimit(definition, playerStats);
         if (definition.Family == "Zombie")
         {
             int PerAttribute(uint attribute, uint threshold) => GolemStat(playerStats, threshold) is int step and > 0

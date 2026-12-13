@@ -553,6 +553,7 @@ public static partial class Game
             ? Math.Max(0, 1 + GolemStat(playerStats, Stat.ZombiePhysicalDamagePlusPctFinal) / 100d) : 1;
         int? ownerAttackCrit = MinionOwnerAttackCritical(player, playerStats);
         int Own(uint name) => GolemStat(golem.Own, name);
+        int abyssalIncrease = GolemStat(playerStats, Stat.MinionDamagePlusPctVsAbyssalMonsters);
         int ignitedIncrease = GolemStat(playerStats, Stat.MinionDamageAgainstIgnitedEnemiesPlusPct)
             + Own(Stat.MinionDamageAgainstIgnitedEnemiesPlusPct);
         foreach (var (effect, index) in (variety.GrantedEffects ?? []).Select((e, i) => (e, i)))
@@ -694,6 +695,7 @@ public static partial class Game
                 * Math.Max(0, 1 + Own(Stat.SupportMinionDamagePlusPctFinal) / 100.0)
                 // minion_damage_+%_final is not a Stats row, so the factor was always 1; the chain already carries
                 // the active-skill, support, necromancer and non-Reaper finals.
+                * (1 + GolemStat(golem.Auras, RadiantDamage) / 100d)
                 * MindlessAggressionDamage(playerStats)
                 * MinionNecromancerCorpseDamage(mods)
                 * Math.Max(0, 1 + Raw(Stat.ActiveSkillDamagePlusPctFinal) / 100.0)
@@ -814,14 +816,24 @@ public static partial class Game
             double addedDamageEffectiveness = catalog.DamageCoefficients(effect, skillLevel).Added / 10000d;
             bool canAddDamage = !rawDamage.IsZero && Raw(Stat.BaseDealNoDamage) == 0 && addedDamageEffectiveness > 0;
             var profile = BuildHitProfile(0);
-            if (ignitedIncrease != 0 && (modified.MaxTotal > 0 || versusIgnited.MaxTotal > 0))
+            GolemState.Ability? Alternative(int increase, DamagePacket packet, GolemState.Ability? ignited = null)
             {
+                if (increase == 0 || (modified.MaxTotal <= 0 && packet.MaxTotal <= 0)) return null;
                 var alternative = ability with { Attack = attack with
                 {
-                    Damage = spell ? versusIgnited : Volatility.Apply(versusIgnited, name => mods[name] + Raw(name)),
+                    Damage = spell ? packet : Volatility.Apply(packet, name => mods[name] + Raw(name)),
                 }};
-                MinionHitProfiles.Add(alternative, BuildHitProfile(ignitedIncrease));
-                profile = profile with { AgainstIgnited = alternative };
+                MinionHitProfiles.Add(alternative, BuildHitProfile(increase) with { AgainstIgnited = ignited });
+                return alternative;
+            }
+            if (ignitedIncrease != 0)
+                profile = profile with { AgainstIgnited = Alternative(ignitedIncrease, versusIgnited) };
+            if (abyssalIncrease != 0)
+            {
+                int both = ActorScale.Saturate((long)abyssalIncrease + ignitedIncrease);
+                var ignited = ignitedIncrease == 0 ? null : Alternative(both, ResolveDamage(rawDamage, both).Item2);
+                profile = profile with { AgainstAbyssal = Alternative(abyssalIncrease,
+                    ResolveDamage(rawDamage, abyssalIncrease).Item2, ignited) };
             }
             MinionHitProfiles.Add(ability, profile);
 

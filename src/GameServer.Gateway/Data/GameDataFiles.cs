@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Data.Ggpk;
 /// <summary>
 /// The game data the Gateway reads from data/ (extracted from the client in Client/ by scripts/dev/extract-data.ps1,
 /// which live.ps1 runs on every start; the client's tables and the generated ones come from client.db through
@@ -83,7 +84,7 @@ public static class GameDataFiles
     /// <summary>The files read from data/ itself.</summary>
     public static readonly (string File, string Feature)[] Files =
     [
-        ("data/game-files.zip", "levels the Gateway generates itself, the Phrecia classes' passive graph check"),
+        (GamePack.DefaultFile, "levels the Gateway generates itself, the Phrecia classes' passive graph check"),
     ];
 
     public static IEnumerable<(string File, string Feature)> Missing(string root = ".") =>
@@ -144,13 +145,35 @@ public static class GameDataFiles
             ". Run .\\scripts\\dev\\extract-data.ps1 (live.ps1 runs it unless -NoExtract).";
     }
 
+    // A copied zip can disagree with the local stamp. Reuse the terrain reader's
+    // directory, without decompressing anything or consulting the client's archive.
+    static string? PackProblem(string root)
+    {
+        string path = Path.Combine(root, GamePack.DefaultFile);
+        if (!File.Exists(path)) return null; // Missing already reports the whole file.
+        try
+        {
+            using var local = root == "." ? null : GamePack.Open(path);
+            var absent = (local ?? GamePack.Default).MissingFiles();
+            return absent.Length == 0 ? null : "missing or empty entries " + string.Join(", ", absent);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            return "unreadable archive: " + ex.Message;
+        }
+    }
+
     /// <summary>One warning naming every missing file and what goes without it, or null when nothing is missing.</summary>
     public static string? Warning(string root = ".")
     {
         var missing = Missing(root).ToList();
+        var problem = PackProblem(root);
+        if (problem != null) missing.Add((GamePack.DefaultFile, problem));
         if (missing.Count == 0) return null;
-        return $"[gateway] WARNING: {missing.Count} game data file(s) missing, these features are off: " +
-            string.Join("; ", missing.Select(m => $"{m.File} ({m.Feature})")) +
-            ". Run .\\scripts\\dev\\extract-data.ps1 (live.ps1 runs it unless -NoExtract).";
+        string recovery = problem != null
+            ? @"Stop the servers and run .\scripts\dev\extract-data.ps1 -Only game-pack. In a release, move data/game-files.zip aside and restart the launcher."
+            : @"Run .\scripts\dev\extract-data.ps1 (live.ps1 runs it unless -NoExtract).";
+        return $"[gateway] WARNING: {missing.Count} game data file(s) missing or incomplete: " +
+            string.Join("; ", missing.Select(m => $"{m.File} ({m.Feature})")) + ". " + recovery;
     }
 }

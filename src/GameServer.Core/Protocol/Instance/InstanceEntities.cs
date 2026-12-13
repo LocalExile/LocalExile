@@ -1177,6 +1177,8 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     /// <summary>The blob's base data entries (key, kind byte, u32 value); none for an ordinary monster. A raised zombie's create
     /// carries <see cref="OwnerKey"/> (the player's object id), <see cref="SourceKey"/> and <see cref="SelfKey"/> (its own).</summary>
     public IReadOnlyList<(uint Key, byte Kind, uint Value)> BaseData { get; init => field = Owned.List(value); } = [];
+    /// <summary>Typed script variables available during construction, following the entity references in BaseData.</summary>
+    public IReadOnlyList<EntityVariable> Variables { get; init => field = Owned.List(value); } = [];
     /// <summary><see cref="SourceKey"/>: the object it came from (a raised zombie's corpse).</summary>
     public const uint OwnerKey = 0x9cfcf040, SelfKey = 0x3aac50b3, SourceKey = 0x79c80077;
 
@@ -1313,10 +1315,22 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
             throw new ArgumentException($"unsupported components: {string.Join(", ", Components)}");
         var w = new BlobWriter();
         w.U8(ObjectFlags);            // object flags
-        w.U8((byte)BaseData.Count);            // base data entry count
+        if (BaseData.Count > byte.MaxValue - Variables.Count) throw new ArgumentException("too many script variables");
+        w.U8((byte)(BaseData.Count + Variables.Count));
         // Each entry: its key (big-endian), a kind byte, count 1, value type 1 (a u32).
         foreach (var (key, kind, value) in BaseData)
             w.U8((byte)(key >> 24)).U8((byte)(key >> 16)).U8((byte)(key >> 8)).U8((byte)key).U8(kind).U8(1).U8(1).U32(value);
+        if (Variables.Count != 0)
+        {
+            // Legacy keys above are already in wire order. EntityVariable writes its name hash little-endian.
+            var keys = new HashSet<uint>();
+            foreach (var entry in BaseData) keys.Add(BinaryPrimitives.ReverseEndianness(entry.Key));
+            foreach (var variable in Variables)
+            {
+                if (!keys.Add(variable.Hash)) throw new ArgumentException("duplicate script variable");
+                variable.Write(w);
+            }
+        }
         foreach (string c in Components)
         {
             switch (c)

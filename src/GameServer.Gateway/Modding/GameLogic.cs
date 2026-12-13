@@ -8,6 +8,12 @@ using GameServer.Data.Terrain.Generation;
 /// connections, the state and the saves, and the module the rules. Agents/docs/dev/modules.md.</summary>
 public interface IGameLogic
 {
+    /// <summary>The registering module's lifetime, used to recognize replacement of the active rules.</summary>
+    IModuleLifetime? Lifetime => null;
+
+    /// <summary>Adjust the incoming ailment limit using the target's current stats.</summary>
+    int AilmentLimit(PlayerElementalAilments.Kind kind, int limit, Func<uint, int> get) => limit;
+
     /// <summary>Collects additional exits and quest objects for the generated area.</summary>
     void AddGeneratedObjects(string area, TerrainCache files, GenerationResult layout,
         List<PlacedExit> exits, List<PlacedTileObject> questObjects) { }

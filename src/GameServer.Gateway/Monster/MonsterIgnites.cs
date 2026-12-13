@@ -59,6 +59,7 @@ public sealed class MonsterIgnites
         public bool CriticalNeedsIgniteChance { get; init; }
         public DamageRanges? ChilledTarget { get; init; }
         public KillLootSupport Loot { get; init; }
+        public int DoubleDamageChance { get; init; }
         public DamageRanges Ranges => new(Min, Max, CriticalMin, CriticalMax);
 
         public Settings WithRanges(DamageRanges range) => this with

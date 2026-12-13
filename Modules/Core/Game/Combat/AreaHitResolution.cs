@@ -694,8 +694,8 @@ public static partial class Game
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} {gem.Name} on 0x{id:x} ({m.Label}) blocked");
                 if (state.OwnerContact) QueueMonsterTempestShieldLocked(player, m, AreaTime(player));
-                if (overlay.RemoveStunAndKnockback || m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned
-                    || m.Effects[global::Stat.CannotBeStunnedByBlockedHits] != 0 || hitAt < m.StunImmuneUntil)
+                if (MonsterBlockedDamagePct(m) == 0 && (overlay.RemoveStunAndKnockback || m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned
+                    || m.Effects[global::Stat.CannotBeStunnedByBlockedHits] != 0 || hitAt < m.StunImmuneUntil))
                 {
                     var fromPos = state.ProxyActor?.At ?? player.Walk.Position(hitAt);
                     var targetPos = m.Walk.Position(hitAt);
@@ -797,6 +797,12 @@ public static partial class Game
                         };
                     blockMs = RollActionHitRecoveryLocked(player, id, m, blockedStun, at, AreaRng(player));
                 }
+                if (MonsterBlockedDamagePct(m) is > 0 and var blockedPct)
+                    ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage,
+                        MonsterHitChaosDamage(m, mitigated, state.Spell, at, damage, takenRules), at,
+                        allyAt: state.ProxyActor?.At, ignoresProximityShield: snap.IgnoresProximityShield,
+                        cannotKill: (critical ? snap.CullCritical : snap.CullNormal).CannotKill,
+                        byMinion: state.MirageProxy, skillStats: skillStats, meleeKill: snap.IsMeleeSkill);
                 var fromPos = state.ProxyActor?.At ?? player.Walk.Position(at);
                 var targetPos = m.Walk.Position(at);
                 return new(null, hitCode, 0, critical, null, null, null, "", "", default, null, StopLoop: false,
@@ -971,6 +977,8 @@ public static partial class Game
                     if (snap.ClawAttack) player.RecentEvents.Record(ClawHitRecently, at);
                     if (snap.WeaponAttack)
                     {
+                        ClawStealChargeOnHitLocked(player, snap.SweepWeaponClass, snap.WeaponLocal, playerStats, m, at,
+                            snap.SecondSweepWeaponClass, snap.OffHandLocal);
                         RecordWeaponContactLocked(player, at, snap.WeaponContactSource, handCrits?.Main ?? critical,
                             snap.SecondWeaponContactSource, handCrits?.Off == true);
                         if (m.Hostile)
@@ -1012,6 +1020,7 @@ public static partial class Game
                         CaptureAttackKillExplosionLocked(m, playerStats,
                             wand: snap.SweepWeaponClass == "Wand" || snap.SecondSweepWeaponClass == "Wand");
                 }
+                int ignitedBleedChance = IgnitedBleedChance(m, at, snap.WeaponLocal);
                 bool preCursed = m.HasCurses && m.Curses.HasActive(at);
                 AilmentsOnHitLocked(player, id, m, mitigated, state.Spell, critical, multiplier, playerStats, snap.AilmentSkillStats, at,
                     AreaRng(player), sourceEffect: gem.Effect, reflected: state.OwnerContact ? state.Reflected : null,
@@ -1058,7 +1067,8 @@ public static partial class Game
                     && BleedOnHitLocked(player, id, m, profile.Bleed, critical, at,
                         BleedReflected(playerStats), playerOwned: state.OwnerContact, playerStats: playerStats,
                         skillStats: skillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,
-                        attackHit: true, exerted: snap.TotalExertWarcries > 0, impaleToken: impaleToken) is { } cut)
+                        attackHit: true, exerted: snap.TotalExertWarcries > 0, impaleToken: impaleToken,
+                        ignitedBleedChance: ignitedBleedChance) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(id, m, critical, at));
                 if (victim == 0 && hex is not null)
                 {

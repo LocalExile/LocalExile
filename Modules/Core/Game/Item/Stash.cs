@@ -534,7 +534,23 @@ public static partial class Game
             return;
         }
         var items = ItemsOf(player);
-        if (ItemMoves.HeldToStash(stash, items, tab, x, y, one, ShapeOf, out string why) is not { } done)
+        string why = "";
+        uint[] consumed = [];
+        var done = Saves.Atomically(() =>
+        {
+            if (items.Items(PlayerInventories.Cursor) is [var held]
+                && (held.Item.StackSize != 1 || x is < 0 or > byte.MaxValue || y is < 0 or > byte.MaxValue)
+                && AssemblyFragment(player, held.Item) is not null)
+            {
+                why = "invalid fragment placement";
+                return null;
+            }
+            var move = ItemMoves.HeldToStash(stash, items, tab, x, y, one, ShapeOf, out why);
+            if (move is null || move.Merged || move.One) return move;
+            var added = AssembleFragments(player, items, move.InTab, out consumed, stash: stash, tab: move.Tab);
+            return ReferenceEquals(added, move.InTab) ? move : move with { InTab = added };
+        });
+        if (done is null)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= {label} in stash tab {tab}: refused ({why})");
             return;
@@ -544,8 +560,12 @@ public static partial class Game
         if (done.Merged)
             await SendTabChange(player, stash, tab, [inTab.Id], [inTab], $"0x00bf stash tab {tab}: stack {inTab.Id} now {inTab.Item.StackSize}");
         else
-            await SendTabChange(player, stash, tab, done.Displaced is null ? [] : [done.Displaced.Id], [inTab],
-                $"0x00bf stash tab {tab}: add item {inTab.Id} at ({inTab.X}, {inTab.Y})" + (done.Displaced is null ? "" : $", remove item {done.Displaced.Id}"));
+        {
+            uint[] removed = done.Displaced is null ? consumed : [done.Displaced.Id, .. consumed];
+            await SendTabChange(player, stash, tab, removed, [inTab],
+                $"0x00bf stash tab {tab}: add item {inTab.Id} at ({inTab.X}, {inTab.Y})"
+                + (removed.Length == 0 ? "" : $", remove {string.Join(", ", removed)}"));
+        }
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
             items.NextRevision(PlayerInventories.Cursor), [before.Id], done.Held is null ? [] : [done.Held]),
             "0x00bf cursor: " + (done.Held is null ? $"remove item {before.Id}" : done.Displaced is null ? $"stack {before.Id} now {done.Held.Item.StackSize}" : $"remove item {before.Id}, hold item {done.Held.Id}"));

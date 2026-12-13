@@ -9,6 +9,7 @@ internal sealed partial class BetrayalBoard
 {
     const string SaveKey = "Betrayal.board.v1";
     public const int Slots = 14, PrisonSize = 3;
+    static readonly string[] BetrayalRankInputs = ["rank", "keep_rank"];
     public sealed record Target(int Rank, Job Job, bool Known = false)
     {
         public int[] Equipment { get; init; } = [];
@@ -28,6 +29,8 @@ internal sealed partial class BetrayalBoard
     public Dictionary<int, Target> Roster { get; init; } = [];
     public List<Prisoner> Prison { get; init; } = [];
     public Dictionary<Job, int> Intelligence { get; init; } = [];
+    public sealed record DivisionProgress(int Highest, long Total, int Count);
+    public Dictionary<Job, DivisionProgress> Areas { get; init; } = [];
     public Dictionary<Job, int> Leaders { get; init; } = [];
     public Dictionary<int, Relationship> Relationships { get; init; } = [];
     public int Revision { get; set; }
@@ -35,6 +38,7 @@ internal sealed partial class BetrayalBoard
     // can coexist, while reopening the same division invalidates its previous claim.
     public Guid? RaidToken { get; set; }
     public Dictionary<Job, Guid> RaidTokens { get; init; } = [];
+    public Dictionary<Job, int> ActingLeaders { get; init; } = [];
 
     public bool Owns(Safehouses.Raid raid) => RaidTokens.TryGetValue(raid.Job, out var token)
         ? token == raid.Token : RaidToken == raid.Token;
@@ -45,14 +49,45 @@ internal sealed partial class BetrayalBoard
         RaidTokens.Remove(raid.Job);
         RaidToken = null;
         Intelligence[raid.Job] = 0;
+        Areas.Remove(raid.Job);
         foreach (var m in raid.Members)
             if (Roster.TryGetValue(m.Row, out var current)) Roster[m.Row] = current with { Known = true };
         // The raid freezes the roster at opening. A second field encounter can move, replace or
         // imprison its leader before entry. Spend only this claim and never demote the successor.
-        if (Free(raid.Leader) && Leaders.GetValueOrDefault(raid.Job) == raid.Leader)
-            Roster[raid.Leader] = new(0, Job.Unassigned, true);
+        bool executed = Free(raid.Leader) && Leaders.GetValueOrDefault(raid.Job) == raid.Leader;
+        if (executed) Roster[raid.Leader] = new(0, Job.Unassigned, true);
         ElectLeaders();
+        // In a two-member safehouse the survivor only leads until the next field encounter.
+        // Record the actual survivor so a changed division cannot inherit this vacancy.
+        if (executed && raid.Members.Length == 2 && Leaders[raid.Job] != 0
+            && raid.Members.Any(m => m.Row == Leaders[raid.Job]) && Roster.Values.Count(m => m.Job == raid.Job) == 1)
+            ActingLeaders[raid.Job] = Leaders[raid.Job];
         return true;
+    }
+
+    public static BetrayalBoard ForField(Player player, Random rng)
+    {
+        var board = ForInstance(player);
+        if (board.ActingLeaders.Count == 0) return board;
+        ChangeForInstance(player, b =>
+        {
+            if (b.ActingLeaders.Count == 0) return false;
+            // Back-to-back raids can exchange leaders. Draw without replacement from the
+            // unassigned members now available. Equal weights are an estimate.
+            foreach (var (job, acting) in b.ActingLeaders)
+            {
+                if (b.Leaders.GetValueOrDefault(job) != acting || !b.Free(acting)
+                    || b.Roster.Values.Count(m => m.Job == job) != 1) continue;
+                var recruits = b.Roster.Keys.Where(r => b.Free(r) && b.Roster[r].Job == Job.Unassigned).ToArray();
+                if (recruits.Length == 0) break;
+                int leader = recruits[rng.Next(recruits.Length)];
+                b.Roster[leader] = b.Roster[leader] with { Job = job, Rank = 1 };
+                b.Leaders[job] = leader;
+            }
+            b.ActingLeaders.Clear();
+            return true;
+        });
+        return ForInstance(player);
     }
 
     // The three reserves have null BetrayalJobsKey. An old save may have one of them in prison as a reinforcement.
@@ -102,6 +137,43 @@ internal sealed partial class BetrayalBoard
     public static BetrayalBoard ForInstance(Player player) => Load(InstanceOwner(player));
     public static bool ChangeForInstance(Player player, Func<BetrayalBoard, bool> apply) => Change(InstanceOwner(player), apply);
     public static bool Change(Player owner, Func<BetrayalBoard, bool> apply) => Change(CharacterName(owner), apply);
+
+    // Safehouses follow the division's highest completed encounter. Ruthless
+    // averages the areas contributing progress instead (3.24). Count one area
+    // once per division even when a prisoner, several choices and map completion
+    // pay into the same bar. Older saves without history keep the WorldAreas level.
+    public int AreaLevel(Job job, bool ruthless)
+    {
+        if (Areas.GetValueOrDefault(job) is not { Count: > 0 } p) return 0;
+        return (int)Math.Clamp(ruthless ? p.Total / p.Count : p.Highest, 1, 84);
+    }
+
+    // Called inside Change so an aborted board save also releases its per-area claims.
+    public static bool ClaimProgress(Player owner, string key)
+    {
+        var state = owner.Instance.ContentState;
+        if (!state.TryAdd(key, "1")) return false;
+        Saves.Db.OnRollback(() => state.TryRemove(key, out _));
+        return true;
+    }
+
+    public static bool RecordProgress(Player owner, int level, Job completed, Func<BetrayalBoard, bool> apply) =>
+        Change(owner, b =>
+        {
+            var previous = new Dictionary<Job, int>(b.Intelligence);
+            if (!apply(b)) return false;
+            if (level <= 0) return true;
+            level = Math.Min(level, 84);
+            for (var job = Job.Fortification; job <= Job.Research; job++)
+            {
+                int before = previous.GetValueOrDefault(job);
+                if (before >= 100 || (job != completed && b.Intelligence.GetValueOrDefault(job) <= before)
+                    || !ClaimProgress(owner, $"Betrayal.progress.{job}")) continue;
+                var p = b.Areas.GetValueOrDefault(job) ?? new(0, 0, 0);
+                b.Areas[job] = new(Math.Max(level, p.Highest), p.Total + level, p.Count + 1);
+            }
+            return true;
+        });
 
     static bool Change(string owner, Func<BetrayalBoard, bool> apply)
     {
@@ -181,8 +253,12 @@ internal sealed partial class BetrayalBoard
     {
         Prison.Remove(prisoner);
         var target = Roster[prisoner.Row];
-        if (!prisoner.KeepRank && target.Rank > 0)
-            Roster[prisoner.Row] = target with { Rank = target.Rank - 1, Job = target.Rank == 1 ? Job.Unassigned : target.Job };
+        int nextRank = prisoner.KeepRank ? target.Rank : Math.Max(0, target.Rank - 1);
+        if (Quantities.HasOverrides)
+            nextRank = (int)Math.Clamp(Quantities.Of("betrayal_rank_after_release", nextRank,
+                BetrayalRankInputs, [target.Rank, prisoner.KeepRank ? 1 : 0]), 0, 3);
+        if (nextRank != target.Rank)
+            Roster[prisoner.Row] = target with { Rank = nextRank, Job = nextRank == 0 ? Job.Unassigned : target.Job };
     }
 
     // More than one map can be open. A prisoner's row can be released and interrogated
@@ -262,9 +338,9 @@ internal sealed partial class BetrayalBoard
                 foreach (var (id, m) in Roster.ToArray())
                     if (m.Job == division) Roster[id] = m with { Equipment = [] };
                 break;
-            case Choice.EndRivalries or Choice.EndDivisionRivalries:
+            case Choice.EndDivisionRivalries:
                 foreach (var (key, link) in Relationships.ToArray())
-                    if (link == Relationship.Rivals && (choice == Choice.EndRivalries || Roster[key & 255].Job == target.Job
+                    if (link == Relationship.Rivals && (Roster[key & 255].Job == target.Job
                         || Roster[key >> 8].Job == target.Job)) Relationships.Remove(key);
                 break;
             case Choice.ChangeDivisionRanks:

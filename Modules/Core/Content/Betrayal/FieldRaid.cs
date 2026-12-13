@@ -127,6 +127,11 @@ internal static partial class Safehouses
         if (!PlayerActionCurrent(p, walk.Action) || p.Closed || p.LeavingArea || p.PlayerLife == 0
             || !PlayerWalk.InWalkUpRange(p.Walk.Position(AreaTime(p)), (gate.X, gate.Y), AreaTransitionObjectSize))
             return true;
+        if (!ReachedHighgate(p))
+        {
+            await PlayerOf(p).Tell(HighgateRequired);
+            return true;
+        }
         var instance = p.Instance;
         var state = instance.ContentState;
         var claim = $"{p.Id}:{Guid.NewGuid():N}";
@@ -147,7 +152,7 @@ internal static partial class Safehouses
         void Release() => state.TryRemove(new KeyValuePair<string, string>(InFlight, claim));
         try
         {
-            if (FieldOf(p) is not { } current || !current.Gates.Contains(gate) || Area(current.Raid.Job) is not { } area) return true;
+            if (FieldOf(p) is not { } current || !current.Gates.Contains(gate) || Area(current.Raid.Job, current.Raid.Level) is not { } area) return true;
             bool expired = current.Instance != 0 && await AreaInstances.Gone(p, area.Hash16, current.Instance);
             if (!OwnsClaim() || p.Closed || p.LeavingArea || p.Instance != instance) return true;
             if (expired)

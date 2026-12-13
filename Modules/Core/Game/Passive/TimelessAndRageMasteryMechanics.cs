@@ -34,7 +34,8 @@ public static partial class Game
     internal static void GrantWarcryMasteryRageLocked(Player player, (int X, int Y) at, int radius, double now,
         string effectId, IReadOnlyDictionary<uint, int> stats)
     {
-        if (stats.GetValueOrDefault(Stat.WarcryGrantXRagePer5Power) <= 0
+        if ((stats.GetValueOrDefault(Stat.WarcryGrantXRagePer5Power) <= 0
+                && stats.GetValueOrDefault(Stat.BerserkerWarcryGrantXRagePer5PowerWhileLessThan25Rage) <= 0)
             || player.RageRetired || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0)
             return;
         GainWarcryMasteryRage(player, now, stats,
@@ -46,7 +47,10 @@ public static partial class Game
     static void GainWarcryMasteryRage(Player player, double now, IReadOnlyDictionary<uint, int> stats, int power)
     {
         int Get(uint key) => RageStat(stats, key);
-        int rage = TimelessAndRageMasteryMechanics.WarcryMasteryRageGrant(power, Get);
-        if (rage > 0) player.Rage.Gain(rage, now, RageStats.Inputs(player, Get), Get(Stat.HasSoulGainPrevention) != 0);
+        var rageInputs = RageStats.Inputs(player, Get);
+        int currentRage = player.Rage.Read(now, rageInputs).Current;
+        int rage = ActorScale.Saturate((long)TimelessAndRageMasteryMechanics.WarcryMasteryRageGrant(power, Get)
+            + BerserkerWarcryRageGrant(power, currentRage, Get));
+        if (rage > 0) player.Rage.Gain(rage, now, rageInputs, Get(Stat.HasSoulGainPrevention) != 0);
     }
 }

@@ -40,6 +40,36 @@ public sealed partial class ProjectileRuntime
         // A flight can stay clear only while its horizon and the terrain snapshot stand. Each actor's old
         // swept box is valid even when its interpolated position changes, as long as its new box fits inside.
         public bool TrackFlights { get; private set; }
+
+        // A hit or notification can change any shared surface. Include inactive,
+        // depleted and friendly walls in the bounds until the next sweep.
+        (double X0, double Y0, double X1, double Y1)? walls;
+        public bool TrackAreaWalls(IReadOnlyList<ProjectileInteraction>? surfaces)
+        {
+            if (surfaces is not { Count: > 0 }) { walls = null; return true; }
+            if (surfaces is not List<ProjectileInteraction> list) return false;
+            double x0 = double.PositiveInfinity, x1 = double.NegativeInfinity, y0 = x0, y1 = x1;
+            lock (list)
+            {
+                foreach (var wall in list)
+                {
+                    x0 = Math.Min(x0, Math.Min(wall.Start.X, wall.End.X));
+                    y0 = Math.Min(y0, Math.Min(wall.Start.Y, wall.End.Y));
+                    x1 = Math.Max(x1, Math.Max(wall.Start.X, wall.End.X));
+                    y1 = Math.Max(y1, Math.Max(wall.Start.Y, wall.End.Y));
+                }
+            }
+            // A new box invalidates every flight deferred by the previous Take.
+            if (walls != (x0, y0, x1, y1)) TrackFlights = false;
+            walls = (x0, y0, x1, y1);
+            return true;
+        }
+
+        // A crossing flight can still skip sweeps until it could reach the box.
+        public double FirstWall(ProjectileVector from, ProjectileVector to) => walls is { } box
+            ? Math.Min(1, Entry(from, to, box.X0 - Slack, box.Y0 - Slack, box.X1 + Slack, box.Y1 + Slack))
+            : 1;
+
         bool checkedBounds;
         bool reuseFlights;
         public readonly PriorityQueue<ProjectileEntity, (long At, long Id)> Deferred = new();
@@ -92,6 +122,10 @@ public sealed partial class ProjectileRuntime
             if (reuseFlights && !sameActors)
             {
                 FindChanges(before);
+                // Same keys in the same slots, with every new swept box inside its old one.
+                // Keep the broad-phase grid. Motion already has the exact new endpoints, so
+                // still invalidate the previous contact results.
+                if (Indexed && before == Count && changed.Count == 0) return true;
                 // For a crowd that changed course together, use the grid instead of checking each against every flight.
                 if (changed.Count >= 16) reuseFlights = false;
             }
@@ -110,6 +144,11 @@ public sealed partial class ProjectileRuntime
             void TakeActor(int i, ProjectileActor actor)
             {
                 var taken = new ActorMotion(actor, actor.Position(now), actor.Position(horizon));
+                // Most bodies hold still through thousands of consecutive hits. Keep asking each
+                // time, but avoid rewriting the record and its actor reference when identical.
+                ref readonly var prior = ref Motion[i];
+                if (ReferenceEquals(prior.Actor, actor) && Identical(prior.From, taken.From)
+                    && Identical(prior.To, taken.To)) return;
                 if (sameActors && !Same(in Motion[i], in taken))
                 {
                     if (reuseFlights) SaveActors();
@@ -117,6 +156,11 @@ public sealed partial class ProjectileRuntime
                 }
                 Motion[i] = taken;
             }
+
+            // Even a signed-zero flip can be observed by a later callback.
+            static bool Identical(ProjectileVector a, ProjectileVector b) =>
+                BitConverter.DoubleToInt64Bits(a.X) == BitConverter.DoubleToInt64Bits(b.X)
+                && BitConverter.DoubleToInt64Bits(a.Y) == BitConverter.DoubleToInt64Bits(b.Y);
 
             // Save on the first change. All already replaced entries compare equal, and a static
             // crowd pays no array copy for the thousands of contacts within the same tick.

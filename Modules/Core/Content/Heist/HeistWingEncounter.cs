@@ -63,12 +63,23 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
 
     // HeistChests.HeistChestTypesKey selects display / reward room / path, independently
     // of the route's HeistChestRewardTypes row. Choose the matching job and faction model.
-    static Display? Resolve(int area, int job, int reward)
+    static Display? Resolve(int area, int job, int reward, bool hardMode, bool blueprint, bool generic = true)
     {
         if (!Displays.Value.TryGetValue(area, out var all)) return null;
         if (reward == 0) return all.FirstOrDefault(d => d.Components.Contains("HeistRewardDisplay"));
         var skill = ClientTables.Table("HeistJobs")[job].Text("Id");
-        string? kind = ClientTables.Table("HeistChestRewardTypes")[reward].Text("Id") switch
+        string? family = ClientTables.Table("HeistChestRewardTypes")[reward].Text("Id");
+        if (hardMode)
+        {
+            // Ruthless contracts share one chest per job and faction. Each
+            // Blueprint family has its own model with the family after the faction.
+            if (!blueprint)
+                return all.FirstOrDefault(d => d.Type.Contains($"HardModeHeistChestRewardRoom{skill}", StringComparison.OrdinalIgnoreCase));
+            if (family?.StartsWith("HardMode", StringComparison.Ordinal) == true)
+                return all.FirstOrDefault(d => d.Type.Contains($"HardModeHeistChestBlueprint{skill}", StringComparison.OrdinalIgnoreCase)
+                    && d.Type.EndsWith(family["HardMode".Length..], StringComparison.Ordinal));
+        }
+        string? kind = family switch
         {
             "Weapon" => "Weapons", "DivinationCards" => "Divination", "Fossils" => "Delve",
             "Talismans" => "Talisman", "Prophecies" => "Prophecy", "Metamorphosis" => "Metamorph",
@@ -76,7 +87,24 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         };
         Display? Match(string? name) => all.FirstOrDefault(d =>
             d.Type.Contains($"HeistChestRewardRoom{skill}{name}", StringComparison.OrdinalIgnoreCase));
-        return Match(kind) ?? Match("Generic");
+        return Match(kind) ?? (generic ? Match("Generic") : null);
+    }
+
+    // The door and the revealed reward are independent rolls. Prefer the door job
+    // when eligible, then a signed job with an exact model before using a generic.
+    static (Display? Model, int Job) RewardChest(HeistContractPlan plan, int door, int reward, bool hardMode)
+    {
+        var allowed = ClientTables.Table("HeistChestRewardTypes")[reward].Ints("HeistJobsKey");
+        int fallback = -1;
+        foreach (var job in plan.Wing.Jobs.OrderByDescending(j => j.Row == door))
+        {
+            if (!allowed.Contains(job.Row)) continue;
+            if (fallback < 0) fallback = job.Row;
+            if (Resolve(plan.Biome, job.Row, reward, hardMode, plan.Blueprint, generic: false) is { } model)
+                return (model, job.Row);
+        }
+        if (fallback < 0) fallback = door;
+        return (Resolve(plan.Biome, fallback, reward, hardMode, plan.Blueprint), fallback);
     }
 
     public static void Register(IModuleContext module, HeistMissionController missions, byte contractRules)
@@ -113,7 +141,8 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
 
     public static bool Supported(Player p, HeistContractPlan plan) =>
         HeistTrip.Rooms(p, plan).Count == plan.Route.Rooms.Count && plan.Route.Rooms.Count > 1 && HeistQuest.Ready(p, plan)
-        && (!HeistQuest.NeedsCase(plan) || Resolve(plan.Biome, plan.Wing.Jobs[0].Row, 0) is not null
+        && (!HeistQuest.NeedsCase(plan)
+            || Resolve(plan.Biome, plan.Wing.Jobs[0].Row, 0, LeagueFor(p).HardMode, plan.Blueprint) is not null
             && (plan.Blueprint || HeistRewards.Objective(p, plan) is { Supported: true }))
         && ItemsFor(p).Find(HeistTables.HeistCoinPath) is { Supported: true };
 
@@ -169,11 +198,11 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         finally { state.Gate.Release(); }
     }
 
-    static Display? PathChest(Player p, int area, Random rng)
+    static Display? PathChest(int area, Random rng, bool hard, bool blueprint)
     {
         if (!Displays.Value.TryGetValue(area, out var all)) return null;
-        bool hard = LeagueFor(p).HardMode;
-        var pool = all.Where(d => d.Kind == 2 && d.Type.Contains("HardMode", StringComparison.Ordinal) == hard).ToArray();
+        var pool = all.Where(d => d.Kind == 2 && d.Type.Contains("HardMode", StringComparison.Ordinal) == hard
+            && (!hard || d.Type.EndsWith("Blueprint", StringComparison.Ordinal) == blueprint)).ToArray();
         int roll = rng.Next(pool.Sum(d => d.Weight));
         return pool.FirstOrDefault(d => (roll -= d.Weight) < 0);
     }
@@ -198,15 +227,17 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         string seedKey = $"Heist.displays.{plan.WingIndex}";
         int seed = int.Parse(instance.ContentState.GetOrAdd(seedKey, _ => AreaRng(p).Next().ToString()));
         var random = new Random(seed);
+        bool hard = LeagueFor(p).HardMode;
         for (int i = 0; i < rooms.Count; i++)
         {
             var room = rooms[i];
             var route = plan.Route.Rooms[i];
-            int job = HeistCrew.Job(plan, i);
-            if (job < 0) job = plan.Wing.Jobs[0].Row;
+            int door = HeistCrew.Job(plan, i);
+            if (door < 0) door = plan.Wing.Jobs[0].Row;
             int n = 0;
             foreach (var point in room.Room.Points)
             {
+                int job = door;
                 Display? def;
                 string reward;
                 Item? target = null;
@@ -214,7 +245,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 if (i == goal && HeistQuest.NeedsCase(plan) && (point.Name.EndsWith("/HeistChestMarker", StringComparison.Ordinal)
                     || plan.Blueprint && point.Name == "blueprint_reward_chest"))
                 {
-                    def = Resolve(plan.Biome, job, 0);
+                    def = Resolve(plan.Biome, job, 0, hard, plan.Blueprint);
                     index = choice++;
                     target = plan.Blueprint ? HeistRewards.Curio(p, plan, index, random) : HeistRewards.ContractTarget(p, plan);
                     // Advance the same RNG even on replay so the subsequent chest types stay fixed.
@@ -226,12 +257,12 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 else if (route.Reward > 0 && route.Revealed && (point.Name.EndsWith("/HeistChestMarkerRewardRoom", StringComparison.Ordinal)
                     || point.Name.EndsWith("/HeistChestMarkerRewardRoomBonus", StringComparison.Ordinal)))
                 {
-                    def = Resolve(plan.Biome, job, route.Reward);
+                    (def, job) = RewardChest(plan, door, route.Reward, hard);
                     reward = ClientTables.Table("HeistChestRewardTypes")[route.Reward].Text("Id") ?? "Generic";
                 }
                 else if (point.Name.EndsWith("/HeistChestMarkerSecondary", StringComparison.Ordinal))
                 {
-                    def = PathChest(p, plan.Biome, random);
+                    def = PathChest(plan.Biome, random, hard, plan.Blueprint);
                     reward = def is null ? "" : PathKind(def.Type);
                 }
                 else continue;
@@ -246,7 +277,8 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                     var obj = new QuestObject(x, y, def.Components, angle, Model: def.Model)
                     {
                         StateMachine = ChestStates(p, plan, def, alarm), InteractionFlags = 1,
-                        RewardDisplay = target is null ? null : new RewardDisplayData(target),
+                        RewardDisplay = target is null ? null : new RewardDisplayData(target,
+                            OpenAttempts: instance.HasState(key + ".cracked") ? 1 : 0),
                     };
                     id = instance.World.TakeObjectId();
                     if (!await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(def.Type), obj.Blob()),
@@ -377,7 +409,39 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
     {
         var instance = p.Instance;
 
-        bool avoided = false;
+        var openedIn = p.Area;
+        async Task ShowOpened(HeistExtraction.Acquisition? taken = null)
+        {
+            bool removed = false;
+            try
+            {
+                if (taken is { } claim)
+                {
+                    await claim.Present(p, plan);
+                    if (plan.Quest is not null) await HeistQuest.Acquired(p, plan);
+                }
+                await UpdateCase(p, plan, box, alarm, true);
+                removed = await SendWorldDestroy(p, box.Id, $"Heist opened {box.Display.Type}");
+            }
+            finally
+            {
+                // The chest was consumed before the first write. A reconnect must
+                // not replay the old display if the opener missed the inventory update.
+                if (!removed)
+                {
+                    if (openedIn.Driven && !openedIn.Owned) openedIn.Defer(Retire);
+                    else Retire(openedIn);
+                }
+            }
+        }
+
+        void Retire(GameArea area)
+        {
+            if (!area.Objects.Has(box.Id)) return;
+            area.Delta.Add(box.Id, InstanceProtocol.DestroyObject(box.Id, InstanceProtocol.WorldOrderKey(box.Id), 0x2000));
+            area.Delta.Add(box.Id, InstanceProtocol.RemoveObject(box.Id), kind: AreaDelta.Kind.Remove);
+        }
+
         if (box.Target is { } target)
         {
             // HeistChestRewardDisplay.ot requires two attempts. The first click cracks
@@ -389,36 +453,44 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                     new RewardDisplayData(target, OpenAttempts: 1)), $"Heist display {box.Id} cracked");
                 return;
             }
+            bool avoided = false;
             if (plan.Blueprint)
             {
                 int chance = HeistCrew.Bonus(p, plan, Stat.HeistBlueprintAvoidAlarmChancePct);
                 avoided = chance > 0 && AreaRng(p).Next(100) < chance;
             }
-            if (!await HeistExtraction.Take(p, plan, box.Index, avoided)) return;
-            if (plan.Quest is not null) await HeistQuest.Acquired(p, plan);
-        }
-        if (!instance.SetState(box.Key)) return;
-        await UpdateCase(p, plan, box, alarm, true);
-        await SendWorldDestroy(p, box.Id, $"Heist opened {box.Display.Type}");
-        if (box.Target is not null)
-        {
-            string? name = ItemsFor(p).ByHash(box.Target.TypeHash)?.Name;
-            await PlayerOf(p).Tell(avoided ? $"You have taken {name} without triggering lockdown."
-                : $"You have taken {name}. Escape the wing.");
-            if (!avoided) await missions.RaiseAlert(p, plan, 1, target: true);
-        }
-        else
-        {
-            if (alarm == 0)
+            if (await HeistExtraction.Take(p, plan, box.Index, avoided) is not { } acquisition) return;
+            instance.SetState(box.Key);
+            try
             {
-                float alert = HeistCrew.ChestAlert(p, plan, box.Display.Kind == 2, box.Job);
-                if (alert > 0) await missions.RaiseAlert(p, plan, alert);
+                await ShowOpened(acquisition);
+                string? name = ItemsFor(p).ByHash(target.TypeHash)?.Name;
+                await PlayerOf(p).Tell(avoided ? $"You have taken {name} without triggering lockdown."
+                    : $"You have taken {name}. Escape the wing.");
             }
-            else if (alarm == 1) await missions.ChestOpened(p, plan);
-            else if (alarm == 2)
-                foreach (var other in state.Cases.Values)
-                    if (!instance.HasState(other.Key)) await UpdateCase(p, plan, other, 2, false);
-            await HeistRewards.Chest(p, plan, box.Reward, box.X, box.Y, rewardRoom: box.Display.Kind == 1 ? box.Room : null);
+            finally
+            {
+                if (!avoided) await missions.RaiseAlert(p, plan, 1, target: true);
+            }
+            return;
         }
+
+        if (!instance.SetState(box.Key)) return;
+        // The claim, alert cost and ground roll belong to the chest, even if the
+        // opening animation loses its sender. Keep successful packet order intact.
+        float alert = alarm == 0 ? HeistCrew.ChestAlert(p, plan, box.Display.Kind == 2, box.Job) : 0;
+        var placed = HeistRewards.PlaceChest(p, plan, box.Reward, box.X, box.Y, rewardRoom: box.Display.Kind == 1 ? box.Room : null);
+        await PresentDrops(p, placed, 0, async () =>
+        {
+            try { await ShowOpened(); }
+            finally
+            {
+                if (alert > 0) await missions.RaiseAlert(p, plan, alert);
+                else if (alarm == 1) await missions.ChestOpened(p, plan);
+                else if (alarm == 2)
+                    foreach (var other in state.Cases.Values)
+                        if (!instance.HasState(other.Key)) await UpdateCase(p, plan, other, 2, false);
+            }
+        });
     }
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Login;
 
@@ -291,9 +292,35 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// u32 +0x1c, u32 +0x20, u32 the original unique's Words HASH32, u32 +0x24, u16 its ItemVisualIdentity HASH16.</summary>
     public const int CocoonedItemEmptySize = 20;
 
+    /// <summary><see cref="ContentData"/> key holding the NecropolisCorpse component's raw 4-byte wire payload (hex),
+    /// used when structured <c>necropolis.*</c> keys are absent; absent or malformed: zero variety/mod with
+    /// <see cref="ItemLevel"/>.</summary>
+    public const string NecropolisCorpseContentKey = "NecropolisCorpse";
+
+    /// <summary>The NecropolisCorpse component (168, Filled Coffin; write 0x1424fec70, read 0x1424fed20 → 0x1424d8770):
+    /// 4-byte little-endian payload (u16 MonsterVarieties HASH16, u8 corpse level, u8 NecropolisCraftingMods.__col1).</summary>
+    public const int NecropolisCorpseSize = 4;
+
+    /// <summary><see cref="ContentData"/> key holding the corpse's <c>MonsterVarieties.HASH16</c> (decimal).</summary>
+    public const string NecropolisMonsterVarietyHash16Key = "necropolis.monster_variety_hash16";
+
+    /// <summary><see cref="ContentData"/> key holding the corpse level (decimal byte; falls back to <see cref="ItemLevel"/>).</summary>
+    public const string NecropolisCorpseLevelKey = "necropolis.corpse_level";
+
+    /// <summary><see cref="ContentData"/> key holding <c>NecropolisCraftingMods.__col1</c> (decimal byte).</summary>
+    public const string NecropolisCraftingModKey = "necropolis.crafting_mod_key";
+
+    /// <summary>Legacy <see cref="ContentData"/> key holding the <c>NecropolisCraftingMods</c> row index (decimal),
+    /// mapped to <c>__col1</c> when <see cref="NecropolisCraftingModKey"/> is absent or malformed.</summary>
+    public const string NecropolisCraftingModRowKey = "necropolis.crafting_mod_row";
+
     /// <summary>A vendor price: (item type hash, amount) entries, Base flag bit 7 (17-npcs.md §5). Empty for items not
     /// in a shop.</summary>
     public IReadOnlyList<(uint TypeHash, uint Amount)> Price { get; init => field = Owned.List(value); } = [];
+
+    /// <summary>Send an explicit zero-length price on a shop display copy. Without bit 7 the client
+    /// derives a price from item level and rarity (0x1421ef8f0). An empty override means free.</summary>
+    public bool ExplicitEmptyPrice { get; init; }
 
     /// <summary>Item price note (Base flag bit 4 = 0x10, WStr32 at Base+0x60 via 0x1421ed864; C→S 0x1a1).</summary>
     public string? Note { get; init; }
@@ -305,7 +332,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public static readonly HashSet<string> NoData = ["LocalStats", "AttributeRequirements", "Weapon", "Usable", "Flask", "Quest", "Shield", "RenderItem", "HeistEquipment"];
 
     /// <summary>Components <see cref="Payload"/> can write.</summary>
-    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "Imprint", "CapturedMonster", "HeistObjective", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey", "CocoonedItem"];
+    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "Imprint", "CapturedMonster", "HeistObjective", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey", "CocoonedItem", NecropolisCorpseContentKey];
 
     /// <summary>The character level the item requires, sent in the Mods component (+0x2bc). The client keeps the byte
     /// it receives (it only recomputes it, 0x1421e6d40, when an item's mods change on its side) and shows it in the
@@ -458,8 +485,9 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                         : FlavourTextHashOf is { } resolveFlavour ? resolveFlavour(this)
                         : Rarity == ItemRarity.Unique && Identified ? LookupUniqueFlavourTextHash(VisualIdentity)
                         : (ushort)0;
+                    bool sendPrice = Price.Count > 0 || ExplicitEmptyPrice;
                     w.U16(VisualIdentity).U8(0).U8((byte)(Corrupted ? 1 : 0))
-                        .U16((ushort)((Price.Count > 0 ? 0x80 : 0) | (SkinTransferSource is not null ? 0x40 : 0)
+                        .U16((ushort)((sendPrice ? 0x80 : 0) | (SkinTransferSource is not null ? 0x40 : 0)
                             | (Note is { Length: > 0 } ? 0x10 : 0) | (flavourHash != 0 ? 0x02 : 0))).U8((byte)Influences);
                     if (flavourHash != 0) w.U16(flavourHash);
                     if (Note is { Length: > 0 } note) w.WStr32(note);
@@ -468,7 +496,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                         if (skin.SkinTransferSource is not null) throw new InvalidDataException("Nested skin transfers are not supported");
                         w.Bytes(skin.Payload());
                     }
-                    if (Price.Count > 0)
+                    if (sendPrice)
                     {
                         w.U8((byte)Price.Count);
                         foreach (var (type, amount) in Price)
@@ -599,6 +627,9 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                     else
                         w.Bytes(new byte[CocoonedItemEmptySize]);
                     break;
+                case NecropolisCorpseContentKey:
+                    WriteNecropolisCorpse(w);
+                    break;
                 // 0x1424755d0: i32 experience (-1: one level over the cap), u32 +0x3c the variant (the copy 0x142476520
                 // checks it against the GemVariants count and sets +0x10 bit 5 when it is not 0), u8 +0x10, u16 +0x40 an
                 // IndexableSupportGems index (0: none; 0x142476520 sets +0x10 bit 4 when non-zero).
@@ -629,6 +660,36 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
         }
         if (Array.IndexOf(TrailingU16, TypeHash) >= 0) w.U16(1);
         return w.ToArray();
+    }
+
+    void WriteNecropolisCorpse(BlobWriter w)
+    {
+        bool hasStructured = ContentData is { } cd && (cd.ContainsKey(NecropolisMonsterVarietyHash16Key)
+            || cd.ContainsKey(NecropolisCorpseLevelKey) || cd.ContainsKey(NecropolisCraftingModKey)
+            || cd.ContainsKey(NecropolisCraftingModRowKey));
+        if (!hasStructured && ContentData?.GetValueOrDefault(NecropolisCorpseContentKey) is { Length: NecropolisCorpseSize * 2 } corpseHex
+            && corpseHex.All(char.IsAsciiHexDigit))
+        {
+            w.Bytes(Convert.FromHexString(corpseHex));
+            return;
+        }
+
+        ushort varietyHash = ContentData?.GetValueOrDefault(NecropolisMonsterVarietyHash16Key) is { } vhText
+            && ushort.TryParse(vhText, NumberStyles.Integer, CultureInfo.InvariantCulture, out ushort vh)
+            ? vh : (ushort)0;
+        byte corpseLevel = ContentData?.GetValueOrDefault(NecropolisCorpseLevelKey) is { } lvlText
+            && byte.TryParse(lvlText, NumberStyles.Integer, CultureInfo.InvariantCulture, out byte lvl)
+            ? lvl : ItemLevel;
+        byte modKey = 0;
+        if (ContentData?.GetValueOrDefault(NecropolisCraftingModKey) is { } mkText
+            && byte.TryParse(mkText, NumberStyles.Integer, CultureInfo.InvariantCulture, out byte mk))
+            modKey = mk;
+        else if (ContentData?.GetValueOrDefault(NecropolisCraftingModRowKey) is { } mrText
+            && int.TryParse(mrText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int row)
+            && ClientTables.TableOrNull("NecropolisCraftingMods")?.Row(row)?.LongOrNull("__col1") is long key
+            && key is >= 0 and <= byte.MaxValue)
+            modKey = (byte)key;
+        w.U16(varietyHash).U8(corpseLevel).U8(modKey);
     }
 
     /// <summary>

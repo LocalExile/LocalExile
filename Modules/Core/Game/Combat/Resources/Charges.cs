@@ -87,6 +87,7 @@ public static partial class Game
         if (skill is not null && (m.Dead || m.Life == 0))
             KillingSkills.GetOrCreateValue(m).Stats = skill;
         double now = ProjectileWorldTime(player);
+        if (m.Hostile && player.VaalSouls.HasSources) VaalKeystoneHit(player, spell, effect, now);
         var facts = ChargeHitFacts(player, m, now);
         RaiseCombatEvent(player, new ChargeEvent.Hit(critical, spell, melee, m.Rarity, effect >= 0 ? SkillsFor(player).EffectId(effect) : null,
             skill, Killed: m.Dead || m.Life == 0, Primary: primary, Frozen: facts.Frozen, Bleeding: facts.Bleeding, Marked: facts.Marked,
@@ -166,8 +167,8 @@ public static partial class Game
             if (curse.Mark && curse.Caster == player.Id) { marked = true; break; }
         return (m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0, m.Bleeds.Burning, marked,
             player.IncomingAilments.Bleeding(now), player.IncomingAilments.PoisonStacks(now) > 0,
-            m.Effects.Armour(Monsters.BaseArmour(m.Variety, m.Level) ?? 0) == 0,
-            m.Effects.Evasion(Monsters?.BaseEvasion(m.Variety, m.Level) ?? 0) <= 0);
+            AfterCorrosion(m, m.Effects.Armour(Monsters.BaseArmour(m.Variety, m.Level) ?? 0), 5000) == 0,
+            AfterCorrosion(m, m.Effects.Evasion(Monsters?.BaseEvasion(m.Variety, m.Level) ?? 0), 1000) <= 0);
     }
 
     // A hostile monster the player killed (MonsterKilled): its "on kill" gains, "on Killing a Frozen Enemy" too when the

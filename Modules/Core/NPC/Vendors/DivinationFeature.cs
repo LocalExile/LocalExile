@@ -209,7 +209,7 @@ static class DivinationFeature
         uint cardTypeHash = slot[0].Item.TypeHash;
         // Every refusal precedes the only persistent mutation. A reward with missing data never consumes the cards.
         var result = DivinationRewards.Create(reward, ItemsFor(player), UniquesFor(player), RollsFor(player),
-            random ?? AreaRng(player), player.Pools.Level);
+            random ?? AreaRng(player), player.Pools.Level, LeagueFor(player).HardMode);
         return result is null ? null : items.Change(Row, slot[0].Id, _ => result) is { } changed ? (changed, cardTypeHash) : null;
     });
 }

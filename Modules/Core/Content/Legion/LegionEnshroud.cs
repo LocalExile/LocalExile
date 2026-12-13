@@ -9,8 +9,7 @@ namespace GameServer.Modules.Legion;
 /// Enshrouding Crystals (<c>Metadata/Items/Currency/LegionCocoon*</c>, CurrencyItems action <c>legion_cocoon_unique</c>,
 /// 3.29): used on a unique of the crystal's item class, they turn it into an Enshrouded item
 /// (<c>Metadata/Items/Legion/Cocooned*</c>) whose CocoonedItem component names the original unique. Corrupted, Foulborn
-/// and Vestigial uniques are refused (poewiki "Enshrouding Crystal"). The Crystal of Permutation in the Domain that
-/// transforms an Enshrouded item is not built.
+/// and Vestigial uniques are refused (poewiki "Enshrouding Crystal"). The Domain handles the subsequent permutation.
 /// </summary>
 static class LegionEnshroud
 {
@@ -23,6 +22,13 @@ static class LegionEnshroud
         ["Metadata/Items/Currency/LegionCocoonShield"] = ("Shield", "Metadata/Items/Legion/CocoonedShield"),
         ["Metadata/Items/Currency/LegionCocoonBodyArmour"] = ("Body Armour", "Metadata/Items/Legion/CocoonedBodyArmour"),
     };
+
+    internal static string? ClassOf(string? id)
+    {
+        foreach (var rule in Crystals.Values)
+            if (rule.Enshrouded == id) return rule.Class;
+        return null;
+    }
 
     // ClientStrings rows + 1: 2426 ItemErrorTargetNotUnique ("Target is not Unique."), 1229 ItemErrorSocketsNotEmpty
     // ("Item's Sockets are not empty."), 4560 ItemErrorCannotApplyToVestigialItem, 4561 ItemErrorCannotApplyToMutatedItem
@@ -54,7 +60,9 @@ static class LegionEnshroud
             (context.Refusal, context.ErrorCode) = ($"{name} needs a unique with empty sockets", ItemErrorSocketsNotEmpty);
         else if (target.Vestigial)
             (context.Refusal, context.ErrorCode) = ($"{name} cannot enshroud a Vestigial item", ItemErrorCannotApplyToVestigialItem);
-        else if (items.ById(rule.Enshrouded) is not { } enshrouded)
+        else if (target.Mirrored || !EnshroudedItems.Implicits(items, definition.Name).Any())
+            context.Refusal = $"{name} cannot enshroud this unique";
+        else if (items.ById(rule.Enshrouded) is not { Supported: true } enshrouded)
             context.Refusal = $"{rule.Enshrouded} is not in the item catalog";
         else context.Result = EnshroudedItems.Create(enshrouded, target, definition.Name);
         return Task.CompletedTask;

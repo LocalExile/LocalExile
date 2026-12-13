@@ -208,6 +208,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>Native source ailment chances and modifiers, consumed once by the ordinary incoming-hit path.</summary>
     public PlayerElementalAilments.HitSettings Ailments { get; init; }
     public int SkillPhysicalToFire { get; init; }
+    public int BlindChance { get; init; }
     public int SkillPhysicalToCold { get; init; }
     public int SkillPhysicalToLightning { get; init; }
     public int DamageMoreVsBurning { get; init; }
@@ -694,6 +695,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // A committed release can outlive a recipient. Keep these cancellations distinct from actor interruptions.
     public int RecipientDeathInvalidations { get; internal set; }
     public int? SwingGeneration;
+    // The area owns this generation even if the connection that saw the order first goes away.
+    public int? SharedActionGeneration;
     public double SwingOrderedAt;
     public int? StunImmuneSwing;
     public DamageType? LastWildStrikeElement;
@@ -1219,10 +1222,15 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 ChaosDotBypassCarry = ChaosDotManaCarry = LightningGroundDotCarry = 0;
         }
         IncomingHitEpoch++;
-        // The action state machine replaces the old swing epoch argument. Retired work cannot
-        // resume after a failed transfer, even when admission reopens on this same connection.
+        // Retire this connection's work even if a transfer later fails. Other recipients
+        // in the instance keep their own orders and any action owned by the area.
+        bool hasPeers = (LeavingArea || Closed || PlayerLife == 0 || Resurrecting != 0)
+            && Frames.Players().Any(p => !ReferenceEquals(p, this) && p.PlayerLife > 0 && p.PendingTransfer is null);
         foreach (var monster in Area.Monsters.Values)
         {
+            if (hasPeers && (monster.SharedActionGeneration == monster.ActionGeneration
+                || monster.Target is { PlayerLife: > 0, Closed: false, LeavingArea: false } other
+                    && !ReferenceEquals(other, this) && ReferenceEquals(other.Frames, Frames))) continue;
             monster.ActionGeneration++;
             if (PlayerLife == 0 && !LeavingArea && !Closed) monster.RecipientDeathInvalidations++;
             monster.SwingGeneration = null;
@@ -1346,55 +1354,53 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     readonly Lock _playerBlockersGate = new();
     IReadOnlyList<ClientPathfinder.Blocker>? keptPlayerBlockers;
     List<ClientPathfinder.Blocker>? sparePlayerBlockers;
-    public IReadOnlyList<ClientPathfinder.Blocker> Blockers
+    public IReadOnlyList<ClientPathfinder.Blocker> Blockers => BlockersAt(Clock.Elapsed.TotalSeconds);
+
+    public IReadOnlyList<ClientPathfinder.Blocker> BlockersAt(double now)
     {
-        get
+        if (Instance?.World.AreaBodies is { } area) return area(Id);
+        var fixedOnes = _playerStationaryBlockers;
+        if (IsPhasing) return fixedOnes;   // phasing (Quartz Flask, Rampage threshold): monsters do not block
+        lock (_playerBlockersGate)
         {
-            if (Instance?.World.AreaBodies is { } area) return area(Id);
-            var fixedOnes = _playerStationaryBlockers;
-            if (IsPhasing) return fixedOnes;   // phasing (Quartz Flask, Rampage threshold): monsters do not block
-            double now = Clock.Elapsed.TotalSeconds;
-            lock (_playerBlockersGate)
+            var list = sparePlayerBlockers ?? new List<ClientPathfinder.Blocker>();
+            sparePlayerBlockers = null;
+            list.Clear();
+            for (int i = 0; i < fixedOnes.Count; i++) list.Add(fixedOnes[i]);
+            if (Area.DormantMonsters.Count == 0)
             {
-                var list = sparePlayerBlockers ?? new List<ClientPathfinder.Blocker>();
-                sparePlayerBlockers = null;
-                list.Clear();
-                for (int i = 0; i < fixedOnes.Count; i++) list.Add(fixedOnes[i]);
-                if (Area.DormantMonsters.Count == 0)
-                {
-                    foreach (var (id, m) in Area.Monsters)
-                        if (!LivingCollision.PlayerPassesThrough(m) && MonsterBody(id, m, now) is { } body) list.Add(body);
-                }
-                else
-                {
-                    foreach (var (id, m) in CollisionMonsters)
-                        if (!LivingCollision.PlayerPassesThrough(m) && MonsterBody(id, m, now) is { } body) list.Add(body);
-                }
-                // Another player stands where its own walk has it.
-                var peers = Instance?.PlayersExcept(Id);
-                if (peers is { Length: > 0 })
-                    foreach (var peer in peers)
-                        if (peer.PlayerLife > 0)
-                        {
-                            var at = peer.Walk.Position(now);
-                            list.Add(new(at.X, at.Y, LivingCollision.PlayerSize));
-                        }
-                if (list.Count == fixedOnes.Count)
-                {
-                    keptPlayerBlockers = null;
-                    sparePlayerBlockers = list;
-                    return fixedOnes;
-                }
-                if (keptPlayerBlockers is { } kept && SameBlockers(kept, list))
-                {
-                    sparePlayerBlockers = list;
-                    return kept;
-                }
-                var built = new GameServer.Core.World.BlockerSet(list);
-                keptPlayerBlockers = built;
-                sparePlayerBlockers = list;
-                return built;
+                foreach (var (id, m) in Area.Monsters)
+                    if (!LivingCollision.PlayerPassesThrough(m) && MonsterBody(id, m, now) is { } body) list.Add(body);
             }
+            else
+            {
+                foreach (var (id, m) in CollisionMonsters)
+                    if (!LivingCollision.PlayerPassesThrough(m) && MonsterBody(id, m, now) is { } body) list.Add(body);
+            }
+            // Another player stands where its own walk has it.
+            var peers = Instance?.PlayersExcept(Id);
+            if (peers is { Length: > 0 })
+                foreach (var peer in peers)
+                    if (peer.PlayerLife > 0)
+                    {
+                        var at = peer.Walk.Position(now);
+                        list.Add(new(at.X, at.Y, LivingCollision.PlayerSize));
+                    }
+            if (list.Count == fixedOnes.Count)
+            {
+                keptPlayerBlockers = null;
+                sparePlayerBlockers = list;
+                return fixedOnes;
+            }
+            if (keptPlayerBlockers is { } kept && SameBlockers(kept, list))
+            {
+                sparePlayerBlockers = list;
+                return kept;
+            }
+            var built = new GameServer.Core.World.BlockerSet(list);
+            keptPlayerBlockers = built;
+            sparePlayerBlockers = list;
+            return built;
         }
     }
 

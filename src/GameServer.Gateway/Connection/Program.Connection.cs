@@ -225,6 +225,8 @@ public partial class Program
                 var instance = Instances.Enter(instanceId, resolved.Created, resolved.Ssf ? resolved.CharacterId?.ToString("N") : null);
                 entered = instance;
                 string characterName = string.IsNullOrEmpty(resolved.Character) ? "Exile" : resolved.Character;
+                // The instance caches the first hook results, including empty lists.
+                await ServerModules.WaitForReloadAsync();
                 var preparedArea = PrepareInstanceArea(instance, ticket, areaHash, instanceId, resolved.Seed,
                     characterName, resolved.League, resolved.LeagueForm);
                 byte areaLevel = preparedArea.AreaLevel;
@@ -264,7 +266,10 @@ public partial class Program
                 // Closed: a third login of the character ended this one while it waited for the first.
                 bool admitted = await frames.Run(async () =>
                 {
+                await ServerModules.WaitForReloadAsync(reading.Token);
                 if (!await Logic.AdmittingAsync(player) || player.Closed) return false;
+                await ServerModules.WaitForReloadAsync(reading.Token);
+                if (player.Closed) return false;
                 Logic.Admitting(player);
                 player.Commands = Commands(player);
                 HotReload.Register(player);

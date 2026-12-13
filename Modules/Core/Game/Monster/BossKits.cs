@@ -10,6 +10,9 @@ using static Program;
 /// it the rest of its list.</summary>
 public static class BossKits
 {
+    internal const int ThrusterEffect = 6916; // IncursionSaucerFlying
+    internal const ushort ThrusterDebuff = 1162; // omnitect_thrusters
+
     internal const int GlaceIceNovaEffect = 75;
     internal const int VaultHunterFrenzyEffect = 371;
     /// <summary>Brutus, Lord Incarcerator and the values his kit is tuned with: his spiked ground (16 cells of area,
@@ -188,8 +191,14 @@ public static class BossKits
     public static bool IsUsable(SkillCatalog catalog, MonsterCatalog.Variety variety, int effect, bool forSummon = false,
         bool auraAttacks = false)
     {
+        if (effect == MapVaultMechanism.DelayedBlastEffect && MapVaultMechanism.HasHidePair(variety)) return false;
+        if (ThornmaulWall(variety, effect) || ErsiVolatileRing.Handles(variety, effect)
+            || variety.Row == 9413 && effect is (BeidatProjectiles.AxeThrow or BeidatProjectiles.Snipe)) return true;
         if (SareshPhase.Continuation(variety, effect)) return true;
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
+        if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.VineTrap
+            || NamharimAttacks.IsAmbush(variety, effect) || NamharimAttacks.IsProwl(variety, effect)) return true;
+        if (JanaarAttacks.IsDash(variety, effect) || JanaarAttacks.IsScreech(variety, effect)) return true;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
         // Blink Arrow supports ground targeting as well as allies. Jeinei aims it at a walkable cell.
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
@@ -250,7 +259,9 @@ public static class BossKits
 
     internal static bool IsLeapDamagePayload(string id, int effect) =>
         id.StartsWith("GA", StringComparison.Ordinal) && id.Contains("Leap", StringComparison.Ordinal)
-        && id.EndsWith("Damage", StringComparison.Ordinal) && SkillCatalog.ActionTypeId(effect) == "GeometryAttack";
+        // GemFrogLeapSlam pairs with GAGemFrogLeapSlam. Playing the latter alone asks the frog for GroundSlam.
+        && (id.EndsWith("Damage", StringComparison.Ordinal) || id == "GAGemFrogLeapSlam")
+        && SkillCatalog.ActionTypeId(effect) == "GeometryAttack";
 
     static bool CellsGhostBrutus(MonsterCatalog.Variety variety, int effect) =>
         variety.Row == 6171 && effect == 8514;
@@ -499,7 +510,13 @@ public static class BossKits
         foreach (int effect in effects)
         {
             // The first entry stays a monster's own attack whatever it is; the other entries must be something.
+            if (variety.Row == 8637 && ErsiVolatileRing.IsChild(effect)) continue;
+            if (variety.Row == 9413 && (BeidatProjectiles.IsAxeChild(effect) || effect == BeidatProjectiles.SnipeImpact)) continue;
             bool kept = kit.Count == 0 && keepFirst;
+            if (NamharimAttacks.IsNamharim(variety) && effect is (NamharimAttacks.Entangle or NamharimAttacks.AmbushImpact
+                or NamharimAttacks.ProwlTrigger or NamharimAttacks.ProwlSpike)) continue;
+            if (JanaarAttacks.IsDashChild(variety, effect) || JanaarAttacks.IsScreechChild(variety, effect)) continue;
+
             bool saresh = SareshPhase.Continuation(variety, effect);
             if (!kept && !saresh && boundChildren is not null && boundChildren.Contains(effect) && !MonsterSkills.IsFleshrendRaise(effect)) continue;
             int effectLevel = catalog.MaxLevelAt(effect, level);
@@ -660,6 +677,168 @@ public static class BossKits
             bool isTeleport = BossMoves.IsTeleport(catalog, effect);
             int trigger = DamageTakenThreshold(catalog, effect, effectLevel);
             ushort id = (ushort)(0x4000 + kit.Count);
+            if (NapuatziSpectralVipers.Handles(variety, effect)
+                && NapuatziSpectralVipers.Build(player, variety, level, id) is { } summonVipers)
+            {
+                kit.Add(new(effect, ScaleNewNativeAction(summonVipers), cooldown));
+                continue;
+            }
+            if (KaruiDashSlam.Handles(variety, effect))
+            {
+                kit.Add(new(effect, ScaleNewNativeAction(KaruiDashSlam.Build(player, variety, level, id)), cooldown));
+                continue;
+            }
+            if (ScorpionBackstab.Handles(variety, effect))
+            {
+                var backstab = ScorpionBackstab.Build(player, variety, level, effect, id);
+                kit.Add(new(effect, ScaleNewNativeAction(backstab), cooldown)
+                {
+                    ContinuationOnly = effect == ScorpionBackstab.Strike,
+                });
+                continue;
+            }
+            if (SinPurgerGroundBeams.Handles(variety, effect))
+            {
+                kit.Add(new(effect, ScaleNewNativeAction(SinPurgerGroundBeams.Build(player, variety, level, id)), cooldown));
+                continue;
+            }
+            if (DropBearAmbush.Handles(variety, effect))
+            {
+                var fall = AttackFor(player, variety, level, effect, id) with { Effect = effect };
+                kit.Add(new(effect, ScaleNewNativeAction(fall), 0) { ContinuationOnly = true });
+                continue;
+            }
+            if (effect == MonsterSkills.BirdmanConsumeCorpse)
+            {
+                kit.Add(MonsterSkills.BirdmanCorpseSkill(player, variety, level, id));
+                continue;
+            }
+            if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.VineTrap)
+            {
+                var trap = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = .5, Range = 43, Ranged = true, Use = null,
+                    Projectile = null, Damage = DamagePacket.Empty,
+                };
+                kit.Add(new(effect, ScaleNewNativeAction(trap), cooldown));
+                continue;
+            }
+            if (NamharimAttacks.IsAmbush(variety, effect))
+            {
+                var ambush = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = effect == NamharimAttacks.FirstAmbush ? 3 : 2, Range = 50,
+                    Ranged = true, Use = null, Damage = DamagePacket.Empty,
+                };
+                kit.Add(new(effect, ScaleNewNativeAction(ambush), Math.Max(cooldown, 8)));
+                if (kit.All(entry => entry.Effect != NamharimAttacks.AmbushImpact))
+                {
+                    var hit = AttackFor(player, variety, level, NamharimAttacks.AmbushImpact, (ushort)(id + 1)) with
+                    {
+                        Effect = NamharimAttacks.AmbushImpact, AreaRadius = 18, AreaHitsAllPlayers = true,
+                    };
+                    kit.Add(new(NamharimAttacks.AmbushImpact, ScaleNewNativeAction(hit), 0)
+                        { ContinuationOnly = true });
+                }
+                continue;
+            }
+            if (NamharimAttacks.IsProwl(variety, effect))
+            {
+                var prowl = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = 1.5, Range = 70, Ranged = true,
+                    Use = null, Damage = DamagePacket.Empty,
+                };
+                var spike = AttackFor(player, variety, level, NamharimAttacks.ProwlSpike, (ushort)(id + 1)) with
+                {
+                    Effect = NamharimAttacks.ProwlSpike, AreaRadius = 14, AreaHitsAllPlayers = true,
+                };
+                kit.Add(new(effect, ScaleNewNativeAction(prowl), cooldown));
+                kit.Add(new(NamharimAttacks.ProwlSpike, ScaleNewNativeAction(spike), 0)
+                    { ContinuationOnly = true });
+                continue;
+            }
+            if (JanaarAttacks.IsDash(variety, effect))
+            {
+                var dash = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d, Range = 60, Ranged = true,
+                    Use = null, Damage = DamagePacket.Empty,
+                };
+                var bolt = AttackFor(player, variety, level, JanaarAttacks.DashBolt, (ushort)(id + 1)) with
+                {
+                    Effect = JanaarAttacks.DashBolt, Ranged = true,
+                };
+                kit.Add(new(effect, ScaleNewNativeAction(dash), cooldown));
+                kit.Add(new(JanaarAttacks.DashBolt, ScaleNewNativeAction(bolt), 0) { ContinuationOnly = true });
+                continue;
+            }
+            if (JanaarAttacks.IsScreech(variety, effect))
+            {
+                var scream = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d, Range = 85, Ranged = true,
+                    Use = null, Damage = DamagePacket.Empty,
+                };
+                kit.Add(new(effect, ScaleNewNativeAction(scream), cooldown));
+                kit.Add(new(JanaarAttacks.ScreechWave,
+                    AttackFor(player, variety, level, JanaarAttacks.ScreechWave, (ushort)(id + 1)) with
+                    { Effect = JanaarAttacks.ScreechWave, Damage = DamagePacket.Empty }, 0)
+                    { ContinuationOnly = true });
+                continue;
+            }
+            if (LioneyeDelayedBarrage.Handles(variety, effect))
+            {
+                var barrage = LioneyeDelayedBarrage.Build(player, variety, level, id);
+                kit.Add(new(effect, ScaleNewNativeAction(barrage), cooldown));
+                continue;
+            }
+            if (LioneyeRetractArrows.Handles(variety, effect))
+            {
+                var retract = LioneyeRetractArrows.Build(player, variety, level, id);
+                kit.Add(new(effect, ScaleNewNativeAction(retract), cooldown));
+                continue;
+            }
+            if (AukunaFlickerThrust.Handles(variety, effect))
+            {
+                var thrust = AukunaFlickerThrust.Build(player, variety, level, id);
+                kit.Add(new(effect, ScaleNewNativeAction(thrust), cooldown));
+                continue;
+            }
+            if (ThornmaulWall(variety, effect))
+            {
+                var wall = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d, Damage = DamagePacket.Empty,
+                    Range = 55, Spell = true, Projectile = null, Use = null,
+                };
+                kit.Add(new(effect, ScaleNewNativeAction(wall), Math.Max(cooldown, 12)));
+                continue;
+            }
+            if (ErsiVolatileRing.Handles(variety, effect))
+            {
+                var cast = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = 3.166, Range = 38, Ranged = true, Damage = DamagePacket.Empty,
+                    Projectile = null, Use = null,
+                };
+                var impact = AttackFor(player, variety, level, ErsiVolatileRing.Impact, (ushort)(id + 1)) with
+                {
+                    Effect = ErsiVolatileRing.Impact, AreaRadius = 28, AreaHitsAllPlayers = true,
+                };
+                kit.Add(new(effect, ScaleNewNativeAction(cast), Math.Max(cooldown, 6)));
+                kit.Add(new(ErsiVolatileRing.Impact, ScaleNewNativeAction(impact), 0)
+                    { ContinuationOnly = true });
+                continue;
+            }
+            if (variety.Row == 9413 && effect == BeidatProjectiles.Snipe)
+            {
+                if (BeidatProjectiles.SnipeAttacks(player, variety, level, id) is not { } snipe) continue;
+                kit.Add(new(effect, ScaleNewNativeAction(snipe.Shot), Math.Max(cooldown, 6)));
+                kit.Add(new(BeidatProjectiles.SnipeImpact, ScaleNewNativeAction(snipe.Impact), 0)
+                    { ContinuationOnly = true });
+                continue;
+            }
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
             {
                 if (player.Layout.Id != "MapWorldsHydra") continue;
@@ -692,7 +871,21 @@ public static class BossKits
                 kit.Add(new(effect, modifiers is null ? ApplyNativeConversion(doom) : ScaleAttack(doom), cooldown));
                 continue;
             }
-            if (unique && !MonsterSkills.IsFleshrendRaise(effect) && (SkillCatalog.IsEmptyAction(effect) || MonsterCandidateCues.IsDisgustVomit(variety, effect))
+            if (variety.Row == 9413 && effect == BeidatProjectiles.AxeThrow)
+            {
+                var children = BeidatProjectiles.AxeChildren(player, variety, level, (ushort)(id + 1)).ToArray();
+                if (children.Length != 3) continue;
+                var cast = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Damage = DamagePacket.Empty, Projectile = null, Ranged = true, Range = 55,
+                };
+                kit.Add(new(effect, ScaleNewNativeAction(cast), Math.Max(cooldown, 5)));
+                foreach (var child in children)
+                    kit.Add(new(child.Effect!.Value, ScaleNewNativeAction(child), 0) { ContinuationOnly = true });
+                continue;
+            }
+
+            if (unique && !MonsterSkills.IsFleshrendRaise(effect) && (SkillCatalog.IsEmptyAction(effect) || MonsterCandidateCues.IsDirectCombo(variety, effect))
                 && MonsterCombos.HasCombo(catalog, variety, effect))
             {
                 if (MonsterCombos.BuildParentAttack(player, variety, level, effect, id, comboChildIds) is { } combo)
@@ -818,7 +1011,8 @@ public static class BossKits
             // have their own delivery in Monsters even though they have no projectile or delayed strike here.
             if (unique && !keepUnshaped && !chargedBlast
                 && scaled is { Spell: true, Ranged: true, AreaAtSelf: false, Projectile: null,
-                    Summon: null, Storm: null, Strike: null, Trap: null, Ground: null }
+                    Summon: null, Storm: null, Strike: null, Trap: null }
+                && (scaled.Ground is null || effect == ArchitectBloodExplosion)
                 && !scaled.Damage.IsZero && !MonsterDirectedAttacks.Handles(effect)
                 && effect is not (PietyBeamEffect or BeardedSkycallerOrbOfStorms))
             {
@@ -854,7 +1048,8 @@ public static class BossKits
                     action.SkillPhysicalToFire, action.SkillPhysicalToCold, action.SkillPhysicalToLightning),
                 Seconds = modifiers.AttackSeconds(action.Seconds, action.Spell),
                 AreaRadius = action.AreaRadius * (action.Strike is not null || placed ? modifiers.AreaScaleFactor : 1),
-                Range = action.AreaAtSelf && action.AreaRadius > 0 ? action.Range * modifiers.AreaScaleFactor : action.Range,
+                Range = action.AreaAtSelf && action.AreaRadius > 0 && action.Effect != ThrusterEffect
+                    ? action.Range * modifiers.AreaScaleFactor : action.Range,
                 Projectile = action.Projectile is { } shot ? shot with
                 {
                     Count = Math.Max(1, shot.Count + modifiers.AdditionalProjectiles),
@@ -876,6 +1071,19 @@ public static class BossKits
             || SetOffWords.Any(w => id.Contains(w, StringComparison.Ordinal)))
             return false;
         return true;
+    }
+
+    // A scripted secondary hit bypasses kit construction. Apply permanent modifiers once here.
+    // MonsterTemporaryHit adds the current auras and encounter bonuses at contact.
+    internal static MonsterAttack TriggeredHit(Player player, SpawnedMonster source, MonsterCatalog.Variety variety, int effect)
+    {
+        var raw = AttackFor(player, variety, source.Level, effect, 0);
+        return raw with
+        {
+            Effect = effect,
+            Damage = source.Mods.Effects.Hit(raw.Damage, source.Level, raw.SkillPhysicalToFire,
+                raw.SkillPhysicalToCold, raw.SkillPhysicalToLightning),
+        };
     }
 
     // Raw AttackFor payloads used by scripted encounters bypass the normal kit conversion.
@@ -969,9 +1177,25 @@ public static class BossKits
                 Release = MonsterReleaseFor(player, variety, effect, level, matriarchMortar) };
         }
         var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
+        if (BestiaryFireSpray.Handles(variety, effect) && ArtShot(catalog, effect, level) is { } fireSpray)
+            return attack with { Projectile = fireSpray, Ranged = true, ReleaseEffect = null, Release = BestiaryFireSpray.Contact };
         var kind = ActionClasses.OfEffect(effect);
-        // The Sentry's Blast Rain uses the action radius and delayed ground impacts, not a direct weapon contact.
-        if (effect == Game.KraitynSentryBlastRain && kind?.BaseRadius is int blastRainRadius && blastRainRadius > 0)
+        if (MonsterPulse.Applies(effect))
+            return MonsterPulse.Attack(catalog, variety, effect, attack);
+        // The bow's Frenzy contact applies a GeometryAttack sector.
+        if (MonsterCombos.GuardConeArrow(effect))
+        {
+            int reach = MonsterCombos.GuardSector(catalog, effect).Int("__col6");
+            var clip = catalog.MonsterContact(variety.Id, "Frenzy", 0);
+            return attack with
+            {
+                Ranged = true, Range = reach, AreaRadius = reach, AreaHitsAllPlayers = true,
+                AreaAtSelf = false, Projectile = null,
+                Release = clip is { ContactFraction: double at } ? new(clip.Animation, at, clip.Point, false) : null,
+            };
+        }
+        // Blast Rain fires in place. A melee chase bypasses the volley and hits only its target.
+        if (MonsterBlastRain(effect) && kind?.BaseRadius is int blastRainRadius && blastRainRadius > 0)
             return attack with
             {
                 Ranged = true,
@@ -979,6 +1203,21 @@ public static class BossKits
                 AreaAtSelf = false,
                 Projectile = null,
             };
+        // DoubleSlash: the first contact marks the aim, the second bursts there (141b04800/141b04850).
+        // GroundEffects 126 leaves Boiling Blood (BuffDefinitions 1146) at the same spot.
+        if (effect == ArchitectBloodExplosion
+            && catalog.MonsterContact(variety.Id, "DoubleSlash", 0) is { LengthMs: > 0, Contacts: [_, var burst] } bloodClip)
+        {
+            int cells = BloodExplosionRadius(catalog, level, null);
+            return attack with
+            {
+                Ranged = true, AreaRadius = cells, AreaAtSelf = false, AreaHitsAllPlayers = true, Projectile = null,
+                Release = new(bloodClip.Animation, (double)burst.Ms / bloodClip.LengthMs, burst.Point, false),
+                Ground = new("Blood", Get(Stat.GroundBloodArtVariation),
+                    new Dictionary<uint, int> { [Stat.BasePhysicalDamageTakenPerMinute] = Get(Stat.BasePhysicalDamageToDealPerMinute) },
+                    cells, Get(Stat.BaseSkillEffectDuration) / 1000d),
+            };
+        }
         if (effect == 12126 && BuffRows.Find("hellscape_blood_drain_debuff") is > 0 and var drain
             && Get(Stat.BasePhysicalDamageToDealPerMinute) is > 0 and var drainDamage
             && Get(Stat.BaseSkillEffectDuration) is > 0 and var drainDuration)
@@ -1199,6 +1438,7 @@ public static class BossKits
         string? namedProjectile = effectId switch
         {
             "HydraForkArrow" => "Metadata/Projectiles/HydraSnipeArrow",
+            "LegionKaruiSergeantIceSpear" => KaruiFireArrow,
             "BloodwingThrownShieldProjectileMap" => "Metadata/Projectiles/BloodwingShieldThrow",
             "ChattersThrowShieldProjectile" => "Metadata/Projectiles/ChattersShieldThrow",
             "SpectralShieldThrowAltMercenary" => "Metadata/Projectiles/TrarthanShieldThrow",
@@ -1208,6 +1448,8 @@ public static class BossKits
         if (namedProjectile is not null && catalog.Projectile(namedProjectile) is { } named)
         {
             var shotInfo = new SkillCatalog.MonsterProjectileInfo(named.Id, named.Speed, false, 2);
+            if (named.Id == KaruiFireArrow)
+                shotInfo = shotInfo with { AnimationKey = SkillCatalog.EffectAnimationName(effect) };
             return attack with { Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = shotInfo,
                 ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shotInfo) };
         }
@@ -1238,6 +1480,18 @@ public static class BossKits
                 Range = effect == MonsterDirectedAttacks.BeastCleave ? 15 : attack.Range };
         if (attack.Storm is { CascadeCount: > 0 })
             return attack with { Projectile = null, Stationary = true };
+        // Lycia's two EffectDrivenSpell variants share SkillID 63. The client animates
+        // MiscAnimated 6828 at contact. Its EffectDrivenEvent is a circle of length 37
+        // at 2 s with SetGlobalAnimationSpeed(1.4). Only schedule the hit here.
+        if (effect is 10459 or 10460
+            && catalog.MonsterContact(variety.Id, "SpellAreaOfEffectChaos", 0) is { ContactFraction: double contact } blast)
+            return attack with
+            {
+                AreaRadius = SkillArea.Radius(37, Get, spell: true),
+                Strike = new(2.0 / 1.4, null, null, 0, false),
+                Release = new(blast.Animation, contact, null, false),
+                Projectile = null,
+            };
         if (IsDelayedBlast(effectId))
         {
             const string marker = "Metadata/Effects/Spells/monsters_effects/act3/citystalker_richmens/delayblast.ao";
@@ -1278,6 +1532,21 @@ public static class BossKits
             };
         }
         string? actionType = SkillCatalog.ActionTypeId(effect);
+        // GeometryThruster reads GeometryAttack 38. Its fixed circle (shape 1) follows the
+        // caster (centre 2), so the Omnitect has to approach before it can hit anyone.
+        if (effect == ThrusterEffect && actionType == "GeometryThruster"
+            && ClientTables.TableOrNull("GeometryAttack")?.By("Id")[catalog.BehaviourVariation(effect)]
+                .Where(static r => r.IntOrNull("__col4") == 1 && r.IntOrNull("__col5") == 2)
+                .Select(static r => r.IntOrNull("__col6")).FirstOrDefault() is > 0 and int reachCells)
+        {
+            const uint key = Stat.SkillGrantedOmnitectThrusterDamagePlusPctFinal;
+            var bonus = new Dictionary<uint, int> { [key] = Get(key) };
+            return attack with
+            {
+                AreaAtSelf = true, AreaHitsAllPlayers = true, AreaRadius = reachCells, Range = reachCells, Projectile = null,
+                HitDebuffs = [.. attack.HitDebuffs, new(ThrusterDebuff, bonus, Get(Stat.BaseSkillEffectDuration) / 1000d)],
+            };
+        }
         if (actionType == "IceCrash_")
         {
             double stage0 = SkillArea.Radius(IceCrashUse.BaseRadius(0, stats), Get, spell: false);
@@ -1565,7 +1834,10 @@ public static class BossKits
     /// <summary>The kit as the actor's skill list: 0x4000 + the kit index names the action, as the campaign's own kits do
     /// (DepravedTrinity.Skill).</summary>
     public static IReadOnlyList<GrantedSkill> SkillsOf(Player player, MonsterCatalog.Variety variety, byte level,
-        IReadOnlyList<MonsterKitSkill> kit)
+        IReadOnlyList<MonsterKitSkill> kit) => SkillsOf(player, variety, level, kit, null);
+
+    internal static IReadOnlyList<GrantedSkill> SkillsOf(Player player, MonsterCatalog.Variety variety, byte level,
+        IReadOnlyList<MonsterKitSkill> kit, MonsterModEffects? effects)
     {
         var catalog = SkillsFor(player);
         List<GrantedSkill> skills = [];
@@ -1573,7 +1845,8 @@ public static class BossKits
         {
             var entry = kit[i];
             int effectLevel = catalog.MaxLevelAt(entry.Effect, level);
-            var stats = MonsterActionSkillStats(player, entry.Effect, effectLevel, entry.Attack);
+            var stats = MonsterActionSkillStats(player, entry.Effect, effectLevel, entry.Attack,
+                MonsterKits.UsesActorModifiers(entry.Effect) ? effects : null);
             if (catalog.FindByRow((ushort)(0x4000 + i), entry.Effect, effectLevel, stats) is { } granted) skills.Add(granted);
         }
         return skills;
@@ -1759,7 +2032,8 @@ public static class BossKits
         int hits = 1 + Math.Max(0, Raw(Stat.BaseSkillNumberOfAdditionalHits))
             + (Raw(Stat.SkillDoubleHitsWhenDualWielding) != 0 && DualWields(variety) ? 1 : 0);
         bool stationarySummon = summon is not null
-            && effect is BossSummons.DwellerSummonEffect or CarrionQueenSpawnEffect or TriskeriakiTailEffect;
+            && effect is BossSummons.DwellerSummonEffect or CarrionQueenSpawnEffect or TriskeriakiTailEffect or ParasiteTreeSummonEffect;
+        if (effect == ParasiteTreeSummonEffect && summon is not null) reach = Math.Min(variety.AggroRange, 45);
         if (stationarySummon) damage = DamagePacket.Empty;
         if (effect == CarrionQueenSpawnEffect && summon is not null) reach = Math.Max(reach, variety.AggroRange);
         var attack = new MonsterAttack(skillId, summon is { CastSeconds: > 0, KeepsAttack: false } ? summon.CastSeconds : Math.Max(.25, seconds), reach, damage)
@@ -1905,6 +2179,7 @@ public static class BossKits
     static MonsterAttack? ChooseCore(SpawnedMonster monster, double now, double distance,
         Player? player, uint monsterId, Func<MonsterAttack, bool>? usable, bool cachedAreaLists, bool rangedBlocked = false)
     {
+        if (StagedAttack.HeldGeneral(monster)) return null;
         var kit = monster.Kit;
         int count = kit.Count;
         if (count == 0)
@@ -1980,7 +2255,9 @@ public static class BossKits
         Func<MonsterAttack, bool>? usable, bool cachedAreaLists) =>
         !MonsterCandidateCues.IsPayloadOnly(monster.Variety, attack.Effect) && (player is not null
             ? MonsterSkills.Usable(player, monsterId, monster, attack, now, cachedAreaLists)
-            : usable is null || usable(attack));
+            : MonsterSkills.BramblebackSkillReady(monster, attack.Effect, now)
+                && (!LioneyeRetractArrows.Handles(monster.Variety, attack.Effect) || LioneyeRetractArrows.HasArrows(monster, now))
+                && (usable is null || usable(attack)));
 
     // Per-monster kit state: walk-up/fight timers (NaN when unset), default-attack burst count, and pending teleport opener.
     sealed class KitState

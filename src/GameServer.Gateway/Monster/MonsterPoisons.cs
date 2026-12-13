@@ -65,6 +65,7 @@ public sealed class MonsterPoisons
             };
         }
         public int WeaponCriticalChance { get; init; }
+        public int WeaponDoubleDamageChance { get; init; }
         public int WeaponQuadrupleDamageChance { get; init; }
         public bool AllDamageWithTriggeredSpell { get; init; }
         public bool TriggeredSpellPoisonsOnHit { get; init; }

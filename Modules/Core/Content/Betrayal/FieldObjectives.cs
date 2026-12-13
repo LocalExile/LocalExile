@@ -7,6 +7,19 @@ public sealed partial class BetrayalEncounter
 {
     const string FailedKey = "Betrayal.failed", NoActor = "no-actor";
 
+    const string Abandoned = "safehouse-abandoned";
+
+    // Opening a replacement Jun raid invalidates an earlier claim. The owner
+    // can return through an old portal, or still have a confirmation open.
+    // Once executed, the claim has already been spent and its caches stay valid.
+    static bool CheckRaidClaim(Player owner, BetrayalRun run, BetrayalBoard? board = null)
+    {
+        if (run.Plan.Raid is not { Invited: false } raid || run.Current >= BetrayalRun.Stage.Chosen
+            || (board ?? BetrayalBoard.Load(owner)).Owns(raid)) return true;
+        owner.Instance.ContentState.TryAdd(FailedKey, Abandoned);
+        return false;
+    }
+
     public Task PlayerDied(Player player)
     {
         // A death can occur inside a monster action. Commit the outcome immediately,
@@ -24,7 +37,9 @@ public sealed partial class BetrayalEncounter
         if (owner)
         {
             flags.Add("BetrayalOwner");
-            if (MapRunOf(player) != null)
+            if (player.Instance.ContentState.GetValueOrDefault(FailedKey) == Abandoned)
+                flags.Add("JunMission-SafehouseAbandoned"); // QuestStates 445
+            else if (MapRunOf(player) != null)
             {
                 flags.Add("JunMission-Received");
                 flags.Add("JunMission-FailedAll");
@@ -50,6 +65,7 @@ public sealed partial class BetrayalEncounter
             // Do not leave a partially failed mission visible if a member is busy.
             for (; locked < all.Length; locked++)
                 if (!all[locked].Gate.Wait(0)) return; // retry next frame
+            if (all[0].Caravans != null) await AdvanceCaravans(player, all[0], Clients(player), AreaTime(player), clear: true);
             await AdvanceBeams(player, all[0], AreaTime(player), false);
             if (job == Job.Fortification) await ClearFort(player);
             foreach (var live in all)
@@ -75,7 +91,7 @@ public sealed partial class BetrayalEncounter
                 }
                 finally { Persist(player, live); }
             }
-            if (job == Job.Intervention && AssassinationRules is { } row)
+            if (all[0].Run.Plan.Raid == null && job == Job.Intervention && AssassinationRules is { } row)
                 await Broadcast(player, InstanceRulesets.Data(row, [0]), "0x02c9 JobAssassinationRules 0");
             var owner = Owner(player);
             foreach (var client in Clients(player))
@@ -89,7 +105,7 @@ public sealed partial class BetrayalEncounter
                 if (live.Run.Advance(BetrayalRun.Stage.Chosen)) Persist(player, live);
         }
         finally { while (locked > 0) all[--locked].Gate.Release(); }
-        if (player.Instance.ContentState.GetValueOrDefault(FailedKey) != NoActor)
+        if (player.Instance.ContentState.GetValueOrDefault(FailedKey) is not (NoActor or Abandoned))
             await SayJun(player, FailureLine(job), "objective lost");
         Console.WriteLine($"[betrayal] {job} failed");
     }
