@@ -232,7 +232,7 @@ public static partial class Game
 
         ProjectileHitResult ContactTornado(TornadoOrb orb, ProjectileDamage contact, ProjectileOffense shot)
         {
-            if (!orb.Absorbs(contact.At) || !orb.Current() || contact.IsArea || shot.ActualCaster is not null
+            if (!orb.Absorbs(contact.At) || !orb.Current() || !contact.IsDirectContact || shot.ActualCaster is not null
                 || shot.FromTrapOrMine || shot.FromTotem || contact.Projectile.Use.Owner.Id != Player.Id)
                 return ProjectileHitResult.Miss;
 

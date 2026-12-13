@@ -470,6 +470,8 @@ public sealed record ProjectileDamage(ProjectileEntity Projectile, ProjectileAct
     public int Phase { get; } = Projectile.Phase;
     /// <summary>Selects the host's area offensive snapshot without changing direct-hit admission.</summary>
     public bool IsArea { get; init; }
+    /// <summary>The flight collided with this actor, even when splash damage replaces its direct damage.</summary>
+    public bool IsDirectContact { get; init; }
 }
 
 public sealed record ProjectileEvent(ProjectileEventKind Kind, ProjectileEntity Projectile, long At,

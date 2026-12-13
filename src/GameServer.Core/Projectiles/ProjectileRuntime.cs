@@ -621,7 +621,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             ProjectileVector? centre = contactArea is { CentreOnContactTarget: true } ? target.Position(Now) : null;
             var contactDamage = terminal ?? (p.Profile.ContactAreaReplacesDirectContact ? contactArea : null);
             var result = Damage(p, target, contactDamage?.Stage ?? "direct", multiplier: contactDamage?.Multiplier ?? 1,
-                admissionStage: "direct", isArea: contactDamage is not null);
+                admissionStage: "direct", isArea: contactDamage is not null, isDirectContact: true);
             if (result == ProjectileHitResult.Miss) return;
             if (contactArea is not null && (!contactArea.RequiresEnemyHit || result == ProjectileHitResult.Hit))
                 Area(p, contactArea, contactArea.ExcludeContactTarget ? target.Key : null, centre);
@@ -742,7 +742,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
 
     ProjectileHitResult Damage(ProjectileEntity p, ProjectileActor target, string stage,
         long? group = null, ProjectileHitRule? rule = null, double multiplier = 1, string? admissionStage = null,
-        bool isArea = false, int? admissionPhase = null)
+        bool isArea = false, int? admissionPhase = null, bool isDirectContact = false)
     {
         rule ??= (admissionStage ?? stage) == "direct" ? DirectHitRule(p) : p.Profile.HitRule;
         long g = group ?? (rule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId);
@@ -756,7 +756,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 multiplier *= Math.Max(0, 1 + p.Profile.LifetimeDamageGainPercent / 100d
                     * Math.Clamp((Now - p.CreatedAt) / (double)life, 0, 1));
             }
-            result = world.Hit(new(p, target.Key, Now, stage, p.Position, multiplier * p.DamageMultiplier) { IsArea = isArea });
+            result = world.Hit(new(p, target.Key, Now, stage, p.Position, multiplier * p.DamageMultiplier)
+                { IsArea = isArea, IsDirectContact = isDirectContact });
             return result != ProjectileHitResult.Miss;
         });
         if (result == ProjectileHitResult.Hit)
