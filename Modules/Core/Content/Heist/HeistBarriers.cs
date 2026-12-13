@@ -19,6 +19,9 @@ static class HeistBarriers
     // start_blocked = false.
     const string LeavesType = "Metadata/MiscellaneousObjects/DoodadEventDrivenBlocking";
     static readonly string[] LeavesComponents = ["Positioned", "BaseEvents", "Animated", "TriggerableBlockage"];
+    // How far (cells, each axis) a door tile's leaves blocker may sit from its door: at the door itself in a doorway
+    // tile, about 23 cells off in a vault tile (heistvaultlockpicking_01.tmd).
+    const int LeavesReach = 30;
     static readonly string[] Dial = ["Positioned", "BaseEvents", "Animated", "StateMachine", "InteractionAction", "MinimapIcon"];
 
     sealed record Shape(string[] Components, StateMachineData States, int Job, int TimeMs, bool Security = false);
@@ -231,22 +234,26 @@ static class HeistBarriers
                 }
                 var site = area.Sites.GetOrAdd(id, new Site(id, tile, shape, key, plan.WingIndex, room)
                 {
-                    Leaves = layout.TileEventBlockers.Where(b => Math.Abs(b.X - tile.X) <= 30 && Math.Abs(b.Y - tile.Y) <= 30)
+                    Leaves = layout.TileEventBlockers.Where(b => Math.Abs(b.X - tile.X) <= LeavesReach && Math.Abs(b.Y - tile.Y) <= LeavesReach)
                         .MinBy(b => (b.X - tile.X) * (b.X - tile.X) + (b.Y - tile.Y) * (b.Y - tile.Y)),
                 });
                 if (site.Blocks && site.Leaves is { } leaves)
                 {
                     string leavesKey = key + ".leaves";
-                    if (!instance.ContentState.TryGetValue(leavesKey, out var oldLeaves) || !uint.TryParse(oldLeaves, out uint leavesId)
-                        || !p.Area.Objects.Has(leavesId))
+                    if (instance.ContentState.TryGetValue(leavesKey, out var oldLeaves) && uint.TryParse(oldLeaves, out uint leavesId)
+                        && p.Area.Objects.Has(leavesId))
+                        site.LeavesId = leavesId;
+                    else
                     {
                         var obj = new QuestObject(leaves.X, leaves.Y, LeavesComponents, leaves.Rotation, leaves.Z, leaves.Model, Blocked: !closed);
                         leavesId = instance.World.TakeObjectId();
                         if (await SendWorldCreate(p, leavesId, () => InstanceEntities.CreateObject(leavesId, InstanceEntities.ObjectTypeHash(LeavesType), obj.Blob()),
                             $"Heist door leaves {leaves.Model} at ({leaves.X}, {leaves.Y}), blocked={!closed}, id=0x{leavesId:x}", wake: true, awaitBirth: false))
+                        {
                             instance.ContentState[leavesKey] = leavesId.ToString();
+                            site.LeavesId = leavesId;
+                        }
                     }
-                    site.LeavesId = leavesId;
                 }
                 if (site.Blocks) Wall(p, site, closed);
                 await Seal(p, plan, site, closed);
