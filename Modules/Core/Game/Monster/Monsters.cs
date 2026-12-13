@@ -2752,6 +2752,12 @@ public static partial class Game
         // A clip-only action (a dev command's NoContact) lands nothing: its hit or area belongs to the caller, which
         // sends it on its own clock. A zero-damage contact here would only play the clip's hit effect.
         if (a.NoContact) return true;
+        if (IsVaganSwordTornado(m.Variety?.Row, a.Effect))
+        {
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))
+                await StartVaganSwordTornado(player, id, m, a, seq);
+            return false;
+        }
         // A module that owns this contact lands the hit itself; returning here still runs the swing's normal completion
         // (a clip-only action would leave the AI cadence waiting).
         if (MonsterKitHooks.HasContactOwners && MonsterKitHooks.OwnsContact(player, id, m, a)) return false;

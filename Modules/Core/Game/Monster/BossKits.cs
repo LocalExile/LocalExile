@@ -1234,6 +1234,13 @@ public static class BossKits
                 Release = MonsterReleaseFor(player, variety, effect, level, matriarchMortar) };
         }
         var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
+        if (Game.IsVaganSwordTornado(variety.Row, effect))
+            return attack with
+            {
+                AreaAtSelf = true,
+                AreaRadius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(14, Get, spell: true),
+                CannotStun = Get(Stat.CannotStun) != 0,
+            };
         if (BestiaryFireSpray.Handles(variety, effect) && ArtShot(catalog, effect, level) is { } fireSpray)
             return attack with { Projectile = fireSpray, Ranged = true, ReleaseEffect = null, Release = BestiaryFireSpray.Contact };
         var kind = ActionClasses.OfEffect(effect);
