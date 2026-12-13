@@ -2257,6 +2257,8 @@ public static partial class Game
                 await UseInstantSkill(player, skillId, player.Id, player.Walk.Position(AreaTime(player)));
             return;
         }
+        // This instant request moves the player. A trap, mine or totem owns its own cast instead.
+        if (!PlayerCastsFrostblink(SupportedSkill(player, skillId))) return;
         var own = SkillsFor(player).EffectStats(gem.Effect, gem.Level, gem.Quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
         int epoch;
         (int X, int Y) from, to;
@@ -2330,26 +2332,7 @@ public static partial class Game
                     if (!player.Connection.LockstepClient && player.Walk.ArrivesAt > acceptedAt)
                         BlinkWalks.AddOrUpdate(player, new(epoch, player.ActionCount, System.Diagnostics.Stopwatch.GetTimestamp(), rawAim));
                     player.Walk.Teleport(to.X, to.Y, acceptedAt);
-                    if (cooldownUse is { CooldownReset: false, State: { } cooldown })
-                    {
-                        double now = AreaTime(player);
-                        cooldown.ApplyUseRecoveryBonus(now, cooldownUse.UseVersion,
-                            FrostblinkRecoveryBonus(player, skillId, gem.Effect, from, to));
-                        player.SkillReadyAt[CooldownKey(player, gem.Effect, skillId)] = now + cooldown.RemainingSeconds;
-                    }
-                    if (player.Connection.LockstepClient && InAreaFrame(player) && cooldownUse is { } blink)
-                    {
-                        // The client executes 0x01ce at the frame delimiter; 0x02bc updates uses during decoding.
-                        // A correction anywhere in this frame would pre-spend the client's queued IceDash.
-                        long nextFrame = player.Connection.ServerFrame + 1;
-                        blink.State?.DeferNativeRefreshUntil(nextFrame);
-                        foreach (var (state, _, _) in blink.SharedUses)
-                            state.DeferNativeRefreshUntil(nextFrame);
-                        AfterSeconds(player, 0, () =>
-                        {
-                            if (player.ProjectileActive(epoch)) _ = SendNativeCooldownRefresh(player);
-                        });
-                    }
+                    if (cooldownUse is { } blink) FinishFrostblinkCooldown(player, skillId, blink, from, to);
                     ChargesOnSkillUse(player, gem.Effect, false, to, skillId);
                     PhaseRunOnSkillUse(player, skillId);
                     WitheringStepOnSkillUse(player, skillId);
@@ -2375,6 +2358,53 @@ public static partial class Game
             await FrostblinkAreas(player, gem, from, to, cooldownUse, triggeredCurrent: null, criticalRoll: travelCritical);
             await SendNativeCooldownRefresh(player);
         }
+    }
+
+    static bool PlayerCastsFrostblink(SupportedGem gem) =>
+        gem.Stats.GetValueOrDefault(Stat.IsTotem) == 0
+        && !gem.Supports.Any(s => s.Effect.Added.Any(type => type is 25 or 32 or 35));
+
+    // Input can contain a new Move press after the blink, or a release before the action pass.
+    // Only the Move actually emitted after IceDash in this frame can interrupt its cooldown sweep.
+    sealed record PendingBlink(long Frame, CooldownUseTicket Use);
+    static readonly RuleTable<Player, PendingBlink> PendingBlinks = new();
+
+    static void FinishFrostblinkCooldown(Player player, ushort skillId, CooldownUseTicket blink,
+        (int X, int Y) from, (int X, int Y) to)
+    {
+        if (blink is { CooldownReset: false, State: { } cooldown })
+        {
+            double now = AreaTime(player);
+            cooldown.ApplyUseRecoveryBonus(now, blink.UseVersion,
+                FrostblinkRecoveryBonus(player, skillId, blink.Effect, from, to));
+            player.SkillReadyAt[CooldownKey(player, blink.Effect, skillId)] = now + cooldown.RemainingSeconds;
+        }
+        DeferFrostblinkRefresh(player, blink);
+    }
+
+    static void DeferFrostblinkRefresh(Player player, CooldownUseTicket blink)
+    {
+        if (!player.Connection.LockstepClient || !InAreaFrame(player)) return;
+        // IceDash executes at the delimiter. A 0x02bc decoded in this frame would pre-spend the queued use.
+        long frame = player.Connection.ServerFrame;
+        blink.State?.DeferNativeRefreshUntil(frame + 1);
+        foreach (var (state, _, _) in blink.SharedUses)
+            state.DeferNativeRefreshUntil(frame + 1);
+        if (blink.State is { NeedsNativeRefresh: false })
+            PendingBlinks.AddOrUpdate(player, new(frame, blink));
+        AfterSeconds(player, 0, () =>
+        {
+            if (PendingBlinks.TryGetValue(player, out var pending) && ReferenceEquals(pending.Use, blink))
+                PendingBlinks.Remove(player);
+            if (player.ProjectileActive(blink.ProjectileEpoch)) _ = SendNativeCooldownRefresh(player);
+        });
+    }
+
+    static void RefreshBlinkOnMove(Player player)
+    {
+        if (PendingBlinks.TryGetValue(player, out var pending) && pending.Frame == player.Connection.ServerFrame
+            && player.ProjectileActive(pending.Use.ProjectileEpoch))
+            pending.Use.State?.RequestNativeProgress(pending.Use.UseVersion);
     }
 
     static int FrostblinkRecoveryBonus(Player player, ushort skillId, int effect, (int X, int Y) from, (int X, int Y) to)

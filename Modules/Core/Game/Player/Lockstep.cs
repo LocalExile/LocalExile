@@ -427,6 +427,7 @@ public static partial class Game
                         if (PlaceLockstepPlayerMove(player, target, gateAt, moveFromClient) is not { } placed) return null;
                         from = placed;
                         moved = true;
+                        RefreshBlinkOnMove(player);
                         return LockstepActionStart(player, from, target, sequence);
                     }
                 },
