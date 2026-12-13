@@ -40,13 +40,13 @@ static class NapuatziSpectralVipers
             var at = (X: center.X + (int)Math.Round(radius * Math.Cos(angle)),
                 Y: center.Y + (int)Math.Round(radius * Math.Sin(angle)));
             if (i == 0) await Spawn(at);
-            else SendAfter(player, i * interval, () => Spawn(at));
+            else StagedAttack.After(player, i * interval, () => Spawn(at));
         }
 
         Task Spawn((int X, int Y) at)
         {
             bool Present(Player p) => ReferenceEquals(p.Instance, instance) && ReferenceEquals(p.Area, area)
-                && MonsterPresent(p, id, boss);
+                && MonsterPresent(p, id, boss) && !StagedAttack.HeldGeneral(boss);
             var viewer = Present(player) ? player : instance.PlayersExcept(player.Id).FirstOrDefault(Present);
             return viewer is not null && viewer.Layout.WalkableFor(at.X, at.Y, 0) && !viewer.Barrier.Contains(at)
                 ? MonsterSummon(viewer, id, boss, vipers, at) : Task.CompletedTask;

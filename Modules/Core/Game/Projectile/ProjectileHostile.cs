@@ -403,7 +403,16 @@ public static partial class Game
         [ProjectileEndReason.Enemy, ProjectileEndReason.Terrain, ProjectileEndReason.Distance, ProjectileEndReason.Lifetime];
 
     static bool StagedMortar(SpawnedMonster monster, MonsterAttack attack) =>
-        (monster.Variety?.Row, attack.Effect) is (8543, 4514) or (8546, 11204) or (7723, 10688);
+        (monster.Variety?.Row, attack.Effect) is (8543, 4514) or (8546, 11204) or (7723, 10688)
+            or (7696, 4480) or (7699, ValakoMoltenArrows.Rain) or (7750, RocMortarMarker.Mortar)
+        || SanctusShatterShield.Handles(monster, attack.Effect);
+
+    static bool StagedShot(SpawnedMonster monster, MonsterAttack attack) =>
+        monster.Variety?.Row == 7723 && (LioneyeRetractArrows.IsSnipe(attack.Effect)
+            || LioneyeRetractArrows.Handles(monster.Variety, attack.Effect))
+        || ScoutQuicksand.Handles(monster, attack.Effect)
+        || BestiaryFireSpray.Handles(monster.Variety, attack.Effect)
+        || SanctusShatterShield.Handles(monster, attack.Effect);
 
     // Each connection simulates its own player. Mirror a piercing arrow without
     // drawing it twice. For mortars use the actual area event, so a late arrival
@@ -628,9 +637,9 @@ public static partial class Game
     public static ProjectileHitResult HostileHit(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot)
     {
         var player = session.Player;
-        if ((shot.Monster.Variety?.Row == 7723 || StagedMortar(shot.Monster, shot.Attack))
+        if ((shot.Monster.Variety?.Row == 7723 || StagedMortar(shot.Monster, shot.Attack) || StagedShot(shot.Monster, shot.Attack))
             && (!MonsterPresent(player, shot.MonsterId, shot.Monster) || StagedAttack.HeldGeneral(shot.Monster)
-                || player.Paused || player.Immune)) return ProjectileHitResult.Miss;
+                || shot.Monster.ScriptHeld || shot.Monster.EntranceGrace || player.Paused || player.Immune)) return ProjectileHitResult.Miss;
         if (OwnedFighter(player, contact.Target.Id) is { } golem)
         {
             bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster,

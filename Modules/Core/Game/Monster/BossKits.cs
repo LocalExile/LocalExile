@@ -674,21 +674,17 @@ public static class BossKits
             bool isTeleport = BossMoves.IsTeleport(catalog, effect);
             int trigger = DamageTakenThreshold(catalog, effect, effectLevel);
             ushort id = (ushort)(0x4000 + kit.Count);
-            if (variety.Row == 7816 && effect is NapuatziSpectralVipers.Summon or (>= 8606 and <= 8611) or 9667) continue;
             if (NapuatziSpectralVipers.Handles(variety, effect)
                 && NapuatziSpectralVipers.Build(player, variety, level, id) is { } summonVipers)
             {
                 kit.Add(new(effect, ScaleNewNativeAction(summonVipers), cooldown));
                 continue;
             }
-            if (variety.Row == 7696 && effect is 9130 or 9266 or 9267) continue;
             if (KaruiDashSlam.Handles(variety, effect))
             {
                 kit.Add(new(effect, ScaleNewNativeAction(KaruiDashSlam.Build(player, variety, level, id)), cooldown));
                 continue;
             }
-            if (variety.Row == 7699 && effect is 9249 or 9666) continue;
-            if (variety.Row == 7738 && ScoutQuicksand.IsPayload(effect)) continue;
             if (ScorpionBackstab.Handles(variety, effect))
             {
                 var backstab = ScorpionBackstab.Build(player, variety, level, effect, id);
@@ -698,8 +694,6 @@ public static class BossKits
                 });
                 continue;
             }
-            if (variety.Row == 7750 && RocMortarMarker.IsPayload(effect)) continue;
-            if (variety.Row == 7777 && SinPurgerGroundBeams.IsPayload(effect)) continue;
             if (SinPurgerGroundBeams.Handles(variety, effect))
             {
                 kit.Add(new(effect, ScaleNewNativeAction(SinPurgerGroundBeams.Build(player, variety, level, id)), cooldown));

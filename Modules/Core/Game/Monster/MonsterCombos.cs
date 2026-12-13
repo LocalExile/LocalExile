@@ -1127,9 +1127,7 @@ public static class MonsterCombos
             }
             var instance = player.Instance;
             bool Current() => MonsterActionCurrent(player, id, m, action);
-            foreach (var target in instance.Presence.PlayersExcept(player.Id).Prepend(player))
-                if (ReferenceEquals(target.Instance, instance))
-                    await ArenaHazards.Hit(target, id, m, child, InCleave, Current);
+            await StagedAttack.HitPlayers(instance, id, m, child, InCleave, Current);
             return;
         }
 

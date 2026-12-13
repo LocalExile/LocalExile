@@ -19,19 +19,24 @@ static class DropBearAmbush
         var instance = player.Instance;
         var area = player.Area;
         var target = monster.Target ?? player;
+        using var descent = new StagedAttack(area, world =>
+        {
+            if (ReferenceEquals(world.Monsters.GetValueOrDefault(id), monster)) monster.NonBlocking = false;
+        });
         var landing = from;
         double? started = null;
         int action = monster.ActionGeneration;
         bool Present(Player peer) => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, instance)
             && ReferenceEquals(peer.Area, area);
         bool Current() => CurrentGameWork && area.Monsters.GetValueOrDefault(id) == monster && !monster.Dead
-            && monster.Life > 0 && monster.ActionGeneration == action;
+            && monster.Hostile && monster.Life > 0 && !monster.ScriptHeld && !monster.EntranceGrace
+            && monster.ActionGeneration == action;
 
         await SendWorldRecords(player, id, () =>
         {
             double now = AreaTime(player);
             started = now;
-            landing = ArenaHazards.Landing(player, monster, from, Present(target) ? target.Walk.Position(now) : from);
+            landing = ArenaHazards.Landing(player, monster, from, StagedAttack.Eligible(target, instance) ? target.Walk.Position(now) : from);
             monster.BusyUntil = Math.Max(monster.BusyUntil, now + seconds);
             EmergeStartsLocked(player, monster, seconds);
             byte state = MonsterEmerge.RisenState(variety);
@@ -60,7 +65,7 @@ static class DropBearAmbush
 
         // The native variety's minimum attack distance bounds the otherwise unsourced contact radius.
         double radius = 6 * monster.Effects.AreaScaleFactor;
-        foreach (var peer in instance.PlayersExcept(player.Id).Prepend(player).Where(Present))
-            await ArenaHazards.Hit(peer, id, monster, attack, point => ArenaHazards.Distance(point, landing) <= radius, Current);
+        await StagedAttack.HitPlayers(instance, id, monster, attack,
+            point => ArenaHazards.Distance(point, landing) <= radius, Current);
     }
 }

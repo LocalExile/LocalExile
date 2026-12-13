@@ -74,11 +74,30 @@ internal sealed class StagedAttack : IDisposable
         });
     }
 
+    internal void ExpireAfter(Player player, double seconds) =>
+        After(player, seconds, () => { Dispose(); return Task.CompletedTask; });
+
+    internal static StagedAttack Effects(GameArea area, List<CampaignBossHelpers.TimedEffect> effects) =>
+        new(area, world => ArenaHazards.RetireObjects(world, [.. effects.Select(effect => effect.Id)]));
+
+    internal static async Task HitPlayers(InstanceState instance, uint id, SpawnedMonster source, MonsterAttack attack,
+        Func<(int X, int Y), bool> inside, Func<bool> current, Func<uint, bool>? contact = null)
+    {
+        foreach (var peer in instance.PlayersSnapshot)
+            if (Eligible(peer, instance))
+                await ArenaHazards.Hit(peer, id, source, attack, inside,
+                    () => Eligible(peer, instance) && current() && !HeldGeneral(source)
+                        && ReferenceEquals(peer.Area.Monsters.GetValueOrDefault(id), source),
+                    1, true, true, contact);
+    }
+
     // A revealed Legion shell can take damage with ScriptHeld cleared. It remains
     // scripted until breakout replaces it with a new, ordinary actor.
     internal static bool HeldGeneral(SpawnedMonster monster) =>
-        monster.Variety?.Row is 7723 or 7754 && (monster.Scripted || monster.ScriptHeld || monster.EntranceGrace
-            || monster.WorldHidden || monster.Asleep);
+        (monster.Scripted || monster.ScriptHeld || monster.EntranceGrace || monster.OnNonLethalZero is not null
+            || monster.WorldHidden || monster.Asleep)
+        && (monster.Variety?.Row is 7723 or 7754
+            || monster.Variety?.Id.StartsWith("Metadata/Monsters/LegionLeague/", StringComparison.Ordinal) == true);
 
     internal static bool Eligible(Player peer, InstanceState instance) =>
         ReferenceEquals(peer.Instance, instance) && InstancePresence.IsInGame(peer)

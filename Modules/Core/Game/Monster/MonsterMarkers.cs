@@ -143,7 +143,7 @@ public static partial class Game
 
     static Task StrikeMarker(Player peer, GameArea area, MonsterPlacedObjects.Marker marker)
     {
-        bool Owner() => !peer.Closed && !peer.LeavingArea && peer.PendingTransfer is null && ReferenceEquals(peer.Area, area)
+        bool Owner() => !peer.Closed && !peer.LeavingArea && !peer.Immune && peer.PendingTransfer is null && ReferenceEquals(peer.Area, area)
             && MarkerOwnerPresent(area, marker);
         if (!Owner() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
             return Task.CompletedTask;

@@ -58,23 +58,26 @@ internal static class RocMortarMarker
 
         var hit = BossKits.TriggeredHit(viewer, sentinel, variety, Blast);
         double radius = shape.Int("__col6") * sentinel.Effects.AreaScaleFactor;
-        SendAfter(viewer, Impact, async () =>
+        var cleanup = new StagedAttack(area, world =>
         {
-            if (Viewers().FirstOrDefault() is not { } observer) return;
+            if (marker != 0) ArenaHazards.RetireObjects(world, [marker]);
+            ArenaHazards.RetireObjects(world, [.. visuals.Select(effect => effect.Id)]);
+        });
+        StagedAttack.After(viewer, Impact, async () =>
+        {
+            if (Viewers().FirstOrDefault() is not { } observer || !MonsterPresent(observer, id, sentinel))
+            {
+                cleanup.Dispose();
+                return;
+            }
+            cleanup.ExpireAfter(observer, .3);
             if (marker != 0 && transition is >= 0 and <= byte.MaxValue)
                 await SendWorldRecord(observer, marker, InstanceEntities.TransitionableUpdate(marker, (byte)transition, 2), null);
             int animation = shape.Ints("Animation").FirstOrDefault();
             if (ClientTables.TableOrNull("MiscAnimated")?.Row(animation)?.TextOrNull("AOFile") is { } model)
                 await CampaignBossHelpers.SpawnTimedEffect(observer, visuals, at, model, AreaTime(observer) + .3);
-            foreach (var peer in Viewers())
-                await ArenaHazards.Hit(peer, id, sentinel, hit, point => ArenaHazards.Distance(point, at) <= radius,
-                    () => MonsterPresent(observer, id, sentinel));
-            SendAfter(observer, .3, async () =>
-            {
-                if (Viewers().FirstOrDefault() is not { } recipient) return;
-                if (marker != 0) await SendWorldRemoval(recipient, marker);
-                await CampaignBossHelpers.ClearAllEffects(recipient, visuals);
-            });
+            await StagedAttack.HitPlayers(instance, id, sentinel, hit, point => ArenaHazards.Distance(point, at) <= radius,
+                () => MonsterPresent(observer, id, sentinel));
         });
     }
 }

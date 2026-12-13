@@ -43,16 +43,14 @@ internal static class ScoutQuicksand
 
         var hit = BossKits.TriggeredHit(viewer, scout, variety, Explosion);
         double radius = shape.Int("__col6") * scout.Effects.AreaScaleFactor;
-        foreach (var peer in Viewers())
-            await ArenaHazards.Hit(peer, id, scout, hit, point => ArenaHazards.Distance(point, at) <= radius,
-                () => MonsterPresent(viewer, id, scout));
+        await StagedAttack.HitPlayers(instance, id, scout, hit, point => ArenaHazards.Distance(point, at) <= radius,
+            () => MonsterPresent(viewer, id, scout));
 
         int art = shape.Ints("Animation").FirstOrDefault();
         if (ClientTables.TableOrNull("MiscAnimated")?.Row(art)?.TextOrNull("AOFile") is not { } model) return;
         var effects = new List<CampaignBossHelpers.TimedEffect>();
         const double visualSeconds = .4;
         await CampaignBossHelpers.SpawnTimedEffect(viewer, effects, at, model, AreaTime(viewer) + visualSeconds);
-        SendAfter(viewer, visualSeconds, () => Viewers().FirstOrDefault() is { } observer
-            ? CampaignBossHelpers.ClearAllEffects(observer, effects) : Task.CompletedTask);
+        StagedAttack.Effects(area, effects).ExpireAfter(viewer, visualSeconds);
     }
 }

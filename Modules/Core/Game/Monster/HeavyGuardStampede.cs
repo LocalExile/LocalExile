@@ -25,7 +25,7 @@ internal static class HeavyGuardStampede
         var hit = BossKits.TriggeredHit(player, body, variety, Stampede)
             with { Spell = true };
         double until = AreaTime(player) + trigger.Int("__col4") / 1000d;
-        SendAfter(player, .05, AwaitContact);
+        StagedAttack.After(player, .05, AwaitContact);
         return Task.CompletedTask;
 
         bool Present(Player peer) => ReferenceEquals(peer.Instance, instance) && ReferenceEquals(peer.Area, area)
@@ -45,9 +45,10 @@ internal static class HeavyGuardStampede
             if (Viewers().FirstOrDefault() is not { } viewer || !Current(viewer)) return;
             double now = AreaTime(viewer);
             if (now > until) return;
-            if (!Viewers().Any(peer => InStrip(peer.Walk.Position(now), 0, trigger.Int("__col7"), trigger.Int("__col8"))))
+            if (!instance.PlayersSnapshot.Any(peer => StagedAttack.Eligible(peer, instance)
+                && InStrip(peer.Walk.Position(now), 0, trigger.Int("__col7"), trigger.Int("__col8"))))
             {
-                SendAfter(viewer, .05, AwaitContact);
+                StagedAttack.After(viewer, .05, AwaitContact);
                 return;
             }
 
@@ -56,11 +57,12 @@ internal static class HeavyGuardStampede
             if (ClientTables.TableOrNull("MiscAnimated")?.Row(art)?.TextOrNull("AOFile") is { } model)
                 await CampaignBossHelpers.SpawnTimedEffect(viewer, visuals, origin, model, now + WaveSeconds + .12,
                     (float)body.Effects.AreaScaleFactor, (float)heading);
+            StagedAttack.Effects(area, visuals).ExpireAfter(viewer, WaveSeconds + .12);
             var contacts = new HashSet<uint>();
             double width = WaveWidth * body.Effects.AreaScaleFactor;
             double covered = 0;
             int slice = 1;
-            SendAfter(viewer, WaveInterval, Sample);
+            StagedAttack.After(viewer, WaveInterval, Sample);
 
             async Task Sample()
             {
@@ -69,19 +71,16 @@ internal static class HeavyGuardStampede
                 {
                     double elapsed = Math.Min(WaveSeconds, slice * WaveInterval);
                     double reach = length * elapsed / WaveSeconds;
-                    foreach (var peer in Viewers())
-                        await ArenaHazards.Hit(peer, id, body, hit, point => InStrip(point, covered, reach, width),
-                            () => Current(observer), 1, true, true, contacts.Add);
+                    await StagedAttack.HitPlayers(instance, id, body, hit, point => InStrip(point, covered, reach, width),
+                        () => Current(observer), contacts.Add);
                     covered = reach;
                     if (elapsed < WaveSeconds)
                     {
                         slice++;
-                        SendAfter(observer, Math.Min(WaveInterval, WaveSeconds - elapsed), Sample);
+                        StagedAttack.After(observer, Math.Min(WaveInterval, WaveSeconds - elapsed), Sample);
                         return;
                     }
                 }
-                SendAfter(observer, .12, () => Viewers().FirstOrDefault() is { } peer
-                    ? CampaignBossHelpers.ClearAllEffects(peer, visuals) : Task.CompletedTask);
             }
         }
     }

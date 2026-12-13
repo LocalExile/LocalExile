@@ -55,6 +55,11 @@ internal static class SinPurgerGroundBeams
         var hit = BossKits.TriggeredHit(player, purger, variety, Impact) with { Spell = true };
         double radius = shape.Int("__col6") * purger.Effects.AreaScaleFactor;
 
+        var cleanup = new StagedAttack(area, world =>
+        {
+            ArenaHazards.RetireObjects(world, [.. markers.Where(m => m.Transition >= 0).Select(m => m.Id),
+                .. effects.Select(effect => effect.Id)]);
+        });
         bool queued = false;
         try
         {
@@ -90,9 +95,9 @@ internal static class SinPurgerGroundBeams
 
             double limit = release.Int("__col5");
             queued = true;
-            SendAfter(player, triggerDelay, async () =>
+            StagedAttack.After(player, triggerDelay, async () =>
             {
-                if (Viewers().FirstOrDefault() is not { } viewer) return;
+                if (Viewers().FirstOrDefault() is not { } viewer) { cleanup.Dispose(); return; }
                 try
                 {
                     bool SourcePresent() => MonsterPresent(viewer, id, purger);
@@ -103,27 +108,19 @@ internal static class SinPurgerGroundBeams
                             await SendWorldRecord(viewer, marker.Id, InstanceEntities.TransitionableUpdate(marker.Id, (byte)marker.Transition, 2), null);
                         if (geyser is not null)
                             await CampaignBossHelpers.SpawnTimedEffect(viewer, effects, marker.At, geyser, AreaTime(viewer) + .5);
-                        foreach (var peer in Viewers())
-                            await ArenaHazards.Hit(peer, id, purger, hit, at => ArenaHazards.Distance(at, marker.At) <= radius, SourcePresent);
+                        await StagedAttack.HitPlayers(instance, id, purger, hit,
+                            at => ArenaHazards.Distance(at, marker.At) <= radius, SourcePresent);
                     }
                 }
                 finally
                 {
-                    SendAfter(viewer, .5, Cleanup);
+                    cleanup.ExpireAfter(viewer, .5);
                 }
             });
         }
         finally
         {
-            if (!queued) await Cleanup();
-        }
-
-        async Task Cleanup()
-        {
-            if (Viewers().FirstOrDefault() is not { } peer) return;
-            foreach (var marker in markers.Where(m => m.Transition >= 0))
-                await SendWorldRemoval(peer, marker.Id);
-            await CampaignBossHelpers.ClearAllEffects(peer, effects);
+            if (!queued) cleanup.Dispose();
         }
     }
 }

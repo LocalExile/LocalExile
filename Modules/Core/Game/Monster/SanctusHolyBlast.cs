@@ -16,9 +16,6 @@ static class SanctusHolyBlast
         if (boss.Variety is not { } variety) return;
         var direction = GroundSlamWave.Direction(origin, aim);
         var instance = player.Instance;
-        var area = player.Area;
-        bool Present(Player p) => !p.Closed && !p.LeavingArea
-            && ReferenceEquals(p.Instance, instance) && ReferenceEquals(p.Area, area);
         bool Current() => MonsterActionCurrent(player, id, boss, action);
         MonsterAttack Attack(int child) => BossKits.TriggeredHit(player, boss, variety, child) with
         {
@@ -42,11 +39,7 @@ static class SanctusHolyBlast
                     InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), body.Blob()), null,
                     still: Current, wake: true, awaitBirth: false))
                 {
-                    SendAfter(player, 1.2058, async () =>
-                    {
-                        var observer = Present(player) ? player : instance.PlayersExcept(player.Id).FirstOrDefault(Present);
-                        if (observer is not null) await SendWorldRemoval(observer, beamId);
-                    });
+                    StagedAttack.Visual(player, beamId).ExpireAfter(player, 1.2058);
                 }
             }
 
@@ -57,8 +50,7 @@ static class SanctusHolyBlast
                 return ahead >= 0 && ahead <= length && Math.Abs(dx * direction.Y - dy * direction.X) <= width / 2;
             }
             var payload = Attack(MainBeam);
-            foreach (var peer in instance.Presence.PlayersExcept(player.Id).Prepend(player).Where(Present))
-                await ArenaHazards.Hit(peer, id, boss, payload, InBeam, Current);
+            await StagedAttack.HitPlayers(instance, id, boss, payload, InBeam, Current);
             return;
         }
 

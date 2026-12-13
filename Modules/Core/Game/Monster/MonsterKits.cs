@@ -280,7 +280,6 @@ public static class MonsterKits
         {
             if (!seen.Add(effect)) continue;
             string? id = catalog.EffectId(effect);
-            if (variety.Row == 7696 && effect is 9130 or 9266 or 9267) continue;
             if (KaruiDashSlam.Handles(variety, effect))
             {
                 var dash = KaruiDashSlam.Build(player, variety, level, 0x4000);
@@ -288,8 +287,6 @@ public static class MonsterKits
                     NativeCooldown(player, effect, level))));
                 continue;
             }
-            if (variety.Row == 7699 && effect is 9249 or 9666) continue;
-            if (variety.Row == 7738 && ScoutQuicksand.IsPayload(effect)) continue;
             if (ScorpionBackstab.Handles(variety, effect))
             {
                 primaries.Add((2, new MonsterKitSkill(effect, ScorpionBackstab.Build(player, variety, level, effect, 0x4000),
@@ -299,8 +296,6 @@ public static class MonsterKits
                 }));
                 continue;
             }
-            if (variety.Row == 7750 && RocMortarMarker.IsPayload(effect)) continue;
-            if (variety.Row == 7777 && SinPurgerGroundBeams.IsPayload(effect)) continue;
             if (SinPurgerGroundBeams.Handles(variety, effect))
             {
                 var cast = SinPurgerGroundBeams.Build(player, variety, level, 0x4000);

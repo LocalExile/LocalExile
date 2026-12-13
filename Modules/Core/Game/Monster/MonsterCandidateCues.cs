@@ -80,7 +80,14 @@ public static class MonsterCandidateCues
         effect == 4503 && IsMalice(variety);
 
     internal static bool IsInternalPayload(MonsterCatalog.Variety? variety, int? effect) =>
-        IsDisgustMortar(variety, effect) || IsMaliceDeathPayload(variety, effect)
+        // These contacts have no independent cast: the parent owns their timing and aim.
+        (variety?.Row, effect) is (7696, 1906 or 1907 or 4480 or 9130 or 9266 or 9267)
+            or (7699, 9249 or 9666) or (7754, 10738) or (7783, 8993 or 6987)
+            or (7816, NapuatziSpectralVipers.Summon or (>= 8606 and <= 8611) or 9667)
+        || variety?.Row == 7738 && effect is int sand && ScoutQuicksand.IsPayload(sand)
+        || variety?.Row == 7750 && effect is int arrow && RocMortarMarker.IsPayload(arrow)
+        || variety?.Row == 7777 && effect is int beam && SinPurgerGroundBeams.IsPayload(beam)
+        || IsDisgustMortar(variety, effect) || IsMaliceDeathPayload(variety, effect)
         || (effect == 11093 && IsMalice(variety)) // GeometryTrigger 166 dispatches the same death spike.
         || (effect == RikerCarrier && IsRiker(variety))
         || (effect == VividMortar && variety?.Id == VividSapsucker)

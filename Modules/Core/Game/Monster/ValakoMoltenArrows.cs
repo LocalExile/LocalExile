@@ -13,7 +13,7 @@ sealed class ValakoMoltenArrows(Player player, uint id, SpawnedMonster owner)
     readonly GameArea area = player.Area;
     readonly List<Rock> rocks = [];
 
-    sealed record Rock(uint Id, (int X, int Y) At, byte StateComponent);
+    sealed record Rock(uint Id, (int X, int Y) At, byte StateComponent, StagedAttack Visual);
 
     bool Present(Player peer) => !peer.Closed && !peer.LeavingArea
         && ReferenceEquals(peer.Instance, instance) && ReferenceEquals(peer.Area, area);
@@ -38,15 +38,14 @@ sealed class ValakoMoltenArrows(Player player, uint id, SpawnedMonster owner)
                 InstanceEntities.ObjectTypeHash(Type), body.Blob()), null,
                 still: () => Present(player) && MonsterPresent(player, id, owner), wake: true, awaitBirth: false)) continue;
 
-            var rock = new Rock(rockId, at, (byte)component);
+            var rock = new Rock(rockId, at, (byte)component, StagedAttack.Visual(player, rockId));
             rocks.Add(rock);
-            SendAfter(player, 8, async () =>
+            StagedAttack.After(player, 8, async () =>
             {
-                if (rocks.Remove(rock) && Viewer() is { } viewer)
-                {
-                    await State(viewer, rock, 2);
-                    ClearAfter(viewer, rock, .35);
-                }
+                if (!rocks.Remove(rock)) return;
+                if (Viewer() is not { } viewer) { rock.Visual.Dispose(); return; }
+                rock.Visual.ExpireAfter(viewer, .35);
+                await State(viewer, rock, 2);
             });
         }
     }
@@ -70,7 +69,7 @@ sealed class ValakoMoltenArrows(Player player, uint id, SpawnedMonster owner)
                 InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), link.Blob()), null,
                 still: () => MonsterActionCurrent(player, id, owner, action), wake: true, awaitBirth: false))
             {
-                SendAfter(player, .4, () => Viewer() is { } peer ? SendWorldRemoval(peer, beamId) : Task.CompletedTask);
+                StagedAttack.Visual(player, beamId).ExpireAfter(player, .4);
             }
         }
 
@@ -82,22 +81,18 @@ sealed class ValakoMoltenArrows(Player player, uint id, SpawnedMonster owner)
         foreach (var rock in rocks.Where(r => ArenaHazards.Distance(r.At, aim) <= selectionRadius).ToArray())
         {
             rocks.Remove(rock);
+            rock.Visual.ExpireAfter(player, delay + .45);
             await State(player, rock, 1);
-            SendAfter(player, delay, async () =>
+            StagedAttack.After(player, delay, async () =>
             {
                 if (Viewer() is not { } viewer) return;
                 bool Active() => MonsterPresent(viewer, id, owner);
-                foreach (var target in instance.Presence.PlayersExcept(viewer.Id).Prepend(viewer).Where(Present))
-                    await ArenaHazards.Hit(target, id, owner, hit,
-                        at => ArenaHazards.Distance(at, rock.At) <= radius, Active);
-                ClearAfter(viewer, rock, .45);
+                await StagedAttack.HitPlayers(instance, id, owner, hit,
+                    at => ArenaHazards.Distance(at, rock.At) <= radius, Active);
             });
         }
     }
 
     static Task State(Player viewer, Rock rock, int value) =>
         SendWorldRecord(viewer, rock.Id, InstanceEntities.StateMachineUpdate(rock.Id, rock.StateComponent, Idle.Set("status", value)), null);
-
-    void ClearAfter(Player viewer, Rock rock, double delay) =>
-        SendAfter(viewer, delay, () => Viewer() is { } peer ? SendWorldRemoval(peer, rock.Id) : Task.CompletedTask);
 }

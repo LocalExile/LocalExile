@@ -45,44 +45,36 @@ static class KaruiDashSlam
         var tables = ClientTables.TableOrNull("GeometryAttack");
         var animation = ClientTables.TableOrNull("MiscAnimated");
         var effects = new List<TimedEffect>();
-        try
+        using var cleanup = StagedAttack.Effects(area, effects);
+        for (int i = 0; i < Contacts.Length; i++)
         {
-            for (int i = 0; i < Contacts.Length; i++)
+            double beat = Contacts[i];
+            if (!await WaitMonsterActionTime(player, id, actor, action, At(beat))) return;
+            int effect = i < 3 ? Trail : i == 3 ? Finale : Cone;
+            int shape = i < 3 ? 246 : i == 3 ? 257 : 234;
+            if (tables?.Row(shape) is not { } geometry) continue;
+            var at = i < 3 ? actor.Walk.Position(At(beat)) : end;
+            var payload = BossKits.TriggeredHit(player, actor, kind, effect);
+            double length = geometry.Int("__col6") * scale;
+            double halfWidth = geometry.Int("__col7") * scale / 2;
+            double edge = Math.Cos(geometry.Int("__col23") * Math.PI / 360);
+            bool Covered((int X, int Y) point)
             {
-                double beat = Contacts[i];
-                if (!await WaitMonsterActionTime(player, id, actor, action, At(beat))) return;
-                int effect = i < 3 ? Trail : i == 3 ? Finale : Cone;
-                int shape = i < 3 ? 246 : i == 3 ? 257 : 234;
-                if (tables?.Row(shape) is not { } geometry) continue;
-                var at = i < 3 ? actor.Walk.Position(At(beat)) : end;
-                var payload = BossKits.TriggeredHit(player, actor, kind, effect);
-                double length = geometry.Int("__col6") * scale;
-                double halfWidth = geometry.Int("__col7") * scale / 2;
-                double edge = Math.Cos(geometry.Int("__col23") * Math.PI / 360);
-                bool Covered((int X, int Y) point)
+                double dx = point.X - at.X, dy = point.Y - at.Y;
+                double ahead = dx * direction.X + dy * direction.Y;
+                if (effect == Cone)
                 {
-                    double dx = point.X - at.X, dy = point.Y - at.Y;
-                    double ahead = dx * direction.X + dy * direction.Y;
-                    if (effect == Cone)
-                    {
-                        double range = Math.Sqrt(dx * dx + dy * dy);
-                        return range <= length && ahead >= range * edge;
-                    }
-                    return Math.Abs(ahead) <= length / 2 && Math.Abs(direction.X * dy - direction.Y * dx) <= halfWidth;
+                    double range = Math.Sqrt(dx * dx + dy * dy);
+                    return range <= length && ahead >= range * edge;
                 }
-                int row = geometry.Ints("Animation").FirstOrDefault();
-                if (animation?.Row(row)?.TextOrNull("AOFile") is { } art)
-                    await SpawnTimedEffect(player, effects, at, art, At(NativeSeconds),
-                        (float)scale, (float)Math.Atan2(direction.Y, direction.X));
-                foreach (var peer in instance.Presence.PlayersExcept(player.Id).Prepend(player).Where(Present))
-                    await ArenaHazards.Hit(peer, id, actor, payload, Covered, Current);
+                return Math.Abs(ahead) <= length / 2 && Math.Abs(direction.X * dy - direction.Y * dx) <= halfWidth;
             }
-            await WaitMonsterActionTime(player, id, actor, action, At(NativeSeconds));
+            int row = geometry.Ints("Animation").FirstOrDefault();
+            if (animation?.Row(row)?.TextOrNull("AOFile") is { } art)
+                await SpawnTimedEffect(player, effects, at, art, At(NativeSeconds),
+                    (float)scale, (float)Math.Atan2(direction.Y, direction.X));
+            await StagedAttack.HitPlayers(instance, id, actor, payload, Covered, Current);
         }
-        finally
-        {
-            var viewer = Present(player) ? player : instance.PlayersExcept(player.Id).FirstOrDefault(Present);
-            if (viewer is not null) await ClearAllEffects(viewer, effects);
-        }
+        await WaitMonsterActionTime(player, id, actor, action, At(NativeSeconds));
     }
 }

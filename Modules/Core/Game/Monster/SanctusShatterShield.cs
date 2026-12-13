@@ -9,6 +9,15 @@ static class SanctusShatterShield
     const string Shield = "Metadata/Monsters/LegionLeague/Templar/LegionTemplarShatterShield";
     const string Beam = "Metadata/Effects/Spells/monsters_effects/League_Legion/Templar/boss_shattershield/beam.ao";
 
+    static readonly RuleTable<SpawnedMonster, HashSet<StagedAttack>> Shields = new();
+
+    internal static void Retire(SpawnedMonster boss)
+    {
+        if (!Shields.TryGetValue(boss, out var shields)) return;
+        Shields.Remove(boss);
+        foreach (var shield in shields.ToArray()) shield.Dispose();
+    }
+
     internal static bool Handles(SpawnedMonster boss, int? effect) => boss.Variety?.Row == 7783 && effect == Throw;
 
     internal static async Task Land(Player player, GameArea area, uint id, SpawnedMonster boss, (int X, int Y) at)
@@ -31,15 +40,24 @@ static class SanctusShatterShield
             InstanceEntities.ObjectTypeHash(Shield), body.Blob()), null,
             still: () => Present(player) && MonsterPresent(player, id, boss), wake: true, awaitBirth: false)) return;
 
-        await SendWorldRecord(player, shieldId, InstanceProtocol.AnimationUpdate(shieldId, 0, 2), null);
-        SendAfter(player, Math.Max(.5, spawn?.Int("__col3") ?? 4), async () =>
+        var shields = Shields.GetOrCreateValue(boss);
+        StagedAttack? shield = null;
+        shield = new StagedAttack(area, world =>
         {
-            if (Viewer() is not { } viewer) return;
-            if (!MonsterPresent(viewer, id, boss))
+            if (shield is not null) shields.Remove(shield);
+            ArenaHazards.RetireObjects(world, [shieldId]);
+        });
+        if (!CurrentGameRules) return;
+        shields.Add(shield);
+        StagedAttack.After(player, Math.Max(.5, spawn?.Int("__col3") ?? 4), async () =>
+        {
+            if (!shields.Contains(shield)) return;
+            if (Viewer() is not { } viewer || !MonsterPresent(viewer, id, boss) || StagedAttack.HeldGeneral(boss))
             {
-                await SendWorldRemoval(viewer, shieldId);
+                shield.Dispose();
                 return;
             }
+            shield.ExpireAfter(viewer, .5);
             await SendWorldRecord(viewer, shieldId, InstanceProtocol.AnimationUpdate(shieldId, 0, 3), null);
             var direction = GroundSlamWave.Direction(position, boss.Walk.Position(AreaTime(viewer)));
             double length = Math.Max(14, ArenaHazards.Distance(position, boss.Walk.Position(AreaTime(viewer))));
@@ -52,12 +70,7 @@ static class SanctusShatterShield
             var effects = new List<TimedEffect>();
             await SpawnTimedEffect(viewer, effects, position, Beam, AreaTime(viewer) + .5,
                 rotation: (float)Math.Atan2(direction.Y, direction.X));
-            SendAfter(viewer, .5, async () =>
-            {
-                if (Viewer() is not { } remaining) return;
-                await ClearAllEffects(remaining, effects);
-                await SendWorldRemoval(remaining, shieldId);
-            });
+            StagedAttack.Effects(area, effects).ExpireAfter(viewer, .5);
 
             bool Covered((int X, int Y) target)
             {
@@ -65,8 +78,8 @@ static class SanctusShatterShield
                 double ahead = x * direction.X + y * direction.Y;
                 return ahead >= 0 && ahead <= length && Math.Abs(x * direction.Y - y * direction.X) <= halfWidth;
             }
-            foreach (var target in instance.Presence.PlayersExcept(viewer.Id).Prepend(viewer).Where(Present))
-                await ArenaHazards.Hit(target, id, boss, payload, Covered, () => MonsterPresent(target, id, boss));
+            await StagedAttack.HitPlayers(instance, id, boss, payload, Covered, () => MonsterPresent(viewer, id, boss));
         });
+        await SendWorldRecord(player, shieldId, InstanceProtocol.AnimationUpdate(shieldId, 0, 2), null);
     }
 }

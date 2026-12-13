@@ -63,9 +63,7 @@ internal static class ScorpionBackstab
         double radius = shape.Int("__col6") * sentinel.Effects.AreaScaleFactor;
         double halfAngle = shape.Int("__col23") / 2d;
         bool Inside((int X, int Y) point) => GroundSlamWave.Covers(direction, landing, point, halfAngle, radius);
-        var instance = player.Instance;
-        foreach (var peer in instance.Presence.PlayersExcept(player.Id).Prepend(player))
-            if (ReferenceEquals(peer.Instance, instance))
-                await ArenaHazards.Hit(peer, id, sentinel, backstab, Inside, () => MonsterActionCurrent(player, id, sentinel, action));
+        await StagedAttack.HitPlayers(player.Instance, id, sentinel, backstab, Inside,
+            () => MonsterActionCurrent(player, id, sentinel, action));
     }
 }

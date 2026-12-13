@@ -61,6 +61,13 @@ static class NapuatziSoulWaves
             ownedAdmission: () => MonsterPresent(player, id, boss));
         if (daemon == 0 || !area.Monsters.TryGetValue(daemon, out var body)) return;
 
+        var wave = new StagedAttack(area, world =>
+        {
+            if (!ReferenceEquals(world.Monsters.GetValueOrDefault(daemon), body)) return;
+            world.Monsters.Remove(daemon);
+            instance.World.MonsterOrigins.TryRemove(daemon, out _);
+            ArenaHazards.RetireObjects(world, [daemon]);
+        });
         double now = AreaTime(player);
         var from = body.Walk.Position(now);
         body.Walk.Slide(finish.X, finish.Y, lifetime, now);
@@ -72,34 +79,28 @@ static class NapuatziSoulWaves
         var hit = BossKits.TriggeredHit(player, boss, kind, Pulse) with { Spell = true };
         var contacts = new HashSet<uint>();
         double ends = explosion is { } quad ? now + Math.Max(lifetime, quad.Delay) : until;
-        SendAfter(player, .05, Step);
+        StagedAttack.After(player, .05, Step);
 
         async Task Step()
         {
-            if (Viewer() is not { } viewer) return;
+            if (Viewer() is not { } viewer) { wave.Dispose(); return; }
             double frame = AreaTime(viewer);
-            bool Current() => MonsterPresent(viewer, id, boss) && ReferenceEquals(area.Monsters.GetValueOrDefault(daemon), body);
+            bool Current() => MonsterPresent(viewer, id, boss) && !StagedAttack.HeldGeneral(boss)
+                && ReferenceEquals(area.Monsters.GetValueOrDefault(daemon), body);
             if (Current())
             {
                 var at = body.Walk.Position(frame);
-                foreach (var target in instance.Presence.PlayersExcept(viewer.Id).Prepend(viewer).Where(Present))
-                    await ArenaHazards.Hit(target, id, boss, hit, point => ArenaHazards.Distance(point, at) <= radius,
-                        Current, 1, true, true, contacts.Add);
+                await StagedAttack.HitPlayers(instance, id, boss, hit, point => ArenaHazards.Distance(point, at) <= radius,
+                    Current, contacts.Add);
                 if (frame >= ends && explosion is { } blast)
                     await Detonate(viewer, at, blast.Effect, blast.Geometry, Current);
                 if (frame < ends)
                 {
-                    SendAfter(viewer, .05, Step);
+                    StagedAttack.After(viewer, .05, Step);
                     return;
                 }
             }
-            using (ProjectileMutation(viewer, advance: false))
-            {
-                if (!ReferenceEquals(area.Monsters.GetValueOrDefault(daemon), body)) return;
-                area.Monsters.Remove(daemon);
-                instance.World.MonsterOrigins.TryRemove(daemon, out _);
-            }
-            await SendWorldRemoval(viewer, daemon);
+            wave.Dispose();
         }
 
         async Task Detonate(Player viewer, (int X, int Y) at, int effect, int geometry, Func<bool> current)
@@ -121,10 +122,9 @@ static class NapuatziSoulWaves
             {
                 var effects = new List<TimedEffect>();
                 await SpawnTimedEffect(viewer, effects, at, art, AreaTime(viewer) + .5, (float)scale, (float)facing);
-                SendAfter(viewer, .5, () => Viewer() is { } observer ? ClearAllEffects(observer, effects) : Task.CompletedTask);
+                StagedAttack.Effects(area, effects).ExpireAfter(viewer, .5);
             }
-            foreach (var target in instance.Presence.PlayersExcept(viewer.Id).Prepend(viewer).Where(Present))
-                await ArenaHazards.Hit(target, id, boss, payload, InRectangle, current);
+            await StagedAttack.HitPlayers(instance, id, boss, payload, InRectangle, current);
         }
     }
 }
