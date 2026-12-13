@@ -1091,13 +1091,24 @@ public static class InstanceItems
         var w = new LoginWriter().U16(InventoryChangeId).U8(manager).U32(inventoryId).U32(revision).U32((uint)removed.Count);
         foreach (uint id in removed) w.U32(id);
         w.U32((uint)added.Count);
-        foreach (var it in added) w.U32(it.Id).U8(it.X).U8(it.Y).Bytes(it.Item.Wire());
+        foreach (var it in added) w.U32(it.Id).U8(it.X).U8(it.Y).Bytes(InInventory(it.Item, inventoryId, manager).Wire());
         if (blockedRect is var (left, top, right, bottom))
             w.U8(1).U32(left).U32(top).U32(right).U32(bottom);
         else
             w.U8(0);
         return w.ToArray();
     }
+
+    /// <summary>The player's flask bar (Inventories.dat row 11, inventory id row + 1, manager 0).</summary>
+    public const uint FlaskBarInventoryId = 12;
+
+    /// <summary>An item as an inventory shows it. A flask holds charges only on the flask bar: anywhere else (bag, stash,
+    /// cursor, vendor) it goes out with none, so the client draws its empty art and the tooltip says "Currently has 0
+    /// Charges", as the game does. The server keeps its charges; the flask bar gets them (or none, in a hostile area:
+    /// FlaskCharges.WhenEquipped) when the flask is put there.</summary>
+    public static Item InInventory(Item item, uint inventoryId, byte manager) =>
+        item.Charges != 0 && (manager != 0 || inventoryId != FlaskBarInventoryId) && item.Components.Contains("Flask")
+            ? item with { Charges = 0 } : item;
 
     /// <summary>
     /// C→S 0x28 (class 0x1435ca008, write 0x141fa7730; 13 bytes): a click on an item in an inventory, which picks it up to

@@ -127,6 +127,19 @@ public static class InstanceHideoutEditing
         return new(BinaryPrimitives.ReadUInt32BigEndian(m[2..]), m[6] != 0);
     }
 
+    /// <summary>C→S 0x69 (6 bytes): the Item Display Case window's "Destroy Item", confirmed with the typed phrase
+    /// (HideoutItemDisplayCaseDestroyItemConfirmation*), offered for an item placed in another league. u32 BE object id
+    /// (seen live 2026-12-11).</summary>
+    public const ushort DisplayCaseDestroyId = 0x69;
+    public const int DisplayCaseDestroyLength = 6;
+
+    public static uint ReadDisplayCaseDestroy(ReadOnlySpan<byte> m)
+    {
+        if (m.Length != DisplayCaseDestroyLength || BinaryPrimitives.ReadUInt16BigEndian(m) != DisplayCaseDestroyId)
+            throw new ArgumentException("Invalid display case destroy packet", nameof(m));
+        return BinaryPrimitives.ReadUInt32BigEndian(m[2..]);
+    }
+
     /// <summary>Positioned's update reader 0x141e33c50: little-endian mask bit 3, then f32 radians.</summary>
     public static byte[] Rotation(uint objectId, float radians) =>
         InstanceEntities.ComponentUpdate(objectId, 0, new BlobWriter().U16(8).F32(radians).ToArray());

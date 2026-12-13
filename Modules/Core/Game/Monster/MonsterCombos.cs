@@ -737,9 +737,9 @@ public static class MonsterCombos
             if (projectileAttack.Projectile is { } nativeShot)
                 return MonsterCandidateCues.IsVividComboMortar(variety, projectileAttack, nativeShot)
                     ? projectileAttack
-                    : projectileAttack with { Projectile = nativeShot with { Variation = 0 } };
+                    : projectileAttack with { Projectile = nativeShot with { Variation = 0, SpellMortarRow = 0 } };
             if (BossKits.ArtShot(catalog, childEffect, level) is { } shot)
-                return raw with { Projectile = shot with { Variation = 0 }, ReleaseEffect = childEffect };
+                return raw with { Projectile = shot with { Variation = 0, SpellMortarRow = 0 }, ReleaseEffect = childEffect };
             // Fallback: if a projectile child has damage but no resolved Projectile row, still fire as area/ranged hit.
             return !raw.Damage.IsZero ? raw with { AreaRadius = Math.Max(raw.AreaRadius, 14) } : null;
         }
