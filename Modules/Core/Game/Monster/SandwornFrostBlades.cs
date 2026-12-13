@@ -14,7 +14,8 @@ public static partial class Game
         var catalog = SkillsFor(player);
         if (catalog.Projectile(SandwornFrostBladeArt) is not { } blade) return;
         var skill = NativeMonsterSkillStats(catalog, SandwornFrostBladesEffect, monster.Level);
-        int count = Math.Clamp(NativeMonsterStat(skill, Stat.NumberOfAdditionalProjectiles), 0, 32);
+        int count = Math.Clamp(NativeMonsterStat(skill, Stat.NumberOfAdditionalProjectiles)
+            + monster.Effects.AdditionalProjectiles, 0, 32);
         if (count == 0) return;
 
         var origin = ProjectileSession.Vector(at);
@@ -26,9 +27,8 @@ public static partial class Game
         double half = (spread > 0 ? spread : 90) * Math.PI / 360;
         double heading = Math.Atan2(forward.Y, forward.X);
         double now = AreaTime(player);
-        var area = player.Area;
-        var peers = AreaPlayers(player).Where(peer => ReferenceEquals(peer.Area, area)).ToArray();
-        var angles = peers.Where(peer => peer.Id != primary && !peer.Closed && peer.PlayerLife > 0)
+        var instance = player.Instance;
+        var angles = instance.PlayersSnapshot.Where(peer => peer.Id != primary && StagedAttack.Eligible(peer, instance))
             .Select(peer => ProjectileSession.Vector(peer.Walk.Position(now)) - origin)
             .Where(delta => delta.Length > 0 && delta.Length <= profile.Range)
             .OrderBy(delta => delta.Length)
@@ -38,36 +38,12 @@ public static partial class Game
         for (int i = 0; i < free; i++)
             angles.Add(free == 1 ? 0 : -half + 2 * half * i / (free - 1));
 
-        var source = ProjectilesFor(player);
-        source.Enqueue(async () =>
-        {
-            await Task.WhenAll(peers.Select(ReleaseForPeer));
-        });
-
-        Task ReleaseForPeer(Player peer)
-        {
-            if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Area, area)
-                || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
-                return Task.CompletedTask;
-            return AsPlayer(peer, updates, () =>
-            {
-                if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Area, area)) return Task.CompletedTask;
-                using var mutation = ProjectileMutation(peer);
-                var session = ProjectilesFor(peer);
-                var owner = session.ActorKey(id, monster);
-                session.Release(new ProjectileUse(profile with { NativeVolley = new() { Angles = [.. angles] } },
-                    owner, owner, 2, origin, origin + forward)
-                {
-                    Sequence = sequence,
-                    Payload = new HostileProjectileOffense(id, monster, attack with { Projectile = shot, Ranged = true },
-                        monster.ActionGeneration, "Sandworn Watchman Frost Blades")
-                    {
-                        Sequence = sequence,
-                        ExcludedReceiver = primary,
-                    },
-                });
-                return Task.CompletedTask;
-            });
-        }
+        var session = ProjectilesFor(player);
+        var owner = session.ActorKey(id, monster);
+        var payload = new HostileProjectileOffense(id, monster, attack with { Projectile = shot, Ranged = true },
+            monster.ActionGeneration, "Sandworn Watchman Frost Blades") { Sequence = sequence, ExcludedReceiver = primary };
+        session.Schedule(session.Runtime.Now, () => MonsterPresent(player, id, monster),
+            () => new ProjectileUse(profile with { NativeVolley = new() { Angles = [.. angles] } },
+                owner, owner, 2, origin, origin + forward) { Sequence = sequence, Payload = payload });
     }
 }

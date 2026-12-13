@@ -1,6 +1,4 @@
-using GameServer.Core.Projectiles;
 using static Game;
-using static Program;
 
 internal static class ErebixCurtain
 {
@@ -10,7 +8,7 @@ internal static class ErebixCurtain
     internal static bool Handles(MonsterCatalog.Variety? variety, int? effect) =>
         variety?.Row == 6050 && effect is >= 6774 and <= 6777;
 
-    internal static void Launch(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+    internal static async Task Launch(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         SkillCatalog.MonsterProjectileInfo shot, int action, ushort sequence, double startedAt, (int X, int Y) aim)
     {
         int effect = attack.Effect!.Value;
@@ -20,11 +18,6 @@ internal static class ErebixCurtain
         int maxDelay = Math.Max(minDelay, stats.GetValueOrDefault(Stat.TriggerSpawnersTimeBetweenMaxMs));
         if (count <= 0 || minDelay <= 0) return;
 
-        var area = player.Area;
-        using var mutation = ProjectileMutation(player);
-        var session = ProjectilesFor(player);
-        if (!session.Active) return;
-        session.Advance();
         double angle = (effect - 6774) * Math.PI / 2;
         double across = angle + Math.PI / 2;
         double due = startedAt;
@@ -35,8 +28,10 @@ internal static class ErebixCurtain
                 (int)Math.Round(aim.Y - 34 * Math.Sin(angle) + lateral * Math.Sin(across)));
             var to = ((int)Math.Round(from.Item1 + 68 * Math.Cos(angle)),
                 (int)Math.Round(from.Item2 + 68 * Math.Sin(angle)));
-            session.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(due)),
-                () => ReferenceEquals(player.Area, area) && !monster.Dead && MonsterPresent(player, id, monster),
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, due))) return;
+            var session = ProjectilesFor(player);
+            session.Advance();
+            session.Schedule(session.Runtime.Now, () => MonsterActionCurrent(session.Player, id, monster, action),
                 () =>
                 {
                     var use = MonsterProjectileUse(session, id, monster, attack with { Effect = Payload },

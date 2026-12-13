@@ -9,8 +9,9 @@ public static partial class Game
     static async Task RunCarnagePillarBoneSpire(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         int action, double starts, (int X, int Y) origin, (int X, int Y) aim)
     {
-        if (!await WaitMonsterActionTime(player, id, monster, action, starts)) return;
+        if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, starts))) return;
         var area = player.Area;
+        var instance = player.Instance;
         var skill = GolemData.Skill(SkillsFor(player), CarnagePillarBoneSpireEffect, monster.Level).Stats;
         int count = Math.Clamp(skill.GetValueOrDefault(Stat.UpheavalNumberOfSpikes), 0, 32);
         double duration = skill.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
@@ -29,9 +30,9 @@ public static partial class Game
             if (!player.Layout.WalkableFor(at.Item1, at.Item2, 0) || player.Barrier.Contains(at) || !cells.Add(at))
                 continue;
             string? effect = art?.Row(796 + i % 3)?.TextOrNull("AOFile");
-            SendAfter(player, i * cadence, () =>
-                ReferenceEquals(player.Area, area) && MonsterPresent(player, id, monster) && !monster.Dead
-                    ? PlaceMonsterMarker(player, id, monster, hit, new MonsterDelayedStrike(cadence,
+            StagedAttack.After(player, i * cadence, () =>
+                StagedAttack.Viewer(player, instance, area) is { } viewer && MonsterPresent(viewer, id, monster)
+                    ? PlaceMonsterMarker(viewer, id, monster, hit, new MonsterDelayedStrike(cadence,
                         null, effect, .6, StrikesTogether: false), at)
                     : Task.CompletedTask);
         }

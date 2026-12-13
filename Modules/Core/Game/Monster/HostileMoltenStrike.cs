@@ -37,26 +37,12 @@ public static partial class Game
         var damage = attack.Damage.Scale(DamageFactor(Get(Stat.ActiveSkillProjectileDamagePlusPctFinal)));
         var payload = new HostileProjectileOffense(id, monster, attack with { Damage = damage, Projectile = shot, Ranged = true },
             monster.ActionGeneration, "monster Molten Strike") { Sequence = sequence };
-        var area = player.Area;
-        var peers = AreaPlayers(player).Where(peer => ReferenceEquals(peer.Area, area)).ToArray();
-        ProjectilesFor(player).Enqueue(async () => await Task.WhenAll(peers.Select(Emit)));
-
-        Task Emit(Player peer)
-        {
-            if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Area, area)
-                || peer.PlayerUpdatesState is not PlayerUpdatesState updates) return Task.CompletedTask;
-            return AsPlayer(peer, updates, () =>
+        var session = ProjectilesFor(player);
+        var owner = session.ActorKey(id, monster);
+        session.Schedule(session.Runtime.Now, () => MonsterPresent(player, id, monster),
+            () => new ProjectileUse(profile, owner, owner, 2, origin, targets[0])
             {
-                if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Area, area)) return Task.CompletedTask;
-                using var mutation = ProjectileMutation(peer);
-                var session = ProjectilesFor(peer);
-                var owner = session.ActorKey(id, monster);
-                session.Release(new ProjectileUse(profile, owner, owner, 2, origin, targets[0])
-                {
-                    Sequence = sequence, Payload = payload, ProjectileTargets = targets, ProjectileSpeeds = speeds,
-                });
-                return Task.CompletedTask;
+                Sequence = sequence, Payload = payload, ProjectileTargets = targets, ProjectileSpeeds = speeds,
             });
-        }
     }
 }

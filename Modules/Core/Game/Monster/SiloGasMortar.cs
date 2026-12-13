@@ -17,7 +17,7 @@ public static partial class Game
         for (int i = 0; i < SiloMortarContacts.Length; i++)
         {
             var (time, point) = SiloMortarContacts[i];
-            if (!await WaitMonsterActionTime(player, id, caster, action, start + seconds * (time / 1.5))) return;
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, caster, action, start + seconds * (time / 1.5)))) return;
             var origin = MonsterCombos.ComputeEventOrigin(from, point, facing);
             var landing = (aim.X + origin.X - from.X, aim.Y + origin.Y - from.Y);
             var shot = attack with { Release = new("throwbomb_01", time / 1.5, point, false) };

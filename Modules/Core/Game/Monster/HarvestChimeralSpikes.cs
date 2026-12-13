@@ -19,26 +19,24 @@ public static partial class Game
     {
         if (caster.Variety is not { } variety || ClientTables.TableOrNull("GeometryAttack")?.Row(481) is not { } geometry)
             return;
-        var raw = BossKits.AttackFor(player, variety, caster.Level, HarvestChimeralSpikesHit, 0);
         double scale = caster.Effects.AreaScaleFactor;
         int radius = geometry.Int("__col6");
-        var hit = raw with
+        var hit = BossKits.TriggeredHit(player, caster, variety, HarvestChimeralSpikesHit) with
         {
-            Effect = HarvestChimeralSpikesHit, AreaRadius = radius * scale, Spell = true, Ranged = true,
-            Damage = caster.Effects.Hit(raw.Damage, caster.Level, raw.SkillPhysicalToCold),
+            AreaRadius = radius * scale, Spell = true, Ranged = true,
         };
         var strike = new MonsterDelayedStrike(geometry.Int("__col26") / 1000d,
             ClientTables.TableOrNull("MiscAnimated")?.Row(geometry.Ints("Animation").FirstOrDefault())?.TextOrNull("AOFile"),
             null, 0, StrikesTogether: false);
         for (int i = 0; i < HarvestChimeralReleases.Length; i++)
         {
-            if (!await WaitMonsterActionTime(player, id, caster, action,
-                start + seconds * (HarvestChimeralReleases[i] / 5.2))) return;
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, caster, action,
+                start + seconds * (HarvestChimeralReleases[i] / 5.2)))) return;
             double angle = (i / (double)(HarvestChimeralReleases.Length - 1) + sequence / 65536d) * Math.Tau;
             double offset = i == 0 ? 0 : 2.5 * radius * scale;
             var at = (aim.X + (int)Math.Round(Math.Cos(angle) * offset), aim.Y + (int)Math.Round(Math.Sin(angle) * offset));
             if (!player.Layout.WalkableFor(at.Item1, at.Item2, 0) || player.Barrier.Contains(at)) continue;
-            await PlaceMonsterMarker(player, id, caster, hit, strike, at);
+            await PlaceMonsterMarker(player, id, caster, hit, strike, at, action, sequence);
         }
     }
 }

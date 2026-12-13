@@ -2601,6 +2601,8 @@ public static partial class Game
         bool sharedContact = (m.Variety?.Row, a.Effect) is (6869, IncursionSummonPipe)
             or (>= 6962 and <= 6964, IncursionPipeSpark) or (6588, 1688) or (7969, 1856) or (10665, FungoidArtillery)
             or (9290, ExpeditionOrb or ExpeditionEgg) or (9276, ExpeditionSnipe) or (7780, 8890) or (7783, 8891)
+            or (1092, PoporoLightningOrbs) or (4316, 4800) or (4184, 4802 or 4803)
+            || IsOrdinaryRollingMagma(m.Variety, a.Effect)
             || a.Effect is HayoxiGrenade or IncursionWaterVortex or ArchitectTotems
             || a.Summon is { Variety: 3274 or 3275 } || DefiledExtractorSawblade.Handles(m.Variety, a.Effect);
         bool viperSnakes = a.Effect == BossSummons.ViperSnakes && m.Variety?.Row == 7816;
@@ -2914,7 +2916,7 @@ public static partial class Game
         if (IsWickerRighteousFire(m.Variety, a.Effect))
         {
             double contact = StanceContact(player, m, a, seq) ?? .6;
-            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact))
+            if (ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action, startedAt + seconds * contact)))
                 ArmWickerRighteousFire(player, id, m, a);
             return false;
         }
@@ -2940,7 +2942,7 @@ public static partial class Game
         }
         if (ErebixCurtain.Handles(m.Variety, a.Effect) && a.Projectile is { } despairOrb)
         {
-            ErebixCurtain.Launch(player, id, m, a, despairOrb, action, seq, startedAt, beamAim);
+            await ErebixCurtain.Launch(player, id, m, a, despairOrb, action, seq, startedAt, beamAim);
             return false;
         }
         if (a.ComboSteps is { Count: > 0 })
@@ -3811,7 +3813,8 @@ public static partial class Game
         (int X, int Y)? reaveFrom = null, HashSet<uint>? hitOnce = null,
         Func<object, (int X, int Y), bool>? covers = null)
     {
-        bool InSameArea() => !peer.Closed && !peer.LeavingArea && peer.PendingTransfer is null && ReferenceEquals(peer.Area, area);
+        bool InSameArea() => !peer.Closed && !peer.LeavingArea && !peer.Immune && peer.PendingTransfer is null
+            && ReferenceEquals(peer.Area, area) && !StagedAttack.HeldGeneral(monster);
         if (!InSameArea() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
             return Task.CompletedTask;
         return AsPlayer(peer, updates, () => MonsterDetachedAreaHit(peer, id, monster, attack with { Ground = null },
@@ -4823,9 +4826,9 @@ public static partial class Game
         var hitDebuffs = !blocked && life > 0 ? CollectMonsterHitDebuffs(player, a, m.Effects, player.IncomingHitRandom, stats) : null;
         if (!blocked && life > 0)
             TryQueueRandomMarkOnHitLocked(player, id, m, now, player.IncomingHitRandom);
-        if (checkRange && !blocked && IsSandwornFrostBlades(m.Variety, a.Effect))
+        if (meleeHit && checkRange && !blocked && IsSandwornFrostBlades(m.Variety, a.Effect))
             QueueSandwornFrostBlades(player, player.Id, id, m, a, from, here, sequence);
-        if (checkRange && !blocked && IsOrdinaryMoltenStrike(m.Variety, a.Effect))
+        if (meleeHit && checkRange && !blocked && IsOrdinaryMoltenStrike(m.Variety, a.Effect))
             QueueOrdinaryMoltenStrike(player, id, m, a, from, here, sequence);
         return new(packet, life, player.PlayerMana, manaBefore, damage, rawDamage, blocked, monsterCritical, recovery, armour, spirit)
         {

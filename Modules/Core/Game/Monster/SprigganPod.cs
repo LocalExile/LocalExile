@@ -18,30 +18,25 @@ public static partial class Game
             || QuestObjectTypes.Find(path) is not { } type || !QuestObject.CanSerialize(type.Components)
             || ClientTables.TableOrNull("GeometryAttack")?.Row(889) is not { } geometry)
             return;
-        if (!await WaitMonsterActionTime(player, id, monster, action, startedAt + seconds * .5)) return;
+        if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, startedAt + seconds * .5))) return;
 
-        var instance = player.Instance;
         var at = WalkableNear(player, aim);
+        if (player.Barrier.Contains(at) || !player.Layout.WalkableFor(at.X, at.Y, 0)) return;
         var pod = new QuestObject(at.X, at.Y, type.Components) { Awake = true };
         uint podId = player.TakeObjectId();
         if (!await SendWorldCreate(player, podId,
             () => InstanceEntities.CreateObject(podId, InstanceEntities.ObjectTypeHash(path), pod.Blob()), null,
             still: () => MonsterActionCurrent(player, id, monster, action), wake: true, awaitBirth: false)) return;
 
-        var raw = BossKits.AttackFor(player, variety, monster.Level, SprigganPodHit, 0);
-        var hit = raw with
+        var visual = StagedAttack.Visual(player, podId);
+        RetireCastVisual(player.Area, id, monster, visual, 1.25);
+        var hit = BossKits.TriggeredHit(player, monster, variety, SprigganPodHit) with
         {
-            Effect = SprigganPodHit, Ranged = true,
+            Ranged = true,
             AreaRadius = geometry.Int("__col6") * monster.Effects.AreaScaleFactor,
-            Damage = monster.Effects.Hit(raw.Damage, monster.Level, raw.SkillPhysicalToCold),
         };
         await PlaceMonsterMarker(player, id, monster, hit,
             new MonsterDelayedStrike(.644, null,
                 ClientTables.TableOrNull("MiscAnimated")?.Row(geometry.Ints("Animation").FirstOrDefault())?.TextOrNull("AOFile"), .6, StrikesTogether: false), at);
-        SendAfter(player, 1.25, async () =>
-        {
-            if (LiveAreaPlayer(player, instance) is { } runner)
-                await SendWorldRemoval(runner, podId, null);
-        });
     }
 }

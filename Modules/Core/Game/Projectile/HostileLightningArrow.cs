@@ -13,15 +13,16 @@ public static partial class Game
         double radius = SkillArea.Radius(18, Get, spell: false) * shot.Monster.Effects.AreaScaleFactor;
         var centre = contact.Position;
         var area = player.Area;
+        var instance = player.Instance;
         long at = contact.At;
         double now = at / (double)ProjectileRuntime.QuantaPerSecond;
         var local = session.ActorsNear(centre, radius, at)
-            .Where(actor => actor.Team != contact.Projectile.Use.Team && actor.Key != contact.Target)
+            .Where(actor => actor.Team == 1 && actor.Key != contact.Target)
             .Select(actor => (Actor: (ProjectileActor?)actor, Peer: (Player?)null, Id: actor.Key.Id,
                 Distance: (actor.Position(at) - centre).Length));
-        var remote = AreaPlayers(player)
+        var remote = instance.PlayersSnapshot
             .Where(peer => !ReferenceEquals(peer, player) && ReferenceEquals(peer.Area, area)
-                && !peer.Closed && !peer.LeavingArea && peer.PlayerLife > 0 && !InGracePeriod(peer))
+                && peer.Id != contact.Target.Id && StagedAttack.Eligible(peer, instance))
             .Select(peer => (Actor: (ProjectileActor?)null, Peer: (Player?)peer, Id: peer.Id,
                 Distance: (ProjectileSession.Vector(peer.Walk.Position(now)) - centre).Length));
         var selected = local.Concat(remote).Where(candidate => candidate.Distance <= radius)
@@ -36,7 +37,8 @@ public static partial class Game
                 var attack = HostileContactAttack(shot, contact, shot.ContactMultiplier(contact));
                 session.Enqueue(() => ArenaHazards.Hit(peer, shot.MonsterId, shot.Monster, attack,
                     point => (ProjectileSession.Vector(point) - centre).Length <= radius,
-                    () => session.Active && ReferenceEquals(peer.Area, area) && MonsterPresent(peer, shot.MonsterId, shot.Monster),
+                    () => StagedAttack.Eligible(peer, instance) && ReferenceEquals(peer.Area, area)
+                        && StagedSourcePresent(peer, shot),
                     minionFactor: 1, actorSource: true, affectsMinions: false));
             }
         }
