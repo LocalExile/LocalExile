@@ -12,6 +12,7 @@ namespace GameServer.Modules.Heist;
 static class HeistTrip
 {
     internal const string Paid = "Heist.signed";
+    const string HardModeKey = "Heist.hardMode";
     const string StateKey = "Heist.contract", Portal = "Heist.portal";
     const string Slot = "Heist.slot", Payload = "Heist.payload", Cost = "Heist.cost";
     static readonly ConditionalWeakTable<MapDevice.Run, HeistContractPlan> Plans = new();
@@ -23,7 +24,7 @@ static class HeistTrip
         byte[] state;
         try { state = Convert.FromHexString(hex); }
         catch (FormatException) { return null; }
-        var plan = HeistContractPlan.Restore(run.Area.Id, (byte)run.Area.Level, state);
+        var plan = HeistContractPlan.Restore(run.Area.Id, (byte)run.Area.Level, state, run.ContentData.ContainsKey(HardModeKey));
         if (plan is not null) Plans.AddOrUpdate(run, plan);
         return plan;
     }
@@ -151,6 +152,9 @@ static class HeistTrip
             [StateKey] = Convert.ToHexString(state), [Slot] = entry.Id.ToString(), [Cost] = cost.ToString(),
             [Payload] = Convert.ToHexString(entry.Item.Payload()),
         };
+        // The plugin bytes carry no game mode. Keep the signer's mode with the ticket for
+        // reloads. Existing tickets used the standard room pool in both leagues.
+        if (!plan.Blueprint && LeagueFor(player).HardMode) ticket[HardModeKey] = "1";
         HeistTravel.Invite(player, ticket);
         HeistCrew.Capture(player, plan, ticket);
         var run = new MapDevice.Run(CharacterName(player), destination, mods) { Atlas = false, ContentData = ticket };
