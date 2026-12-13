@@ -133,7 +133,7 @@ public static partial class Game
             ? (int)Math.Round(variety.ExperienceMultiplier * (1 + speciesXpBonus / 100.0))
             : variety.ExperienceMultiplier;
         var experience = KillExperience(PlayerOf(player), modMonster, baseXp, xpMultiplier, m.Rarity,
-            player.Pools.Level, m.Level, partyShare);
+            EffectivePartyLevel(player), m.Level, partyShare);
         // The map's own experience bonuses for this kill (Synthesised monsters, "Unique Boss gives X% increased Experience").
         if (MapKillExperienceBonus(player, m) is > 0 and var mapBonus)
             experience = ((uint)Math.Min(uint.MaxValue, experience.Character * (1 + mapBonus / 100d)), experience.Gems);

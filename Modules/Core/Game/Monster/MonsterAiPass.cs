@@ -180,6 +180,7 @@ public static partial class Game
                     player.Minions.Attacks.Remove(id);
                 }
                 if (!m.Aggro || !MonsterAiCadence.Due(now, m.BusyUntil) || cadence.SwingPending(m)) return;
+                if (m.Variety?.Row == 4760 && d <= m.AggroRange && MapVaultMechanism.HideDue(player, id, now)) return;
                 // Totems, statues, vines and the like (MovementSpeed 0) never walk: the estimate's minimum speed must not
                 // move them, so they get no chase. Neither does a type the client never walks (Pathfinding immobile),
                 // whatever its speed column says: the client would only hop it to each order's from cell.

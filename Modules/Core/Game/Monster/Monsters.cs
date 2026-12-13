@@ -741,7 +741,11 @@ public static partial class Game
             }
             mods = mods with { Effects = nextEffects, SpeciesApplied = true };
         }
-        if (!friendly) mods = MapWisps.Apply(player, variety, mods, packId, x, y, revivedFrom);
+        if (!friendly)
+        {
+            int? wisps = extraMods?.SpawnAreaStats?.TryGetValue(MapWisps.CountStat, out int count) == true ? count : null;
+            mods = MapWisps.ApplyForSpawn(player, variety, mods, packId, x, y, revivedFrom, wisps);
+        }
         if (!friendly) mods = MapInfluence.MonsterMods(variety, mods, MapModsOf(player));
         if (!friendly && rarity == MonsterRarity.Rare && MapModsOf(player)?.Get(Stat.MapRareMonstersShaperTouched) > 0)
             mods = MapAmbushes.ShaperTouched(mods);
@@ -2521,11 +2525,13 @@ public static partial class Game
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
             double now = AreaTime(player);
+            var parasiteTree = a.Effect == ParasiteTreeSummonEffect ? ParasiteTreeFor(player, m.Walk.Position(now), a.Range) : null;
+            if (a.Effect == ParasiteTreeSummonEffect && parasiteTree is null) return null;
             if (MonsterSwingOrderLocked(player, m, a, action, use is null && !area, seconds, now, seq) is not { } order) return null;
             (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
             var (from, playerAt) = (order.From, order.Player);
             (beamOrigin, beamAim) = (from, playerAt);
-            summonAim = playerAt;
+            summonAim = parasiteTree ?? playerAt;
             // The client-drawn straight mortar and ordinary ranged attacks retain the action order's aim throughout
             // windup (141ba7c30 -> 141b6c630). Reacquiring here at release would turn a dodged shot toward the player.
             if (a.Projectile is { Variation: > 0, Lobbed: false } || ShouldUseOrdinaryMonsterProjectileFlight(a))
@@ -2662,6 +2668,24 @@ public static partial class Game
         if (a.ComboSteps is { Count: > 0 })
         {
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
+            return false;
+        }
+        if (ThornmaulWall(m.Variety, a.Effect))
+        {
+            await RunThornmaulWalls(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
+            return false;
+        }
+        if (ErsiVolatileRing.Handles(m.Variety, a.Effect))
+        {
+            await ErsiVolatileRing.Resolve(player, id, m, action, beamOrigin, beamAim, startedAt, seconds, seq);
+            return false;
+        }
+        if (m.Variety?.Row == 9413 && a.Effect is BeidatProjectiles.AxeThrow or BeidatProjectiles.Snipe)
+        {
+            if (a.Effect == BeidatProjectiles.Snipe)
+                await BeidatProjectiles.FireSnipe(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim, seq);
+            else
+                await BeidatProjectiles.ThrowAxes(player, id, m, action, startedAt, seconds, beamOrigin, beamAim, seq);
             return false;
         }
         if (a.Effect is int directed && MonsterDirectedAttacks.Handles(directed))
@@ -3020,6 +3044,7 @@ public static partial class Game
     internal static bool SummonReadyLocked(Player player, uint id, SpawnedMonster m, MonsterAttack a, double now, bool cachedAreaLists)
     {
         if (a.Summon is null) return true;
+        if (a.Effect == ParasiteTreeSummonEffect && ParasiteTreeFor(player, m.Walk.Position(now), a.Range) is null) return false;
         if (m.Kit.Count == 0 && now < m.SummonReadyAt) return false;
         if (a.Summon.Limit > 0) return true;
         if (!cachedAreaLists) player.Area.SyncLivingMonsters();
@@ -4153,6 +4178,8 @@ public static partial class Game
         {
             ApplyMonsterDecayLocked(player, id, m, blocked, now, stats);
             ApplyCorruptedBloodOnHit(player, a, dotBaseHit, blocked, now, stats);
+            if (m.Hostile && !blocked && m.Effects[Stat.CorruptedBloodOnHitNumStacks] > 0)
+                ApplyCorruptedBloodOnHit(player, CorruptedBloodOnHit.From(key => m.Effects[key]), dotBaseHit, false, now, stats);
         }
         // Monster on-hit charge gains (of Frenzy, of Power, species charge-on-hit, of Enervation).
         MonsterChargesOnHitDealtLocked(player, id, m, spellHit, blocked, now, player.IncomingHitRandom);
@@ -4419,6 +4446,13 @@ public static partial class Game
     static readonly IReadOnlyDictionary<uint, int> PlayerCrushedDebuffStats =
         new Dictionary<uint, int> { [Stat.BaseAdditionalPhysicalDamageReductionPct] = -CrushReductionPct };
 
+    // shortcut: use 20% less speed for four seconds until native magnitude and duration can be measured.
+    static readonly MonsterDebuffSpec SuppressingFireOnHit = new(231, new Dictionary<uint, int>
+    {
+        [Stat.SuppressingFireDebuffCastSpeedPlusPctFinal] = -20,
+        [Stat.SuppressingFireDebuffNonMeleeAttackSpeedPlusPctFinal] = -20,
+    }, 4);
+
     // ReminderTextCurseVulnerability gives the base hex applied by the monster's chance stat.
     static readonly MonsterDebuffSpec MonsterVulnerabilityOnHit = new(CurseCatalog.All["Vulnerability"].Buff,
         new Dictionary<uint, int>
@@ -4458,6 +4492,7 @@ public static partial class Game
         var hitDebuffs = attack.HitDebuffs;
         bool crush = e[Stat.ChanceToCrushOnHitPct] is int cc and > 0
             && GameServer.Core.World.RandomRolls.Chance(cc, 100, random);
+        bool suppressingFire = GameServer.Core.World.RandomRolls.Chance(e[Stat.ChanceToApplySuppressionOnHitPct], 100, random);
         int fireExp = e[Stat.FireExposureOnHitMagnitude];
         int coldExp = e[Stat.ColdExposureOnHitMagnitude];
         int lightExp = e[Stat.LightningExposureOnHitMagnitude];
@@ -4473,7 +4508,7 @@ public static partial class Game
         int randomCurses = Math.Max(0, e[Stat.ApplyXRandomCursesOnHit]);
         int petrifySeconds = (playerStats?.GetValueOrDefault(Stat.ImmuneToPetrification) ?? 0) != 0
             ? 0 : Math.Max(0, e[Stat.ApplyPetrificationForXSecondsOnHit]);
-        if (!crush && !wither && !maim && !hinder && !vulnerability && !temporalChains
+        if (!crush && !suppressingFire && !wither && !maim && !hinder && !vulnerability && !temporalChains
             && randomCurses == 0 && petrifySeconds == 0 && fireExp >= 0 && coldExp >= 0 && lightExp >= 0)
         {
             if (hitDebuffs.Count == 0) return baseDebuffs.Count > 0 ? baseDebuffs : null;
@@ -4482,6 +4517,7 @@ public static partial class Game
         List<MonsterDebuffSpec> list = [.. baseDebuffs, .. hitDebuffs];
         if (vulnerability) list.Add(MonsterVulnerabilityOnHit);
         if (crush) list.Add(new(CrushedBuffRow, PlayerCrushedDebuffStats, CrushSeconds));
+        if (suppressingFire) list.Add(SuppressingFireOnHit);
         if (wither) list.Add(new(WitheredBuffRow, new Dictionary<uint, int> { [Stat.ChaosDamageTakenPlusPct] = 6 }, 2));
         if (maim) list.Add(new(MaimedBuffRow, MonsterHitMaimStats, MaimSeconds));
         if (hinder) list.Add(new(HinderedBuffRow, HinderAuraPlayerStats, HinderSeconds));
