@@ -476,12 +476,18 @@ public static partial class Game
         var effects = m.Effects;
         int suppression = effects[Stat.BaseSpellSuppressionChancePct];
         double suppressionFactor = 1;
+        double ailmentTakenFactor = Math.Max(0, 1 + ((effects[Stat.UnaffectedByShock] == 0
+            ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0)
+            + m.Ailments.ChillDamageTakenPct(now)) / 100d);
         if (attack.Spell && !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
             && RandomRolls.Chance(suppression, 100, random))
         {
             int prevented = (int)Math.Clamp((long)DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed], 0, 100);
             suppressionFactor -= prevented / 100d;
         }
+        double ailmentTakenFactor = Math.Max(0, 1 + ((effects[Stat.UnaffectedByShock] == 0
+            ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0)
+            + m.Ailments.ChillDamageTakenPct(now)) / 100d);
         double nonChaosTotal = 0, chaosTotal = 0;
         var mitigated = DamagePacket.Empty;
         foreach (var (type, range) in rolled.Components)
@@ -505,7 +511,7 @@ public static partial class Game
                     + (m.Effects.PhysicalReduction - CrushReduction(m, now)) / 100.0);
                 value = (int)Math.Round(value * (1 - reduction));
             }
-            value = (int)Math.Round(value * linkDef.DamageTakenFactor * suppressionFactor
+            value = (int)Math.Round(value * linkDef.DamageTakenFactor * suppressionFactor * ailmentTakenFactor * ailmentTakenFactor
                 * (area ? Math.Max(0, 1 + m.Effects[Stat.AreaDamageTakenFromHitsPlusPct] / 100.0) : 1));
             if (value > 0)
             {
@@ -546,6 +552,21 @@ public static partial class Game
                 if (m.Life == 0) m.Dead = true;
                 player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
             }
+        }
+        if (finalDamage > 0 && !m.Dead && m.Life > 0)
+        {
+            var sourceEffects = source.Effects;
+            var settings = MergeMonsterModAilments(attack.Ailments, sourceEffects);
+            int Attacker(uint stat) => stat switch
+            {
+                Stat.NeverFreeze when settings.NeverFreeze => 1,
+                Stat.ChanceToFreezePct => ActorScale.Saturate((long)sourceEffects[stat] + settings.FreezeChance),
+                Stat.ChanceToShockPct => ActorScale.Saturate((long)sourceEffects[stat] + settings.ShockChance),
+                Stat.AllDamageCanFreeze when settings.AllDamageCanFreeze => 1,
+                Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
+                _ => sourceEffects[stat],
+            };
+            m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, name => effects[name], random);
         }
         EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
         var from = source.Walk.Position(now);
