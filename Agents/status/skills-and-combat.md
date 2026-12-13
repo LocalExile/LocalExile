@@ -970,9 +970,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Critical strikes. Docs: [11](../docs/protocol/11-skills.md) Â§5.
 - Overcapped-resistance modifiers. Docs: [11](../docs/protocol/11-skills.md) Â§4, Â§5 and Â§12.
 - Projectiles: release, contact, lockstep client shots and monster mortars.
-  Dense volleys defer repeat sweeps until a possible contact. Returning Tornado Shot at 10 and 20 releases/s
-  in a live double-Legion Dunes fixture took 17.7 and 27.9 ms per full frame at p95. Seventy simultaneous
-  releases peaked at 189 ms. Paired offline replays preserved hit order and damage (#2134).
+  Dense volleys defer repeat sweeps until a possible contact. In double-Legion Dunes, three holds of
+  returning Tornado Shot with 556 actors took at most 18.8 ms per server frame. Scripted runs at 10 and
+  20 releases/s took 16.0 and 22.7 ms at p95. Seventy simultaneous releases peaked at 122 ms in that run.
+  Paired offline replays preserved hit order and damage (#2134).
   Geometry projectiles use the skill variation. All 103 effects matched the client projectile, speed and radius.
   Docs: [framework](../docs/game/projectile-framework.md), [11](../docs/protocol/11-skills.md) Â§6 and Â§10.
 - Combat: server-side damage, monster AI and player hit recovery. Real and synthetic enemy hits share recent-hit,
