@@ -331,6 +331,24 @@ public static class MonsterKits
                 || variety.Row == 10675 && effect is 7728 or 7729
                 || variety.Row == 10450 && effect == 12732
                 || variety.Row == 10468 && effect is 12779 or 12780) continue;
+            if (variety.Row == 10665 && effect is FungoidArtillery or FungoidImpact)
+            {
+                var attack = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
+                if (effect == FungoidArtillery)
+                {
+                    var cannon = BossKits.Shaped(player, variety, level, effect, attack);
+                    if (cannon is not null)
+                        primaries.Add((0, new MonsterKitSkill(effect, cannon,
+                            catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                }
+                else
+                {
+                    int radius = ClientTables.TableOrNull("GeometryAttack")?.Row(1311)?.Int("__col6") ?? 10;
+                    primaries.Add((2, new MonsterKitSkill(effect, attack with { AreaRadius = radius, Spell = true }, 0)
+                        { ContinuationOnly = true }));
+                }
+                continue;
+            }
             if (UsesPitCrystalBreath(variety, effect) || UsesPitPrimordialLeap(variety, effect))
             {
                 bool leap = effect == PitPrimordialLeap;

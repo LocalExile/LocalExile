@@ -11,6 +11,7 @@ public static partial class Game
 
     // Development fallback for lobbed skills without a radius stat, in cells. The Sand Spitter's native straight
     // projectile uses direct contact and never this fallback.
+    internal const int FungoidArtillery = 3942, FungoidImpact = 7744;
     public const double MonsterMortarRadiusCells = 10;
 
     public static double MonsterMortarRadius() =>
@@ -133,6 +134,26 @@ public static partial class Game
         // Retain the legacy landing model for server-created lobbed skills. Native straight mortar attacks use
         // their cell-based minimum range and scattered destinations above, not this untraced lob model.
         double landing = Math.Max(0.5, Math.Max((aim - origin).Length, projectile.MinimumRange / WorldUnits.PerCell - ahead));
+        var fungoidImpact = m.Variety?.Row == 10665 && a.Effect == FungoidArtillery
+            ? m.Kit.FirstOrDefault(skill => skill.Effect == FungoidImpact)?.Attack : null;
+        if (fungoidImpact is not null && release?.Point is { } muzzle)
+        {
+            origin += new ProjectileVector(toward.Y, -toward.X) * (-muzzle.X / WorldUnits.PerCell);
+            var sourceOffset = origin - from;
+            var first = session.ActorsNear(from, sourceOffset.Length + projectile.CollisionRadius, session.Runtime.Now)
+                .Where(actor => actor.Team != 2)
+                .Select(actor => (Actor: actor, At: actor.Position(session.Runtime.Now)))
+                .Select(actor => ProjectileGeometry.Contact(from - actor.At, origin - actor.At,
+                    projectile.CollisionRadius + actor.Actor.Radius))
+                .OfType<double>().DefaultIfEmpty(double.PositiveInfinity).Min();
+            if (first != double.PositiveInfinity)
+            {
+                origin = from;
+                toward = sourceOffset.Unit;
+                landing = Math.Max(.01, sourceOffset.Length * first);
+            }
+            else landing = Math.Max(.5, distance - ahead);
+        }
         var target = projectile.Lobbed ? origin + toward * landing : aim;
         // Multi-projectile lobbed mortars without an angular fan (e.g. SlaveCatcherNetThrow's 3 nets with
         // projectile_spread_radius = 20) must scatter their landing points instead of stacking every projectile's
@@ -398,6 +419,17 @@ public static partial class Game
                 HitRule = new(ProjectileHitScope.Projectile),
             };
         }
+        if (fungoidImpact is { AreaRadius: > 0 })
+            profile = profile with
+            {
+                DirectDamage = true, LobbedEnemyContacts = true, StopOnEnemy = true,
+                EndArea = new("Fungoid artillery impact", fungoidImpact.AreaRadius * effects.AreaScaleFactor)
+                    { ReplacesDirectContact = true },
+                EndAreaReasons = new HashSet<ProjectileEndReason>
+                {
+                    ProjectileEndReason.Enemy, ProjectileEndReason.Distance, ProjectileEndReason.Terrain, ProjectileEndReason.Landing,
+                },
+            };
         if (nativeTargets is not null || OrdinaryRangedAttack.IsWeaponShot(SkillsFor(player), a, projectile))
             profile = profile with { ContactCells = SkillsFor(player).ProjectileContactCells(projectile.Metadata) };
         bool defiledSaw = DefiledExtractorSawblade.Handles(m.Variety, a.Effect);
@@ -427,7 +459,7 @@ public static partial class Game
         return new ProjectileUse(profile, owner, owner, 2, origin, target)
             { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow ? owner : null,
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,
-                Payload = new HostileProjectileOffense(id, m, a, action, $"{m.Label} {projectile.Metadata}")
+                Payload = new HostileProjectileOffense(id, m, fungoidImpact ?? a, action, $"{m.Label} {projectile.Metadata}")
                     { Presentation = presentation, Sequence = sequence, AreaDamage = coneDamage,
                         MinionDamageFactor = Math.Max(0, 1 + SkillStat(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d),
                         CloseRangePenaltyPct = Math.Clamp(SkillStat(Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange)

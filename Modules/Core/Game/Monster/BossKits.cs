@@ -1165,6 +1165,18 @@ public static class BossKits
         int Get(uint key) => stats.GetValueOrDefault(key);
         if (UsesMonsterIceCrash(variety, effect))
             return attack with { StationaryAttack = true, Range = Math.Max(attack.Range, 18) };
+        if (variety.Row == 10665 && effect == FungoidArtillery
+            && catalog.Projectile("Metadata/Projectiles/FungalArtilleryProjectile") is { } shell)
+            return attack with
+            {
+                Damage = DamagePacket.Empty, Ranged = true, Range = Math.Max(40, attack.Range),
+                Projectile = new(shell.Id, shell.Speed, true, catalog.ProjectileContactCells(shell.Id) ?? 2)
+                {
+                    LandingArt = "Metadata/Effects/Spells/monsters_effects/League_AbyssTwo/FungalArtillery/ao/abysslightning_projectile_impact.ao",
+                },
+                Release = new("attack_01", .470752507 / 1.333,
+                    new ContactPoint(-1.929189f, 12.707891f, -77.187797f).Scaled(variety.ModelScale), false),
+            };
         if (variety.Row == TempleQueen.Row && TempleQueen.Shape(player, variety, effect, level, attack, Get) is { } queen)
             return queen;
         if (Game.DefiledExtractorSawblade.Handles(variety, effect))
