@@ -59,6 +59,16 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Finishers (`OnKillEffect`): worn cosmetics emit native `S→C 0x0230` (`MicrotransactionOnKillEffect`, carrying
   `MicrotransactionOnKillEffects.HASH32` and the victim id) for `ObjectEffect1`/`ObjectEffect2`,
   `OnKillBeam`, effect packs and corpse scripts directly (live recheck pending).
+  When the effect is done with the corpse (`CosmeticEffects.CorpseSecondsOf`) the body gets the visual-only
+  `ritual_corpse_sink` buff. The area timer preserves corpse use for the party (live check pending).
+- Past leagues' challenge tiers (Night Lotus, Chaosborn, Beastmaster, Victorious, Iridescent, Mischievous Hawker):
+  their `…_league_challenges_completed` counts (and `virtual_effective_` forms) go out with the cosmetic stats at
+  each league's top `TieredMicrotransactions` threshold (`CosmeticEffects.PastLeagueChallengeStats`). Tiers gated on
+  play progress the server does not track yet (kill count, kill streak, collector sack wealth, Kalguuran Seafarer,
+  the Chayula set) stay locked.
+- Currency Orb Charge Effect: the orbs of the currencies the account has used are offered (Player +0x1e8 bits via
+  private `0x2bc` flag 0x200, `UsedCurrencies.cs`). Picks and saved tiers require the matching account bit.
+  The picked orb sends `mtx_currency_charges_active_tier`.
 - Offline local MTX shop & mystery/salvage boxes (`0x12c`–`0x139`, `0x204`–`0x206`, `0x26e`, `0x282`): offline ok.
 - Cosmetics skill target lifetime and request validation (issue [#306](https://github.com/Wrathen/LocalExile/issues/306)).
   Key reuse across gem replacements and acceptance of stale/incompatible picks are reproduced in Gateway tests.

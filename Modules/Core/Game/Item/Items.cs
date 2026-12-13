@@ -2076,6 +2076,7 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use item {use}: {type.Name} is not handled: {hex}");
             return false;
         }
+        bool unlocked = false;
         // Read the current balance inside the same transaction as consumption. An older area must not restore
         // refund points another connection has already spent.
         var result = Saves.Atomically(() =>
@@ -2084,7 +2085,9 @@ public static partial class Game
             if (held == ushort.MaxValue) return (Points: held, Taken: (PlayerInventories.Consumption?)null);
             // An Orb of Regret gives one refund point; a Book of Regrets two (ClientStrings ItemFunction2RespecPoints).
             ushort points = (ushort)Math.Min(ushort.MaxValue, held + (type.Name == RegretBook ? 2 : 1));
-            return (Points: points, Taken: ItemMoves.UseForRefundPoint(items, CharacterName(player), r, use.ItemId, points));
+            var used = ItemMoves.UseForRefundPoint(items, CharacterName(player), r, use.ItemId, points);
+            if (used is not null) unlocked = RecordCurrencyUse(player, item.Item.TypeHash);
+            return (Points: points, Taken: used);
         });
         if (result.Taken is not { } taken)
         {
@@ -2102,6 +2105,7 @@ public static partial class Game
                 taken.Left is { } left ? [left] : []),
             $"0x00bf inventory {inventoryId}: {type.Name} used" + (taken.Left is { } now ? $", {now.Item.StackSize} left" : ", stack empty"));
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
+        if (unlocked) await SendUsedCurrencies(player);
         if (type.Name == RegretBook) await SendSkillBookUseEffect(player);
         await SendPassives(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({use.ItemId}): {refunds} refund point(s)");
@@ -2138,6 +2142,7 @@ public static partial class Game
     static async Task<bool> UseOrbOfRegretFromStash(Player player, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type)
     {
         if (HardcoreProgressBlocked(player)) return false;
+        bool unlocked = false;
         var consumed = Saves.Atomically<(ushort Points, InventoryItem? Left, bool Consumed)>(() =>
         {
             if (stash.IsPublic(tab)) return (0, null, false);
@@ -2156,6 +2161,7 @@ public static partial class Game
             }
             ushort next = (ushort)Math.Min(ushort.MaxValue, held + 1);
             CharacterSaves.SetRefundPoints(CharacterName(player), next);
+            unlocked = RecordCurrencyUse(player, current.Item.TypeHash);
             return (next, left, true);
         });
         if (!consumed.Consumed) return false;
@@ -2165,6 +2171,7 @@ public static partial class Game
             consumed.Left is { } remaining ? [remaining] : [],
             consumed.Left is null ? $"0x00bf stash tab {tab}: {type.Name} emptied" : $"0x00bf stash tab {tab}: {type.Name} now {consumed.Left.Item.StackSize}");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
+        if (unlocked) await SendUsedCurrencies(player);
         await SendPassives(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= use {type.Name} ({item.Id}) from stash tab {tab}: {consumed.Points} refund point(s)");
         return true;
@@ -3088,7 +3095,14 @@ public static partial class Game
     static async Task<bool> CommitDestroy(Player player, PlayerInventories items, AccountStash stash,
         ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, InventoryItem? destroyed = null)
     {
-        if (ItemMoves.UseAndDestroy(items, stash, used, target, destroyed?.Item) is not var (left, _))
+        bool unlocked = false;
+        var result = Saves.Atomically(() =>
+        {
+            var moved = ItemMoves.UseAndDestroy(items, stash, used, target, destroyed?.Item);
+            if (moved is not null) unlocked = RecordCurrencyUse(player, currencyTypeHash);
+            return moved;
+        });
+        if (result is not var (left, _))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {name} on item {target.Id}: refused (the currency or the target is gone, or offered in a trade)");
             return false;
@@ -3106,6 +3120,7 @@ public static partial class Game
         // The currency's use effect (CurrencyUseEffects) plays where the destroyed item was. The Volatile Vaal Orb plays
         // it only here, not on an item it keeps (UseItemOn).
         await SendCurrencyUsed(player, stash, used, target, destroyed, currencyTypeHash, name);
+        if (unlocked) await SendUsedCurrencies(player);
         return true;
     }
 
@@ -3120,6 +3135,7 @@ public static partial class Game
         bool heldAfterUse = false, Item? expected = null, GameEvents.PaidCurrencyCraft? paidCraft = null)
     {
         PlayerInventories.Consumption? payment = null;
+        bool unlocked = false;
         bool flagged = questFlags is { Count: > 0 };
         (InventoryItem? Left, InventoryItem? Changed, InventoryItem? Held)? applied;
         try
@@ -3140,6 +3156,7 @@ public static partial class Game
                     payment = items.ConsumeOne(craft.Row, craft.Cost.Id) ?? throw new ItemMoves.CurrencyTargetChanged();
                 }
                 if (flagged) CharacterSaves.ChangeQuestFlags(CharacterName(player), questFlags!, true);
+                unlocked = RecordCurrencyUse(player, currencyTypeHash);
                 return moved;
             });
         }
@@ -3183,6 +3200,7 @@ public static partial class Game
                     $"0x00bf cursor: {name} made item {heldItem.Id}");
         }
         if (!heldAfterUse) await SendCurrencyUsed(player, stash, used, target, changed, currencyTypeHash, name, revealFlash, useEffect);
+        if (unlocked) await SendUsedCurrencies(player);
         if (flagged) await SetQuestFlags(player, questFlags!);
         return (changed, heldItem);
     }
