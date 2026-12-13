@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -27,7 +28,8 @@ public static partial class Game
                 Flags0 = EffectObject.FixedRotation, AnimatedFlags = 8, AnimationId = (uint)(slash + 1),
             };
             await SendWorldCreate(player, visual, () => InstanceEntities.CreateObject(visual,
-                InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob()), null, wake: true, awaitBirth: false);
+                InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob()),
+                ServerTrace.Combat ? $"Double Slash {slash + 1} from {at} towards {aim}" : null, wake: true, awaitBirth: false);
             SendAfter(player, .6, () => ReferenceEquals(player.Area, area)
                 ? SendWorldRemoval(player, visual, null) : Task.CompletedTask);
             await Task.WhenAll(player.Instance.Presence.PlayersExcept(player.Id).Prepend(player)

@@ -2536,6 +2536,11 @@ public static partial class Game
             begunSeconds = MonsterSwingSeconds(player, m, begun) / factor;
             begunSeq = m.Sequence;
             if (a.Effect is VaalGargantuanWildStrike or VaalFallenElementalHit) a = MonsterAttackForSequence(player, m, a, begunSeq);
+            if (m.Variety?.Row == 6207 && a.Effect == 5940)
+            {
+                await DoubleSlash(player, id, m, a, action, begun, begunSeconds, player.Walk.Position(begun), begunSeq);
+                return false;
+            }
             if (a.Effect == ExilePerforate)
             {
                 var aim = player.Walk.Position(begun);
