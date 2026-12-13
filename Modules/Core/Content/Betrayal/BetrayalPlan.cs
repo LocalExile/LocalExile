@@ -167,15 +167,32 @@ public static class BetrayalPlan
     internal static (int X, int Y)? FindCartRoute(IReadOnlyList<(int X, int Y)> carts, double angle, Func<int, int, bool> floor)
     {
         if (carts.Count == 0) return null;
-        // Pick the longest clear parallel track for the convoy, including every intermediate cell.
+        bool Clear(int dx, int dy)
+        {
+            for (int i = 0; i < carts.Count; i++)
+                if (!floor(carts[i].X + dx, carts[i].Y + dy)) return false;
+            return true;
+        }
+
         int clear = 0;
         for (int distance = 1; distance <= 100; distance++)
         {
             var delta = Frame((0, 0), angle, distance, 0);
-            if (carts.Any(c => !floor(c.X + delta.X, c.Y + delta.Y))) break;
+            if (!Clear(delta.X, delta.Y)) break;
             clear = distance;
         }
-        return clear >= 30 ? Frame((0, 0), angle, clear, 0) : null;
+        // MoveTo follows the integer endpoint, which can cross different cells from the original angle.
+        for (; clear >= 30; clear--)
+        {
+            var delta = Frame((0, 0), angle, clear, 0);
+            int steps = Math.Max(Math.Abs(delta.X), Math.Abs(delta.Y));
+            int step = 1;
+            for (; step < steps; step++)
+                if (!Clear((int)Math.Round((double)delta.X * step / steps), (int)Math.Round((double)delta.Y * step / steps)))
+                    break;
+            if (step == steps) return delta;
+        }
+        return null;
     }
 
     /// <summary>A cart faces down the line, away from the first cart.</summary>
