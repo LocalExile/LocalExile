@@ -521,7 +521,11 @@ public sealed class InstanceGround
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<Item, Item> preparedItems = new();
     long birthVersion;
     readonly Dictionary<uint, long> births = [];
-    sealed record Observer(long Since);
+    sealed record Observer(long Since)
+    {
+        public uint Next;
+        public (int X, int Y)? Centre;
+    }
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, Observer> observers = new();
 
     // The baseline belongs to an admitted connection, not to the reloadable Game module.
@@ -533,6 +537,56 @@ public sealed class InstanceGround
     public bool IsNewFor(object observer, uint id)
     {
         lock (_items) return births.GetValueOrDefault(id) > observers.GetValue(observer, _ => new(birthVersion)).Since;
+    }
+
+    // Ground objects don't move. The first pass sees the entry snapshot, then only fresh ids and the
+    // two neighbourhoods that can have changed when the viewer moves. The cursor survives rule reloads.
+    public void CollectViewChanges(object viewer, (int X, int Y) centre, int halfSide,
+        List<(uint Id, WorldItemObject Item, bool Show)> changes)
+    {
+        lock (_items)
+        {
+            if (!observers.TryGetValue(viewer, out var view))
+                observers.Add(viewer, view = new(birthVersion));
+            var previous = view.Centre;
+            if (previous == centre && view.Next == _nextId) return;
+
+            bool Inside(WorldItemObject item, (int X, int Y) at) =>
+                Math.Abs(item.GridX - at.X) <= halfSide && Math.Abs(item.GridY - at.Y) <= halfSide;
+            bool Visible(uint id) => !_private.Contains(id) || ReferenceEquals(_by.GetValueOrDefault(id), viewer);
+
+            // Entry and newly published drops start out shown.
+            if (previous is null)
+            {
+                foreach (var (id, item) in _items)
+                    if (Visible(id) && !Inside(item, centre)) changes.Add((id, item, false));
+            }
+            else
+            {
+                for (uint id = view.Next; id < _nextId; id++)
+                    if (_items.TryGetValue(id, out var item) && Visible(id) && !Inside(item, centre))
+                        changes.Add((id, item, false));
+                if (previous.Value != centre && _items.Count != 0)
+                {
+                    Collect(previous.Value, centre, false);
+                    Collect(centre, previous.Value, true);
+                }
+            }
+            view.Centre = centre;
+            view.Next = _nextId;
+
+            void Collect((int X, int Y) from, (int X, int Y) to, bool show)
+            {
+                _nearScratch.Clear();
+                _cells.Near(from, (int)Math.Ceiling(halfSide * Math.Sqrt(2)), _nearScratch);
+                foreach (var entity in _nearScratch)
+                {
+                    uint id = entity.Value;
+                    if (id >= view.Next || !Visible(id) || !_items.TryGetValue(id, out var item)) continue;
+                    if (Inside(item, from) && !Inside(item, to)) changes.Add((id, item, show));
+                }
+            }
+        }
     }
 
     public void Restore(uint id, WorldItemObject item) => Restore(id, item, null, true);
