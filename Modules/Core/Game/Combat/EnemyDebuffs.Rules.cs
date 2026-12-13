@@ -1190,8 +1190,12 @@ public static partial class Game
         if (living && scope.SabotageMines.Length != 0)
             foreach (uint mine in scope.SabotageMines)
                 if (InZone(player, player.Id, ZoneKind.SabotageMines, mine, id)) nearbyMines++;
-        int mineTaken = Math.Min(SabotageMineCap, nearbyMines * scope.MineTaken);
-        int mineDealt = Math.Min(SabotageMineCap, nearbyMines * scope.MineDealt);
+        int mineTaken = !Quantities.HasOverrides
+            ? Math.Min(SabotageMineCap, nearbyMines * scope.MineTaken)
+            : ComputeMineAuraDamageTakenPct(scope.MineTaken, nearbyMines);
+        int mineDealt = !Quantities.HasOverrides
+            ? Math.Min(SabotageMineCap, nearbyMines * scope.MineDealt)
+            : -ComputeMineAuraEnemyDamagePct(-scope.MineDealt, nearbyMines);
         m.SetSourceValue(player.Id, SabotageMineDamageTaken, mineTaken);
         if (mineDealt > 0)
         {

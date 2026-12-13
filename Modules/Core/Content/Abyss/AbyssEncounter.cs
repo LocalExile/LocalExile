@@ -318,8 +318,9 @@ public sealed partial class AbyssEncounter
         long baseChance = S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? 0 : forced ?? LeagueChances.Current.ChanceOf(areaId, LeagueChances.Abyss, hardMode).Chance;
         long increased = S(Stat.MapLeagueBaseChancePlusPctFinal) + S(Stat.MapAbyssEncounterChancePlusPct);
         long packChance = (long)(Math.Max(0, S(Stat.MapPackSizePlusPct)) / 2) * S(Stat.MapAbyssChancePctPerPlus2PctPackSize);
-        long chance = Math.Clamp(baseChance * Math.Max(0, 100 + increased) / 100
-            + S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapAbyssChancePct) + packChance, 0, 100);
+        long chance = ContentFormulaBridge.ComputeAbyssSpawnChanceLive(
+            (int)baseChance, (int)increased, S(Stat.MapLeagueContentAdditionalChancePct),
+            (int)Math.Clamp(S(Stat.MapAbyssChancePct) + packChance, int.MinValue, int.MaxValue));
         return chance >= 1 && (chance >= 100 || rng.Next(100) < chance);
     }
 

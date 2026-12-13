@@ -13,8 +13,11 @@ public static partial class Game
     {
         int perAilment = stats.GetValueOrDefault(Stat.AilmentTypesApplyEnemyChanceToDealDoubleDamagePctAgainstSelf);
         if (perAilment == 0 || rolls.DoubleDamageChance >= 100) return rolls;
-        return rolls with { DoubleDamageChance = ActorScale.Saturate((long)rolls.DoubleDamageChance
-            + (long)perAilment * AilmentTypesInflicted(target, source, at)) };
+        int inflicted = AilmentTypesInflicted(target, source, at);
+        int bonus = !Quantities.HasOverrides
+            ? ActorScale.Saturate((long)perAilment * inflicted)
+            : ComputeAilmentTypesDoubleDamageChance(perAilment, inflicted);
+        return rolls with { DoubleDamageChance = ActorScale.Saturate((long)rolls.DoubleDamageChance + bonus) };
     }
 
     // Use the target's life before this contact for both damage and the shared critical roll.

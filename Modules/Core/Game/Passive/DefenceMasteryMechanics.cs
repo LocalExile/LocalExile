@@ -11,6 +11,12 @@ public static partial class Game
     public static int EffectiveArmourForIncomingHit(int armour, IReadOnlyDictionary<uint, int> stats, bool ranged)
     {
         if (armour <= 0 || !ranged) return armour;
+        if (Quantities.HasOverrides)
+        {
+            int pct = stats.GetValueOrDefault(Stat.DefendWithPctArmourAgainstRangedAttacks);
+            if (pct > 0)
+                return ActorScale.Saturate((long)Math.Round(ComputeRangedArmourEffective(armour, pct)));
+        }
         double factor = ArmourFactorForIncomingHit(stats, ranged: true);
         return factor == 1.0 ? armour : ActorScale.Saturate((long)Math.Round(armour * factor));
     }

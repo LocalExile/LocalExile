@@ -72,7 +72,9 @@ static partial class Game
         if (best is null) return 0;
         session.ConsumeSpellCorpse(bestId, best, now);
         return LifeRecovery.NonLeechBlocked(get) ? 0
-            : player.PlayerMaxLife * (double)get(Stat.ConsumeNearbyCorpseEvery3SecondsToRecoverPctMaximumLife) / 100;
+            : !Quantities.HasOverrides
+                ? player.PlayerMaxLife * (double)get(Stat.ConsumeNearbyCorpseEvery3SecondsToRecoverPctMaximumLife) / 100
+                : ComputeCorpseMasteryLifeRecovery(player.PlayerMaxLife, get(Stat.ConsumeNearbyCorpseEvery3SecondsToRecoverPctMaximumLife));
     }
 
     /// <summary>The Devour-supported killing blow's corpse: true when it was consumed (the caller removes the corpse

@@ -67,9 +67,8 @@ public static partial class RitualTables
     public static int TributeOf(MonsterRarity rarity, int revives)
     {
         double value = rarity switch { MonsterRarity.Magic => 26, MonsterRarity.Rare => 135, MonsterRarity.Unique => 400, _ => 10 };
-        int n = Math.Max(1, revives);
-        double less = Constant("MonsterFirstReviveLessPoints", 0) + Constant("MonsterRepeatReviveLessPoints", 40) * (n - 1);
-        return (int)(value * Math.Max(0, 100 - less) / 100);
+        return ContentFormulaBridge.ComputeRitualTributeOf(
+            value, revives, Constant("MonsterFirstReviveLessPoints", 0), Constant("MonsterRepeatReviveLessPoints", 40));
     }
 
     /// <summary>Legacy static favours rows helper kept for capture-layout tests.</summary>
@@ -102,22 +101,21 @@ public static partial class RitualTables
     public static int RerollCost(int level, int rerollsUsed, int freeRerolls, int costPctFinal)
     {
         if (rerollsUsed < freeRerolls) return 0;
-        int baseCost = RerollBaseCost(level);
-        return Math.Max(0, (int)(baseCost * (1.0f + Math.Max(-100, costPctFinal) * 0.01f)));
+        return ContentFormulaBridge.ComputeRitualRerollCostLive(RerollBaseCost(level), costPctFinal);
     }
 
     /// <summary>Exact binary-verified maximum rerolls per area (0x14061d06a).</summary>
     public static int MaxRerolls(int additionalRerolls, bool cannotReroll) =>
-        cannotReroll ? 0 : Math.Max(0, 1 + additionalRerolls);
+        ContentFormulaBridge.ComputeRitualMaxRerolls(additionalRerolls, cannotReroll ? 1 : 0);
 
     /// <summary>Exact binary-verified deferral fee formula (0x140320ce9 / 0x140321646):
     /// ceil(originalCost * (0.15 + 0.0015 * map_ritual_defer_reward_tribute_cost_+%)), clamped &gt;= 0.</summary>
     public static int DeferCost(int originalCost, int deferCostPct) =>
-        Math.Max(0, (int)MathF.Ceiling(originalCost * (0.15f + 0.0015f * deferCostPct)));
+        ContentFormulaBridge.ComputeRitualDeferCostLive(originalCost, deferCostPct);
 
     /// <summary>Discount applied to an item's buy cost when deferred (exact client formula 0x140321865: ceil(originalCost * 0.099), min 1).</summary>
     public static int DeferDiscount(int originalCost) =>
-        Math.Max(1, (int)MathF.Ceiling(originalCost * 0.099f));
+        ContentFormulaBridge.ComputeRitualDeferDiscount(originalCost);
 
     /// <summary>Exact binary-verified deferral eligibility check (0x140321865).</summary>
     public static bool CanDefer(int areaLevel, ushort buyCost, ushort originalCost) =>

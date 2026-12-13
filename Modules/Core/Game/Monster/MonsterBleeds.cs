@@ -289,14 +289,18 @@ public static partial class Game
     /// stacks.</summary>
     public static double BleedTaken(SpawnedMonster m, double now) => BleedTaken(m, now, preventsMovingBonus: false);
 
-    static double BleedTaken(SpawnedMonster m, double now, bool preventsMovingBonus) =>
-        MonsterDotTaken(m, DamageType.Physical, now) * m.Ruptures.More(now)
-        * (!preventsMovingBonus && m.Bleeds.Stacks == 1 && BleedCountsAsMoving(m, now) ? BleedMovingMore : 1);
+    static double BleedTaken(SpawnedMonster m, double now, bool preventsMovingBonus)
+    {
+        double movingMult = !Quantities.HasOverrides ? BleedMovingMore : Quantities.Constant("bleed_moving_multiplier", BleedMovingMore);
+        return MonsterDotTaken(m, DamageType.Physical, now) * m.Ruptures.More(now)
+            * (!preventsMovingBonus && m.Bleeds.Stacks == 1 && BleedCountsAsMoving(m, now) ? movingMult : 1);
+    }
 
     /// <summary>Extra damage factor for an aggravated bleed on a standing, non-ensnared monster (total 3x base,
     /// competing as a single strongest bleed); moving or ensnared already deals 3x and does not stack (wiki Bleeding, Aggravate).</summary>
     public static double AggravatedExtra(SpawnedMonster m, double now) =>
-        m.Bleeds.Stacks == 1 && !BleedCountsAsMoving(m, now) ? BleedMovingMore - 1 : 0;
+        m.Bleeds.Stacks == 1 && !BleedCountsAsMoving(m, now)
+            ? (!Quantities.HasOverrides ? BleedMovingMore : Quantities.Constant("bleed_moving_multiplier", BleedMovingMore)) - 1 : 0;
 
     static bool HasAlternateElementalAilment(RuleAilments ailments, double now) =>
         ailments.Magnitude((int)AlternateKind.Scorch, now) > 0
@@ -404,8 +408,9 @@ public static partial class Game
             bool movementBonus = target.Bleeds.Stacks == 1;
             bool moving = movementBonus && BleedCountsAsMoving(target, before);
             double taken = MonsterDotTaken(target, DamageType.Physical, before) * target.Ruptures.More(before);
-            target.Bleeds.Accrue(end, moving ? taken * BleedMovingMore : taken,
-                movementBonus && !moving ? BleedMovingMore - 1 : 0);
+            double movingMult = !Quantities.HasOverrides ? BleedMovingMore : Quantities.Constant("bleed_moving_multiplier", BleedMovingMore);
+            target.Bleeds.Accrue(end, moving ? taken * movingMult : taken,
+                movementBonus && !moving ? movingMult - 1 : 0);
         }
     }
 

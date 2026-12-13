@@ -363,10 +363,10 @@ public static partial class Game
             && raw.GetValueOrDefault(Stat.LosePctOfLifeAndEnergyShieldWhenYouUseAChaosSkill) is > 0 and var lifeShieldPct
             && player.PlayerLife > 0 && SkillsFor(player).HasType(effect, "Chaos"))
         {
-            long lifeLoss = (long)player.PlayerMaxLife * Math.Min(lifeShieldPct, 100) / 100;
+            long lifeLoss = ComputeChaosSkillSelfLoss(player.PlayerMaxLife, lifeShieldPct);
             player.PlayerLife -= (uint)Math.Min(player.PlayerLife - 1L, lifeLoss);
             double shieldCarry = 0;
-            player.EnergyShield.Lose(player.EnergyShield.Maximum * (long)Math.Min(lifeShieldPct, 100) / 100, ref shieldCarry);
+            player.EnergyShield.Lose(ComputeChaosSkillSelfLoss(player.EnergyShield.Maximum, lifeShieldPct), ref shieldCarry);
             player.Frames.Area?.Life.Resend(player);
         }
         long loss = activated ? Math.Max(0, raw.GetValueOrDefault(Stat.LoseXManaWhenYouUseSkill)) : 0;

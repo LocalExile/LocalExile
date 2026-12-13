@@ -950,7 +950,7 @@ public static partial class Game
 
             double Integrate(Func<double, double, double> window, Func<long, double>? rate = null)
             {
-                double nearbyFactor = Math.Max(0, 1 + nearbyPct / 100d);
+                double nearbyFactor = ComputeNearbyEnemyRegenFactor(nearbyPct);
                 double recentFactor = Math.Max(0, 1 + ((double)nearbyPct + onHitPct) / 100d);
                 double AfterRecentHit(double first, double last) => window(first, last) * nearbyFactor
                     + window(Math.Max(first, m.PlayerHitAt), Math.Min(last, m.PlayerHitAt + RecentlySeconds))

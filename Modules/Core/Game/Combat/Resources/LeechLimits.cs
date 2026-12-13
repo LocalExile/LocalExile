@@ -106,12 +106,18 @@ public static class LeechLimits
                 instanceIncrease += reservedInc;
             }
             decimal baseInstancePct = Input(Stat.Of($"maximum_{pool}_leech_amount_per_leech_%_max_{maximumName}"), BaseInstancePercent);
+            if (hasOverrides && baseInstancePct == BaseInstancePercent)
+                baseInstancePct = (decimal)Quantities.Constant("leech_instance_maximum_%", BaseInstancePercent);
             decimal instance = Math.Max(0, baseInstancePct) * Math.Max(0, 100 + instanceIncrease);
             if (hasOverrides)
                 instance = Quantities.Of("leech_instance_permyriad", instance, s_leechInstancePermyriadInputs,
                     [baseInstancePct, instanceIncrease]);
-            decimal baseRatePct = Input(Stat.Of($"maximum_{pool}_leech_rate_%_per_minute"),
-                pool == "energy_shield" ? BaseEnergyShieldRatePercentPerMinute : BaseLifeManaRatePercentPerMinute);
+            int defaultRate = pool == "energy_shield" ? BaseEnergyShieldRatePercentPerMinute : BaseLifeManaRatePercentPerMinute;
+            decimal baseRatePct = Input(Stat.Of($"maximum_{pool}_leech_rate_%_per_minute"), defaultRate);
+            if (hasOverrides && baseRatePct == defaultRate)
+                baseRatePct = (decimal)Quantities.Constant(
+                    pool == "energy_shield" ? "energy_shield_leech_rate_maximum_%_per_minute" : "leech_rate_maximum_%_per_minute",
+                    defaultRate);
             decimal rateIncrease = Input(Stat.Of($"maximum_{pool}_leech_rate_+%")) + Input(Stat.MaximumLeechRatePlusPct)
                 + Input(Stat.MapPlayerMaximumLeechRatePlusPct)
                 // The Elder ring's "#% increased Maximum total Life Recovery per second from Leech" is a twelfth.

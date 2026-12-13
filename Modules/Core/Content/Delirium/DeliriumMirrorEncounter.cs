@@ -210,7 +210,7 @@ public sealed class DeliriumMirrorEncounter
                 RewardPoints[i] = total;
             }
             int nextTotal = RewardCounts.Sum();
-            int earned = nextTotal > prevTotal ? Math.Max(1, (nextTotal - prevTotal) * (1 + depth / 35))
+            int earned = nextTotal > prevTotal ? ContentFormulaBridge.ComputeDeliriumSplinterGainLive(nextTotal - prevTotal, depth)
                 : rarity == MonsterRarity.Unique ? 3 : rarity == MonsterRarity.Rare ? 1 : 0;
             Splinters = (int)Math.Min(int.MaxValue, (long)Splinters + earned);
 

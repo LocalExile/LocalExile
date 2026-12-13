@@ -91,8 +91,9 @@ public static partial class Game
     {
         int pct = get(Stat.RecoverPctEnergyShieldOver1SecondWhenYouTakePhysicalDamageFromEnemyHits);
         if (pct <= 0 || player.EnergyShield.Maximum == 0 || ShieldRecoupBlocked(get)) return;
+        double shieldBase = ComputePhysHitEsRecovery(player.EnergyShield.Maximum, pct);
         ShieldRecoup.GetValue(player, static _ => new())
-            .Add(now, player.EnergyShield.Maximum * (pct / 100d) * RecoupRate(get, shield: true), 1);
+            .Add(now, shieldBase * RecoupRate(get, shield: true), 1);
     }
 
     static void AdvanceShieldRecoupLocked(Player player, double now, Func<uint, int> get, double mapRecovery, uint esCeiling)

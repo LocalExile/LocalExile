@@ -48,7 +48,9 @@ public static partial class Game
     static void AdrenalineOnStunnedLocked(Player player, double now, float stunSeconds, int msPer100)
     {
         if (msPer100 <= 0 || stunSeconds <= 0 || player.PlayerLife == 0 || player.RageRetired) return;
-        double rawMs = (double)msPer100 * stunSeconds * 10.0;
+        double rawMs = !Quantities.HasOverrides
+            ? (double)msPer100 * stunSeconds * 10.0
+            : ComputeStunAdrenalineSeconds(stunSeconds * 1000.0, msPer100) * 1000.0;
         if (!(rawMs > 0)) return;
         int ms = rawMs >= int.MaxValue ? int.MaxValue : (int)Math.Round(rawMs, MidpointRounding.AwayFromZero);
         if (ms <= 0 || !player.WardBreak.GrantAdrenaline(now, ms, Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou)) return;

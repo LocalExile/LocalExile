@@ -2041,7 +2041,7 @@ public static partial class Game
                     double fortificationExpiryLife = expiredFortification > 0
                         && !LifeRecovery.NonLeechBlocked(RecoveryStat)
                         && RecoveryStat(Stat.RecoverXLifeWhenFortificationExpiresPerFortificationLost) is int perLost and > 0
-                        ? (double)perLost * expiredFortification : 0;
+                        ? ComputeFortifyExpireLifeRecovery(perLost, expiredFortification) : 0;
                     double nonFlaskLife = (suppressLifeRegen ? 0 : lifeRecovery + periodicLife + itemLifeRegen + defenceRegenLife
                         + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor)
                         + leeched.Life + recoupLife + lifeRecharge + fortificationExpiryLife + corpseRecovery + masteryRecovery;

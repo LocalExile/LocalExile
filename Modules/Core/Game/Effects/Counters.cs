@@ -126,6 +126,9 @@ public static partial class EffectRules
 
         // The area's level (value: area_level).
         Counters["area_level"] = new("area_level", (p, _) => ServerLevels.AreaLevel(p.Layout.Id), null);
+        // Value of a data-driven fx_quantities entry: "quantity:maximum_life".
+        CounterFamilies["quantity:"] = name => string.IsNullOrWhiteSpace(name) ? null
+            : new("quantity:" + name, (p, get) => Game.RuleQuantityValue(p, name, get), null);
         // Any stat of the actor (a carrier's first, for a carrier's rule): "stat:strength".
         CounterFamilies["stat:"] = name => Program.Stats.Key(name) is uint key ? new("stat:" + name, (_, get) => get(key), null) : null;
         // Stored actor counters changed by the "count" action ("counter:stacks", "enemy_counter:stacks").
