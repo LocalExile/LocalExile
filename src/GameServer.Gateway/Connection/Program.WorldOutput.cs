@@ -264,7 +264,7 @@ public partial class Program
         for (int i = 0; i < delta.Count; i++)
         {
             var record = delta[i];
-            if (record.For(player) && (record.Kind != AreaDelta.Kind.NpcTalk || player.Connection.TakeTalk(record.Bytes)))
+            if (player.Connection.TakeAreaRecord(record))
                 shared.Add(new(record.Bytes, record.Log, record.Order, IsWorld: record.Kind != AreaDelta.Kind.Message, SharedView: true));
         }
         if (shared.Count == 0) return own;
