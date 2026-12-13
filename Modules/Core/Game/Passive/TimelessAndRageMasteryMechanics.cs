@@ -4,6 +4,7 @@
 /// </summary>
 public static class TimelessAndRageMasteryMechanics
 {
+    static readonly string[] WarcryRageInputs = ["power", "per_5"];
     public const int WarcryMasteryRageCap = 5;
     public const int SecondSightMeleeCritMorePct = 25;
 
@@ -12,7 +13,10 @@ public static class TimelessAndRageMasteryMechanics
     {
         int per5 = get(Stat.WarcryGrantXRagePer5Power);
         if (per5 <= 0 || power < 5) return 0;
-        return (int)Math.Min(WarcryMasteryRageCap, (long)(power / 5) * per5);
+        long raw = (long)(power / 5) * per5;
+        return !Quantities.HasOverrides ? (int)Math.Min(WarcryMasteryRageCap, raw)
+            : (int)Math.Clamp(Quantities.Of("wave12_warcry_rage_from_power", raw, WarcryRageInputs,
+                [power, per5]), 0, WarcryMasteryRageCap);
     }
 
     /// <summary>"25% more Melee Critical Strike Chance while Blinded": the keystone's self-Blind is cleared by Cannot be Blinded.</summary>

@@ -99,7 +99,7 @@ sealed partial class ItemEffectRules
             if (JsonNode.Parse(json) is not JsonObject r || r.Count != 2) return false;
             return ((string?)r["pool"], (string?)r["of"], (string?)r["does"]) is
                 ("life", "maximum", null) or ("mana", "maximum", null)
-                or ("energy shield", "maximum", null) or ("energy shield", "armour", null)
+                or ("energy shield", "maximum", null) or ("energy shield", "armour" or "evasion", null)
                 or ("energy shield", null, "start_recharge") or ("ward", null, "restore");
         }
         catch (JsonException) { return false; }
@@ -372,6 +372,7 @@ sealed partial class ItemEffectRules
             ("mana", "maximum", null) when recovery.Count == 2 && !chance && Matches(value, """{"from":"roll"}""") => BlockRecoveryKind.ManaPct,
             ("energy shield", "maximum", null) when recovery.Count == 2 && !chance && Matches(value, """{"from":"roll"}""") => BlockRecoveryKind.EnergyShieldPct,
             ("energy shield", "armour", null) when recovery.Count == 2 && !chance && Matches(value, """{"from":"roll"}""") => BlockRecoveryKind.EnergyShieldPctOfArmour,
+            ("energy shield", "evasion", null) when recovery.Count == 2 && !chance && Matches(value, """{"from":"roll"}""") => BlockRecoveryKind.EnergyShieldPctOfEvasion,
             ("energy shield", null, "start_recharge") when recovery.Count == 2 && chance && Matches(value, "{}") => BlockRecoveryKind.StartEsRecharge,
             ("ward", null, "restore") when recovery.Count == 2 && chance && Matches(value, "{}") => BlockRecoveryKind.RestoreWard,
             _ => throw new FormatException($"unsupported block recovery args {args}"),

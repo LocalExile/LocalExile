@@ -88,6 +88,11 @@ public static partial class MapStrongboxes
             // A box is used from nearby: an open, living player within the object's interaction reach of it (the client
             // enforces its own; this refuses a use that cannot be a click on the box).
             if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
+            if (!CanUse(player, area, box))
+            {
+                await OwnerRequired(player);
+                return true;
+            }
             if (fromChar ? items.IsOffered(used.Id) : !StashItemsUsable(player) || !ReferenceEquals(OpenStash(player), stash)) return true;
             if (!PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (box.X, box.Y), 20))
             {

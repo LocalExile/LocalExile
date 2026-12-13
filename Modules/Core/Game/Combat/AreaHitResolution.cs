@@ -681,7 +681,8 @@ public static partial class Game
             if (snap.IsMeleeSkill)
                 contactHit = WithMeleeProximityLocked(player, playerStats, skillStats, m, contactHit, hitAt);
 
-            var effectiveAccuracy = AccuracyAgainst(player, id, ProjectileWorldTime(player), snap.Accuracy);
+            var effectiveAccuracy = AccuracyAgainst(player, id, ProjectileWorldTime(player),
+                WithSwordMeleeAccuracy(player, snap.Accuracy, playerStats, !state.Spell && (overlay.Melee ?? snap.IsMeleeSkill) && state.OwnerContact));
             int hitChance = state.Spell || sunderShockwave ? 100 : AttackHitChanceAt(player, id, m,
                 ProjectileWorldTime(player), effectiveAccuracy, playerStats, state.OwnerContact);
             if (!state.Spell && !sunderShockwave && !effectiveAccuracy.CannotBeEvaded && overlay.Hammer?.CannotBeEvaded != true
@@ -747,7 +748,7 @@ public static partial class Game
 
             var resonance = WithResonanceHitLocked(player, skillStats, rolled, snap.ResistMods,
                 snap.Penetration.ResolveTarget(blindedAtContact), at);
-            rolled = resonance.Packet;
+            rolled = HitRollModifiers.ApplyStrikeDamage(resonance.Packet, critical, playerStats);
             // Winter Burial splashes only the cold component after conversion. The direct hit retains every type.
             if (coldSplash)
                 rolled = DamagePacket.Empty.Add(DamageType.Cold, rolled[DamageType.Cold]);
@@ -894,6 +895,7 @@ public static partial class Game
             var rampageSource = RampageOnMeleeHitLocked(player, m, state.OwnerContact && snap.IsMeleeSkill, rampagePlayer);
             bool pyreTarget = state.PyreSupport && m.Ignites.IgnitedAt(at);
             uint lifeBefore = m.Life;
+            bool targetLowLifeBeforeHit = EnemyOnLowLife(m);
             uint shieldBefore = state.OwnerContact ? MonsterEnergyShieldOf(m).Current : 0;
             var cull = critical ? snap.CullCritical : snap.CullNormal;
             if (state.ShatterFrozen && !isSplashVictim) cull = cull with { ShatterFrozen = true };
@@ -1021,7 +1023,7 @@ public static partial class Game
                     playerHit: state.OwnerContact, attackerSize: state.OwnerContact ? LivingCollision.PlayerSize : 1, ownHit: state.OwnerContact,
                     projectileDamage: false, projectileFreezeChance: 0, glacialFreezeMore: state.GlacialFreezeMore,
                     weaponWitherChance: snap.WeaponWitherChance, extraShockChance: overlay.ExtraShockChance, cascadeBurst: overlay.CascadeBurst,
-                    meleeSplashHit: isSplashVictim,
+                    targetLowLifeBeforeHit: targetLowLifeBeforeHit, meleeSplashHit: isSplashVictim,
                     decay: overlay.DecayMore == 1 ? default : new(DecayActor.Player, More: overlay.DecayMore),
                     meleeStrike: snap.IsStrikeSkill && !isSplashVictim,
                     weaponAllDamageChills: snap.PrimaryChills && !snap.SplitChill,
@@ -1114,7 +1116,7 @@ public static partial class Game
                     GainValourFromMeleeLocked(player, m, applied.Value.Life == 0, at, playerStats);
                     CombatRushOnHit(player, skillStats, at);
                     HallowOnMeleeHit(player, m, skillStats, at, playerStats);
-                    ExcommunicateOnMeleeHit(player, m, skillStats, at);
+                    ExcommunicateOnMeleeHit(player, m, skillStats, at, playerStats);
                 }
                 ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, at, playerStats, skillStats,
                     spell: state.Spell, secondary: state.HitPlan.Kind == SkillHitKind.Secondary);
@@ -1148,7 +1150,7 @@ public static partial class Game
     {
         handCrits = null;
         twiceCritical = false;
-        if (m.Effects.CannotBeCrit) return false;
+        if (!CanCritTarget(m, snap.PlayerStats, at)) return false;
         var player = state.Player;
         var overlay = state.Overlay;
         ushort skillId = state.SkillId;

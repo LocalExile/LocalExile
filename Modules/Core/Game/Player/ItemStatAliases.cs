@@ -58,7 +58,7 @@ public static class ItemStatAliases
 
     sealed record Table(object Rows, (uint Input, uint Output, double Scale)[] Aliases);
     static Table _table = new(new object(), []);
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, Table> _leagueTables = new();
+    static readonly RuleTable<LeagueRuntime, Table> _leagueTables = new();
 
     static (uint Input, uint Output, double Scale)[] FromTable(LeagueRuntime? league)
     {

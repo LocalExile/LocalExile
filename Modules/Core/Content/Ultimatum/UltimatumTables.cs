@@ -60,7 +60,7 @@ public static partial class UltimatumTables
         return mood is null ? null : (mood.NpcRow, mood.TextAudioRow);
     }
 
-    static bool UsesGuards(Encounter encounter) =>
+    internal static bool UsesGuards(Encounter encounter) =>
         encounter.Id is "BasicWavesVaal" or "TimedSurvivalWavesVaal" or "DefenseVaal" or "CaptureVaal";
 
     /// <summary>Matching Vaal encounter rows use the implemented Vaal Guard population.</summary>

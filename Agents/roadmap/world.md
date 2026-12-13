@@ -65,14 +65,15 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
     Full `DelvePlugin` terrain generation (all 10 biomes, cross-biome seams, chamber/boss sub-areas, obstructions,
     DarkChest corridors, drill shafts, outer end-caps, and `FirstMineTerrain`) and 10-biome rail extraction are ported
     and checked on sampled 3.29.3d layouts.
-  - Regular Heist contracts (brackets 7–9) generate single wings. The 3.29.3d captures cover all 27
-    bracket/biome combinations and 49 job/biome pairs. Remaining checks include failed placements on rare
-    seeds, quest contracts and multi-wing Grand Heists. See [Heist planning](../docs/protocol/21-hideouts.md#heist-planning-rogue-state-planningnpcs-and-alert-hud).
-    For the rewards, world.db's `heist_curio_rewards` holds what a Grand Heist curio display offered over 29,287
-    recorded curios (169 rewards with their counts); nothing reads it yet.
+  - Heist generates contracts, quests and multi-wing blueprints. Client 3.29.3d matched 27 regular,
+    34 quest and 58 blueprint samples. Compare rare branch placement retries against additional layouts.
+    Curio rolls now use 169 rewards weighted by 29,287 recorded offers in `world.db`. Job weights, guard
+    density and lockdown penalties need comparison with recorded runs. Two clients cleared the six finales.
+    Compare boss priorities, phase thresholds and hazard footprints against reference encounters. See [Heist planning](../docs/protocol/21-hideouts.md#heist-planning-rogue-state-planningnpcs-and-alert-hud).
   - Synthesis (24): the memories (`Synthesis_Main*`, `Synthesis_Single*`).
-  - Incursion (10): the temples (`Incursion_Temple*`); the client needs the room hash of the opened and upgraded
-    rooms ("Unknown Incursion Temple room hash").
+  - The Temple of Atzoatl uses `IncursionTemplePlugin` and the saved plan's room hashes. Both
+    [Alva and Chronicles](../docs/game/league-encounters.md) can open it. Real-client runs covered
+    tier III rooms and re-entry through a shared hideout.
   - Sanctum (4): the floors (`SanctumCellar`, `SanctumCrypt`, `SanctumNave`, `SanctumVaults`); the client rebuilds
     the floor graph from the rooms the server sends.
   - Deepwater (2): generated on the server (status); left: run the gate on their seed-1 traces (the default grid; not

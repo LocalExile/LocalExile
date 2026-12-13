@@ -21,7 +21,8 @@ public static partial class Game
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int Own(uint key) => supported.Stats.GetValueOrDefault(key);
         var types = Supports.Of(supported.Effect)?.Types.ToHashSet() ?? [];
-        var ownCostStats = WithResourcePoolCosts(player, supported, WithBlessingCost(player, supported), ManaCostPool(player, supported));
+        var ownCostStats = WithResourcePoolCosts(player, supported, WithBlessingCost(player, supported), ManaCostPool(player, supported),
+            WarcryLifeCostPercent(SkillCostScopeFor(SkillsFor(player), supported), playerStats, supported.Stats));
         var merged = MergeSkillStats(playerStats, ownCostStats, SkillsFor(player).IsChannelled(supported.Effect),
             SkillCostMore(player, supported.Stats), SkillCostScopeFor(SkillsFor(player), supported));
         int lifeCostChaos = PayableLifeCostDamage(player, supported.Effect, ownCostStats, merged, Stat.AddedChaosDamagePctLifeCostIfPayable);
@@ -50,8 +51,9 @@ public static partial class Game
             playerIncrease: Player(Stat.CriticalStrikeChancePlusPct));
         int multiplier = CriticalHitMultiplier((long)DamageModel.BaseCriticalStrikeMultiplier
             + Player(Stat.BaseCriticalStrikeMultiplierPlus) + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, supported.Stats);
-        double factor = CriticalStrikePolicy.DamageFactor(CriticalProhibitedBy(playerStats, attack: false, supported.Stats) ? 0 : chance,
-            multiplier, CriticalExtraRollsFor(player, playerStats, supported.Stats));
+        chance = CriticalProhibitedBy(playerStats, attack: false, supported.Stats) ? 0 : DisplayedCriticalChance(player, chance, Player);
+        double factor = CriticalStrikePolicy.DamageFactor(playerStats, chance, multiplier,
+            CriticalExtraRollsFor(player, playerStats, supported.Stats));
         var rows = new List<(uint, int)> { (Stat.DisplaySkillDealsSecondaryDamage, 1) };
         // The skill inherits the default attack's hand rows with the player's stats: clear them, as a spell does.
         foreach (string hand in new[] { "main_hand", "off_hand" })

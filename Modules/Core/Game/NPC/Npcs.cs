@@ -373,11 +373,26 @@ public static partial class Game
             .Where(c => c.RequiredLeagueFlag is not int req || leagueFlags.Contains(req))
             .ToArray();
         if (allChoices.Count > 0 && unlockedChoices.Length == 0) return false;
+        Item? Build(QuestRewardCatalog.Choice choice)
+        {
+            var catalog = ItemsFor(player);
+            if (catalog.Row(choice.ItemRow) is not { } type) return null;
+            if (QuestRewardCatalog.Create(choice, catalog, RollsFor(player)) is { } item)
+                return GameEvents.ResolveRewardItem(player, offer, item, type);
+
+            // Some scripted quest items have no serializable bare form. Give the owning
+            // module a chance to supply their component, preserving the actual choice.
+            if (type.Supported || choice.Stack != 1 || choice.Level != 1 || !GameEvents.RewardItem.Any) return null;
+            var blank = ItemCatalog.Create(type);
+            var result = GameEvents.ResolveRewardItem(player, offer, blank, type);
+            if (result == blank || result.TypeHash != type.Hash || !result.Components.SequenceEqual(type.Components)) return null;
+            try { result.Payload(); }
+            catch (Exception ex) when (ex is ArgumentException or InvalidDataException) { return null; }
+            return result;
+        }
         var rewardItems = unlockedChoices
-            .Select(c => (Choice: c, Item: QuestRewardCatalog.Create(c, ItemsFor(player), RollsFor(player))))
+            .Select(c => (Choice: c, Item: Build(c)))
             .Where(c => c.Item is not null)
-            .Select(c => ItemsFor(player).ByHash(c.Item!.TypeHash) is { } type
-                ? (c.Choice, Item: (Item?)GameEvents.ResolveRewardItem(player, offer, c.Item!, type)) : c)
             .ToArray();
         if (rewardOffer.Reclaimable)
         {

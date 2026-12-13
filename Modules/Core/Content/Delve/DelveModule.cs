@@ -213,7 +213,7 @@ public sealed partial class DelveModule : IModule
 
     static (ushort Before, ushort After) CreditBonusSulphite(Player player, int amount)
     {
-        var world = WorldOf(PlayerOf(player));
+        var world = WorldOf(player);
         ushort before = 0, after = 0;
         Saves.Atomically(() =>
         {

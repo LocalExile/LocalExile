@@ -1,0 +1,126 @@
+/// <summary>Native actor cues for specific skills whose independent cast has no client animation.</summary>
+public static class MonsterCandidateCues
+{
+    const int ChaosArchitectProjectileNova = 8531;
+    const int AvariusHolySpark = 910;
+    const int SpellNovaKitava = 6900;
+    const byte SpellProjectile = 20;
+    const byte SpellProjectileChaos = 27;
+    const byte SpellProjectileUpwardLightning = 30;
+    const string ArchitectPath = "Metadata/Monsters/VaalArchitect/";
+    const string Innocence = "Metadata/Monsters/AvariusCasticus/AvariusCasticusDivine";
+    const string DerangedSlaver = "Metadata/Monsters/SlaveCatcher/SlaveCatcherKitava";
+    const string VividSapsucker = "Metadata/Monsters/LeagueHarvest/Green/HarvestHuhuGrubT2";
+    const int VividVolley = 8150;
+    const int VividMortar = 4505;
+    const int VividMortarVariation = 125;
+    const int RikerJump = 7972;
+    internal const int RikerCarrier = 9979, RikerExplosion = 9980;
+    const string Disgust = "Metadata/Monsters/LeagueAffliction/AfflictionMinion3";
+    const string Malice = "Metadata/Monsters/LeagueAffliction/AfflictionMinion4";
+    const int DisgustVomitMortar = 4497;
+    internal const int DisgustVomit = 10169;
+    internal const byte DisgustVomitAnimation = 45; // Snipe in AfflictionMinion3.act.
+    internal const byte MaliceDeathStance = 1; // AfflictionMinion4.act's second stance overrides only the death clips.
+
+    static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> VividVolleyBindings =
+        [new("contact", VividMortar, MonsterComboDispatch.Projectile)];
+    static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> RikerJumpBindings =
+        [new("arrow_shot", RikerCarrier, MonsterComboDispatch.Projectile)];
+    static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> DisgustVomitBindings =
+        [new("contact", DisgustVomitMortar, MonsterComboDispatch.Projectile)];
+
+    public readonly record struct Cue(byte Animation, SkillCatalog.MonsterClipContact Clip);
+
+    public static Cue? For(SkillCatalog catalog, MonsterCatalog.Variety variety, int effect, ushort sequence)
+    {
+        (byte Animation, string Key, string Clip)? configured = effect switch
+        {
+            ChaosArchitectProjectileNova when IsChaosArchitect(variety.Id) =>
+                (SpellProjectileChaos, "SpellProjectileChaos", "spellcast_aoe_02"),
+            AvariusHolySpark when variety.Id is Innocence or Innocence + "Map" or Innocence + "Standalone" or Innocence + "MapStandalone" =>
+                (SpellProjectileUpwardLightning, "SpellProjectileUpwardLightning", "spellcast"),
+            SpellNovaKitava when IsDerangedSlaver(variety.Id) =>
+                (SpellProjectile, "SpellProjectile", "attack_ranged"),
+            _ => null,
+        };
+        if (configured is not { } cue)
+            return null;
+        return catalog.MonsterContact(variety.Id, cue.Key, sequence) is { ContactMs: not null, LengthMs: > 0 } clip
+            && clip.Animation == cue.Clip
+            ? new Cue(cue.Animation, clip)
+            : null;
+    }
+
+    internal static Cue? ForAttack(SkillCatalog catalog, MonsterCatalog.Variety variety, MonsterAttack attack, ushort sequence)
+    {
+        if (attack.Effect is not int effect)
+            return null;
+        bool serverProjectile = attack.Projectile is { Variation: 0 };
+        bool slaverNova = effect == SpellNovaKitava && attack is { Projectile: null, AreaRadius: > 0 };
+        return serverProjectile || slaverNova ? For(catalog, variety, effect, sequence) : null;
+    }
+
+    static bool IsDerangedSlaver(string id) => id is DerangedSlaver or DerangedSlaver + "AtlasUber" or DerangedSlaver + "Hellscape";
+
+    public static IReadOnlyList<MonsterKitHooks.ComboEventBinding>? ComboBindings(MonsterCatalog.Variety variety, int parentEffect) =>
+        (variety.Id == VividSapsucker && parentEffect == VividVolley) ? VividVolleyBindings
+        : parentEffect == RikerJump && IsRiker(variety) ? RikerJumpBindings
+        : IsDisgustVomit(variety, parentEffect) ? DisgustVomitBindings : null;
+
+    internal static bool IsDisgustVomit(MonsterCatalog.Variety? variety, int? effect) =>
+        effect == DisgustVomit && variety?.Id == Disgust;
+
+    internal static bool IsDisgustMortar(MonsterCatalog.Variety? variety, int? effect) =>
+        effect == DisgustVomitMortar && variety?.Id == Disgust;
+
+    internal static bool IsMalice(MonsterCatalog.Variety? variety) => variety?.Id == Malice;
+
+    internal static bool IsMaliceDeathPayload(MonsterCatalog.Variety? variety, int? effect) =>
+        effect == 4503 && IsMalice(variety);
+
+    internal static bool IsInternalPayload(MonsterCatalog.Variety? variety, int? effect) =>
+        IsDisgustMortar(variety, effect) || IsMaliceDeathPayload(variety, effect)
+        || (effect == 11093 && IsMalice(variety)) // GeometryTrigger 166 dispatches the same death spike.
+        || (effect == RikerCarrier && IsRiker(variety))
+        || (effect == VividMortar && variety?.Id == VividSapsucker)
+        || BetrayalCombatCues.IsStandaloneForbidden(variety, effect);
+
+    /// <summary>Keep these landing effects on the actor for their scaled damage and skill IDs,
+    /// even when filtering for actions the rig can play independently.</summary>
+    public static bool RequiresLandingPayload(MonsterCatalog.Variety? variety, int? effect) =>
+        MonsterNativeCombatCues.IsHillockLeapPayload(variety, effect)
+        || (effect == RikerExplosion && IsRiker(variety));
+
+    internal static bool IsPayloadOnly(MonsterCatalog.Variety? variety, int? effect) =>
+        IsInternalPayload(variety, effect) || RequiresLandingPayload(variety, effect);
+
+    // Both second-stance death clips fire geometryspikes at two seconds, after the buildup.
+    internal const double MaliceDeathContactSeconds = 2.0;
+
+    internal static MonsterAttack? RikerExplosionFor(SpawnedMonster monster, MonsterAttack attack) =>
+        IsRikerJumpCarrier(monster.Variety, attack)
+            ? monster.Kit.FirstOrDefault(k => k.Effect == RikerExplosion)?.Attack
+            : null;
+
+    internal static bool IsRikerJumpCarrier(MonsterCatalog.Variety? variety, MonsterAttack attack) =>
+        attack.Effect == RikerCarrier && attack.SkillId >= MonsterCombos.ChildSkillIdBase && IsRiker(variety);
+
+    static bool IsRiker(MonsterCatalog.Variety? variety) => variety?.Id is
+        "Metadata/Monsters/LeagueBetrayal/BetrayalRiker" or "Metadata/Monsters/LeagueBetrayal/StandaloneRiker_";
+
+    // The parent's clip owns the ten release events. Keep the mortar's native trajectory, with the server publishing each shot.
+    public static bool IsVividComboMortar(MonsterCatalog.Variety? variety, MonsterAttack attack,
+        SkillCatalog.MonsterProjectileInfo projectile) =>
+        variety?.Id == VividSapsucker && attack.Effect == VividMortar && attack.SkillId >= MonsterCombos.ChildSkillIdBase
+        && projectile.Variation == VividMortarVariation && projectile.Metadata == "Metadata/Projectiles/HarvestGrubProjectile";
+
+    static bool IsChaosArchitect(string id) => id is
+        ArchitectPath + "VaalArchitect1" or ArchitectPath + "VaalArchitect8"
+        or ArchitectPath + "VaalArchitect13" or ArchitectPath + "VaalArchitect20"
+        or ArchitectPath + "VaalArchitect1Gauntlet" or ArchitectPath + "VaalArchitect8Gauntlet"
+        or ArchitectPath + "VaalArchitect1MemoryLine" or ArchitectPath + "VaalArchitect8MemoryLine"
+        or ArchitectPath + "VaalArchitect13MemoryLine" or ArchitectPath + "VaalArchitect20MemoryLine"
+        or ArchitectPath + "TempleVaalArchitect1" or ArchitectPath + "TempleVaalArchitect8"
+        or ArchitectPath + "TempleVaalArchitect13" or ArchitectPath + "TempleVaalArchitect20";
+}

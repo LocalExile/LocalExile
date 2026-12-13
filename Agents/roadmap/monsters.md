@@ -21,6 +21,10 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Arakaali has the Silk/stance transition and linked turret rails; corner travel and laser/HP calibration remain.
   Yugul has mirror intervals, pool chill, Fearful orbs and turret volleys; calibrate Fearful magnitudes and orb AI.
   Solaris/Lunaris have celestial fire/cold hazards; calibrate original handoff timing, target distribution and radii.
+  Shaper still needs live co-op checks of bubble coverage, portal timing and the Uber ring cadence.
+  Check late joins during the Caer Blaidd revival and after Renkarr changes stance in Silo.
+  Check Tower and Iceberg after party handoff and Distant Memory shields after a game module reload on a live client.
+  Check Betrayal combo impacts, wheel state on re-entry and Malice's death spikes in both client networking modes.
   Verify normal and Uber Sirus storm radii and projection timing in co-op, then calibrate AI and reward weights.
   Act 11 pinnacle bosses (Maven, Infinite Hunger, Black Star, Eater of Worlds, Searing Exarch, and Incarnations of
   Neglect, Fear, and Dread) have dedicated multi-phase controllers and boss drop tables.
@@ -43,6 +47,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   (each needs its deserializer, schema.md; NPC, InteractionAction and Timer are written), tile spawner bosses
   (Marceus), and wiring campaign Bestiary, Blight, Delirium and Vaal Side Area encounters once their league
   modules are implemented.
+  Live check pending for a wounded monster hitting a player with and without Life leech immunity and on block.
   Compare Hector Titucius's warning circles with the damage areas in a rendered Bath House fight.
   Compare direct spell cast distances for unique monsters and stationary totems with official encounters.
   Mercenaries have build armour and voice cues. Calibrate voice timing, walk-off distance and the distance

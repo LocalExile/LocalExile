@@ -446,6 +446,8 @@ public static partial class Game
                 uint petStat = w.Slot == 19 ? Stat.PetSlot2 : Stat.PetSlot1;
                 if (!flask || petStat != Stat.FlaskEffectVariation) Add(petStat, fx.Pet);
             }
+            // The Currency Orb Charge Effect's picked orb (its option; the first when none is picked).
+            if (fx.ActiveTierStat != 0) (sums ??= []).TryAdd(fx.ActiveTierStat, Math.Max(1, (int)w.Option));
             if (fx.TierCount > 0)
             {
                 var tierStats = fx.StatsAtTier(fx.ResolveTier(w.Option));
@@ -467,6 +469,14 @@ public static partial class Game
         }
         foreach (var derived in CosmeticDerivedStats(player, byStat)) result.Add(derived);
         return result;
+    }
+
+    // Challenge counts only unlock the client's past-league tiers. Keep them out of actor-scale and hit calculations.
+    static void AddClientCosmeticStats(Player player, Dictionary<uint, int> stats)
+    {
+        foreach (var (key, value) in CosmeticStats(player))
+            if (!ActorScale.IsInput(key)) stats.TryAdd(key, value);
+        foreach (var (key, value) in CosmeticEffects.PastLeagueChallengeStats()) stats.TryAdd(key, value);
     }
 
     public static IEnumerable<(uint Stat, int Value)> CosmeticScaleSources(Player player) =>

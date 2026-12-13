@@ -129,9 +129,11 @@ public sealed partial class MercenaryModule
             string wildName = MercenaryTables.FormatName(wildIdentity.FirstNameHash32, wildIdentity.SecondNameHash32) ?? pick.Build.Name;
             // An escort is created as the main Mercenary is (its team, scripted, no AI) but in Mercenary.ot's encounter_state 8,
             // "Party Member idle", not the pre-duel state 1 the main one talks in; it joins the duel in state 2 (JoinEscorts).
+            var effects = MercenaryEquipment.EncounterShrine(player, stats, run.Wilds.Count + 1,
+                escort ? MonsterModSet.None : MercenaryEquipment.Effects(equipment, difficulty, stats));
             uint id = escort
                 ? await SpawnMonster(player, variety, area.Level, MonsterRarity.Unique, at.X, at.Y, friendly: true, instanceOwned: true,
-                    scripted: true, ownedLooks: MercenaryEquipment.Looks(equipment, fallback), shape: o => o with
+                    scripted: true, ownedLooks: MercenaryEquipment.Looks(equipment, fallback), extraMods: effects, shape: o => o with
                     {
                         Name = wildName, Team = MercenaryWire.MercenaryTeam, MercenaryBuild = pick.Build.Hash16,
                         StateMachine = States(variety, MercenaryWire.PartyIdleStates), HasDialogue = false, NpcFlags = 0, InteractionFlags = 0,
@@ -140,7 +142,7 @@ public sealed partial class MercenaryModule
                         Skills = WithPortalOut(player, variety, area.Level, o.Skills),
                     })
                 : await SpawnMonster(player, variety, area.Level, MonsterRarity.Unique, at.X, at.Y, instanceOwned: true,
-                    ownedLooks: MercenaryEquipment.Looks(equipment, fallback), extraMods: MercenaryEquipment.Effects(equipment, difficulty, stats),
+                    ownedLooks: MercenaryEquipment.Looks(equipment, fallback), extraMods: effects,
                     ownedKit: KitOf(player, variety, pick.Build, area.Level, area.Seed, area: stats), shape: o => o with
                     {
                         Name = wildName, MercenaryBuild = pick.Build.Hash16, StateMachine = States(variety, MercenaryWire.DuelStates), HasDialogue = false, NpcFlags = 0,
@@ -192,6 +194,7 @@ public sealed partial class MercenaryModule
             if (wild is null || MercenaryTables.ClassOf(wild.Class)?.Path != kill.VarietyId) return;
             wild.Paid = true;
         }
+        ClearEncounterShrines(player, kill.Monster);
         Save(player, run);
         if (!GameEvents.AllowsLoot(player) || Environment.GetEnvironmentVariable("Game_DROPS") == "0" || wild.Equipment.Count == 0) return;
         var stats = MercenaryEquipment.MapStatsOf(player);

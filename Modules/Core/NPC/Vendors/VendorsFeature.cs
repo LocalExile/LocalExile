@@ -416,13 +416,15 @@ static class VendorsFeature
         using (ProjectileMutation(player, advance: false, phase: "vendor gem socket"))
         {
             IReadOnlyList<PlayerSkillSource> displacedSources = [];
-            if (equipped && items.Items(targetRow).FirstOrDefault(i => i.Id == buy.TargetItemId) is { } host
+            var host = items.Items(targetRow).FirstOrDefault(i => i.Id == buy.TargetItemId);
+            if (equipped && host is not null
                 && buy.Socket < host.Item.Sockets.Count && host.Item.Sockets[(int)buy.Socket].Gem is { } oldGem)
                 displacedSources = GemSourceRowsLocked(player, host.Id, (int)buy.Socket, oldGem);
             // The client checks a gem's requirements only for a worn host (0x141d6a850); a backpack or weapon-set-II
             // target takes any gem.
             if (Worn(new ItemMoves.Spot(null, targetRow, buy.TargetItemId))
-                && GemRequirementsUnmetAt(player, offer.Item.Item, null, targetItemId: buy.TargetItemId) is { } unmet)
+                && GemRequirementsUnmetAt(player, offer.Item.Item, null, targetItemId: buy.TargetItemId,
+                    targetSocket: GemTargetSocket(host, buy.Socket)) is { } unmet)
                 missing = unmet;
             else
             {
@@ -722,6 +724,7 @@ static class VendorsFeature
             }
             Console.WriteLine($"[gateway] {player.Connection.Remote} sale accepted: {offered.Count} item(s), {paid.Count} reward stack(s): "
                 + string.Join(", ", paid.Select(i => $"{ItemsFor(player).ByHash(i.TypeHash)?.Name ?? $"0x{i.TypeHash:x8}"} x{i.StackSize}")));
+            await GameEvents.RunVendorSaleCompleted(player, offered, paid);
             await CheckVendorRecipeAchievements(player, paid);
             lock (player.Npcs) if (player.Sale == sale) player.Sale = null;
             // Retail accept sequence (3.30 capture): 0xb8 both-accepted (0x1d) -> 0xb8 cleared (0x11) -> 0x18 TradeAccepted

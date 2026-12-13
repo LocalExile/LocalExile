@@ -254,7 +254,8 @@ public static class MonsterCombos
     /// <summary>True when <paramref name="parentEffect"/> is an <c>EmptyAction*</c> parent with at least one bound
     /// clip-event child trigger on <paramref name="variety"/>.</summary>
     public static bool HasCombo(SkillCatalog catalog, MonsterCatalog.Variety? variety, int parentEffect) =>
-        SkillCatalog.IsEmptyAction(parentEffect) && For(catalog, variety).Parents.ContainsKey(parentEffect);
+        (SkillCatalog.IsEmptyAction(parentEffect) || MonsterCandidateCues.IsDisgustVomit(variety, parentEffect))
+        && For(catalog, variety).Parents.ContainsKey(parentEffect);
 
     /// <summary>True when <paramref name="effect"/> is bound as a child of an active S3 combo parent on
     /// <paramref name="variety"/> and must stay out of top-level AI selection (while staying registered in <c>0x2bb</c>
@@ -331,7 +332,7 @@ public static class MonsterCombos
             string? at = SkillCatalog.ActionTypeId(effect);
             if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(at)) continue;
 
-            if (at.StartsWith("EmptyAction", StringComparison.Ordinal))
+            if (at.StartsWith("EmptyAction", StringComparison.Ordinal) || MonsterCandidateCues.IsDisgustVomit(variety, effect))
             {
                 parentEffects.Add((effect, id, at));
                 continue;
@@ -352,7 +353,8 @@ public static class MonsterCombos
             allCandidates.Add(new(effect, id, at, isNullAnim, StemTokens(id, varTokens), new HashSet<string>(SplitTokens(id), StringComparer.OrdinalIgnoreCase)));
         }
 
-        if (parentEffects.Count == 0 || (allCandidates.Count == 0 && !MonsterKitHooks.HasComboProviders))
+        if (parentEffects.Count == 0 || (allCandidates.Count == 0 && !MonsterKitHooks.HasComboProviders
+            && !parentEffects.Any(p => MonsterCandidateCues.ComboBindings(variety, p.Effect) is not null)))
             return VarietyCombos.Empty;
 
         // Prefer Animation=NULL candidates (matching client ExecuteTriggered +0x1e8=1 design); fall back to strict payload ActionTypes.
@@ -408,10 +410,12 @@ public static class MonsterCombos
                 list.Add(ev);
             }
 
-            // Tier-1 module overrides via MonsterKitHooks.AddComboBindings (zero-cost when empty).
-            if (MonsterKitHooks.HasComboProviders)
+            var nativeBindings = MonsterCandidateCues.ComboBindings(variety, pi.Effect);
+            // Module overrides retain priority over the native bindings.
+            if (MonsterKitHooks.HasComboProviders || nativeBindings is not null)
             {
                 var hookBindings = MonsterKitHooks.ExtraComboBindings(variety, pi.Effect);
+                if (hookBindings.Count == 0 && nativeBindings is not null) hookBindings = nativeBindings;
                 if (hookBindings.Count > 0)
                 {
                     var byEvent = new Dictionary<string, List<MonsterKitHooks.ComboEventBinding>>(StringComparer.Ordinal);
@@ -423,7 +427,13 @@ public static class MonsterCombos
                     }
                     var hookOcc = new Dictionary<string, int>(StringComparer.Ordinal);
                     var hookEvents = new List<ResolvedComboEvent>();
-                    foreach (var ev in pi.CombatEvents)
+                    // A clip's movement can also trigger a bound child. Keep the displacement
+                    // on the control so the child doesn't apply it again as an origin offset.
+                    IEnumerable<SkillCatalog.ClipNamedEvent> triggers = pi.CombatEvents;
+                    if (byEvent.ContainsKey("move"))
+                        triggers = triggers.Concat(pi.Controls.Where(c => c.Kind == "MoveEventType")
+                            .Select(c => new SkillCatalog.ClipNamedEvent("move", c.Ms, null)));
+                    foreach (var ev in triggers)
                     {
                         string en = NormalizeEventName(ev.Name);
                         if (!byEvent.TryGetValue(en, out var bList)) continue;
@@ -580,6 +590,10 @@ public static class MonsterCombos
                 }
             }
 
+            foreach (string cue in groups.Keys)
+                if (BetrayalCombatCues.ClipChild(variety, pi.Effect, cue) is int exact
+                    && allCandidates.Find(child => child.Effect == exact) is { } bound)
+                    bindings[cue] = [bound];
             if (bindings.Count == 0) continue;
 
             // Flatten into chronologically sorted ResolvedComboEvent list.
@@ -639,6 +653,8 @@ public static class MonsterCombos
                     childSkillIds[ev.ChildEffect] = childSkillId;
                 }
                 childAttack = BuildChildAttack(player, variety, level, ev.ChildEffect, childSkillId, ev.Dispatch);
+                if (childAttack is { AreaRadius: > 0 } && BetrayalCombatCues.ClipChild(variety, parentEffect, ev.EventName) == ev.ChildEffect)
+                    childAttack = childAttack with { AreaHitsAllPlayers = true };
                 childCache[ev.ChildEffect] = childAttack;
             }
             if (childAttack is null) continue;
@@ -662,6 +678,7 @@ public static class MonsterCombos
             Effect = parentEffect,
             Spell = isSpell,
             Ranged = reach > variety.AttackRange + 4,
+            StationaryAttack = MonsterCandidateCues.IsDisgustVomit(variety, parentEffect),
             ComboSteps = steps,
             ComboControls = parent.Controls,
         };
@@ -707,13 +724,22 @@ public static class MonsterCombos
 
         if (dispatch == MonsterComboDispatch.Projectile)
         {
-            // No 0x1ce goes out for a projectile step, so the client draws nothing of its own: a variation shot (a mortar
-            // the client would draw from the action) must be the server's object (Variation 0), as in MonsterKits.
+            // Projectile steps draw on the server. Most use variation 0. The Vivid volley keeps its native
+            // straight-mortar targeting and publishes the projectile without starting the child on the client.
             var shaped = BossKits.Shaped(player, variety, level, childEffect, raw);
-            if (shaped is { Projectile: { } shapedShot }) return shaped with { Projectile = shapedShot with { Variation = 0 } };
-            if (raw.Projectile is { } rawShot) return raw with { Projectile = rawShot with { Variation = 0 } };
+            var projectileAttack = shaped is { Projectile: not null } ? shaped : raw;
+            if (MonsterCandidateCues.IsDisgustMortar(variety, childEffect))
+                return projectileAttack.Projectile is { } mortar
+                    ? projectileAttack with { Damage = DamagePacket.Empty, Projectile = mortar }
+                    : null;
+            if (MonsterCandidateCues.IsRikerJumpCarrier(variety, projectileAttack))
+                projectileAttack = projectileAttack with { Damage = DamagePacket.Empty };
+            if (projectileAttack.Projectile is { } nativeShot)
+                return MonsterCandidateCues.IsVividComboMortar(variety, projectileAttack, nativeShot)
+                    ? projectileAttack
+                    : projectileAttack with { Projectile = nativeShot with { Variation = 0, SpellMortarRow = 0 } };
             if (BossKits.ArtShot(catalog, childEffect, level) is { } shot)
-                return raw with { Projectile = shot with { Variation = 0 }, ReleaseEffect = childEffect };
+                return raw with { Projectile = shot with { Variation = 0, SpellMortarRow = 0 }, ReleaseEffect = childEffect };
             // Fallback: if a projectile child has damage but no resolved Projectile row, still fire as area/ranged hit.
             return !raw.Damage.IsZero ? raw with { AreaRadius = Math.Max(raw.AreaRadius, 14) } : null;
         }
@@ -924,9 +950,43 @@ public static class MonsterCombos
             var step = steps[idx];
             var eventOrigin = ComputeEventOrigin(monsterPos, step.Point, facingAngle);
             var stepAim = trackingFace ? playerPos : aim;
+            if (step.Dispatch == MonsterComboDispatch.Projectile && step.ChildAttack.Projectile is { } shot)
+            {
+                // Thane uses the cast bearing and each numbered cue's own scatter.
+                // Give it the original aim, never a second roll on a scattered target.
+                var catalog = SkillsFor(player);
+                if (BetrayalCombatCues.ThaneMortarAim(catalog, m.Variety, m.Level, id, seq,
+                    step, monsterPos, eventOrigin, stepAim) is { } thane)
+                    stepAim = thane;
+                else if (shot is { Lobbed: true, Count: 1 })
+                {
+                    int distance = NativeMonsterSkillStats(catalog, step.ChildEffect, m.Level)
+                        ?.GetValueOrDefault(Stat.MortarProjectileDistanceOverride) ?? 0;
+                    if (distance > 0 || shot.SpreadRadius > 0 && steps.Count > 1)
+                        stepAim = ComboMortarTarget(monsterPos, eventOrigin, stepAim, distance, shot.SpreadRadius, seq, id, idx);
+                }
+            }
 
             await FireComboStepAsync(player, id, m, parent.Effect ?? -1, action, seq, step, monsterPos, eventOrigin, stepAim);
         }
+    }
+
+    // A clip can release one mortar at each of many points. With a fixed distance
+    // the rotating contacts give each shot its direction. Scatter per release using
+    // the same seeded roll as a single multi-projectile mortar.
+    internal static (int X, int Y) ComboMortarTarget((int X, int Y) at, (int X, int Y) from, (int X, int Y) aim,
+        int distance, int spread, ushort sequence, uint owner, int index)
+    {
+        var actor = ProjectileSession.Vector(at);
+        var origin = ProjectileSession.Vector(from);
+        var target = ProjectileSession.Vector(aim);
+        if (distance > 0)
+        {
+            var point = actor + ((from == at ? target : origin) - actor).Unit * distance;
+            target = new(Math.Round(point.X), Math.Round(point.Y));
+        }
+        var landing = MonsterMortarTarget(actor, origin, target, 0, Math.Clamp(spread, 0, 40), sequence, owner, index);
+        return ((int)landing.X, (int)landing.Y);
     }
 
     static void ApplyRootMotionMove(

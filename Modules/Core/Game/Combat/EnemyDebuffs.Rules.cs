@@ -5,6 +5,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    static readonly string[] MineAuraInputs = ["per_mine", "active_mines"];
+
     // The taunted buff (BuffDefinitions 408) is IsRecovery (+0x7c), so 0x1c1 carries one u32 per GrantedStats entry
     // (taunt_target_id, is_taunted; reader 0x141fe6090): the taunter and 1.
     static IReadOnlyList<uint> TauntedBuffValues(uint taunter) => [taunter, 1];
@@ -37,9 +39,10 @@ public static partial class Game
     {
         if (!CurrentGameWork || player.PlayerLife == 0 || seconds <= 0) return 0;
         int taunted = 0;
+        var stats = PlayerStatValues(player);
         foreach (var m in player.Area.Monsters.Values)
         {
-            if (Dist(m.Walk.Position(now), at) > radius || !ApplyPlayerTauntLocked(player, m, now, seconds)) continue;
+            if (Dist(m.Walk.Position(now), at) > radius || !ApplyPlayerTauntLocked(player, m, now, seconds, fromWarcry, stats)) continue;
             taunted++;
             if (fromWarcry) MarkWarcryTaunted(m, player.Id, m.TauntedUntil);
             if (intimidate) ApplyPlayerIntimidateLocked(player, m, now, m.TauntedUntil, stunDurationPct);
@@ -47,7 +50,8 @@ public static partial class Game
         return taunted;
     }
 
-    static bool ApplyPlayerTauntLocked(Player player, SpawnedMonster target, double now, double seconds)
+    static bool ApplyPlayerTauntLocked(Player player, SpawnedMonster target, double now, double seconds,
+        bool fromWarcry = false, IReadOnlyDictionary<uint, int>? tauntStats = null)
     {
         if (player.PlayerLife == 0 || seconds <= 0 || target.Dead || target.Life == 0 || !target.Hostile
             || target.Effects[Stat.CannotBeTaunted] != 0) return false;
@@ -58,7 +62,7 @@ public static partial class Game
         target.TauntingPlayerId = player.Id;
         target.TakenFromPlayer = target.TakenFromPlayer with
         {
-            All = ActorScale.Saturate((long)player.EnemyDebuffs.TauntedDamageTakenPct
+            All = ActorScale.Saturate((long)TauntedDamageTaken(player, target, now, fromWarcry, tauntStats)
                 + ConsecratedEnemyDamageTaken(player, target.ObjectId))
         };
         target.PresentationChanged?.Invoke();
@@ -121,8 +125,13 @@ public static partial class Game
                 U68: Buff.Seconds((target.TauntedUntil - now) * target.RecipientDebuffRate)));
             counts[0]++;
         }
-        return taunter.EnemyDebuffs.TauntedDamageTakenPct;
+        return TauntedDamageTaken(taunter, target, now);
     }
+
+    static int TauntedDamageTaken(Player taunter, SpawnedMonster target, double now, bool fromWarcry = false,
+        IReadOnlyDictionary<uint, int>? stats = null) => ActorScale.Saturate(
+        (long)taunter.EnemyDebuffs.TauntedDamageTakenPct + (fromWarcry || WasWarcryTaunted(target, taunter.Id, now)
+            ? (stats ?? PlayerStatValues(taunter)).GetValueOrDefault(Stat.TauntedEnemiesByWarcryDamageTakenPlusPct) : 0));
 
     /// <summary>This player's Yoke of Suffering value on a monster, as their enemy-debuff step sets it (0 while they do
     /// not wear it, are dead or the monster is not a living enemy): only their own entry changes.</summary>
@@ -862,6 +871,7 @@ public static partial class Game
         foreach (var totem in surveillance) hash.Add(totem.Id);
         // Not the mine ids: a mine's zone entering or leaving steps just the monsters near it (the zone callbacks).
         hash.Add(mineTaken); hash.Add(mineDealt);
+        if (mines.Length != 0) hash.Add(Quantities.Version);
         if (nearbyChill)
         {
             hash.Add(playerStats.GetValueOrDefault(Stat.VirtualChillEffectPlusPct));
@@ -1183,8 +1193,17 @@ public static partial class Game
         if (living && scope.SabotageMines.Length != 0)
             foreach (uint mine in scope.SabotageMines)
                 if (InZone(player, player.Id, ZoneKind.SabotageMines, mine, id)) nearbyMines++;
-        int mineTaken = Math.Min(SabotageMineCap, nearbyMines * scope.MineTaken);
-        int mineDealt = Math.Min(SabotageMineCap, nearbyMines * scope.MineDealt);
+        int mineTaken = (int)Math.Min(SabotageMineCap, (long)nearbyMines * scope.MineTaken);
+        int mineDealt = (int)Math.Min(SabotageMineCap, (long)nearbyMines * scope.MineDealt);
+        if (nearbyMines > 0 && Quantities.HasOverrides)
+        {
+            if (scope.MineTaken > 0)
+                mineTaken = (int)Math.Clamp(Quantities.Of("wave12_mine_aura_damage_taken_pct", mineTaken, MineAuraInputs,
+                    [scope.MineTaken, nearbyMines], LeagueFor(player)), 0, SabotageMineCap);
+            if (scope.MineDealt > 0)
+                mineDealt = -(int)Math.Clamp(Quantities.Of("wave12_mine_aura_enemy_damage_pct", -mineDealt, MineAuraInputs,
+                    [-scope.MineDealt, nearbyMines], LeagueFor(player)), -SabotageMineCap, 0);
+        }
         m.SetSourceValue(player.Id, SabotageMineDamageTaken, mineTaken);
         if (mineDealt > 0)
         {

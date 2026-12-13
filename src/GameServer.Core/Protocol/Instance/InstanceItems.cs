@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Login;
 
 namespace GameServer.Core.Protocol.Instance;
@@ -200,12 +201,40 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// wire and forbids removing, splitting, socketing or crafting the item (only in-place replacement is allowed).</summary>
     public bool MercenaryLocked { get; init; }
 
+    /// <summary>The persistent stolen state (ClientStrings ItemPopupStolen, ItemErrorStolenFromHeist).
+    /// Unlike a temporary header override, this travels with the item through saves, splits and stack upgrades.</summary>
+    public bool Stolen => ContentData?.ContainsKey(StolenKey) == true;
+    const string StolenKey = "Stolen";
+
+    /// <summary>An optional claim that keeps a stolen item in its current slot until released.</summary>
+    public string? Reservation => ContentData?.GetValueOrDefault(ReservationKey);
+    const string ReservationKey = "ItemReservation";
+
+    public Item WithStolen(bool value) => WithStolen(value, null);
+
+    public Item WithStolen(bool value, string? reservation)
+    {
+        if (value == Stolen && (reservation is null || Reservation == reservation)) return this;
+        var data = ContentData is null ? [] : new Dictionary<string, string>(ContentData, StringComparer.Ordinal);
+        if (value)
+        {
+            data[StolenKey] = "1";
+            if (reservation is not null) data[ReservationKey] = reservation;
+        }
+        else
+        {
+            data.Remove(StolenKey);
+            data.Remove(ReservationKey);
+        }
+        return this with { ContentData = data.Count > 0 ? data : null, RequiredLevel = RequiredLevel };
+    }
+
     /// <summary>The u16 after the type hash (reader 0x1421f2d00): bit 0 → item +0x28; bit 1 → +0x29, which keeps the item
     /// out of every inventory but InventoryIdKey 0 and 0x41 and is required for 0x41 (0x141d65f80); bit 2 → +0x2a, with
     /// bit 1 the tooltip's second marker icon (0x140c998a0); bit 3 → +0x2b, refused in every inventory; bit 4 the
-    /// constructor argument; bits 5-8 → +0x2d, +0x2c, +0x2e, +0x2f. Bit 9 (a u64 follows) is never sent. <b>Not saved</b>:
-    /// a feature that sets it keeps its own record of the items and clears or re-sets the bits itself after a reload.</summary>
-    public ushort HeaderFlags { get; init; }
+    /// constructor argument; bits 5-8 → +0x2d, +0x2c, +0x2e, +0x2f. Bit 9 (a u64 follows) is never sent. Explicit overrides are transient.
+    /// The persisted <see cref="Stolen"/> state supplies bit 1 again after a reload.</summary>
+    public ushort HeaderFlags { get => (ushort)(field | (Stolen ? 2 : 0)); init; }
 
     /// <summary>Hinekora's Lock: the item is in the foreseeing state. Sent as the Mods component's flag bit 8
     /// (0x0100); the client reads it at item +0x2c0 and shows the purple glow and the Lock tooltip text.</summary>
@@ -273,7 +302,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     static readonly uint[] TrailingU16 = [0x192c7aab, 0x365f206a, 0x503da850, 0x9aff2df6];
 
     /// <summary>Components whose slot 5 reads nothing (their vtables' slot 5 is the bare `ret` 0x1400f1180).</summary>
-    public static readonly HashSet<string> NoData = ["LocalStats", "AttributeRequirements", "Weapon", "Usable", "Flask", "Quest", "Shield", "RenderItem"];
+    public static readonly HashSet<string> NoData = ["LocalStats", "AttributeRequirements", "Weapon", "Usable", "Flask", "Quest", "Shield", "RenderItem", "HeistEquipment"];
 
     /// <summary>Components <see cref="Payload"/> can write.</summary>
     public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "Imprint", "CapturedMonster", "HeistObjective", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey", "CocoonedItem"];
@@ -317,6 +346,23 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// <summary>SkillGem <c>+0x40</c> (<c>IndexableSupportGems.Index</c>, 0 = none; reader 0x1424755d0 / 0x142476520
     /// sets <c>GemFlags</c> bit 4 <c>0x10</c> when non-zero, e.g. Imbued gems).</summary>
     public ushort SupportGemIndex { get; init; }
+
+    // Legacy Maps with no intrinsic tier need the creation tier on the wire. Without it the
+    // client looks up tier 0 in MapTiers and displays monster level 1 (3.29.3d 0x1423fa520).
+    static readonly ConditionalWeakTable<object, Dictionary<uint, byte>> LegacyMapTiers = new();
+
+    static Dictionary<uint, byte> LoadLegacyMapTiers(object _)
+    {
+        var result = new Dictionary<uint, byte>();
+        var maps = ClientTables.TableOrEmpty("Maps");
+        var bases = ClientTables.TableOrEmpty("BaseItemTypes");
+        foreach (var row in ClientTables.TableOrEmpty("MapCreationInformation"))
+            if (row.IntOrNull("MapsKey") is int index && maps.Row(index) is { } map && map.IntOrNull("Tier") == 0
+                && map.IntOrNull("BaseItemTypesKey") is int item && bases.Row(item)?.UIntOrNull("HASH32") is uint hash
+                && row.IntOrNull("Tier") is int tier && tier is > 0 and <= byte.MaxValue)
+                result.TryAdd(hash, (byte)tier);
+        return result;
+    }
 
     sealed record UniqueFlavourCache(object TableKey, Dictionary<ushort, ushort> Map);
     static volatile UniqueFlavourCache? _uniqueFlavourByVisual;
@@ -481,9 +527,12 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 case "Tincture": w.U8((byte)(TinctureActive ? 1 : 0)); break;
                 case "ScryingOrb": w.U16(ScryingAreaHash ?? 0); break; // WorldAreas HASH16, 0x14250a320
                 case "Stack": w.U16(StackSize); break;                // 0x1423fb5f0
-                // 0x1423fa9d0 (write 0x1423fa920): u8 +0x19, u8 +0x18, u8 flag (1: a u32 HASH32 follows, looked up in a
-                // table; stored at +0x20). Zeros: the map's tier and area come from Maps.dat by its type.
-                case "Map": w.U8(0).U8(0).U8(0); break;
+                // 0x1423fa9d0 (write 0x1423fa920): tier override enabled (+0x19), tier (+0x18),
+                // optional HASH32 present (+0x20). With no override 0x1423fa030 reads Maps.Tier.
+                case "Map":
+                    byte tier = LegacyMapTiers.GetValue(ClientTables.CacheKey, LoadLegacyMapTiers).GetValueOrDefault(TypeHash);
+                    w.U8((byte)(tier == 0 ? 0 : 1)).U8(tier).U8(0);
+                    break;
                 // MapKey 0x1424b5290 reads a flag byte, then optional u32/u16/u8. The generic map base already names its
                 // tier; 0 sends no overrides.
                 case "MapKey":
@@ -1042,13 +1091,24 @@ public static class InstanceItems
         var w = new LoginWriter().U16(InventoryChangeId).U8(manager).U32(inventoryId).U32(revision).U32((uint)removed.Count);
         foreach (uint id in removed) w.U32(id);
         w.U32((uint)added.Count);
-        foreach (var it in added) w.U32(it.Id).U8(it.X).U8(it.Y).Bytes(it.Item.Wire());
+        foreach (var it in added) w.U32(it.Id).U8(it.X).U8(it.Y).Bytes(InInventory(it.Item, inventoryId, manager).Wire());
         if (blockedRect is var (left, top, right, bottom))
             w.U8(1).U32(left).U32(top).U32(right).U32(bottom);
         else
             w.U8(0);
         return w.ToArray();
     }
+
+    /// <summary>The player's flask bar (Inventories.dat row 11, inventory id row + 1, manager 0).</summary>
+    public const uint FlaskBarInventoryId = 12;
+
+    /// <summary>An item as an inventory shows it. A flask holds charges only on the flask bar: anywhere else (bag, stash,
+    /// cursor, vendor) it goes out with none, so the client draws its empty art and the tooltip says "Currently has 0
+    /// Charges", as the game does. The server keeps its charges; the flask bar gets them (or none, in a hostile area:
+    /// FlaskCharges.WhenEquipped) when the flask is put there.</summary>
+    public static Item InInventory(Item item, uint inventoryId, byte manager) =>
+        item.Charges != 0 && (manager != 0 || inventoryId != FlaskBarInventoryId) && item.Components.Contains("Flask")
+            ? item with { Charges = 0 } : item;
 
     /// <summary>
     /// C→S 0x28 (class 0x1435ca008, write 0x141fa7730; 13 bytes): a click on an item in an inventory, which picks it up to

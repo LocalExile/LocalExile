@@ -10,6 +10,15 @@ using DamageOverTime = GameServer.Core.World.DamageOverTime;
 
 public static partial class Game
 {
+    static readonly string[] FortifyExpiryInputs = ["per_stack", "stacks_lost"];
+
+    static double ComputeFortifyExpireLifeRecovery(int perStack, int lost)
+    {
+        double code = (double)perStack * lost;
+        return !Quantities.HasOverrides ? code
+            : Math.Max(0, Quantities.OfDouble("wave12_fortify_expire_life_recovery", code, FortifyExpiryInputs, [perStack, lost]));
+    }
+
     /// <summary>Whether a stash tab goes out on area entry, so shop prices see the currency in it: a currency or grid tab
     /// (the only ones that hold shop currency) with currency (class StackableCurrency) in it.</summary>
     public static bool PreloadsForPrices(byte? tabType, IEnumerable<InventoryItem> inside, ItemCatalog catalog) =>
@@ -552,7 +561,7 @@ public static partial class Game
             if (player.Closed || player.LeavingArea || player.RageRetired) return null;
             uint key = Stat.LifeRecoveryPerMinute;
             int value = blocked ? 0 : CharacterPlayerStats(player).GetValueOrDefault(key);
-            SetStats(player, player.Id, [(key, value)]);
+            PlayerStatsUpdateAtGate(player, [(key, value)]);
             return null;
         });
 
@@ -615,7 +624,7 @@ public static partial class Game
 
     static bool SkillCostLocked(Player player, int effect, IReadOnlyDictionary<uint, int> own,
         IReadOnlyDictionary<uint, int> playerStats, out uint cost, out int life, out uint es, out uint fromEs,
-        out int rage, int costPercent = 100, int focusedPercent = 100, bool allowDead = false)
+        out int rage, int costPercent = 100, int focusedPercent = 100, bool allowDead = false, bool quoteOnly = false)
     {
         cost = 0;
         life = 0;
@@ -707,6 +716,7 @@ public static partial class Game
             es = (uint)((long)es * costPercent / 100);
             rage = (int)((long)rage * costPercent / 100);
         }
+        if (quoteOnly) return true;
         if (es > player.EnergyShield.Current
             || rage > 0 && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, Read)).Current < rage)
             return false;
@@ -1637,7 +1647,7 @@ public static partial class Game
             List<Flasks.Effect> ended;
             double now;
             int? ailmentDeathEpoch = null;
-            bool pbDeath = false, pbRateChanged = false, pbRateBlocked = false;
+            bool pbDeath = false, pbRateChanged = false, pbRateBlocked = false, predictedRecoveryChanged = false;
             // What moved Life this step: a source or a loss the client does not predict, new rates, and whether anything else
             // already marked the life this frame (a hit before the step).
             bool lifeUnpredicted = false, lifeLost = false, ratesRead = false, lifeMarkedBefore = false;
@@ -2040,7 +2050,7 @@ public static partial class Game
                     double fortificationExpiryLife = expiredFortification > 0
                         && !LifeRecovery.NonLeechBlocked(RecoveryStat)
                         && RecoveryStat(Stat.RecoverXLifeWhenFortificationExpiresPerFortificationLost) is int perLost and > 0
-                        ? (double)perLost * expiredFortification : 0;
+                        ? ComputeFortifyExpireLifeRecovery(perLost, expiredFortification) : 0;
                     double nonFlaskLife = (suppressLifeRegen ? 0 : lifeRecovery + periodicLife + itemLifeRegen + defenceRegenLife
                         + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor)
                         + leeched.Life + recoupLife + lifeRecharge + fortificationExpiryLife + corpseRecovery + masteryRecovery;
@@ -2067,7 +2077,7 @@ public static partial class Game
                     double wholeChaosHealing = Math.Truncate(chaosHealingCarry);
                     chaosHealingCarry -= wholeChaosHealing;
                     nonFlaskLife += wholeChaosHealing;
-                    // Only the base regeneration rate is known to the client; every other source reaches it by the update.
+                    // Server pool updates still correct the approximate flask and leech prediction.
                     lifeUnpredicted |= instantLifeChanged || wholeHealing > 0 || wholeChaosHealing > 0 || life > 0 || zerphiLife > 0 || leeched.Life > 0 || recoupLife > 0 || lifeRecharge > 0 || fortificationExpiryLife > 0 || corpseRecovery > 0
                         || masteryRecovery > 0
                         || (continuousLife && (periodicLife > 0 || itemLifeRegen > 0 || defenceRegenLife > 0 || fortificationLife > 0 || wardBreakLife > 0
@@ -2092,7 +2102,8 @@ public static partial class Game
                         out double tinctureLifeDrain, ref deactivatedTinctures);
                     double earnedMana = mana + manaRecovery + leeched.Mana;
                     if (RecoveryStat(Stat.NoManaRecovery) != 0) earnedMana = Math.Min(0, earnedMana);
-                    double manaSpent = BladefallManaSpent(player, seconds, waivedManaSeconds) + tinctureManaDrain;
+                    double manaLossPerSecond = PanelStats.ManaLossPerMinute(RecoveryStat, player.Pools.Mana) / 60;
+                    double manaSpent = BladefallManaSpent(player, seconds, waivedManaSeconds) + tinctureManaDrain + manaLossPerSecond * seconds;
                     double availableManaRecovery = SiphonBlocksManaRecovery(player) || RecoveryStat(Stat.NoManaRecovery) != 0
                         ? 0 : Math.Max(0, earnedMana - manaSpent);
                     var (agnosticSacrifice, agnosticLife) = AgnosticStep(lifeBefore, player.PlayerMaxLife, lifeCap,
@@ -2219,10 +2230,19 @@ public static partial class Game
                         // margin below them; inside the margin, the server's own updates finish the recovery, so the
                         // client cannot predict across the boundary.
                         uint lowLife = (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(recoveryStats) / 100);
-                        uint margin = PetrifiedBlood.RecoveryMargin(suppressLifeRegen ? 0 : lifeRate);
-                        bool recoveryBlocked = player.PetrifiedBlood.Active && lifeAfter > 0
-                            && (long)lifeAfter + margin >= lowLife
-                            || PetrifiedBlood.LifeCeilingReached(player, lifeAfter, recoveryCeilingPct, margin);
+                        // An expired flask can include an instant end bonus. Never extrapolate that amount.
+                        double flaskLife = seconds > 0 && ended.Count == 0 ? life / seconds : 0;
+                        double leechLife = seconds > 0 && RecoveryStat(Stat.CannotRecoverLife) == 0 ? leeched.Life / seconds : 0;
+                        double nonFlaskRate = (suppressLifeRegen ? 0 : lifeRate) + leechLife;
+                        bool atCeiling = PetrifiedBlood.LifeCeilingReached(player, lifeAfter, recoveryCeilingPct,
+                            PetrifiedBlood.RecoveryMargin(nonFlaskRate + flaskLife));
+                        bool recoveryBlocked = atCeiling || player.PetrifiedBlood.Active && lifeAfter > 0
+                            && (long)lifeAfter + PetrifiedBlood.RecoveryMargin(nonFlaskRate) >= lowLife;
+                        // Only flask recovery can pass Petrified Blood's Low Life boundary. Neither can pass a hard cap.
+                        if (seconds > 0)
+                            predictedRecoveryChanged = UpdatePredictedRecovery(player,
+                                atCeiling ? 0 : flaskLife + (recoveryBlocked ? 0 : leechLife),
+                                RecoveryStat(Stat.NoManaRecovery) != 0 ? 0 : ((ended.Count == 0 ? mana : 0) + leeched.Mana) / seconds);
                         if (recoveryBlocked != player.PetrifiedBlood.SentRecoveryBlocked)
                         {
                             player.PetrifiedBlood.SentRecoveryBlocked = recoveryBlocked;
@@ -2246,9 +2266,15 @@ public static partial class Game
                 await CleanseTimeOfNeedCursesAsync(player);
                 if (!PlayerUpdatesCurrent(player, updates)) return;
             }
-            if (pbRateChanged && !dead)
+            if (pbRateChanged && !dead && !predictedRecoveryChanged)
             {
                 await SendPetrifiedBloodRecoveryRate(player, pbRateBlocked);
+                if (!PlayerUpdatesCurrent(player, updates)) return;
+            }
+            if (dead) predictedRecoveryChanged = UpdatePredictedRecovery(player, 0, 0);
+            if (predictedRecoveryChanged)
+            {
+                await SendPredictedRecovery(player);
                 if (!PlayerUpdatesCurrent(player, updates)) return;
             }
             if (ailmentDeathEpoch is int lethalEpoch)
@@ -2880,7 +2906,7 @@ public static partial class Game
         // before, every area started with the class's unarmed attack, so a weapon's added damage and attack speed showed only
         // after taking it off and putting it back. After the stats, which mark the inactive items WeaponFor skips.
         var weapon = WeaponFor(player);
-        foreach (var (k, v) in CosmeticStats(player).Where(s => !ActorScale.IsInput(s.Stat))) stats.TryAdd(k, v);
+        AddClientCosmeticStats(player, stats);
         var statList = stats.Select(kv => (kv.Key, kv.Value)).ToList();
         var weaponStats = WeaponStats(player, weapon, stats);
         // The new player object starts with exactly these (PlayerStatsWithCleared clears from here).

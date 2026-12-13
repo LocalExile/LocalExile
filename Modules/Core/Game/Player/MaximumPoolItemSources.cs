@@ -7,6 +7,8 @@ public static class MaximumPoolItemSources
         (Stat.SpellDamagePlusPctPer100MaxLife, Stat.SpellDamagePlusPct, false),
         (SpellCriticalPerLife, Stat.SpellCriticalStrikeChancePlusPct, false),
         (Stat.DamageOverTimePlusPctPer100MaxLife, Stat.DamageOverTimePlusPct, false),
+        (Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikesPer100MaxPlayerLife,
+            Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes, false),
         (Stat.MinimumAddedFireDamagePer100LowestOfMaxLifeMana, Stat.GlobalMinimumAddedFireDamage, true),
         (Stat.MaximumAddedFireDamagePer100LowestOfMaxLifeMana, Stat.GlobalMaximumAddedFireDamage, true),
     ];
@@ -23,9 +25,14 @@ public static class MaximumPoolItemSources
                 && output is var target)
                 sources[target] = ActorScale.Saturate((long)sources.GetValueOrDefault(target)
                     + Amount(coefficient, lowest ? Math.Min(maximumLife, maximumMana) : maximumLife));
-        int shieldRegen = sources.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePctPer500MaximumEnergyShield);
-        if (shieldRegen != 0 && maximumEnergyShield >= 500)
-            sources[Stat.LifeRegenerationRatePerMinutePct] = ActorScale.Saturate(
-                (long)sources.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct) + (long)shieldRegen * (maximumEnergyShield / 500));
+        Per500(Stat.AttackDamagePlusPctPer500MaximumMana, Stat.AttackDamagePlusPct, maximumMana);
+        Per500(Stat.SpellDamagePlusPctPer500MaximumMana, Stat.SpellDamagePlusPct, maximumMana);
+        Per500(Stat.LifeRegenerationRatePerMinutePctPer500MaximumEnergyShield, Stat.LifeRegenerationRatePerMinutePct, maximumEnergyShield);
+
+        void Per500(uint input, uint output, uint maximum)
+        {
+            if (sources.GetValueOrDefault(input) is int coefficient and not 0 && maximum >= 500)
+                sources[output] = ActorScale.Saturate((long)sources.GetValueOrDefault(output) + (long)coefficient * (maximum / 500));
+        }
     }
 }

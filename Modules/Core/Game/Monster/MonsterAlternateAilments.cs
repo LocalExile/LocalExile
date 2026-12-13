@@ -62,6 +62,8 @@ public static partial class Game
 
     /// <summary>Their base duration (ReminderText: "for 4 seconds"; PoB duration 4).</summary>
     public const double AlternateAilmentSeconds = 4;
+    static double AlternateBaseSeconds => !Quantities.HasOverrides ? AlternateAilmentSeconds
+        : Math.Max(0, Quantities.Constant("alternate_ailment_duration_seconds", AlternateAilmentSeconds));
 
     // "Critical Strikes inflict Scorch, Brittle and Sapped" (ReminderTextKeystoneSecretsOfSuffering), with "Cannot Ignite,
     // Chill, Freeze or Shock" (SecretsOfSufferingProhibitions, handed over in GameModule.Load). The cluster jewel's
@@ -106,7 +108,7 @@ public static partial class Game
 
     // The attacker's duration modifiers (the panel's virtual_X_duration_+%: elemental, all and the element's ailments').
     static double AlternateSeconds(AlternateAilment a, Func<uint, int> attacker) =>
-        AlternateAilmentSeconds * Math.Max(0, 1 + attacker(a.VirtualDuration) / 100.0);
+        AlternateBaseSeconds * Math.Max(0, 1 + attacker(a.VirtualDuration) / 100.0);
 
     // Elemental Focus's cannot_inflict_status_ailments and the never_X stats.
     static bool CannotInflictAlternate(AlternateAilment a, Func<uint, int> attacker) =>
@@ -150,7 +152,8 @@ public static partial class Game
             || tinctured && attacker(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0;
         bool fireCanIgnite = attacker(Stat.UniqueFireDamageShocks) == 0 && attacker(Stat.FireDamageCannotIgnite) == 0
             && attacker(Stat.VirtualFireDamageCannotIgnite) == 0;
-        bool coldCanIgnite = attacker(Stat.UniqueColdDamageIgnites) != 0;
+        bool coldCanIgnite = MonsterIgnites.ColdIgniteAllowed(attacker);
+        bool lightningCanIgnite = MonsterIgnites.LightningIgniteAllowed(attacker);
         bool physicalCanIgnite = attacker(Stat.BasePhysicalDamageCanIgnite) != 0;
         bool chaosCanIgnite = attacker(Stat.ChaosDamageCanIgniteChillAndShock) != 0 || attacker(Stat.BaseChaosDamageCanIgnite) != 0;
         double amount = 0;
@@ -158,6 +161,7 @@ public static partial class Game
         {
             if (type == DamageType.Fire ? fireCanIgnite
                 : all || type == DamageType.Cold && coldCanIgnite
+                || type == DamageType.Lightning && lightningCanIgnite
                 || type == DamageType.Physical && physicalCanIgnite
                 || type == DamageType.Chaos && chaosCanIgnite)
                 amount += range.Min;
@@ -341,15 +345,16 @@ public static partial class Game
             || RandomRolls.Chance(get(a.Avoid) + get(a.BaseAvoid) + get(Stat.AvoidAllElementalStatusPct) + critAvoid, 100, random))
             return;
         int reduction = get(Stat.SelfElementalStatusDurationMinusPct) - get(Stat.BaseAllAilmentDurationOnSelfPlusPct);
-        double seconds = AlternateAilmentSeconds * PlayerElementalAilments.SelfDurationFactor(false, reduction, get);
+        double seconds = AlternateBaseSeconds * PlayerElementalAilments.SelfDurationFactor(false, reduction, get);
         if (player.RuleAilments.Add((int)a.Kind, now, seconds, magnitude) is not null)
             MarkPlayerAlternateAilmentStats(player, a.Kind);
     }
 
     static void MarkPlayerAlternateAilmentStats(Player player, AlternateKind kind)
     {
-        if (kind == AlternateKind.Sap) MarkPlayerStats(player, PlayerStatStep.Sources);
-        else if (kind == AlternateKind.Scorch) MarkPlayerStats(player, PlayerStatStep.OvercapCrit);
+        if (kind == AlternateKind.Sap || player.StatSourcesCache?.Sources.GetValueOrDefault(Stat.LifeRegenerationPerMinutePctPerAilmentAffectingYou) is int regeneration and not 0)
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+        if (kind == AlternateKind.Scorch) MarkPlayerStats(player, PlayerStatStep.OvercapCrit);
     }
 
     /// <summary>Mirrored: the alternate ailments a hit added act on the player as well, the effect they landed with

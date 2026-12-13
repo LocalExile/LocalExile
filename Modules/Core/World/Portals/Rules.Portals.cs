@@ -4,10 +4,30 @@ using GameServer.Core.Protocol.Login;
 
 static partial class PortalsRules
 {
-    internal static IEnumerable<Player> DeviceVisitors(Player player) =>
-        Program.InGame.Keys.Append(player).Distinct().Where(c => !c.Closed && !c.LeavingArea
-            && (c.InstanceNumber == player.InstanceNumber && c.Layout.Hash == player.Layout.Hash
-                || c.MapPortalRun?.Owner == CharacterName(player)));
+    internal static bool CanViewRun(Player player, MapDevice.OpenMap run) =>
+        (!player.Character.Ssf && (run.Entrance ?? run.ReturnTo)?.Personal != true)
+        || string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+
+    // A personal device can replace its owner's shared run while guests are still at the old device.
+    internal static async Task ShowActivatedMap(Player player, MapDevice.OpenMap open)
+    {
+        foreach (var visitor in Program.InGame.Keys.Append(player).Distinct())
+        {
+            if (visitor.Closed || visitor.LeavingArea) continue;
+            bool here = visitor.InstanceNumber == player.InstanceNumber && visitor.Layout.Hash == player.Layout.Hash
+                && CanViewRun(visitor, open);
+            var previous = visitor.MapPortalRun;
+            if (!here && !string.Equals(previous?.Owner, open.Owner, StringComparison.OrdinalIgnoreCase)) continue;
+            if (MapDevice.OpenOf(open.Owner)?.Run != open.Run) return;
+            if (previous?.Run == open.Run) continue;
+            try
+            {
+                if (previous is not null) await RemoveMapPortals(visitor, previous);
+                if (here) await SpawnMapPortals(visitor, open, opening: true);
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException) { } // Another visitor disconnected.
+        }
+    }
 
     internal static async Task RetireMapPortal(MapDevice.OpenMap run, int index)
     {
@@ -16,6 +36,7 @@ static partial class PortalsRules
             uint[] ids;
             lock (visitor.MapPortals)
             {
+                if (visitor.MapPortalRun?.Run != run.Run) continue;
                 ids = [.. visitor.MapPortals.Where(p => p.Value.Index == index).Select(p => p.Key)];
                 foreach (uint id in ids) visitor.MapPortals.Remove(id);
             }
@@ -57,6 +78,27 @@ static partial class PortalsRules
             return player.HideoutDoodads.GetValueOrDefault(device.Id) is { } d ? global::Game.HideoutNextPortalMs(d) : null;
     }
 
+    // Each visitor has a separate device id. Pulse opening only for a new
+    // activation, never on arrival or when replacing a single used portal.
+    static async Task AnimateDevice(Player player, uint id, HideoutCatalog.Doodad device, int count, Func<bool> current)
+    {
+        if (HideoutCatalog.TypeOf(device.Type!) is not var (components, names)
+            || !names.Contains("opening") || !names.Contains("active")) return;
+        int index = Array.IndexOf(components.ToArray(), "StateMachine");
+        if (index < 0) return;
+        var idle = new StateMachineData(new int[names.Count], HideoutCatalog.SharedTimers(device.Type!), names)
+            .Set("variation", device.Variation).Set("max_open_portals", count);
+        // active can already be set by the player's MapDeviceActive flag.
+        // Its rising edge while opening is set runs the OT's opening clip.
+        foreach (var (opening, active) in new[] { (0, 0), (1, 1), (0, 1) })
+        {
+            if (!current()) return;
+            var states = idle.Set("opening", opening).Set("active", active);
+            await global::Game.SendWorldRecord(player, id,
+                InstanceEntities.StateMachineUpdate(id, (byte)index, states), $"map device opening {opening}, active {active}");
+        }
+    }
+
     // The open map's portals that are left, at their places on a ring around the hideout's map device, one after another
     // (MapPortalGapMs apart). 0x8f only reaches portal objects the client has already created, and a create sent in the same
     // burst is not done yet (live 2026-10-20), so each portal is listed MapPortalListMs after its create; on entering the
@@ -66,7 +108,8 @@ static partial class PortalsRules
     // plays a portal's opening (townportalopen) whenever 0x8f lists it for the first time or changed, so their entries are
     // listed once before the creates, while the objects do not exist yet, and every later list leaves them idle
     // (21-hideouts.md §5).
-    internal static Task SpawnMapPortals(Player player, MapDevice.OpenMap open, int firstAfterMs = 0, bool standing = false)
+    internal static Task SpawnMapPortals(Player player, MapDevice.OpenMap open, int firstAfterMs = 0, bool standing = false,
+        CancellationToken stopping = default, bool opening = false)
     {
         if (MapDeviceHere(player) is not { } device) return Task.CompletedTask;
         uint deviceId = device.Id;
@@ -74,11 +117,22 @@ static partial class PortalsRules
         if (device.Campaign && new QuestObjectTypes.AreaPlacements(player.Layout.Id, player.Seed, [])
             .Of(MapDevice.CampaignDeviceType + "_Main").FirstOrDefault() is { } orrery)
             centre = (orrery.X, orrery.Y);
-        player.MapPortalRun = open;
-        int generation = Interlocked.Increment(ref player.MapPortalGeneration);
-        bool Current() => !player.Closed && !player.LeavingArea && player.MapPortalGeneration == generation
-            && MapDevice.OpenOf(open.Owner)?.Run == open.Run;
-        bool Available(int index) => Current() && MapDevice.OpenOf(open.Owner)?.Left.Contains(index) == true;
+        int generation;
+        lock (player.MapPortals)
+        {
+            if (player.Closed || player.LeavingArea || !CanViewRun(player, open)
+                || MapDevice.OpenOf(open.Owner) is not { PortalsLeft: > 0 } live || live.Run != open.Run
+                || (live.Entrance ?? live.ReturnTo) is not { } at
+                || at.Area != player.Layout.Hash || at.Instance != player.InstanceNumber
+                || (standing && player.MapPortalRun?.Run == open.Run)) return Task.CompletedTask;
+            open = live;
+            player.MapPortalRun = live;
+            generation = Interlocked.Increment(ref player.MapPortalGeneration);
+        }
+        bool Current(int? index = null) => !player.Closed && !player.LeavingArea && player.MapPortalGeneration == generation
+            && MapDevice.OpenOf(open.Owner) is { } live && live.Run == open.Run
+            && (live.Entrance ?? live.ReturnTo) == (open.Entrance ?? open.ReturnTo)
+            && (index is null || live.Left.Contains(index.Value));
         uint type = InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath);
         HideoutCatalog.Doodad? hideoutDevice = null;
         if (!device.Campaign) lock (player.HideoutDoodads) hideoutDevice = player.HideoutDoodads.GetValueOrDefault(deviceId);
@@ -112,13 +166,14 @@ static partial class PortalsRules
             Program.ViewOf.Value = player;
             try
             {
-                if (firstAfterMs > 0) await AreaDelay(player, firstAfterMs / 1000.0);
+                if (firstAfterMs > 0) await AreaDelay(player, firstAfterMs / 1000.0, stopping);
+                stopping.ThrowIfCancellationRequested();
                 if (standing)
                 {
                     if (!Current()) return;
                     var placed = new List<(uint Id, int X, int Y, int Index)>();
                     lock (player.MapPortals)
-                        foreach (int index in open.Left.Where(Available).Take(most))
+                        foreach (int index in open.Left.Where(i => Current(i)).Take(most))
                         {
                             var (px, py) = Place(index);
                             uint pid = player.TakeObjectId();
@@ -149,6 +204,8 @@ static partial class PortalsRules
                     if (Current()) await SendMapPortals(player, deviceId, open.Area.Hash16);
                     return;
                 }
+                if (opening && hideoutDevice != null)
+                    await AnimateDevice(player, deviceId, hideoutDevice, open.PortalsLeft, () => Current());
                 int n = 0, made = 0;
                 int interPortalDelayMs = Math.Max(0, MapPortalGapMs - MapPortalListMs);
                 foreach (int index in open.Left)
@@ -157,7 +214,7 @@ static partial class PortalsRules
                     if (made >= most) break;
                     if (n++ > 0 && interPortalDelayMs > 0) await AreaDelay(player, interPortalDelayMs / 1000.0);
                     if (!Current()) return;
-                    if (!Available(index)) continue;
+                    if (!Current(index)) continue;
                     uint id = player.TakeObjectId();
                     var (x, y) = Place(index);
                     await Create(id, x, y, index,
@@ -165,7 +222,7 @@ static partial class PortalsRules
                     bool keep;
                     lock (player.MapPortals)
                     {
-                        keep = Available(index);
+                        keep = Current(index);
                         if (keep) { player.MapPortals[id] = (x, y, index); made++; }
                     }
                     if (!keep)
@@ -188,59 +245,36 @@ static partial class PortalsRules
                 await AreaDelay(player, MapPortalRelistMs / 1000.0);
                 if (Current()) await SendMapPortals(player, deviceId, open.Area.Hash16);
             }
+            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+            {
+                // The module stopped before the first create. A newer placement owns its own binding.
+                lock (player.MapPortals)
+                    if (player.MapPortalGeneration == generation) player.MapPortalRun = null;
+            }
             catch (Exception e) when (e is IOException or ObjectDisposedException) { } // The visitor left during the sequence.
             finally { Program.ViewOf.Value = previousView; }
         });
         return Task.CompletedTask;
     }
 
-    // A run that ends late names itself: a refused transfer's Done is fire-and-forget, and by the time it runs the
-    // device may have been activated again. Only a connection still showing that run's portals loses them, so the
-    // newer run's six portals and its placement sequence stay (review 2026-11-18: a late failure of run A after B).
-    internal static async Task RemoveMapPortals(Player player, MapDevice.OpenMap? run = null)
-    {
-        List<uint> ids;
-        if (run is { } ended)
-        {
-            lock (player.MapPortals)
-            {
-                if (player.MapPortalRun?.Run != ended.Run) return;   // a newer run's portals are not this run's to remove
-                Interlocked.Increment(ref player.MapPortalGeneration);   // stops a sequence still placing them
-                ids = [.. player.MapPortals.Keys];
-                player.MapPortals.Clear();
-            }
-        }
-        else
-        {
-            Interlocked.Increment(ref player.MapPortalGeneration);   // stops a sequence still placing them
-            lock (player.MapPortals) { ids = [.. player.MapPortals.Keys]; player.MapPortals.Clear(); }
-        }
-        uint deviceId = MapDeviceHere(player)?.Id ?? 0;
-        var previousView = Program.ViewOf.Value;
-        Program.ViewOf.Value = player;
-        try
-        {
-            if (ids.Count > 0 && deviceId != 0)
-                await Send(player, InstanceMapDevice.Portals(deviceId, [.. ids.Select(id => new InstanceMapDevice.Portal(id, 0))]),
-                    $"0x008f map device 0x{deviceId:x}: {ids.Count} portal(s) closed");
-            foreach (uint id in ids) global::Game.RemoveAfterDelay(player, id, 0.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove map portal 0x{id:x}");
-        }
-        finally { Program.ViewOf.Value = previousView; }
-    }
+    internal static Task RemoveMapPortals(Player player, MapDevice.OpenMap? run = null) => global::Game.RemoveMapPortals(player, run);
 
     // A hideout's instance is gone six minutes after its last player leaves (InstanceRegistry.Lifetime), and the device
     // and the portals standing at it go with it. The character comes back into a new instance of the same area: the run
     // follows them there, so the portals left come up at the new device instead of the run becoming unreachable (live
     // 2026-11-18: a disconnect inside the Simulacrum after the hideout had stood empty for six minutes came back to a
     // device with no portals, while the map's own instance was still alive).
-    internal static async Task FollowDeviceToThisInstance(Player player)
+    internal static async Task FollowDeviceToThisInstance(Player player, CancellationToken stopping = default)
     {
-        if (MapDevice.OpenOf(CharacterName(player)) is not { PortalsLeft: > 0 } open
+        if (stopping.IsCancellationRequested || player.Closed || player.LeavingArea
+            || MapDevice.OpenOf(CharacterName(player)) is not { PortalsLeft: > 0 } open
             || (open.Entrance ?? open.ReturnTo) is not { } origin
-            || origin.Area != player.Layout.Hash || origin.Instance == 0 || origin.Instance == player.InstanceNumber) return;
-        var response = await InstanceControl.CallAsync(new ControlRequest { Op = "list", Ticket = player.Ticket, Area = origin.Area });
-        if (!AreaInstances.Gone(response, origin.Instance)) return;
-        if (MapDevice.Rebind(CharacterName(player), origin.Area, player.InstanceNumber) is not { } moved) return;
+            || origin.Area != player.Layout.Hash || origin.Instance == 0 || origin.Instance == player.InstanceNumber
+            || player.InstanceOwner is not null && !OwnHideout(player)) return;
+        // A live campaign device can be absent from the returning player's instance chooser.
+        if (!await AreaInstances.Gone(player, origin.Area, origin.Instance)
+            || stopping.IsCancellationRequested || player.Closed || player.LeavingArea
+            || MapDevice.Rebind(open.Owner, origin.Area, player.InstanceNumber, open) is not { } moved) return;
         Console.WriteLine($"[gateway] {player.Connection.Remote} map run of {moved.Area.Id} follows the device into instance {player.InstanceNumber} " +
             $"(instance {origin.Instance} of {moved.Area.Name} is gone)");
     }

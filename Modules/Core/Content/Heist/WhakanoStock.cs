@@ -62,6 +62,8 @@ static class WhakanoStock
                 bool revealed = w == 0;
                 int jobCount = Math.Min(picked.Jobs.Length, random.Next(2, 4));
                 var pickedJobs = picked.Jobs.OrderBy(_ => random.Next()).Take(jobCount).ToArray();
+                var requirements = HeistJobTiers.RollWing(pickedJobs, tiers, random);
+                if (requirements is null) return null;
                 var allowed = rewardRooms.Where(r => r.Jobs.Overlaps(pickedJobs)).ToArray();
                 if (allowed.Length == 0) allowed = rewardRooms;
                 int totalWeight = allowed.Sum(r => r.Weight);
@@ -79,7 +81,7 @@ static class WhakanoStock
                 wingRooms.Add(new((byte)escape, false));
                 wings.Add(new(
                     revealed,
-                    [.. pickedJobs.Select(j => new HeistJob((byte)j, (byte)tiers[j][random.Next(tiers[j].Length)]))],
+                    requirements,
                     [.. Enumerable.Repeat((byte)0xff, jobCount)],
                     wingRooms));
             }

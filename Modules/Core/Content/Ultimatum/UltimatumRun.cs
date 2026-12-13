@@ -51,6 +51,13 @@ public sealed class UltimatumRun
         return chosen;
     }
 
+    internal void BeginInscription(IReadOnlyList<ushort> modifiers)
+    {
+        if (Current != Stage.Waiting || Limit != 1 || HasBoss) throw new InvalidOperationException("Not a fixed trial");
+        active.AddRange(modifiers);
+        Current = Stage.Building;
+    }
+
     public void Spawned(IEnumerable<uint> ids, UltimatumObjective? objective = null)
     {
         if (Current != Stage.Building || living.Count != 0) throw new InvalidOperationException("No new wave is pending");

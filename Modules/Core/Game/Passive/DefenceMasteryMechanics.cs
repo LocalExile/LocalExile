@@ -1,18 +1,17 @@
 public static partial class Game
 {
-    static double ArmourFactorForIncomingHit(IReadOnlyDictionary<uint, int> stats, bool ranged)
-    {
-        if (!ranged) return 1.0;
-        int pct = stats.GetValueOrDefault(Stat.DefendWithPctArmourAgainstRangedAttacks);
-        return pct > 0 ? pct / 100.0 : 1.0;
-    }
+    static readonly string[] RangedArmourInputs = ["armour", "defend_pct"];
 
     /// <summary>Effective armour after applying <c>defend_with_%_armour_against_ranged_attacks</c>.</summary>
     public static int EffectiveArmourForIncomingHit(int armour, IReadOnlyDictionary<uint, int> stats, bool ranged)
     {
         if (armour <= 0 || !ranged) return armour;
-        double factor = ArmourFactorForIncomingHit(stats, ranged: true);
-        return factor == 1.0 ? armour : ActorScale.Saturate((long)Math.Round(armour * factor));
+        int pct = stats.GetValueOrDefault(Stat.DefendWithPctArmourAgainstRangedAttacks);
+        if (pct <= 0) return armour;
+        double effective = armour * (pct / 100.0);
+        if (Quantities.HasOverrides)
+            effective = Quantities.OfDouble("wave12_ranged_armour_effective", effective, RangedArmourInputs, [armour, pct]);
+        return (int)Math.Clamp(Math.Round(effective), 0, int.MaxValue);
     }
 
     /// <summary>Returns false when a suppressed spell hit cannot inflict elemental ailments on the player.</summary>

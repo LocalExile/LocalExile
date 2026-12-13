@@ -280,9 +280,8 @@ public static partial class Game
         var mods = HitResistMods(playerStats, gem.Stats);
         var penetration = Penetration.Of(playerStats, Stats, !isAttack, gem.Stats);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
-        int critChance = isAttack
-            ? Math.Max(0, playerStats.GetValueOrDefault(Stat.MainHandCriticalStrikeChance, 500))
-            : SkillsFor(player).SpellCritChance(gem.Effect, gem.Level) ?? 500;
+        int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
+            weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
         int baseCritMult = SupportedCriticalMultiplier(player, gem, isAttack ? WeaponFor(player) : null, playerStats);
 
         foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())
@@ -291,16 +290,8 @@ public static partial class Game
                 || MonsterAsleep(player, id) || Dist(monster.Walk.Position(now), centre) > radius
                 || !MonsterPresent(player, id, monster))
                 continue;
-            bool critical = critChance > 0
-                && RollCriticalStrike(player, critChance, gem.Stats, attack: isAttack, criticalRoll, playerStats);
-            var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
-                hitRolls.RollBeforeDamageMultiplier(packet, rng), critical: critical, attack: isAttack, now, mods,
-                PenetrationAgainst(player, id, now, penetration),
-                hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: !isAttack);
-            if (critical)
-                damage = DamageModel.CriticalDamage(damage, CriticalMultiplierOn(monster, baseCritMult, now, playerStats, gem.Stats));
-            int chaos = MonsterHitChaosDamage(monster, resisted, spell: !isAttack, now, damage, takenRules);
-            if (ApplyTypedMonsterHitLocked(player, monster, damage, chaos, playerStats: playerStats) is not { } accepted)
+            if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, isAttack, critChance,
+                baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
                 continue;
             if (accepted.StageStarts)
             {

@@ -26,12 +26,16 @@ public static class AbyssTables
     public const string RewardChest = "Metadata/Chests/LeagueAbyss/FinalChestRareJewellery";
     public const string ChestParentType = "Metadata/Chests/Abyss/AbyssFinalChestTrove";
     public const string ScarabChest = "Metadata/Chests/LeagueAbyss/FinalChestRareScarabs";
+    public const string LesserScarabChest = "Metadata/Chests/LeagueAbyss/FinalChestMagicScarabs";
     public const string ScarabChestParentType = "Metadata/Chests/Abyss/AbyssFinalChestBase";
 
     /// <summary>Skittering Darkness enables the replacement, but its weight is absent from the client tables [ESTIMATE].</summary>
     public const int ScarabChestChancePct = 25;
     public static bool HasScarabChest { get; private set; }
     public static int ScarabChestQuantityPct { get; private set; }
+    public static bool HasLesserScarabChest { get; private set; }
+    public static int LesserScarabChestQuantityPct { get; private set; }
+    public static bool IsScarabChest(string? path) => path is ScarabChest or LesserScarabChest;
 
     // KeywordPopups AbyssFactionUlaman/Amanamu/Kurgal specify jewellery/armour/weapons. Chests.dat
     // provides both tiers, with shared quantity and rarity mods within each tier.
@@ -182,6 +186,9 @@ public static class AbyssTables
         var scarabChest = chests.FirstOrDefault(r => r.TextOrNull("Id") == ScarabChest);
         HasScarabChest = scarabChest.Table is not null;
         ScarabChestQuantityPct = HasScarabChest ? StatOf(scarabChest, "chest_item_quantity_+%") : 0;
+        var lesserScarab = chests.FirstOrDefault(r => r.TextOrNull("Id") == LesserScarabChest);
+        HasLesserScarabChest = lesserScarab.Table is not null;
+        LesserScarabChestQuantityPct = HasLesserScarabChest ? StatOf(lesserScarab, "chest_item_quantity_+%") : 0;
         var lesser = chests.FirstOrDefault(r => r.TextOrNull("Id") == LesserChestFor("Pit"));
         HasLesserChest = lesser.Table is not null;
         LesserChestQuantityPct = HasLesserChest ? StatOf(lesser, "chest_item_quantity_+%") : 0;

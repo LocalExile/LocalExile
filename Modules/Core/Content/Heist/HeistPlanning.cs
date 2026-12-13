@@ -1,6 +1,5 @@
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
-using GameServer.Data.Terrain.Generation;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Heist;
@@ -22,14 +21,17 @@ public static class HeistPlanning
 
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
 
-    /// <summary>Inventory placement guards for rows 44 (Contract), 45..53 (Rogue Ally Equipment), 55 (Blueprint), and 56 (Heist Locker).</summary>
+    /// <summary>Inventory placement guards for rows 44 (Contract), 45..53 (Rogue Ally Equipment), 54 (Trinket), 55 (Blueprint), and 56 (Heist Locker).</summary>
     public static string? Refusal(Player player, byte row, Item item)
     {
         var baseType = ItemsFor(player).ByHash(item.TypeHash);
+        if (row == HeistTables.TrinketRow)
+            return !HeistTrinket.Unlocked(player) ? "Touch The Catch in a Grand Heist to unlock this slot."
+                : baseType?.Class != "Trinket" ? "Only a Thief's Trinket can be equipped here." : null;
         if (row == HeistTables.ContractMissionRow)
-            // Rogues' quest contracts are QuestItem class (only the repeatable ones are HeistContract): any contract base.
-            return baseType is not null && baseType.Components.Contains("HeistContract") && HeistContractPlan.CanSign(item, baseType.Row)
-                ? null : "Place an unsigned regular Heist Contract here.";
+            return baseType is not null && (baseType.Class == "HeistContract" || HeistQuest.IsContract(baseType))
+                && HeistContractPlan.CanSign(item, baseType.Row)
+                ? null : "Place an unsigned Heist Contract here.";
         if (row == HeistTables.BlueprintMissionRow)
             return baseType?.Class == "HeistBlueprint" ? null : "Only a Heist Blueprint can be placed here.";
         if (row == HeistTables.HeistLockerRow)
@@ -41,12 +43,15 @@ public static class HeistPlanning
             if (baseType is null || !HeistEquipmentClasses.Contains(baseType.Class))
                 return "Only Rogue Equipment can be equipped on a Heist ally.";
             byte rogueRow = (byte)(row - HeistTables.FirstNpcEquipmentRow);
-            if (HeistTables.EquipmentByBaseRow.TryGetValue(baseType.Row, out var req) && req.RequiredJob is int reqJob)
+            if (!HeistProgress.Available(player, rogueRow)) return "You have not met this rogue yet.";
+            if (HeistTables.EquipmentByBaseRow.TryGetValue(baseType.Row, out var req) && req.RequiredLevel > 0)
             {
+                // ItemDisplayHeistAnyJob: a cloak or brooch still requires a qualifying job.
                 var progress = HeistProgress.Load(player);
-                int level = HeistProgress.EffectiveJobLevel(player, progress, rogueRow, (byte)reqJob);
-                if (level < req.RequiredLevel)
-                    return $"Requires job level {req.RequiredLevel} for this rogue.";
+                bool Qualified(byte job) => HeistProgress.EffectiveJobLevel(player, progress, rogueRow, job) >= req.RequiredLevel;
+                bool meetsLevel = req.RequiredJob is int job
+                    ? Qualified((byte)job) : HeistTables.Rogues[rogueRow].Jobs.Any(Qualified);
+                if (!meetsLevel) return $"Requires job level {req.RequiredLevel} for this rogue.";
             }
             return null;
         }
@@ -64,6 +69,8 @@ public static class HeistPlanning
         var items = ItemsOf(player);
         uint coinHash = InstanceEntities.ObjectTypeHash(HeistTables.HeistCoinPath);
         var revealer = HeistTables.Revealers[req.RevealerRow];
+        if (HeistTables.Rogues.FirstOrDefault(r => r.NpcRow == revealer.NpcRow) is { } rogue
+            && !HeistProgress.Available(player, rogue.Row)) return true;
 
         string? failure = null;
         int markerCost = 0;
@@ -129,6 +136,7 @@ public static class HeistPlanning
         }
         if (replaced is null || updatedProgress is null) return true;
 
+        await HeistProgress.SendState(player, updatedProgress, "after blueprint reveal");
         await SendMarkerPayments(player, items, mainPay, lockerPay);
         await PlayerOf(player).Send(
             InstanceItems.InventoryChange(PlayerInventories.InventoryId(HeistTables.BlueprintMissionRow),
@@ -137,7 +145,6 @@ public static class HeistPlanning
         await PlayerOf(player).Send(
             InstanceHeist.RevealResult(req.WingIndex, req.RoomTarget, req.RevealerRow),
             $"0x023b reveal blueprint ack (wing {req.WingIndex}, target 0x{req.RoomTarget:x2}, revealer {req.RevealerRow})");
-        await HeistProgress.SendState(player, updatedProgress, "after blueprint reveal");
         module.Log($"{PlayerOf(player).Character}: revealed blueprint wing {req.WingIndex} target 0x{req.RoomTarget:x2} for {markerCost} Markers");
         return true;
     }
@@ -199,13 +206,10 @@ public static class HeistPlanning
         if (!Current(player) || player.PlayerLife == 0 || !HeistTables.IsRogueHarbour(player.Layout.Id)) return false;
 
         var items = ItemsOf(player);
-        uint coinHash = InstanceEntities.ObjectTypeHash(HeistTables.HeistCoinPath);
 
         string? failure = null;
         int revealedWingCount = 0;
-        int markerCost = 0;
         uint removedBpId = 0;
-        PlayerInventories.Payment? mainPay = null, lockerPay = null;
         InventoryItem? replaced = null;
 
         Saves.Atomically(() =>
@@ -222,25 +226,14 @@ public static class HeistPlanning
             }
 
             revealedWingCount = revealedWings.Length;
-            if (!LevelGenerator.PortsPlugin(HeistTables.HeistPluginId))
-            {
-                failure = "Grand Heist missions are unavailable. Your blueprint and Rogue's Markers were kept.";
-                return;
-            }
-            markerCost = Math.Max(200, revealedWingCount * (250 + bp.AreaLevel * 8));
-            if (!TryComputeMarkerSplit(items, coinHash, markerCost, out int fromMain, out int fromLocker))
-            {
-                failure = $"Requires {markerCost} Rogue's Markers to confirm this Grand Heist.";
-                return;
-            }
-
+            // Confirmation fixes the crew. Adiyah collects the quoted fees only on departure.
             var confirmedItem = bpEntry.Item with { HeistBlueprint = bp with { Confirmed = true } };
-            if (fromMain > 0)
-                mainPay = items.Pay(PlayerInventories.MainInventory, coinHash, fromMain)
-                    ?? throw new InvalidOperationException("Main inventory Rogue's Markers changed during blueprint confirm");
-            if (fromLocker > 0)
-                lockerPay = items.Pay(HeistTables.HeistLockerRow, coinHash, fromLocker)
-                    ?? throw new InvalidOperationException("Heist Locker Rogue's Markers changed during blueprint confirm");
+            if (ItemsFor(player).ByHash(confirmedItem.TypeHash) is not { Class: "HeistBlueprint" } type
+                || HeistBlueprintPlan.Build(confirmedItem, type.Row) is null)
+            {
+                failure = "That blueprint cannot be prepared. Your blueprint and Rogue's Markers were kept.";
+                return;
+            }
             if (items.Remove(HeistTables.BlueprintMissionRow, bpEntry.Id) is null)
                 throw new InvalidOperationException("Blueprint disappeared during confirmation");
             removedBpId = bpEntry.Id;
@@ -254,7 +247,6 @@ public static class HeistPlanning
         }
         if (replaced is null) return true;
 
-        await SendMarkerPayments(player, items, mainPay, lockerPay);
         await PlayerOf(player).Send(
             InstanceItems.InventoryChange(PlayerInventories.InventoryId(HeistTables.BlueprintMissionRow),
                 items.NextRevision(HeistTables.BlueprintMissionRow), [removedBpId], [replaced]),
@@ -262,18 +254,23 @@ public static class HeistPlanning
         await HeistProgress.SendState(player, reason: "after blueprint confirmed");
 
         await PlayerOf(player).Tell($"Grand Heist plans confirmed ({revealedWingCount} wing(s)).");
-        module.Log($"{PlayerOf(player).Character}: confirmed blueprint {replaced.Id} ({revealedWingCount} wings, {markerCost} Markers)");
+        module.Log($"{PlayerOf(player).Character}: confirmed blueprint {replaced.Id} ({revealedWingCount} wings)");
         return true;
+    }
+
+    static bool CrewQualified(Player player, HeistContractPlan plan)
+    {
+        if (plan.Quest is { } quest && quest.Ints("HeistNPCsKey") is { Length: > 0 } allowed)
+        {
+            if (plan.Wing.Crew is not [var rogue] || !allowed.Contains(rogue)) return false;
+            // Adiyah and Kurai are quest-only companions without equipment or job XP slots.
+            if (rogue >= InstanceHeist.RogueCount) return true;
+        }
+        return CrewQualified(player, HeistProgress.Load(player), plan.Wings.Select(w => w.Wing).ToArray());
     }
 
     static bool CrewQualified(Player player, HeistProgress.ProgressData progress, HeistWing[] revealedWings) =>
         revealedWings.Length > 0 && revealedWings.All(wing => ValidAssignments(player, progress, wing, allowEmpty: false));
-
-    // A quest-only rogue (Adiyah, Kurai) never joins a blueprint crew, only the contract that names them.
-    static bool ContractCrewQualified(Player player, HeistProgress.ProgressData progress, HeistContractPlan plan) =>
-        HeistTables.IsHiredRogue(plan.Wing.Crew[0])
-            ? CrewQualified(player, progress, [plan.Wing])
-            : HeistProgress.EffectiveJobLevel(player, progress, plan.Wing.Crew[0], plan.Wing.Jobs[0].Row) >= plan.Wing.Jobs[0].Level;
 
     static bool ValidAssignments(Player player, HeistProgress.ProgressData progress, HeistWing wing, bool allowEmpty)
     {
@@ -285,7 +282,7 @@ public static class HeistPlanning
             if (job.Level == 0 || !HeistTables.XpThresholds.ContainsKey((job.Row, job.Level))) return false;
             byte rogue = wing.Crew[i];
             if (allowEmpty && rogue == InstanceHeist.EmptyRogueSlot) continue;
-            if (!HeistTables.IsHiredRogue(rogue) || !seen.Add(rogue)
+            if (!HeistProgress.Available(player, rogue) || !seen.Add(rogue)
                 || HeistProgress.EffectiveJobLevel(player, progress, rogue, job.Row) < job.Level) return false;
         }
         return true;
@@ -299,46 +296,46 @@ public static class HeistPlanning
         if (!InstanceHeist.TryReadSignContract(packet, out var rogues)) return true;
 
         var items = ItemsOf(player);
-        var contractEntry = items.Items(HeistTables.ContractMissionRow).FirstOrDefault();
-        if (contractEntry is null || ItemsFor(player).ByHash(contractEntry.Item.TypeHash) is not { } contractType
-            || !contractType.Components.Contains("HeistContract"))
+        bool grand = rogues.Length == 0;
+        byte row = grand ? HeistTables.BlueprintMissionRow : HeistTables.ContractMissionRow;
+        var entry = items.Items(row).FirstOrDefault();
+        if (entry is null || ItemsFor(player).ByHash(entry.Item.TypeHash) is not { } type
+            || (grand ? type.Class != "HeistBlueprint" : type.Class != "HeistContract" && !HeistQuest.IsContract(type)))
         {
-            await PlayerOf(player).Tell("Place a Heist Contract into Adiyah's contract slot first.");
+            await PlayerOf(player).Tell(grand ? "Place a confirmed Blueprint in Adiyah's blueprint slot first."
+                : "Place a Heist Contract into Adiyah's contract slot first.");
             return true;
         }
-        if (HeistContractPlan.RequiredRogue(contractEntry.Item, contractType.Row) is int required
-            && (rogues is not [var chosen] || chosen != required))
-        {
-            await PlayerOf(player).Tell($"This contract can only be signed with {ClientTables.Table("HeistNPCs")[required].Text("Name")}.");
-            return true;
-        }
-        if (HeistContractPlan.LeadsToBossArea(contractEntry.Item, contractType.Row))
-        {
-            await PlayerOf(player).Tell("This contract ends in a boss area that is not available yet. Your contract was kept.");
-            return true;
-        }
-        var plan = HeistContractPlan.Build(contractEntry.Item, contractType.Row, rogues);
+        var plan = grand ? HeistBlueprintPlan.Build(entry.Item, type.Row)
+            : HeistContractPlan.Build(entry.Item, type.Row, rogues);
         if (plan is null)
         {
-            await PlayerOf(player).Tell("Select one rogue for every job on an unsigned contract.");
+            await PlayerOf(player).Tell(grand ? "Confirm the blueprint at the planning table first."
+                : "Select one rogue for every job on an unsigned contract.");
             return true;
         }
-        if (!ContractCrewQualified(player, HeistProgress.Load(player), plan))
+        if (!CrewQualified(player, plan))
         {
-            await PlayerOf(player).Tell("Assign a different rogue with the required job level to each slot.");
+            await PlayerOf(player).Tell("Assign a different qualified rogue to each job in a wing.");
             return true;
         }
 
-        var stats = ItemModStats.Sum([contractEntry.Item], ItemsFor(player).Mods);
-        int cost = plan.Cost(stats);
+        if (plan.Quest is not null && HeistQuest.Refusal(player, plan) is { } failure)
+        {
+            await PlayerOf(player).Tell(failure);
+            return true;
+        }
+        var stats = ItemModStats.Sum([entry.Item], ItemsFor(player).Mods);
+        HeistQuest.ApplyModifiers(plan, stats);
+        int cost = HeistFees.Quote(player, plan, stats).Total;
         uint coin = InstanceEntities.ObjectTypeHash(HeistTables.HeistCoinPath);
         if (!TryComputeMarkerSplit(items, coin, cost, out _, out _))
         {
-            await PlayerOf(player).Tell($"This contract requires {cost} Rogue's Markers.");
+            await PlayerOf(player).Tell($"This Heist requires {cost} Rogue's Markers.");
             return true;
         }
-        if (!await HeistTrip.Start(module, player, plan, contractEntry, cost, stats))
-            await PlayerOf(player).Tell("That contract layout is unavailable. Your contract and Rogue's Markers were kept.");
+        if (!await HeistTrip.Start(module, player, plan, entry, cost, stats))
+            await PlayerOf(player).Tell("That Heist layout is unavailable. Your items were kept.");
         return true;
     }
 
@@ -346,7 +343,7 @@ public static class HeistPlanning
     // must never debit either inventory or expose rewards. Concurrent arrivals share one paid flag.
     internal static async Task<bool> Pay(Player player, HeistContractPlan plan, uint slot, string payload, int cost)
     {
-        byte row = HeistTables.ContractMissionRow;
+        byte row = plan.Blueprint ? HeistTables.BlueprintMissionRow : HeistTables.ContractMissionRow;
         var items = ItemsOf(player);
         uint coin = InstanceEntities.ObjectTypeHash(HeistTables.HeistCoinPath);
         PlayerInventories.Payment? main = null, locker = null;
@@ -356,21 +353,23 @@ public static class HeistPlanning
             if (!Current(player) || player.PlayerLife == 0 || HeistTrip.Current(player) is not null
                 || items.Items(row).FirstOrDefault() is not { } entry || entry.Id != slot
                 || Convert.ToHexString(entry.Item.Payload()) != payload
-                || !ContractCrewQualified(player, HeistProgress.Load(player), plan)
+                || !CrewQualified(player, plan)
+                || plan.Quest is not null && HeistQuest.Refusal(player, plan) is not null
                 || !TryComputeMarkerSplit(items, coin, cost, out int fromMain, out int fromLocker)) return;
             if (fromMain > 0) main = items.Pay(PlayerInventories.MainInventory, coin, fromMain)
                 ?? throw new InvalidOperationException("Rogue's Markers disappeared from inventory");
             if (fromLocker > 0) locker = items.Pay(HeistTables.HeistLockerRow, coin, fromLocker)
                 ?? throw new InvalidOperationException("Rogue's Markers disappeared from locker");
             if (items.Remove(row, slot) is null) throw new InvalidOperationException("Contract disappeared during payment");
+            HeistTrip.MarkPaid(player);
             paid = true;
         });
         if (!paid) return false;
-        HeistTrip.MarkPaid(player);
+        if (plan.Quest is not null) await HeistQuest.Start(player, plan);
         await SendMarkerPayments(player, items, main, locker);
         await PlayerOf(player).Send(
             InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [slot], []),
-            $"0x00bf signed Heist contract {slot} for {cost} Markers");
+            $"0x00bf signed Heist item {slot} for {cost} Markers");
         return true;
     }
 
@@ -396,12 +395,14 @@ public static class HeistPlanning
         if (mainPay is not null)
             await PlayerOf(player).Send(
                 InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),
-                    items.NextRevision(PlayerInventories.MainInventory), mainPay.Removed, mainPay.Changed),
+                    items.NextRevision(PlayerInventories.MainInventory),
+                    [.. mainPay.Removed, .. mainPay.Changed.Select(c => c.Id)], mainPay.Changed),
                 "0x00bf pay Rogue's Markers from main inventory");
         if (lockerPay is not null)
             await PlayerOf(player).Send(
                 InstanceItems.InventoryChange(PlayerInventories.InventoryId(HeistTables.HeistLockerRow),
-                    items.NextRevision(HeistTables.HeistLockerRow), lockerPay.Removed, lockerPay.Changed),
+                    items.NextRevision(HeistTables.HeistLockerRow),
+                    [.. lockerPay.Removed, .. lockerPay.Changed.Select(c => c.Id)], lockerPay.Changed),
                 "0x00bf pay Rogue's Markers from Heist Locker");
     }
 }

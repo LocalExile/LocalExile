@@ -55,7 +55,7 @@ internal sealed class VilentaEncounter : IEncounter
 
     // Verified BuffDefinitions rows in client.db:
     const ushort CannotBeDamagedBuff = 350;  // cannot_be_damaged
-    const ushort EnrageBuff = 684;           // enrage_buff
+    internal const ushort EnrageBuff = 684;           // enrage_buff
     const ushort CausticCloudBuff = 484;     // caustic_cloud
 
     // Verified .ao visual paths in game-files.zip:
@@ -70,7 +70,7 @@ internal sealed class VilentaEncounter : IEncounter
     const string PhaseKey = "Vilenta";
     static readonly int[] PhaseThresholds = [66, 33];
 
-    static readonly IReadOnlyDictionary<uint, int> EnrageStats = new Dictionary<uint, int>
+    internal static readonly IReadOnlyDictionary<uint, int> EnrageStats = new Dictionary<uint, int>
     {
         [Stat.AttackSpeedPlusPct] = 30,
         [Stat.BaseMovementVelocityPlusPct] = 25,

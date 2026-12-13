@@ -275,7 +275,8 @@ public static partial class Game
     public static (bool Intimidate, bool Unnerve) HitDebuffRolls(Func<uint, int> get, bool spell, bool critical, Random random)
     {
         bool intimidate = spell && critical && get(Stat.SpellsInflictIntimidateOnCrit) != 0
-            || RandomRolls.Chance(get(Stat.ChanceToIntimidateOnHitPct) + (spell ? 0 : get(Stat.AttacksIntimidateOnHitPct)), 100, random);
+            || RandomRolls.Chance(ActorScale.Saturate((long)get(Stat.ChanceToIntimidateOnHitPct)
+                + (spell ? 0 : (long)get(Stat.AttacksIntimidateOnHitPct) + get(Stat.LocalChanceToIntimidateOnHitPct))), 100, random);
         bool unnerve = !spell && critical && get(Stat.AttacksInflictUnnerveOnCrit) != 0
             || RandomRolls.Chance(get(Stat.ChanceToUnnerveOnHitPct) + (spell ? get(Stat.ChanceToUnnerveOnHitWithSpellsPct) : 0), 100, random);
         return (intimidate, unnerve);
@@ -309,9 +310,11 @@ public static partial class Game
         int witherPoisonMin = Math.Max(weapon?.GetValueOrDefault(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) ?? 0,
             otherWeapon?.GetValueOrDefault(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) ?? 0);
         int alwaysAilments = weapon?.GetValueOrDefault(Stat.LocalHitsAlwaysInflictElementalAilments) ?? 0;
+        int intimidate = ActorScale.Saturate((long)(weapon?.GetValueOrDefault(Stat.LocalChanceToIntimidateOnHitPct) ?? 0)
+            + (otherWeapon?.GetValueOrDefault(Stat.LocalChanceToIntimidateOnHitPct) ?? 0));
         int shockAsThough = weapon?.GetValueOrDefault(Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal) ?? 0;
         if (guaranteed == 0 && chance == 0 && critGuaranteed == 0 && chillMs <= 0 && witherPoisonMin <= 0
-            && mainPhasing <= 0 && offPhasing <= 0 && alwaysAilments == 0 && shockAsThough == 0) return skill;
+            && mainPhasing <= 0 && offPhasing <= 0 && alwaysAilments == 0 && shockAsThough == 0 && intimidate == 0) return skill;
         Dictionary<uint, int> hit = skill is null ? new() : new(skill);
         if (guaranteed != 0) hit[Stat.LocalMaimOnHit] = guaranteed;
         if (chance != 0) hit[Stat.LocalMaimOnHitPct] = chance;
@@ -321,6 +324,7 @@ public static partial class Game
         if (offPhasing > 0) hit[Stat.OffHandChanceToGainPhasingOnHitPct] = offPhasing;
         if (witherPoisonMin > 0) hit[Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons] = witherPoisonMin;
         if (alwaysAilments != 0) hit[Stat.LocalHitsAlwaysInflictElementalAilments] = alwaysAilments;
+        if (intimidate != 0) hit[Stat.LocalChanceToIntimidateOnHitPct] = intimidate;
         if (shockAsThough != 0) hit[Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal] = shockAsThough;
         return hit;
     }
@@ -433,7 +437,18 @@ public static partial class Game
         int graspingVines = get(Stat.AddXGraspingVinesOnHit);
         for (int i = 0; i < graspingVines; i++)
             AddMonsterGraspingVineLocked(m, now);
-        if (m.Hostile && RandomRolls.Chance(get(Stat.CoverInAshOnHitPct), 100, random))
+        CoverInAshOnHitLocked(m, get(Stat.CoverInAshOnHitPct), now, random);
+    }
+
+    static int BurningAshChance(Player player, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        int chance = stats.GetValueOrDefault(Stat.CoverInAshOnHitPctWhileYouAreBurning);
+        return chance > 0 && PlayerBurningAt(player, now) ? chance : 0;
+    }
+
+    static void CoverInAshOnHitLocked(SpawnedMonster m, int chance, double now, Random random)
+    {
+        if (m.Hostile && !m.Invulnerable && RandomRolls.Chance(chance, 100, random))
         {
             m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + HitDebuffSeconds / m.RecipientDebuffRate);
             m.PresentationChanged?.Invoke();
@@ -623,11 +638,24 @@ public static partial class Game
 
     static int ExposureRoll(Func<uint, int> get, DamageType type, bool withType, Random random, int skillChance)
     {
-        string e = type.ToString().ToLowerInvariant();
-        int chance = ActorScale.Saturate((long)get(Stat.Of($"base_inflict_{e}_exposure_on_hit_%_chance")) + skillChance
-            + (withType ? get(Stat.Of($"chance_to_inflict_{e}_exposure_on_hit_with_{e}_damage_%")) : 0));
+        // Each hit checks all three elements, even with no elemental damage. Custom callers can
+        // still name other damage types, whose server-only keys are resolved on the original reads.
+        var (chanceKey, damageKey, magnitudeKey) = type switch
+        {
+            DamageType.Fire => (Stat.BaseInflictFireExposureOnHitPctChance,
+                Stat.ChanceToInflictFireExposureOnHitWithFireDamagePct, Stat.FireExposureOnHitMagnitude),
+            DamageType.Cold => (Stat.BaseInflictColdExposureOnHitPctChance,
+                Stat.ChanceToInflictColdExposureOnHitWithColdDamagePct, Stat.ColdExposureOnHitMagnitude),
+            DamageType.Lightning => (Stat.BaseInflictLightningExposureOnHitPctChance,
+                Stat.ChanceToInflictLightningExposureOnHitWithLightningDamagePct, Stat.LightningExposureOnHitMagnitude),
+            _ => default,
+        };
+        string? e = chanceKey == 0 ? type.ToString().ToLowerInvariant() : null;
+        int chance = ActorScale.Saturate((long)get(e is null ? chanceKey : Stat.Of($"base_inflict_{e}_exposure_on_hit_%_chance"))
+            + skillChance + (withType ? get(e is null ? damageKey : Stat.Of($"chance_to_inflict_{e}_exposure_on_hit_with_{e}_damage_%")) : 0));
         bool rolled = get(Stat.InflictAllExposureOnHit) != 0 || RandomRolls.Chance(chance, 100, random);
-        int magnitude = Math.Min(rolled ? DefaultExposure : 0, get(Stat.Of($"{e}_exposure_on_hit_magnitude")));
+        int magnitude = Math.Min(rolled ? DefaultExposure : 0,
+            get(e is null ? magnitudeKey : Stat.Of($"{e}_exposure_on_hit_magnitude")));
         return magnitude >= 0 ? 0 : InflictedExposure(get, type, magnitude);
     }
 
