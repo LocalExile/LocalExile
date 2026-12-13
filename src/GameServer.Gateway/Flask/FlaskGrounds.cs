@@ -173,6 +173,7 @@ public static class FlaskGrounds
         public bool GrantsCurseImmunity { get; init; }
         public int LifeRegenerationPerMinutePct { get; init; } = DefaultConsecratedRegenPerMinutePct;
         public int AdditionalLingerMs { get; init; }
+        public int MaximumChaosResistance { get; init; }
         public bool GrantsShieldRegeneration { get; init; }
         /// <summary>The creator's <see cref="LingerStat"/> (Pious Path): its own State lingers by it already
         /// (<see cref="State.Configure"/>); allies and the shield regeneration take it from the ground.</summary>
@@ -205,6 +206,8 @@ public static class FlaskGrounds
         Ground? _stationary;
         double _lastCurseImmune = double.NegativeInfinity, _lastEnhancedRegen = double.NegativeInfinity;
         Coverage _coverage, _curseCoverage, _enhancedRegenCoverage, _shieldRegenCoverage;
+        Coverage _chaosCoverage;
+        int _maximumChaosResistance;
         int _enhancedRegen, _lastEnhancedRegenValue;
         bool _curseImmune, _chaoticMight, _shieldRegeneration;
 
@@ -305,7 +308,13 @@ public static class FlaskGrounds
 
         public bool OnConsecrated(bool alive, double now, Coverage coverage, Coverage curseCoverage,
             Coverage enhancedRegenCoverage, int enhancedRegen, Func<Coverage, Coverage, double, Coverage>? resolveLinger,
-            Coverage shieldRegenCoverage)
+            Coverage shieldRegenCoverage) =>
+            OnConsecrated(alive, now, coverage, curseCoverage, enhancedRegenCoverage, enhancedRegen, resolveLinger,
+                shieldRegenCoverage, default);
+
+        public bool OnConsecrated(bool alive, double now, Coverage coverage, Coverage curseCoverage,
+            Coverage enhancedRegenCoverage, int enhancedRegen, Func<Coverage, Coverage, double, Coverage>? resolveLinger,
+            Coverage shieldRegenCoverage, (Coverage Coverage, int Value) chaos)
         {
             lock (_lock)
             {
@@ -313,6 +322,8 @@ public static class FlaskGrounds
                 {
                     _lastCovered = _lastCurseImmune = _lastEnhancedRegen = double.NegativeInfinity;
                     _coverage = _curseCoverage = _enhancedRegenCoverage = _shieldRegenCoverage = default;
+                    _chaosCoverage = default;
+                    _maximumChaosResistance = 0;
                     _enhancedRegen = _lastEnhancedRegenValue = 0;
                     _curseImmune = _shieldRegeneration = false;
                     return false;
@@ -332,6 +343,9 @@ public static class FlaskGrounds
                 _enhancedRegen = enhancedRegenCoverage.Inside || now < EnhancedRegenLingerEnd
                     ? _lastEnhancedRegenValue : 0;
                 _shieldRegenCoverage = resolveLinger?.Invoke(_shieldRegenCoverage, shieldRegenCoverage, now) ?? shieldRegenCoverage;
+                _chaosCoverage = resolveLinger?.Invoke(_chaosCoverage, chaos.Coverage, now) ?? chaos.Coverage;
+                if (chaos.Coverage.Inside) _maximumChaosResistance = chaos.Value;
+                else if (!(now < _chaosCoverage.LingersUntil)) _maximumChaosResistance = 0;
                 _shieldRegeneration = shieldRegenCoverage.Inside || now < _shieldRegenCoverage.LingersUntil;
                 return coverage.Inside || now < ConsecratedLingerEnd || _shieldRegeneration;
             }
@@ -383,6 +397,7 @@ public static class FlaskGrounds
                 if (_consecrated is not null) Next(ConsecratedLingerEnd);
                 if (_curseImmune) Next(CurseLingerEnd);
                 if (_enhancedRegen != 0) Next(EnhancedRegenLingerEnd);
+                if (_maximumChaosResistance != 0 && _chaosCoverage.LingersUntil is double chaosUntil) Next(chaosUntil);
                 if (_shieldRegeneration && _shieldRegenCoverage.LingersUntil is double shieldUntil) Next(shieldUntil);
                 if (_chaoticMight)
                 {
@@ -627,10 +642,13 @@ public static class FlaskGrounds
                     int regen = (int)((long)_enhancedRegen * (100 + effectPct) / 100);
                     stats = [(Stat.LifeRegenerationRatePerMinutePct, regen), stats[1]];
                 }
+                if (_maximumChaosResistance != 0)
+                    stats = [.. stats, (Stat.BaseMaximumChaosDamageResistancePct, _maximumChaosResistance)];
                 return _curseImmune ? [.. stats, (Stat.ImmuneToCurses, 1)] : stats;
             }
         }
 
+        public int MaximumChaosResistance { get { lock (_lock) return _maximumChaosResistance; } }
         public bool ShieldRegeneration { get { lock (_lock) return _shieldRegeneration; } }
 
         public bool CurseImmune { get { lock (_lock) return _curseImmune; } }
