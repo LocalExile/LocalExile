@@ -136,7 +136,6 @@ public sealed class MonsterPoisons
             {
                 AllDamageWithWeapon = local?.GetValueOrDefault(Stat.LocalAllDamageCanPoison) is not (null or 0),
                 WeaponCriticalChance = local?.GetValueOrDefault(Stat.LocalPoisonOnCriticalStrikeChancePct) ?? 0,
-                WeaponDoubleDamageChance = local?.GetValueOrDefault(Stat.LocalChanceForPoisonDamagePlus100PctFinalInflictedWithThisWeapon) ?? 0,
                 WeaponQuadrupleDamageChance = local?.GetValueOrDefault(Stat.LocalChanceForPoisonDamagePlus300PctFinalInflictedWithWeapon) ?? 0,
                 AdditionalWithWeapon = local?.GetValueOrDefault(Stat.LocalNumAdditionalPoisonsToInflictWhenInflictingPoison) ?? 0,
                 RecentDuration = duration.PerPoison == 0 ? null : duration,

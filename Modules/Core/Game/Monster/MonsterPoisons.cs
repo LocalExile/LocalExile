@@ -52,6 +52,8 @@ public static partial class Game
                 : settings.Seconds * factor,
             RecentDuration = duration,
             MeleeAttack = melee && !projectileAttack,
+            WeaponDoubleDamageChance = hand is "main_hand" or "off_hand"
+                ? local?.GetValueOrDefault(Stat.LocalChanceForPoisonDamagePlus100PctFinalInflictedWithThisWeapon) ?? 0 : 0,
             WeaponCriticalChance = ActorScale.Saturate((long)settings.WeaponCriticalChance + daggerChance),
             Chance = alwaysPoisons ? 100 : settings.Chance,
             TriggeredSpellPoisonsOnHit = alwaysPoisons,
