@@ -552,9 +552,7 @@ public static partial class Game
             if (player.Closed || player.LeavingArea || player.RageRetired) return null;
             uint key = Stat.LifeRecoveryPerMinute;
             int value = blocked ? 0 : CharacterPlayerStats(player).GetValueOrDefault(key);
-            // Flask recovery passes Low Life under Petrified Blood: its predicted share stays (PredictedRecovery.cs).
-            if (!ClientLifeRecoveryZeroed(player)) value = ActorScale.Saturate((long)value + PredictedRecovery(player).Life);
-            SetStats(player, player.Id, [(key, value)]);
+            PlayerStatsUpdateAtGate(player, [(key, value)]);
             return null;
         });
 
@@ -2056,11 +2054,6 @@ public static partial class Game
                     if (RecoveryStat(Stat.CannotRecoverLife) != 0) { nonFlaskLife = 0; life = 0; }
                     else if (vaalPact) { nonFlaskLife = leeched.Life; life = 0; }
                     nonFlaskLife += zerphiLife;
-                    // The flask and leech recovery of this step, for the client to step between updates (PredictedRecovery.cs).
-                    // A step in which a flask ended may carry its recovery at the end: the next step gives the rate.
-                    if (ended.Count == 0 && seconds > 0)
-                        predictedRecoveryChanged = UpdatePredictedRecovery(player, (life + leeched.Life) / seconds,
-                            (mana + leeched.Mana) / seconds);
                     double elementalHealing = healsElemental && !player.Immune && !LifeRecovery.NonLeechBlocked(RecoveryStat)
                         ? burnWhole + elementalGroundDamage * trapTakenFactor : 0;
                     elementalHealingCarry = elementalHealing > 0 ? elementalHealingCarry + elementalHealing : 0;
@@ -2075,7 +2068,7 @@ public static partial class Game
                     double wholeChaosHealing = Math.Truncate(chaosHealingCarry);
                     chaosHealingCarry -= wholeChaosHealing;
                     nonFlaskLife += wholeChaosHealing;
-                    // Only the base regeneration rate is known to the client; every other source reaches it by the update.
+                    // Server pool updates still correct the approximate flask and leech prediction.
                     lifeUnpredicted |= instantLifeChanged || wholeHealing > 0 || wholeChaosHealing > 0 || life > 0 || zerphiLife > 0 || leeched.Life > 0 || recoupLife > 0 || lifeRecharge > 0 || fortificationExpiryLife > 0 || corpseRecovery > 0
                         || masteryRecovery > 0
                         || (continuousLife && (periodicLife > 0 || itemLifeRegen > 0 || defenceRegenLife > 0 || fortificationLife > 0 || wardBreakLife > 0
@@ -2228,10 +2221,19 @@ public static partial class Game
                         // margin below them; inside the margin, the server's own updates finish the recovery, so the
                         // client cannot predict across the boundary.
                         uint lowLife = (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(recoveryStats) / 100);
-                        uint margin = PetrifiedBlood.RecoveryMargin(suppressLifeRegen ? 0 : lifeRate);
-                        bool recoveryBlocked = player.PetrifiedBlood.Active && lifeAfter > 0
-                            && (long)lifeAfter + margin >= lowLife
-                            || PetrifiedBlood.LifeCeilingReached(player, lifeAfter, recoveryCeilingPct, margin);
+                        // An expired flask can include an instant end bonus. Never extrapolate that amount.
+                        double flaskLife = seconds > 0 && ended.Count == 0 ? life / seconds : 0;
+                        double leechLife = seconds > 0 && RecoveryStat(Stat.CannotRecoverLife) == 0 ? leeched.Life / seconds : 0;
+                        double nonFlaskRate = (suppressLifeRegen ? 0 : lifeRate) + leechLife;
+                        bool atCeiling = PetrifiedBlood.LifeCeilingReached(player, lifeAfter, recoveryCeilingPct,
+                            PetrifiedBlood.RecoveryMargin(nonFlaskRate + flaskLife));
+                        bool recoveryBlocked = atCeiling || player.PetrifiedBlood.Active && lifeAfter > 0
+                            && (long)lifeAfter + PetrifiedBlood.RecoveryMargin(nonFlaskRate) >= lowLife;
+                        // Only flask recovery can pass Petrified Blood's Low Life boundary. Neither can pass a hard cap.
+                        if (seconds > 0)
+                            predictedRecoveryChanged = UpdatePredictedRecovery(player,
+                                atCeiling ? 0 : flaskLife + (recoveryBlocked ? 0 : leechLife),
+                                RecoveryStat(Stat.NoManaRecovery) != 0 ? 0 : ((ended.Count == 0 ? mana : 0) + leeched.Mana) / seconds);
                         if (recoveryBlocked != player.PetrifiedBlood.SentRecoveryBlocked)
                         {
                             player.PetrifiedBlood.SentRecoveryBlocked = recoveryBlocked;
@@ -2255,7 +2257,7 @@ public static partial class Game
                 await CleanseTimeOfNeedCursesAsync(player);
                 if (!PlayerUpdatesCurrent(player, updates)) return;
             }
-            if (pbRateChanged && !dead)
+            if (pbRateChanged && !dead && !predictedRecoveryChanged)
             {
                 await SendPetrifiedBloodRecoveryRate(player, pbRateBlocked);
                 if (!PlayerUpdatesCurrent(player, updates)) return;

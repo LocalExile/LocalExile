@@ -23,15 +23,23 @@ public static partial class Game
     public static List<(uint, int)> ClientStats(Player player, List<(uint Key, int Value)> stats)
     {
         bool zeroed = ClientLifeRecoveryZeroed(player);
-        if (zeroed)
-            for (int i = 0; i < stats.Count; i++)
-                if (stats[i].Key == Stat.LifeRecoveryPerMinute || stats[i].Key == Stat.EnergyShieldRecoveryPerMinute)
-                    stats[i] = (stats[i].Key, 0);
+        var (extraLife, extraMana) = PredictedRecovery(player);
         // A recovery ceiling below the maximum (Ghost Dance, Divine Shield): a stat republish sends the same 0 as
         // SendPlayerEnergyShield, or the client would predict past the ceiling until the next recovery tick.
         for (int i = 0; i < stats.Count; i++)
-            if (stats[i].Key == Stat.EnergyShieldRecoveryPerMinute && stats[i].Value > 0)
-                stats[i] = (stats[i].Key, EnergyShieldRecoveryRateToSend(player, CharacterPlayerStats(player), stats[i].Value));
+        {
+            var (key, value) = stats[i];
+            if (key == Stat.LifeRecoveryPerMinute)
+            {
+                if (player.PetrifiedBlood.SentRecoveryBlocked == true) value = 0;
+                stats[i] = (key, zeroed ? 0 : ActorScale.Saturate((long)value + extraLife));
+            }
+            else if (key == Stat.EnergyShieldRecoveryPerMinute)
+            {
+                if (zeroed) stats[i] = (key, 0);
+                else if (value > 0) stats[i] = (key, EnergyShieldRecoveryRateToSend(player, CharacterPlayerStats(player), value));
+            }
+        }
         int manaRate = stats.FindIndex(s => s.Key == Stat.ManaRecoveryPerMinute);
         if (manaRate >= 0)
         {
@@ -42,20 +50,12 @@ public static partial class Game
                 double loss = PanelStats.ManaLossPerMinute(CharacterPlayerStats(player).GetValueOrDefault, player.Pools.Mana);
                 stats[manaRate] = (Stat.ManaRecoveryPerMinute, (int)Math.Max(int.MinValue, -Math.Round(loss)));
             }
+            else if (extraMana > 0)
+                stats[manaRate] = (Stat.ManaRecoveryPerMinute, ActorScale.Saturate((long)stats[manaRate].Value + extraMana));
             // The client's globe ran ahead on the old rate until this publish: the server's mana goes out again once.
             var sent = ManaRecoveryZeroSent.GetValue(player, static _ => new());
             if (sent.Value != manaZeroed) { sent.Value = manaZeroed; player.Frames.Area?.Life.ResendPools(player); }
         }
-        // The flask and leech recovery running now, which the client steps between pool updates (PredictedRecovery.cs).
-        var (extraLife, extraMana) = PredictedRecovery(player);
-        if (extraLife != 0 || extraMana != 0)
-            for (int i = 0; i < stats.Count; i++)
-            {
-                if (stats[i].Key == Stat.LifeRecoveryPerMinute && !zeroed)
-                    stats[i] = (stats[i].Key, ActorScale.Saturate((long)stats[i].Value + extraLife));
-                else if (stats[i].Key == Stat.ManaRecoveryPerMinute && !ClientManaRecoveryZeroed(player))
-                    stats[i] = (stats[i].Key, ActorScale.Saturate((long)stats[i].Value + extraMana));
-            }
         int? count = null, chance = null;
         foreach (var (key, value) in stats)
         {

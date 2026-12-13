@@ -12,12 +12,17 @@ public static partial class Game
     static (int Life, int Mana) PredictedRecovery(Player player) =>
         PredictedRecoveries.TryGetValue(player, out var rates) ? (rates.Life, rates.Mana) : (0, 0);
 
-    /// <summary>The recovery step's flask and leech amounts over <paramref name="seconds"/>, as per-minute rates:
+    /// <summary>The recovery step's flask and leech amounts, converted to per-minute rates:
     /// whether they changed enough from what the client was last given to send them again.</summary>
     static bool UpdatePredictedRecovery(Player player, double lifePerSecond, double manaPerSecond)
     {
-        int life = (int)Math.Round(Math.Max(0, lifePerSecond) * 60), mana = (int)Math.Round(Math.Max(0, manaPerSecond) * 60);
-        var rates = PredictedRecoveries.GetOrCreateValue(player);
+        static int Rate(double perSecond) => perSecond > 0 ? (int)Math.Min(int.MaxValue, Math.Round(perSecond * 60)) : 0;
+        int life = Rate(lifePerSecond), mana = Rate(manaPerSecond);
+        if (!PredictedRecoveries.TryGetValue(player, out var rates))
+        {
+            if (life == 0 && mana == 0) return false;
+            rates = PredictedRecoveries.GetOrCreateValue(player);
+        }
         static bool Moved(int was, int now) => (was == 0) != (now == 0) || Math.Abs(now - was) > Math.Max(30, was / 20);
         if (!Moved(rates.Life, life) && !Moved(rates.Mana, mana)) return false;
         (rates.Life, rates.Mana) = (life, mana);
@@ -30,8 +35,7 @@ public static partial class Game
     {
         if (player.Closed || player.LeavingArea || player.RageRetired) return null;
         var stats = CharacterPlayerStats(player);
-        int life = player.PetrifiedBlood.SentRecoveryBlocked == true ? 0 : stats.GetValueOrDefault(Stat.LifeRecoveryPerMinute);
-        PlayerStatsUpdateAtGate(player, [(Stat.LifeRecoveryPerMinute, life),
+        PlayerStatsUpdateAtGate(player, [(Stat.LifeRecoveryPerMinute, stats.GetValueOrDefault(Stat.LifeRecoveryPerMinute)),
             (Stat.ManaRecoveryPerMinute, stats.GetValueOrDefault(Stat.ManaRecoveryPerMinute))]);
         return null;
     });
