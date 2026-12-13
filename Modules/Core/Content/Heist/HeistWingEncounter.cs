@@ -268,15 +268,16 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 else continue;
                 if (def is null) continue;
                 string key = $"Heist.chest.{plan.WingIndex}.{i}.{n++}";
-                if (instance.HasState(key)) continue;
+                bool opened = instance.HasState(key);
+                if (opened && (target is not null || !Stays(def))) continue;
                 var (x, y, angle) = AreaObjects.Place(room, point.X, point.Y, point.Angle);
                 string objectKey = key + ".object";
                 if (!instance.ContentState.TryGetValue(objectKey, out var value) || !uint.TryParse(value, out uint id)
                     || !p.Area.Objects.Has(id))
                 {
-                    var obj = new QuestObject(x, y, def.Components, angle, Model: def.Model)
+                    var obj = new QuestObject(x, y, def.Components, angle, Model: def.Model, Opened: opened)
                     {
-                        StateMachine = ChestStates(p, plan, def, alarm), InteractionFlags = 1,
+                        StateMachine = ChestStates(p, plan, def, alarm, opened), InteractionFlags = opened ? (byte)0 : (byte)1,
                         RewardDisplay = target is null ? null : new RewardDisplayData(target,
                             OpenAttempts: instance.HasState(key + ".cracked") ? 1 : 0),
                     };
@@ -405,6 +406,14 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         }
     }
 
+    // A chest (not a target display) opens in place and keeps standing opened.
+    static bool Stays(Display display) => display.Components.Contains("Chest") && !display.Components.Contains("HeistRewardDisplay");
+
+    // Loot appears at the drop_loot event of the chest model's "open" animation (e.g. ScienceChestTier2.ao 0.366 s,
+    // HeistSafe.ao 2.309 s); models without one use the ordinary chest delay.
+    static double DropDelay(Display display) => !Stays(display) ? 0
+        : HeistAnimations.EventMs(display.Model, "open", "drop_loot") is { } ms ? ms / 1000.0 : ChestAnimations.ChestDropDelaySeconds;
+
     async Task Open(Player p, HeistContractPlan plan, State state, Case box, int alarm)
     {
         var instance = p.Instance;
@@ -421,7 +430,14 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                     if (plan.Quest is not null) await HeistQuest.Acquired(p, plan);
                 }
                 await UpdateCase(p, plan, box, alarm, true);
-                removed = await SendWorldDestroy(p, box.Id, $"Heist opened {box.Display.Type}");
+                if (box.Target is null && Stays(box.Display))
+                {
+                    // Chest.ot: opening_destroys = false. The chest swings open in place (0x01bd, recorded for late
+                    // joiners) and stays opened.
+                    await ChestAnimations.Open(p, box.Id);
+                    removed = true;
+                }
+                else removed = await SendWorldDestroy(p, box.Id, $"Heist opened {box.Display.Type}");
             }
             finally
             {
@@ -484,7 +500,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         // opening animation loses its sender. Keep successful packet order intact.
         float alert = alarm == 0 ? HeistCrew.ChestAlert(p, plan, box.Display.Weight, box.Display.Kind, box.Job) : 0;
         var placed = HeistRewards.PlaceChest(p, plan, box.Reward, box.X, box.Y, rewardRoom: box.Display.Kind == 1 ? box.Room : null);
-        await PresentDrops(p, placed, 0, async () =>
+        await PresentDrops(p, placed, DropDelay(box.Display), async () =>
         {
             try { await ShowOpened(); }
             finally
