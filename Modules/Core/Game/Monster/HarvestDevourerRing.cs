@@ -52,43 +52,26 @@ internal static class HarvestDevourerRing
                 GolemData.Skill(skills, Detonation, monster.Level).Stats.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToChaos))).Round(),
         };
         double opens = start + seconds + underground;
-        bool blocking = monster.NonBlocking, immune = monster.DamageImmune;
         bool Present(Player viewer) => ReferenceEquals(viewer.Instance, instance) && MonsterPresent(viewer, id, monster);
-        Player? Viewer() => instance.PlayersExcept(player.Id).Prepend(player).FirstOrDefault(peer =>
-            ReferenceEquals(peer.Instance, instance) && !peer.Closed && !peer.LeavingArea);
-
-        try
+        Player? Viewer() => LiveAreaPlayer(player, instance);
+        bool Casting() => MonsterActionCurrent(player, id, monster, action);
+        if (!await WaitMonsterActionTime(player, id, monster, action, start + seconds * .50597)) return;
+        using var submerged = StagedAttack.Submerge(player, id, monster);
+        monster.BusyUntil = Math.Max(monster.BusyUntil, opens + emerge.Seconds);
+        await SpawnRing(origin, ring.Int("__col8"), 0);
+        if (!await WaitMonsterActionTime(player, id, monster, action, opens)) return;
+        if (!await SendMonsterAction(player, id, monster, action, () =>
         {
-            if (!await WaitMonsterActionTime(player, id, monster, action, start + seconds * .50597)) return;
-            using (ProjectileMutation(player))
-            {
-                monster.NonBlocking = true;
-                monster.DamageImmune = true;
-                monster.BusyUntil = Math.Max(monster.BusyUntil, opens + emerge.Seconds);
-            }
-            await SpawnRing(origin, ring.Int("__col8"), 0);
-            if (!await WaitMonsterActionTime(player, id, monster, action, opens)) return;
-            if (!await SendMonsterAction(player, id, monster, action, () =>
-            {
-                monster.Walk.Teleport(end.X, end.Y, AreaTime(player));
-                monster.NonBlocking = blocking;
-                monster.DamageImmune = immune;
-                return InstanceProtocol.ActionStartedNow(id, end.X, end.Y, end.X, end.Y, emerge.SkillId, sequence,
-                    player.MonsterOrderFlags, targetObjectId: 0);
-            })) return;
-            if (!await WaitMonsterActionTime(player, id, monster, action, opens + emerge.Seconds * .04533)) return;
-            await MonsterAreaHit(player, id, monster, emerge, action, end,
-                emerge.AreaRadius * monster.Effects.AreaScaleFactor, sequence);
-            await SpawnRing(end, ring.Int("__col7"), Math.PI / Math.Max(1, ring.Int("__col11")));
-        }
-        finally
-        {
-            using (ProjectileMutation(Viewer() ?? player))
-            {
-                monster.NonBlocking = blocking;
-                monster.DamageImmune = immune;
-            }
-        }
+            end = ArenaHazards.Landing(player, monster, origin, end);
+            monster.Walk.Teleport(end.X, end.Y, AreaTime(player));
+            submerged.Dispose();
+            return InstanceProtocol.ActionStartedNow(id, end.X, end.Y, end.X, end.Y, emerge.SkillId, sequence,
+                player.MonsterOrderFlags, targetObjectId: 0);
+        })) return;
+        if (!await WaitMonsterActionTime(player, id, monster, action, opens + emerge.Seconds * .04533)) return;
+        await MonsterAreaHit(player, id, monster, emerge, action, end,
+            emerge.AreaRadius * monster.Effects.AreaScaleFactor, sequence);
+        await SpawnRing(end, ring.Int("__col7"), Math.PI / Math.Max(1, ring.Int("__col11")));
 
         async Task SpawnRing((int X, int Y) centre, int reach, double offset)
         {
@@ -100,52 +83,77 @@ internal static class HarvestDevourerRing
                 var at = (X: centre.X + (int)Math.Round(reach * Math.Cos(angle)),
                     Y: centre.Y + (int)Math.Round(reach * Math.Sin(angle)));
                 if (!player.Layout.WalkableFor(at.X, at.Y, 0) || player.Barrier.Contains(at)) continue;
+                var effects = new List<CampaignBossHelpers.TimedEffect>();
+                StagedAttack? cleanup = null;
                 uint pod = await SpawnMonster(player, daemon, monster.Level, MonsterRarity.Normal, at.X, at.Y,
                     log: false, alone: true, nonBlocking: true, instanceOwned: true, placement: MonsterPlacement.Established,
-                    ownedCurrent: () => Present(player), owned: (_, child) =>
+                    ownedCurrent: Casting, owned: (childId, child) =>
                     {
                         RegisterMonsterSummonLocked(child, id, monster, summon);
+                        child.NoRewards = true;
+                        cleanup = new StagedAttack(player.Area, area =>
+                        {
+                            ArenaHazards.RetireObjects(area, [.. effects.Select(effect => effect.Id)]);
+                            if (ReferenceEquals(area.Monsters.GetValueOrDefault(childId), child))
+                                CampaignBossHelpers.RetireMonsters(area, instance.World, [childId]);
+                        });
                         child.DamageImmune = true;
                         child.ScriptHeld = true;
                     });
-                if (pod == 0) continue;
-                var effects = new List<CampaignBossHelpers.TimedEffect>();
+                if (pod == 0 || cleanup is null)
+                {
+                    cleanup?.Dispose();
+                    continue;
+                }
                 double expires = AreaTime(player) + 5;
-                await CampaignBossHelpers.SpawnTimedEffect(player, effects, at, SeedArt, expires);
-                SendAfter(player, .05, () => WatchPod(pod, at, expires, effects));
+                try
+                {
+                    if (await CampaignBossHelpers.SpawnTimedEffect(player, effects, at, SeedArt, expires, still: Casting) == 0)
+                    {
+                        cleanup.Dispose();
+                        continue;
+                    }
+                    StagedAttack.After(player, .05, () => WatchPod(pod, at, expires, effects, cleanup));
+                }
+                catch
+                {
+                    cleanup.Dispose();
+                    throw;
+                }
             }
         }
 
-        async Task WatchPod(uint pod, (int X, int Y) at, double expires, List<CampaignBossHelpers.TimedEffect> effects)
+        async Task WatchPod(uint pod, (int X, int Y) at, double expires,
+            List<CampaignBossHelpers.TimedEffect> effects, StagedAttack cleanup)
         {
-            try
+            using var lifetime = cleanup;
+            bool Active(Player peer) => Present(peer) && peer.Area.Monsters.TryGetValue(pod, out var seed)
+                && !seed.Dead && seed.Life > 0 && seed.SummonerId == id;
+            while (Viewer() is { } viewer && Active(viewer) && AreaTime(viewer) < expires)
             {
-                while (Viewer() is { } viewer && Present(viewer) && AreaTime(viewer) < expires)
-                {
-                    var peers = instance.PlayersExcept(viewer.Id).Prepend(viewer).Where(peer =>
-                        ReferenceEquals(peer.Instance, instance) && !peer.Closed && !peer.LeavingArea && peer.PlayerLife > 0).ToArray();
-                    double now = AreaTime(viewer);
-                    if (peers.Any(peer => Dist(at, peer.Walk.Position(now)) <= radius * .67))
+                double now = AreaTime(viewer);
+                bool triggered = false;
+                foreach (var peer in instance.PlayersSnapshot)
+                    if (StagedAttack.Eligible(peer, instance) && Dist(at, peer.Walk.Position(now)) <= radius * .67)
                     {
-                        await AreaDelay(viewer, .55);
-                        if (Viewer() is not { } current || !Present(current)) return;
-                        await CampaignBossHelpers.ClearAllEffects(current, effects);
-                        await CampaignBossHelpers.SpawnTimedEffect(current, effects, at, BlastArt, AreaTime(current) + 1);
-                        await Task.WhenAll(peers.Select(peer => ArenaHazards.Hit(peer, id, monster, blast,
-                            spot => Dist(spot, at) <= radius, () => Present(peer))));
-                        await AreaDelay(current, 1);
-                        return;
+                        triggered = true;
+                        break;
                     }
-                    await AreaDelay(viewer, .05);
-                }
-            }
-            finally
-            {
-                if (Viewer() is { } current)
+                if (!triggered)
                 {
-                    await CampaignBossHelpers.ClearAllEffects(current, effects);
-                    await CampaignBossHelpers.RetireMonsters(current, [pod]);
+                    await AreaDelay(viewer, .05);
+                    continue;
                 }
+                await AreaDelay(viewer, .55);
+                if (Viewer() is not { } current || !Active(current)) return;
+                await CampaignBossHelpers.ClearAllEffects(current, effects);
+                await CampaignBossHelpers.SpawnTimedEffect(current, effects, at, BlastArt, AreaTime(current) + 1,
+                    still: () => Active(current));
+                foreach (var peer in instance.PlayersSnapshot)
+                    if (StagedAttack.Eligible(peer, instance))
+                        await ArenaHazards.Hit(peer, id, monster, blast, spot => Dist(spot, at) <= radius, () => Active(peer));
+                await AreaDelay(current, 1);
+                return;
             }
         }
     }

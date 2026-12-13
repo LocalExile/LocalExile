@@ -961,7 +961,7 @@ public static class MonsterCombos
                 if (step.ChildEffect == LioneyeFireCircle.Bombard)
                 {
                     if (lioneyeRing is { } center)
-                        await LioneyeFireCircle.PlaceBombardment(player, id, m, step.ChildAttack, center);
+                        await LioneyeFireCircle.PlaceBombardment(player, id, m, action, step.ChildAttack, center);
                     continue;
                 }
             }

@@ -36,7 +36,8 @@ internal static class HarvestVultureSwarm
         double radius = kind.ArtCells * (1 + ground.GetValueOrDefault(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d);
         double lifetime = ground.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
         var stats = new Dictionary<uint, int> { [Stat.BaseChaosDamageTakenPerMinute] = damage };
-        Task GroundAt((int X, int Y) at) => PlaceHostileGround(player, id, kind, stats, at, radius, lifetime);
+        Task GroundAt((int X, int Y) at) => MonsterActionCurrent(player, id, monster, action)
+            ? PlaceHostileGround(player, id, kind, stats, at, radius, lifetime) : Task.CompletedTask;
 
         if (!await WaitMonsterActionTime(player, id, monster, action, start + seconds * Release)) return;
         var direction = GroundSlamWave.Direction(from, aim);

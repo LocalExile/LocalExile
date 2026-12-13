@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using GameServer.Core.Projectiles;
 using GameServer.Core.World;
 using static Game;
@@ -10,8 +9,8 @@ internal static class LioneyeRetractArrows
     const int MaxAttachments = 24;
     const string ReturnArrow = "Metadata/Projectiles/LegionLioneyeRetractProjectile";
 
-    sealed record Attachment(Player Target, int Epoch, (int X, int Y) Point, double Expires);
-    static readonly ConditionalWeakTable<SpawnedMonster, List<Attachment>> Attachments = new();
+    sealed record Attachment(WeakReference<Player> Target, int Epoch, double? Death, (int X, int Y) Point, double Expires);
+    static readonly RuleTable<SpawnedMonster, List<Attachment>> Attachments = new();
 
     internal static bool Handles(MonsterCatalog.Variety? variety, int? effect) => variety?.Row == 7723 && effect == Retract;
 
@@ -25,26 +24,28 @@ internal static class LioneyeRetractArrows
     }
 
     static bool Active(Attachment attached, double now) => now < attached.Expires
-        && !attached.Target.Closed && !attached.Target.LeavingArea && attached.Target.PlayerLife > 0
-        && attached.Target.ProjectileEpoch == attached.Epoch;
+        && attached.Target.TryGetTarget(out var target) && target.ProjectileEpoch == attached.Epoch
+        && target.LastLifeEndedAt == attached.Death && StagedAttack.Eligible(target, target.Instance);
 
     internal static void Attach(Player target, HostileProjectileOffense shot, ProjectileDamage contact)
     {
-        if (shot.Monster.Variety?.Row != 7723 || shot.Attack.Effect is not (10691 or 10693) || contact.IsArea) return;
+        if (shot.Monster.Variety?.Row != 7723 || shot.Attack.Effect is not (10691 or 10693 or 10756 or 10757)
+            || contact.IsArea || !StagedAttack.Eligible(target, target.Instance) || StagedAttack.HeldGeneral(shot.Monster)
+            || !MonsterPresent(target, shot.MonsterId, shot.Monster)) return;
         double now = Math.Max(AreaTime(target), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
-        var list = Attachments.GetValue(shot.Monster, _ => []);
+        var list = Attachments.GetOrCreateValue(shot.Monster);
         var at = ((int)Math.Round(contact.Position.X), (int)Math.Round(contact.Position.Y));
         lock (list)
         {
             list.RemoveAll(arrow => !Active(arrow, now));
             if (list.Count == MaxAttachments) list.RemoveAt(0);
-            list.Add(new(target, target.ProjectileEpoch, at, now + AttachmentSeconds));
+            list.Add(new(new(target), target.ProjectileEpoch, target.LastLifeEndedAt, at, now + AttachmentSeconds));
         }
     }
 
     internal static bool HasArrows(SpawnedMonster monster, double now)
     {
-        if (!Attachments.TryGetValue(monster, out var list)) return false;
+        if (monster.Dead || monster.Life == 0 || !Attachments.TryGetValue(monster, out var list)) return false;
         lock (list)
         {
             list.RemoveAll(arrow => !Active(arrow, now));
@@ -65,7 +66,8 @@ internal static class LioneyeRetractArrows
         Attachment[] returning;
         lock (list)
         {
-            returning = list.Where(arrow => Active(arrow, now) && ReferenceEquals(arrow.Target.Instance, instance)).ToArray();
+            returning = list.Where(arrow => Active(arrow, now) && arrow.Target.TryGetTarget(out var target)
+                && ReferenceEquals(target.Instance, instance)).ToArray();
             list.Clear();
         }
 

@@ -1806,6 +1806,7 @@ public static partial class Game
     public static bool MonsterActionCurrent(Player player, uint id, SpawnedMonster m, int action)
     {
         if (!MonsterPresent(player, id, m) || player.PlayerLife == 0 || m.StageRunning || m.ActionGeneration != action
+            || StagedAttack.HeldGeneral(m)
             || !(m.Hostile || KingInMists.IsFetish(m.Variety) || player.Minions.Owns(id, m))) return false;
         double now = AreaTime(player);
         // A freeze can land after the last planning pass but before a queued release in the same frame.
@@ -2426,7 +2427,7 @@ public static partial class Game
         double? begunAt = null, MonsterAiCadence? cadence = null)
     {
         if ((use ?? m.Attack) is not { } a) return false;
-        if (MonsterCandidateCues.IsPayloadOnly(m.Variety, a.Effect)) return false;
+        if (StagedAttack.HeldGeneral(m) || MonsterCandidateCues.IsPayloadOnly(m.Variety, a.Effect)) return false;
         if (a is { Effect: MonsterNativeCombatCues.HillockSlam or MonsterNativeCombatCues.BoulderThrow
                     or MonsterNativeCombatCues.BoulderSlam, Release: null } && m.Variety is { } nativeVariety)
             a = MonsterNativeCombatCues.ConfigureAttack(nativeVariety, a.Effect!.Value, a);
@@ -3447,7 +3448,7 @@ public static partial class Game
         (int X, int Y) aim, double radius, ushort sequence, (int X, int Y)? pathFrom = null,
         (int X, int Y)? reaveFrom = null, HashSet<uint>? hitOnce = null)
     {
-        bool InSameArea() => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, area);
+        bool InSameArea() => !peer.Closed && !peer.LeavingArea && peer.PendingTransfer is null && ReferenceEquals(peer.Area, area);
         if (!InSameArea() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
             return Task.CompletedTask;
         return AsPlayer(peer, updates, () => MonsterDetachedAreaHit(peer, id, monster, attack with { Ground = null },

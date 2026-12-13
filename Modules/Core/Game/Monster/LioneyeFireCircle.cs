@@ -22,27 +22,25 @@ static class LioneyeFireCircle
             if (await SendWorldCreate(player, circleId, () => InstanceEntities.CreateObject(circleId,
                 InstanceEntities.ObjectTypeHash(Circle), body.Blob()), null, still: Casting, wake: true, awaitBirth: false))
             {
-                var area = player.Area;
+                var visual = StagedAttack.Visual(player, circleId);
                 var instance = player.Instance;
-                bool Present(Player peer) => !peer.Closed && !peer.LeavingArea
-                    && ReferenceEquals(peer.Instance, instance) && ReferenceEquals(peer.Area, area);
-                Player? Viewer() => Present(player) ? player : instance.PlayersExcept(player.Id).FirstOrDefault(Present);
-                Task State(Player peer, byte state) => SendWorldRecord(peer, circleId,
-                    InstanceEntities.TransitionableUpdate(circleId, component, state), null);
-                await State(player, 2);
-                SendAfter(player, .5, async () =>
+                async Task Animate()
                 {
-                    if (Viewer() is { } peer && MonsterPresent(peer, id, boss)) await State(peer, 3);
-                });
-                SendAfter(player, Math.Max(.5, spawn?.Int("__col3") ?? 4), async () =>
-                {
-                    if (Viewer() is not { } peer) return;
-                    await State(peer, 4);
-                    SendAfter(peer, .5, async () =>
-                    {
-                        if (Viewer() is { } remaining) await SendWorldRemoval(remaining, circleId);
-                    });
-                });
+                    using var cleanup = visual;
+                    bool Present(Player peer) => MonsterPresent(peer, id, boss) && !StagedAttack.HeldGeneral(boss);
+                    Task State(Player peer, byte state) => SendWorldRecord(peer, circleId,
+                        InstanceEntities.TransitionableUpdate(circleId, component, state), null, still: () => Present(peer));
+                    if (LiveAreaPlayer(player, instance) is not { } first || !Present(first)) return;
+                    await State(first, 2);
+                    await AreaDelay(first, .5);
+                    if (LiveAreaPlayer(player, instance) is not { } peer || !Present(peer)) return;
+                    await State(peer, 3);
+                    await AreaDelay(peer, Math.Max(0, (spawn?.Int("__col3") ?? 4) - .5));
+                    if (LiveAreaPlayer(player, instance) is not { } remaining || !Present(remaining)) return;
+                    await State(remaining, 4);
+                    await AreaDelay(remaining, .5);
+                }
+                StagedAttack.After(player, 0, Animate);
             }
         }
 
@@ -56,12 +54,12 @@ static class LioneyeFireCircle
             return range >= inner && range <= outer;
         }
         var current = player.Instance;
-        foreach (var peer in current.Presence.PlayersExcept(player.Id).Prepend(player))
-            if (ReferenceEquals(peer.Instance, current))
+        foreach (var peer in current.PlayersSnapshot)
+            if (StagedAttack.Eligible(peer, current))
                 await ArenaHazards.Hit(peer, id, boss, fire, InRing, Casting);
     }
 
-    internal static async Task PlaceBombardment(Player player, uint id, SpawnedMonster boss, MonsterAttack attack, (int X, int Y) center)
+    internal static async Task PlaceBombardment(Player player, uint id, SpawnedMonster boss, int action, MonsterAttack attack, (int X, int Y) center)
     {
         var trigger = ClientTables.TableOrNull("GeometryTrigger")?.Row(32);
         if (trigger?.Int("Id") != 34) return;
@@ -75,11 +73,12 @@ static class LioneyeFireCircle
         var hit = attack with { AreaRadius = blast * scale, AreaHitsAllPlayers = true };
         for (int point = 0; point < count; point++)
         {
+            if (!MonsterActionCurrent(player, id, boss, action)) return;
             double angle = point * 2 * Math.PI / count;
             var position = (X: center.X + (int)Math.Round(radial * Math.Cos(angle)),
                 Y: center.Y + (int)Math.Round(radial * Math.Sin(angle)));
-            if (player.Layout.WalkableFor(position.X, position.Y, 0))
-                await PlaceMonsterMarker(player, id, boss, hit, strike, position);
+            if (player.Layout.WalkableFor(position.X, position.Y, 0) && !player.Barrier.Contains(position))
+                await PlaceMonsterMarker(player, id, boss, hit, strike, position, action);
         }
     }
 }

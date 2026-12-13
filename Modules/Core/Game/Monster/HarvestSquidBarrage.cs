@@ -68,12 +68,8 @@ internal static class HarvestSquidBarrage
             if (!await SendWorldCreate(player, visual, () => InstanceEntities.CreateObject(visual,
                 InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), art.Blob()), null,
                 still: Current, wake: true, awaitBirth: false)) return;
-            SendAfter(player, .5, () =>
-            {
-                var viewer = instance.PlayersExcept(player.Id).Prepend(player).FirstOrDefault(peer =>
-                    ReferenceEquals(peer.Instance, instance) && !peer.Closed && !peer.LeavingArea);
-                return viewer is null ? Task.CompletedTask : SendWorldRemoval(viewer, visual);
-            });
+            var effect = StagedAttack.Visual(player, visual);
+            SendAfter(player, .5, () => { effect.Dispose(); return Task.CompletedTask; });
             if (!await SendMonsterAction(player, id, monster, action, () => InstanceProtocol.InstantAction(id, hit.SkillId,
                 from.X, from.Y, end, targetObjectId: 0, sequence: sequence, triggered: true))) return;
             await MonsterAreaHit(player, id, monster, hit, action, end, radius, sequence);

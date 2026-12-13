@@ -41,7 +41,8 @@ static class AukunaFlickerThrust
                     Y: aim.Y + (int)Math.Round(8 * Math.Sin(angle)));
                 desired = ArenaHazards.Toward(from, desired, attack.Range);
                 var landing = CampaignBossHelpers.WalkableNear(player, desired);
-                if (!player.Layout.WalkableFor(landing.X, landing.Y, 0) || player.Barrier.Contains(landing))
+                if (Dist(from, landing) > attack.Range + .71 || player.Barrier.Contains(landing)
+                    || !player.Layout.WalkableFor(landing.X, landing.Y, Math.Max(0, LivingCollision.Size(boss))))
                     landing = from;
                 center = ArenaHazards.Toward(landing, aim, 5);
                 boss.Walk.Teleport(landing.X, landing.Y, now);

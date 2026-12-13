@@ -32,53 +32,34 @@ internal static class HarvestHatchlingBurrow
     {
         var emerge = monster.Kit.FirstOrDefault(skill => skill.Effect == Emerge)?.Attack;
         var blast = monster.Kit.FirstOrDefault(skill => skill.Effect == Explosion)?.Attack;
-        if (emerge is null || blast is null || player.Instance is not { } instance) return;
+        if (emerge is null || blast is null) return;
         double radius = (ClientTables.TableOrNull("GeometryAttack")?.Row(509)?.Int("__col6") ?? 12) * monster.Effects.AreaScaleFactor;
         double fuse = GolemData.Skill(SkillsFor(player), Burrow, monster.Level).Stats
             .GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
         if (!await WaitMonsterActionTime(player, id, monster, action, start + seconds * (.17 / 1.333))) return;
 
         var end = ArenaHazards.Landing(player, monster, origin, aim);
-        bool blocking = monster.NonBlocking, immune = monster.DamageImmune;
-        using (ProjectileMutation(player))
-        {
-            monster.DamageImmune = true;
-            monster.NonBlocking = true;
-            monster.BusyUntil = Math.Max(monster.BusyUntil, start + seconds + fuse + emerge.Seconds);
-        }
+        using var submerged = StagedAttack.Submerge(player, id, monster);
+        double opens = start + seconds + fuse;
+        monster.BusyUntil = Math.Max(monster.BusyUntil, opens + emerge.Seconds);
         var marker = new List<CampaignBossHelpers.TimedEffect>();
-        try
+        using var cleanup = new StagedAttack(player.Area, area =>
+            ArenaHazards.RetireObjects(area, [.. marker.Select(fx => fx.Id)]));
+        await CampaignBossHelpers.SpawnTimedEffect(player, marker, end, Marker, opens + EmergeContact,
+            still: () => MonsterActionCurrent(player, id, monster, action));
+        if (!await WaitMonsterActionTime(player, id, monster, action, opens)) return;
+        if (!await SendMonsterAction(player, id, monster, action, () =>
         {
-            double opens = start + seconds + fuse;
-            await CampaignBossHelpers.SpawnTimedEffect(player, marker, end, Marker, opens + EmergeContact);
-            if (!await WaitMonsterActionTime(player, id, monster, action, opens)) return;
-            if (!await SendMonsterAction(player, id, monster, action, () =>
-            {
-                monster.Walk.Teleport(end.X, end.Y, AreaTime(player));
-                return InstanceProtocol.ActionStartedNow(id, end.X, end.Y, end.X, end.Y, emerge.SkillId, sequence,
-                    player.MonsterOrderFlags, targetObjectId: 0);
-            })) return;
-            if (!await WaitMonsterActionTime(player, id, monster, action, opens + EmergeContact)) return;
-            using (ProjectileMutation(player))
-            {
-                monster.DamageImmune = immune;
-                monster.NonBlocking = blocking;
-            }
-            await CampaignBossHelpers.ClearAllEffects(player, marker);
-            if (!await SendMonsterAction(player, id, monster, action, () => InstanceProtocol.InstantAction(id,
-                blast.SkillId, end.X, end.Y, end, targetObjectId: 0, sequence: sequence, triggered: true))) return;
-            await MonsterAreaHit(player, id, monster, blast, action, end, radius, sequence);
-        }
-        finally
-        {
-            var viewer = instance.PlayersExcept(player.Id).Prepend(player).FirstOrDefault(peer =>
-                ReferenceEquals(peer.Instance, instance) && !peer.Closed && !peer.LeavingArea);
-            using (ProjectileMutation(viewer ?? player))
-            {
-                monster.DamageImmune = immune;
-                monster.NonBlocking = blocking;
-            }
-            if (viewer is not null) await CampaignBossHelpers.ClearAllEffects(viewer, marker);
-        }
+            end = ArenaHazards.Landing(player, monster, origin, end);
+            monster.Walk.Teleport(end.X, end.Y, AreaTime(player));
+            return InstanceProtocol.ActionStartedNow(id, end.X, end.Y, end.X, end.Y, emerge.SkillId, sequence,
+                player.MonsterOrderFlags, targetObjectId: 0);
+        })) return;
+        if (!await WaitMonsterActionTime(player, id, monster, action, opens + EmergeContact)) return;
+        submerged.Dispose();
+        cleanup.Dispose();
+        if (!await SendMonsterAction(player, id, monster, action, () => InstanceProtocol.InstantAction(id,
+            blast.SkillId, end.X, end.Y, end, targetObjectId: 0, sequence: sequence, triggered: true))) return;
+        await MonsterAreaHit(player, id, monster, blast, action, end, radius, sequence);
     }
 }

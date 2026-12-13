@@ -49,16 +49,15 @@ internal static class JanaarAttacks
         double radius = row.Int("__col6") * boss.Effects.AreaScaleFactor;
         double edge = Math.Cos(row.Int("__col26") * Math.PI / 180);
         var instance = player.Instance;
-        foreach (var peer in instance.PlayersExcept(player.Id).Prepend(player))
+        foreach (var peer in instance.PlayersSnapshot)
         {
             if (!MonsterActionCurrent(player, id, boss, action)) return;
-            if (!ReferenceEquals(peer.Instance, instance) || peer.Closed || peer.LeavingArea
-                || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
+            if (!StagedAttack.Eligible(peer, instance)) continue;
             var at = peer.Walk.Position(AreaTime(peer));
             double distance = ArenaHazards.Distance(at, origin);
             double forward = (at.X - origin.X) * direction.X + (at.Y - origin.Y) * direction.Y;
             if (distance <= radius && forward >= edge * distance)
-                await AddPlayerDebuff(peer, buff, id, statuses, duration);
+                await AddPlayerDebuff(peer, buff, id, statuses, duration, endsOnDeath: true);
         }
     }
 
@@ -117,14 +116,10 @@ internal static class JanaarAttacks
                 if (!await SendWorldCreate(player, beam, () => InstanceEntities.CreateObject(beam,
                     InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), art.Blob()), null,
                     still: Current, wake: true, awaitBirth: false)) return;
-                SendAfter(player, .4, () =>
-                {
-                    var viewer = instance.PlayersExcept(player.Id).Prepend(player).FirstOrDefault(peer =>
-                        ReferenceEquals(peer.Instance, instance) && !peer.Closed && !peer.LeavingArea);
-                    return viewer is null ? Task.CompletedTask : SendWorldRemoval(viewer, beam);
-                });
-                foreach (var peer in instance.PlayersExcept(player.Id).Prepend(player))
-                    if (ReferenceEquals(peer.Instance, instance))
+                var effect = StagedAttack.Visual(player, beam);
+                SendAfter(player, .4, () => { effect.Dispose(); return Task.CompletedTask; });
+                foreach (var peer in instance.PlayersSnapshot)
+                    if (StagedAttack.Eligible(peer, instance))
                         await ArenaHazards.Hit(peer, id, boss, hit,
                             point => KitavaActTen.LineDistance(point, from, to) <= halfWidth, Current, minionFactor);
             }

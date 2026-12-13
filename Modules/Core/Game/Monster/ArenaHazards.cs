@@ -110,7 +110,8 @@ public static class ArenaHazards
         MonsterHitOutcome? outcome = null;
         await SendWorldRecord(p, id, [], null, atGate: () =>
         {
-            if (!CurrentGameWork || !current() || p.Closed || p.LeavingArea || p.Paused || InGracePeriod(p)) return null;
+            if (!CurrentGameWork || !current() || p.Closed || p.LeavingArea || p.PendingTransfer is not null
+                || p.Paused || InGracePeriod(p)) return null;
             double now = Math.Max(AreaTime(p), ProjectileWorldTime(p));
             if (affectsMinions) ObserveHazardContacts(p, source, attack, inside, now);
             var minion = attack with { Damage = attack.Damage.Scale(minionFactor) };

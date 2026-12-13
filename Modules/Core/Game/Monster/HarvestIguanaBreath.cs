@@ -43,8 +43,8 @@ internal static class HarvestIguanaBreath
             bool Inside((int X, int Y) point) => GroundSlamWave.Covers(cone, origin, point, ConeHalfDegrees, range)
                 && (player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(origin, point, sight, 1));
 
-            foreach (var peer in instance.PlayersExcept(player.Id).Prepend(player))
-                if (ReferenceEquals(peer.Instance, instance))
+            foreach (var peer in instance.PlayersSnapshot)
+                if (StagedAttack.Eligible(peer, instance))
                     await ArenaHazards.Hit(peer, id, monster, attack, Inside, Current,
                         1, true, true, target =>
                         {

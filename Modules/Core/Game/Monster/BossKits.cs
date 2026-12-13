@@ -2060,6 +2060,7 @@ public static class BossKits
     static MonsterAttack? ChooseCore(SpawnedMonster monster, double now, double distance,
         Player? player, uint monsterId, Func<MonsterAttack, bool>? usable, bool cachedAreaLists, bool rangedBlocked = false)
     {
+        if (StagedAttack.HeldGeneral(monster)) return null;
         var kit = monster.Kit;
         int count = kit.Count;
         if (count == 0)
@@ -2135,7 +2136,9 @@ public static class BossKits
         Func<MonsterAttack, bool>? usable, bool cachedAreaLists) =>
         !MonsterCandidateCues.IsPayloadOnly(monster.Variety, attack.Effect) && (player is not null
             ? MonsterSkills.Usable(player, monsterId, monster, attack, now, cachedAreaLists)
-            : MonsterSkills.BramblebackSkillReady(monster, attack.Effect, now) && (usable is null || usable(attack)));
+            : MonsterSkills.BramblebackSkillReady(monster, attack.Effect, now)
+                && (!LioneyeRetractArrows.Handles(monster.Variety, attack.Effect) || LioneyeRetractArrows.HasArrows(monster, now))
+                && (usable is null || usable(attack)));
 
     // Per-monster kit state: walk-up/fight timers (NaN when unset), default-attack burst count, and pending teleport opener.
     sealed class KitState
