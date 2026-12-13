@@ -14,7 +14,7 @@ using static AtlasBosses;
 /// The melee keeps the variety's own attack time and reach (1755 ms, 6-12 units); everything else uses the clip's cast
 /// time, which is what keeps the fight paced like the original's.</para>
 /// </summary>
-sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
+sealed partial class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
 {
     readonly InstanceWorld world = player.Instance.World;
     readonly bool realm = IsRealm(player);
@@ -222,6 +222,7 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
 
     protected override async Task Ticks(Player player, double now)
     {
+        await StepFragment(player, now);
         await EnsureZana(player);
         await SpeakDue(now);
         if (realm)
@@ -293,6 +294,7 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
         double distance = Distance(pos, playerAt);
         player = target;
 
+        if (TrySummonFragment(target, now)) return;
         if (realm && now >= nextPortal)
         {
             nextPortal = now + PortalEvery;
@@ -623,6 +625,7 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
 
     protected override async Task OnCleanup(Player player)
     {
+        await RetireFragment(player);
         await CampaignBossHelpers.RetireMonsters(player, TemporaryMonsters());
         anomalies.Clear();
         clones.Clear();
