@@ -974,6 +974,8 @@ public static class BossKits
         }
         var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
         var kind = ActionClasses.OfEffect(effect);
+        if (MonsterPulse.Applies(effect))
+            return MonsterPulse.Attack(catalog, variety, effect, attack);
         // The bow's Frenzy contact applies a GeometryAttack sector.
         if (MonsterCombos.GuardConeArrow(effect))
         {

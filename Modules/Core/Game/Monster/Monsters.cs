@@ -127,6 +127,14 @@ public static partial class Game
     internal static int GeometryRadiusPercent(MonsterModEffects effects) =>
         (int)Math.Floor(100 * effects.AreaScaleFactor) - 100;
 
+    internal static int MonsterRadiusPercent(SkillCatalog catalog, int effect, int level, MonsterModEffects? effects)
+    {
+        int final = effect is MonsterPulse.Viper or 9587
+            ? GolemData.Skill(catalog, effect, level).Stats.GetValueOrDefault(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal)
+            : 0;
+        return (100 + GeometryRadiusPercent(effects ?? MonsterModEffects.None)) * (100 + final) / 100 - 100;
+    }
+
     // Native projectile actions read final counts from the actor record. The raw base/additional stats alone do
     // not emit a shot. Keep simulated mortars on their own publication path.
     public static IReadOnlyList<(uint, int)> MonsterActionSkillStats(Player player, int effect, int level, MonsterAttack attack,
@@ -151,8 +159,8 @@ public static partial class Game
             var (speed, radius) = MonsterRainStats(rain, effects ?? MonsterModEffects.None);
             stats = [.. stats, (Stat.ArrowRainFallSpeedPlusPct, speed), (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, radius)];
         }
-        if ((MonsterCombos.GuardConeArrow(effect) || ArchitectStomps.IsStomp(effect)) && effects is not null
-            && GeometryRadiusPercent(effects) is int percent and not 0)
+        if ((MonsterCombos.GuardConeArrow(effect) || ArchitectStomps.IsStomp(effect) || MonsterPulse.Applies(effect) || effect == 9587)
+            && MonsterRadiusPercent(SkillsFor(player), effect, level, effects) is int percent and not 0)
             stats = [.. stats, (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, percent)];
         if (!attack.Proxy) return stats;
         var totem = TotemFlags.ToHashSet();
@@ -2946,6 +2954,11 @@ public static partial class Game
             if (a.Effect is DwellerGroundSlamEffect or BossKits.BrutusGroundSlamEffect)
             {
                 await DwellerGroundSlam(player, id, m, a, action, seq, beamOrigin, beamAim);
+                return false;
+            }
+            if (a.Effect is int pulse && MonsterPulse.Applies(pulse))
+            {
+                new MonsterPulse(SkillsFor(player), m, pulse, areaAim).Release(player, id, m, a, seq, areaAim);
                 return false;
             }
             if (MonsterCombos.GuardConeArrow(a.Effect))

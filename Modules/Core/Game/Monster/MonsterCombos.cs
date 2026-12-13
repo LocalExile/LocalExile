@@ -953,7 +953,7 @@ public static class MonsterCombos
             if (!existingIds.Add(skillId)) continue;
             int effectLevel = catalog.MaxLevelAt(childEffect, level);
             var stats = MonsterActionSkillStats(player, childEffect, effectLevel, childAttack,
-                ArchitectStomps.IsStomp(childEffect) ? effects : null);
+                ArchitectStomps.IsStomp(childEffect) || MonsterPulse.Applies(childEffect) ? effects : null);
             if (catalog.FindByRow(skillId, childEffect, effectLevel, stats) is { } granted)
                 skills.Add(granted);
         }
@@ -1209,6 +1209,8 @@ public static class MonsterCombos
                     // The aim fixes the direction of the 110-cell tunnel.
                     await MonsterAreaHit(player, id, m, child, action, stepAim, child.AreaRadius, seq, pathFrom: eventOrigin);
                 }
+                else if (MonsterPulse.Applies(step.ChildEffect))
+                    new MonsterPulse(SkillsFor(player), m, step.ChildEffect, hitCenter).Release(player, id, m, child, seq, hitCenter);
                 else if (step.ChildEffect is ArchitectStomps.Fire or ArchitectStomps.Lightning)
                     ArchitectStomps.Release(player, id, m, child, seq, eventOrigin, stepAim);
                 else if (DaggerSweep(step.ChildEffect))
