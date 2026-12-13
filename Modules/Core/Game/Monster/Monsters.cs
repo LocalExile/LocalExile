@@ -129,11 +129,17 @@ public static partial class Game
 
     internal static int MonsterRadiusPercent(SkillCatalog catalog, int effect, int level, MonsterModEffects? effects)
     {
-        int final = effect is MonsterPulse.Viper or 9587
+        int final = effect is MonsterPulse.Viper or ArchitectBloodExplosion
             ? GolemData.Skill(catalog, effect, level).Stats.GetValueOrDefault(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal)
             : 0;
         return (100 + GeometryRadiusPercent(effects ?? MonsterModEffects.None)) * (100 + final) / 100 - 100;
     }
+
+    internal const int ArchitectBloodExplosion = 9587;
+
+    // 1412dcb60 and 141b04850 truncate only after scaling the full 30-cell radius.
+    internal static int BloodExplosionRadius(SkillCatalog catalog, int level, MonsterModEffects? effects) =>
+        30 * (100 + MonsterRadiusPercent(catalog, ArchitectBloodExplosion, level, effects)) / 100;
 
     // Native projectile actions read final counts from the actor record. The raw base/additional stats alone do
     // not emit a shot. Keep simulated mortars on their own publication path.
@@ -159,7 +165,7 @@ public static partial class Game
             var (speed, radius) = MonsterRainStats(rain, effects ?? MonsterModEffects.None);
             stats = [.. stats, (Stat.ArrowRainFallSpeedPlusPct, speed), (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, radius)];
         }
-        if ((MonsterCombos.GuardConeArrow(effect) || ArchitectStomps.IsStomp(effect) || MonsterPulse.Applies(effect) || effect == 9587)
+        if ((MonsterCombos.GuardConeArrow(effect) || ArchitectStomps.IsStomp(effect) || MonsterPulse.Applies(effect) || effect == ArchitectBloodExplosion)
             && MonsterRadiusPercent(SkillsFor(player), effect, level, effects) is int percent and not 0)
             stats = [.. stats, (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, percent)];
         if (!attack.Proxy) return stats;
@@ -2969,7 +2975,14 @@ public static partial class Game
                 return false;
             }
             // GeometryAttack 38 disables area scaling (+0x45).
-            double radius = a.Effect == BossKits.ThrusterEffect ? a.AreaRadius : a.AreaRadius * m.Effects.AreaScaleFactor;
+            double radius = a.Effect switch
+            {
+                BossKits.ThrusterEffect => a.AreaRadius,
+                ArchitectBloodExplosion => BloodExplosionRadius(SkillsFor(player), m.Level, m.Effects),
+                _ => a.AreaRadius * m.Effects.AreaScaleFactor,
+            };
+            if (a.Effect == ArchitectBloodExplosion && a.Ground is { } blood && blood.Radius != radius)
+                a = a with { Ground = blood with { Radius = radius } };
             await MonsterAreaHit(player, id, m, a, action, areaAim, radius, seq, reaveFrom: null);
             if (a.Effect == FleshrendDesecrate)
                 await DesecrateMonsterCorpses(player, m, FleshrendDesecrate, areaAim,
@@ -3373,7 +3386,7 @@ public static partial class Game
             await PlaceMonsterMarker(player, id, m,
                 a with { Damage = a.Damage.Scale(a.AftershockDamageFactor), AreaRadius = radius, Aftershock = null },
                 aftershock, aim);
-        if (hit || peers.Length != 0 || a.Ground is not null && a.Effect == BossMoves.ForemanGroundSlamEffect)
+        if (hit || peers.Length != 0 || a.Ground is not null && a.Effect is BossMoves.ForemanGroundSlamEffect or ArchitectBloodExplosion)
             await LeaveSkillGround(player, id, a, aim);
     }
 

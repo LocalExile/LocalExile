@@ -821,7 +821,8 @@ public static class BossKits
             // have their own delivery in Monsters even though they have no projectile or delayed strike here.
             if (unique && !keepUnshaped && !chargedBlast
                 && scaled is { Spell: true, Ranged: true, AreaAtSelf: false, Projectile: null,
-                    Summon: null, Storm: null, Strike: null, Trap: null, Ground: null }
+                    Summon: null, Storm: null, Strike: null, Trap: null }
+                && (scaled.Ground is null || effect == ArchitectBloodExplosion)
                 && !scaled.Damage.IsZero && !MonsterDirectedAttacks.Handles(effect)
                 && effect is not (PietyBeamEffect or BeardedSkycallerOrbOfStorms))
             {
@@ -997,6 +998,21 @@ public static class BossKits
                 AreaAtSelf = false,
                 Projectile = null,
             };
+        // DoubleSlash: the first contact marks the aim, the second bursts there (141b04800/141b04850).
+        // GroundEffects 126 leaves Boiling Blood (BuffDefinitions 1146) at the same spot.
+        if (effect == ArchitectBloodExplosion
+            && catalog.MonsterContact(variety.Id, "DoubleSlash", 0) is { LengthMs: > 0, Contacts: [_, var burst] } bloodClip)
+        {
+            int cells = BloodExplosionRadius(catalog, level, null);
+            return attack with
+            {
+                Ranged = true, AreaRadius = cells, AreaAtSelf = false, AreaHitsAllPlayers = true, Projectile = null,
+                Release = new(bloodClip.Animation, (double)burst.Ms / bloodClip.LengthMs, burst.Point, false),
+                Ground = new("Blood", Get(Stat.GroundBloodArtVariation),
+                    new Dictionary<uint, int> { [Stat.BasePhysicalDamageTakenPerMinute] = Get(Stat.BasePhysicalDamageToDealPerMinute) },
+                    cells, Get(Stat.BaseSkillEffectDuration) / 1000d),
+            };
+        }
         if (effect == 12126 && BuffRows.Find("hellscape_blood_drain_debuff") is > 0 and var drain
             && Get(Stat.BasePhysicalDamageToDealPerMinute) is > 0 and var drainDamage
             && Get(Stat.BaseSkillEffectDuration) is > 0 and var drainDuration)
