@@ -437,7 +437,18 @@ public static partial class Game
         int graspingVines = get(Stat.AddXGraspingVinesOnHit);
         for (int i = 0; i < graspingVines; i++)
             AddMonsterGraspingVineLocked(m, now);
-        if (m.Hostile && RandomRolls.Chance(get(Stat.CoverInAshOnHitPct), 100, random))
+        CoverInAshOnHitLocked(m, get(Stat.CoverInAshOnHitPct), now, random);
+    }
+
+    static int BurningAshChance(Player player, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        int chance = stats.GetValueOrDefault(Stat.CoverInAshOnHitPctWhileYouAreBurning);
+        return chance > 0 && PlayerBurningAt(player, now) ? chance : 0;
+    }
+
+    static void CoverInAshOnHitLocked(SpawnedMonster m, int chance, double now, Random random)
+    {
+        if (m.Hostile && !m.Invulnerable && RandomRolls.Chance(chance, 100, random))
         {
             m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + HitDebuffSeconds / m.RecipientDebuffRate);
             m.PresentationChanged?.Invoke();

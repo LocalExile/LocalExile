@@ -141,19 +141,17 @@ public static partial class Game
             var mods = HitResistMods(playerStats, gem.Stats);
             var penetration = Penetration.Of(playerStats, Stats, true, gem.Stats);
             var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
+            int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
+                weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
+            int baseCritMult = SupportedCriticalMultiplier(player, gem, null, playerStats);
             foreach (var (id, monster) in player.Area.MonstersNear(centre, novaReach).ToArray())
             {
                 if (monster is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, OwnerId: null }
                     || MonsterAsleep(player, id) || Dist(monster.Walk.Position(now), centre) > novaReach
                     || !MonsterPresent(player, id, monster))
                     continue;
-                bool critical = RollCriticalStrike(player, 500, gem.Stats, attack: false, criticalRoll, playerStats);
-                var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
-                    hitRolls.RollBeforeDamageMultiplier(packet, rng), critical: critical, attack: false, now, mods,
-                    PenetrationAgainst(player, id, now, penetration),
-                    hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: true);
-                int chaos = MonsterHitChaosDamage(monster, resisted, spell: true, now, damage, takenRules);
-                if (ApplyTypedMonsterHitLocked(player, monster, damage, chaos, playerStats: playerStats) is not { } accepted)
+                if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, false, critChance,
+                    baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
                     continue;
                 if (accepted.StageStarts)
                 {

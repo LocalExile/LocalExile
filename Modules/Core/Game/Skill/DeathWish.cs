@@ -163,6 +163,9 @@ public static partial class Game
         var mods = HitResistMods(playerStats, source.Stats);
         var penetration = Penetration.Of(playerStats, Stats, true, source.Stats);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
+        int critChance = SupportedCriticalChanceFor(player, source, release: false, extraIncrease: 0,
+            weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
+        int baseCritMult = SupportedCriticalMultiplier(player, source, null, playerStats);
 
         int detonated = 0;
         foreach (uint minionId in minionIds)
@@ -190,13 +193,8 @@ public static partial class Game
                         || MonsterAsleep(player, id) || Dist(monster.Walk.Position(now), at) > radius
                         || !MonsterPresent(player, id, monster))
                         continue;
-                    bool critical = RollCriticalStrike(player, 600, source.Stats, attack: false, criticalRoll, playerStats);
-                    var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
-                        spellPacket.Roll(rng, hitRolls.DamageExtraRolls), critical: critical, attack: false, now, mods,
-                        PenetrationAgainst(player, id, now, penetration),
-                        hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: true);
-                    int chaos = MonsterHitChaosDamage(monster, resisted, spell: true, now, damage, takenRules);
-                    if (ApplyTypedMonsterHitLocked(player, monster, damage, chaos, playerStats: playerStats) is not { } accepted)
+                    if (ApplyItemHitLocked(player, id, monster, now, playerStats, source, false, critChance,
+                        baseCritMult, criticalRoll, hitRolls, spellPacket, mods, penetration, rng, out int damage) is not { } accepted)
                         continue;
                     if (accepted.StageStarts)
                     {
