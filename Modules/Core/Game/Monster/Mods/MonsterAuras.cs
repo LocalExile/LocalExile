@@ -31,7 +31,9 @@ public static partial class Game
     static readonly Lazy<HashSet<int>> ImperialAllies = new(() =>
     {
         var rows = ClientTables.TableOrEmpty("LegionMonsterVarieties");
-        int faction = rows.First(row => row.Int("MonsterVarietiesKey") == 7712).Int("LegionFactionsKey");
+        int? faction = rows.Where(row => row.Int("MonsterVarietiesKey") == 7712)
+            .Select(row => (int?)row.Int("LegionFactionsKey")).FirstOrDefault();
+        if (faction is null) return [];
         return rows.Where(row => row.Int("LegionFactionsKey") == faction)
             .Select(row => row.Int("MonsterVarietiesKey")).ToHashSet();
     });
@@ -90,6 +92,7 @@ public static partial class Game
     sealed class MonsterAuraState
     {
         public bool Checked;
+        public GameArea? BannerArea;
         public MonsterAuraFlags CarrierFlags;
         public MonsterAuraFlags AppliedAlliedFlags;
         public bool HasTemporalShield;
@@ -273,7 +276,7 @@ public static partial class Game
         var to = m.Walk.Position(now);
         double dx = from.X - to.X, dy = from.Y - to.Y;
         if (temporal && radius > 0 && dx * dx + dy * dy > (double)radius * radius) return true;
-        if (!cast || !m.Hostile) return false;
+        if (!cast || !CanShareMonsterAura(m)) return false;
         foreach (var (id, shield) in shields!)
         {
             if (!MonsterCastShieldCurrent(player.Area, id, shield, now)) continue;
@@ -320,7 +323,7 @@ public static partial class Game
             {
                 flags = st.CarrierFlags;
             }
-            else if (m.Rarity is MonsterRarity.Magic or MonsterRarity.Rare || m.Variety?.Row == UndyingTotemRow || m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius] > 0
+            else if (m.Rarity is MonsterRarity.Magic or MonsterRarity.Rare || m.Variety?.Row is UndyingTotemRow or EmpireBannerVariety || m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius] > 0
                 || m is { Scripted: true, Rarity: MonsterRarity.Unique } && EmbezzlerAura is not null
                 || m.Effects[Stat.PhysicalDamageAuraNearbyEnemiesPhysicalDamageTakenPlusPct] > 0
                 || m.Effects[Stat.MaximumLifePctToAddAsMaximumEnergyShield] > 0 || HazardTotemRow(m.Variety?.Row))
@@ -376,7 +379,12 @@ public static partial class Game
         for (int i = 0; i < living.Count; i++)
         {
             var (id, m) = living[i];
-            if (!m.Hostile || m.Dead || m.Life == 0 || m.EntranceGrace || m.OnNonLethalZero is not null) continue;
+            if (!m.Hostile || m.Dead || m.Life == 0 || m.EntranceGrace || m.OnNonLethalZero is not null)
+            {
+                if (MonsterAuraStates.TryGetValue(m, out var inactive) && inactive.BannerArea is not null)
+                    ClearEmpireBanner(area, m, inactive);
+                continue;
+            }
             var received = MonsterAuraFlags.None;
             if (carriers is not null || grounds is { Count: > 0 })
             {
@@ -406,7 +414,8 @@ public static partial class Game
                         received |= cf & MonsterAuraFlags.TotemUndying;
                     if (d2 <= HatredBannerRadius * HatredBannerRadius)
                         received |= cf & MonsterAuraFlags.HatredBanner;
-                    if ((cf & MonsterAuraFlags.EmpireBanner) != 0 && InEmpireBannerRange(d2)
+                    if ((cf & MonsterAuraFlags.EmpireBanner) != 0 && d2 <= AlliedAuraRadius * AlliedAuraRadius
+                        && !carrier.Monster.ScriptHeld && !m.ScriptHeld
                         && m.Variety is { } recipient
                         && ImperialAllies.Value.Contains(recipient.Row))
                         received |= MonsterAuraFlags.EmpireBanner;
@@ -421,7 +430,8 @@ public static partial class Game
             ApplyAlliedAuraStatsLocked(area, id, m, received);
             if (((prev ^ received) & MonsterAuraFlags.EmpireBanner) != 0)
             {
-                if ((received & MonsterAuraFlags.EmpireBanner) != 0)
+                state.BannerArea = (received & MonsterAuraFlags.EmpireBanner) != 0 ? area : null;
+                if (state.BannerArea is not null)
                     area.Buffs.Set(id, BuffRows.Spec(EmpireBannerBuff, 0, EmpireBannerStats));
                 else
                     area.Buffs.Clear(id, EmpireBannerBuff);
@@ -776,7 +786,15 @@ public static partial class Game
         }
     }
 
-    static bool InEmpireBannerRange(double distanceSquared) => distanceSquared <= AlliedAuraRadius * AlliedAuraRadius;
+    static void ClearEmpireBanner(GameArea area, SpawnedMonster monster, MonsterAuraState state)
+    {
+        if (!ReferenceEquals(state.BannerArea, area)) return;
+        state.BannerArea = null;
+        state.AppliedAlliedFlags &= ~MonsterAuraFlags.EmpireBanner;
+        area.Buffs.Clear(monster.ObjectId, EmpireBannerBuff);
+        ApplyAlliedAuraStatsLocked(area, monster.ObjectId, monster, state.AppliedAlliedFlags);
+        monster.PresentationChanged?.Invoke();
+    }
 
     static void ApplyAlliedAuraStatsLocked(GameArea area, uint id, SpawnedMonster m, MonsterAuraFlags flags)
     {
@@ -966,7 +984,10 @@ public static partial class Game
     /// <summary>Removes the monster's aura sources from the area when it dies or retires.</summary>
     public static void ClearMonsterAuraCarrier(GameArea area, SpawnedMonster m)
     {
+        if (MonsterCastShields.TryGetValue(area, out var shields) && shields.Remove(m.ObjectId, out var shield))
+            ClearCastShield(area, m.ObjectId, shield);
         if (!MonsterAuraStates.TryGetValue(m, out var state)) return;
+        if (state.BannerArea is not null) ClearEmpireBanner(area, m, state);
         if ((state.CarrierFlags & MonsterAuraFlags.TotemUndying) != 0 && AreaUndyingTotems.TryGetValue(area, out var sources))
             sources.Remove(m);
         if (state.HasTemporalShield)

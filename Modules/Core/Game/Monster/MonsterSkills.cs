@@ -522,7 +522,7 @@ public static partial class MonsterSkills
         List<ushort> rows = [];
         foreach (int effect in variety.GrantedEffects ?? [])
         {
-            if (effect < 0 || !skills.IsAura(effect) || TemporaryExileAura(effect)) continue;
+            if (effect < 0 || !skills.IsAura(effect) || TemporaryExileAura(effect) || IsCastProximityShield(effect)) continue;
             var auraStats = StatsOf(skills, effect, level).Stats;
             auraStats.Remove(Stat.BaseDealNoDamage);
             foreach (var (name, value) in auraStats) stats[name] = stats.GetValueOrDefault(name) + value;
