@@ -668,6 +668,10 @@ public static class MonsterKits
                         TriggerTracksDot = GolemData.Skill(catalog, effect, level).Stats.GetValueOrDefault(Stat.CastOnDamageTakenAlsoTracksDot) != 0,
                     }));
             }
+            else if (effect == ExileFrostWallEffect)
+            {
+                primaries.Add((2, new MonsterKitSkill(effect, shaped, Math.Max(8, cd))));
+            }
             else if (shaped.IsDischarge)
             {
                 cd = Math.Max(cd, 4.0);

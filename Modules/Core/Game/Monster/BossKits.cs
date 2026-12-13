@@ -210,6 +210,7 @@ public static class BossKits
         if (variety.Row == 6207 && effect == 5940) return true;
         if (IsTravelSpin(variety, effect)) return true;
         if (variety.Row == 4557 && effect == 4256) return true;
+        if (effect == ExileFrostWallEffect) return true;
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
         // TowerPair supplies the actual living ally as the beam target before starting the action.
         bool allyBeam = TowerPair.EmpowerSkill(variety, effect);
@@ -1190,7 +1191,7 @@ public static class BossKits
     /// debuff on the player, leaves a ground, or drives S3 combo child triggers.</summary>
     public static bool Acts(MonsterAttack a) => !a.Damage.IsZero || a.Summon is not null || a.Projectile is not null
         || a.Storm is not null || a.Trap is not null || a.Debuffs.Count > 0 || a.Ground is not null
-        || a.Effect is BreachSniperLaser or ExpeditionRain or ExpeditionBallCast or ExpeditionScytheDash || a.ComboSteps is { Count: > 0 };
+        || a.Effect is ExileFrostWallEffect or BreachSniperLaser or ExpeditionRain or ExpeditionBallCast or ExpeditionScytheDash || a.ComboSteps is { Count: > 0 };
 
     /// <summary>A unique's skill as it plays, by what the skill is (its ActiveSkillTypes) and what its client action
     /// class does (<see cref="ActionClasses"/>), in this order:
@@ -1256,6 +1257,9 @@ public static class BossKits
         if (BestiaryFireSpray.Handles(variety, effect) && ArtShot(catalog, effect, level) is { } fireSpray)
             return attack with { Projectile = fireSpray, Ranged = true, ReleaseEffect = null, Release = BestiaryFireSpray.Contact };
         var kind = ActionClasses.OfEffect(effect);
+        if (effect == ExileFrostWallEffect)
+            return attack with { Damage = DamagePacket.Empty, Projectile = null, Use = null, Ranged = true,
+                Range = ActionClasses.SpellActionDistance(effect, Get) };
         if (MonsterPulse.Applies(effect))
             return MonsterPulse.Attack(catalog, variety, effect, attack);
         // The bow's Frenzy contact applies a GeometryAttack sector.

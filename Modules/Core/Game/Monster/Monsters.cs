@@ -3049,6 +3049,15 @@ public static partial class Game
             await RunMonsterIceCrash(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (a.Effect == ExileFrostWallEffect)
+        {
+            double contact = a.Release?.Fraction ?? StanceContact(player, m, a, seq) ?? .5;
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact))
+                using (ProjectileMutation(player))
+                    if (MonsterActionCurrent(player, id, m, action))
+                        ProjectilesFor(player).ReleaseExileFrostWall(id, m, beamOrigin, areaAim);
+            return false;
+        }
         if (ThornmaulWall(m.Variety, a.Effect))
         {
             await RunThornmaulWalls(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
