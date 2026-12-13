@@ -252,6 +252,7 @@ public static partial class Game
         if (!ResourceEffectsCurrent(player, state)) return;
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         RecordKalisaMana(player, ref state.Kalisa, amount, Get(Stat.GainCriticalStrikeChancePctFor2SecondsWhenYouSpend800Mana), KalisaBuffRow);
+        StepHierophantArcaneSurgeManaSpendLocked(player, playerStats, amount, ResourceEffectsTime(player));
         RecordKalisaMana(player, ref state.ReplicaKalisa, amount, Get(Stat.GainAreaOfEffectPlusPctFor2SecondsWhenYouSpend800Mana), ReplicaKalisaBuffRow);
         long gain = state.Mana.Spent(amount, Get(ManaRecoveryRules.RagePer200));
         if (gain > 0) player.Rage.Gain(gain, ResourceEffectsTime(player), RageStats.Inputs(player, Get), Get(Stat.HasSoulGainPrevention) != 0);
@@ -412,6 +413,9 @@ public static partial class Game
         if (activated && raw.GetValueOrDefault(Stat.LosePctOfManaWhenYouUseAnAttackSkill) is > 0 and var percent
             && (effect < 0 || SkillsFor(player).IsAttack(effect)))
             loss += (long)player.Pools.Mana * Math.Min(percent, 100) / 100;
+        if (activated && raw.GetValueOrDefault(Stat.Lose10PctOfMaximumManaOnSkillUsePctChance) is > 0 and var lose10Chance
+            && RandomRolls.Chance(lose10Chance, 100, AreaRng(player)))
+            loss += ComputeLose10PctMaxMana(player.Pools.Mana);
         if (loss > 0 && player.PlayerMana != 0)
         {
             uint before = player.PlayerMana, maximum = player.Pools.Mana;
@@ -468,6 +472,8 @@ public static partial class Game
         if (player.PlayerLife > 0) AdvanceRecentHitLifeLossLocked(player, now);
         if (player.PlayerLife > 0) AdvanceDelayedHitLifeLossLocked(player, now);
         if (player.PlayerLife > 0) AdvanceMinionPoolLossLocked(player, from, now, stats);
+        if (player.PlayerLife > 0) AdvanceKalandraDegenLocked(player, from, now, stats);
+        if (player.PlayerLife > 0) AdvanceUniqueKeystoneEffectsLocked(player, from, now, stats);
         if (player.PlayerLife == 0)
         {
             manaCarry = 0; LeechOf(player).Clear(now); FortificationOf(player).Clear();

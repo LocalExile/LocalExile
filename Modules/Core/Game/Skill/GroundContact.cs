@@ -36,7 +36,8 @@ public static partial class Game
         if (((changed & GroundContact.Burning) != 0 && stats.GetValueOrDefault(Stat.DamagePlusPctWhenOnBurningGround) != 0)
             || ((changed & GroundContact.Chilled) != 0 && (stats.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePctWhenOnChilledGround) != 0
                 || stats.GetValueOrDefault(Stat.ChillEffectIsReversedWhenOnChilledGround) != 0))
-            || ((changed & GroundContact.Shocked) != 0 && stats.GetValueOrDefault(Stat.MovementVelocityPlusPctWhenOnShockedGround) != 0))
+            || ((changed & GroundContact.Shocked) != 0 && stats.GetValueOrDefault(Stat.MovementVelocityPlusPctWhenOnShockedGround) != 0)
+            || stats.GetValueOrDefault(Stat.MovementSpeedPlusPctWhileOnBurningChilledShockedGround) != 0)
         {
             MarkPlayerStats(player, PlayerStatStep.Sources);
             RecomputePoolsAndSpeed(player);
@@ -55,6 +56,9 @@ public static partial class Game
         Add(GroundContact.Burning, Stat.DamagePlusPctWhenOnBurningGround, Stat.DamagePlusPct);
         Add(GroundContact.Chilled, Stat.LifeRegenerationRatePerMinutePctWhenOnChilledGround, Stat.LifeRegenerationRatePerMinutePct);
         Add(GroundContact.Shocked, Stat.MovementVelocityPlusPctWhenOnShockedGround, Stat.BaseMovementVelocityPlusPct);
+        if (contact != GroundContact.None
+            && stats.GetValueOrDefault(Stat.MovementSpeedPlusPctWhileOnBurningChilledShockedGround) is int eleGroundMove and not 0)
+            stats[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) + eleGroundMove);
         if ((contact & GroundContact.Chilled) != 0 && stats.GetValueOrDefault(Stat.ChillEffectIsReversedWhenOnChilledGround) != 0)
             stats[Stat.ChillEffectIsReversed] = 1;
     }

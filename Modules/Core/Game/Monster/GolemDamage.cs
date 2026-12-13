@@ -433,10 +433,18 @@ public static partial class Game
         StealChargesOnMonsterHitLocked(player, attacker, source, g, now, random);
         GainMonsterHitChargesLocked(player.Area, attacker, source, now, random);
         double leechScale = mitigated.MinTotal > 0 ? damageAfterInterception / mitigated.MinTotal : 0;
+        double physTaken = mitigated[DamageType.Physical].Min * leechScale;
+        double fireTaken = mitigated[DamageType.Fire].Min * leechScale;
+        double coldTaken = mitigated[DamageType.Cold].Min * leechScale;
+        double lightTaken = mitigated[DamageType.Lightning].Min * leechScale;
+        double chaosTaken = mitigated[DamageType.Chaos].Min * leechScale;
         LeechFromMonsterHit(source, now, damageAfterInterception,
-            !attack.Spell && !attack.Secondary ? (long)(mitigated[DamageType.Physical].Min * leechScale) : 0,
-            mitigated[DamageType.Physical].Min * leechScale,
-            (mitigated[DamageType.Fire].Min + mitigated[DamageType.Cold].Min + mitigated[DamageType.Lightning].Min) * leechScale);
+            !attack.Spell && !attack.Secondary ? (long)physTaken : 0,
+            physTaken,
+            fireTaken + coldTaken + lightTaken);
+        double kalandraGolemLeech = KalandraEnemyHitLeech(CharacterPlayerStats(player), physTaken, fireTaken, coldTaken, lightTaken, chaosTaken);
+        if (kalandraGolemLeech > 0 && CharacterPlayerStats(player).GetValueOrDefault(Stat.CannotHaveLifeLeechedFrom) == 0)
+            GrantMonsterLifeLeech(source, now, kalandraGolemLeech);
         if (attack.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, attacker, source, ChargeType.Frenzy, now);
         var sourceEffects = source.Effects;
         var settings = MergeMonsterModAilments(attack.Ailments, source);

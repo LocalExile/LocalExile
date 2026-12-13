@@ -23,6 +23,7 @@ public static partial class Game
     {
         if (player.PlayerLife == 0 || player.RageRetired) return false;
         var stats = PlayerStatValues(player);
+        OnCombatNotableKillLocked(player, monster, now);
         if (ArcaneSurgeOnKillLocked(player, now, random, stats)) stats = PlayerStatValues(player);
         if (FortificationOnMeleeKillLocked(player, monster, meleeKill, now, stats)) stats = PlayerStatValues(player);
         return AdrenalineOnKillLocked(player, now, stats);

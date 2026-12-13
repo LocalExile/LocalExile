@@ -30,11 +30,22 @@ public static partial class Game
 
     static void ChangeSpiritCharges(Player player, SpiritChargeState state, int held, double at)
     {
+        int prev = state.Held;
         state.Held = held;
         if (held == 0) player.Area.Buffs.Clear(player.Id, SpiritChargeBuffRow, player.Id);
         else player.Area.Buffs.Set(player.Id, new(SpiritChargeBuffRow, player.Id,
             Stacks: (ushort)held, U68: Buff.Seconds(state.Until - at)));
+        if (prev > held && held >= 0)
+            OnSpiritChargeRemovedOrExpiredLocked(player, prev - held, StatSourceValues(player));
         MarkPlayerStats(player, PlayerStatStep.SpiritCharges);
+    }
+
+    internal static void ConsumeSpiritChargesOnSavageHitLocked(Player player, int damage, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        int lose = stats.GetValueOrDefault(Stat.LoseSpiritChargesOnSavageHitTaken);
+        if (lose <= 0 || player.PlayerMaxLife == 0 || (long)damage * 100 < (long)player.PlayerMaxLife * 15) return;
+        if (!SpiritCharges.TryGetValue(player, out var state) || state.Held <= 0 || now >= state.Until) return;
+        ChangeSpiritCharges(player, state, Math.Max(0, state.Held - lose), now);
     }
 
     /// <summary>One more Spirit Charge, up to the character's limit, its time starting again: what the effect rules'

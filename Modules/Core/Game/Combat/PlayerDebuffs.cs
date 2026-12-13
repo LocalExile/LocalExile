@@ -243,7 +243,8 @@ public static partial class Game
 
     static bool PlayerRejectsCurse(Player player, double now, IReadOnlyDictionary<uint, int> stats) =>
         PlayerCurseImmunityAt(player, now, stats.GetValueOrDefault) || player.FlaskGrounds.CurseImmune
-        || WitchbaneImmunityActive(player, now) || ElementalWardingImmunityActive(player, now);
+        || WitchbaneImmunityActive(player, now) || ElementalWardingImmunityActive(player, now)
+        || HasChainsOfEmancipationCurseImmunity(player, now, stats);
 
     static void TormentSilenceOnHitLocked(Player player, SpawnedMonster target)
     {

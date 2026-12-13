@@ -51,7 +51,8 @@ public readonly record struct TargetStateSnapshot(
     bool OnConsecratedGround,
     bool Nearby,
     int PresenceSeconds,
-    int CurseCount = 0)
+    int CurseCount = 0,
+    bool Abyssal = false)
 {
     public int ImpaleStacks { get; init; }
     internal int MaimCriticalChanceMorePct { get; init; }
@@ -131,7 +132,8 @@ public readonly record struct TargetStateSnapshot(
             OnConsecratedGround: onConsecratedGround,
             Nearby: nearby,
             PresenceSeconds: presence,
-            CurseCount: curseCount)
+            CurseCount: curseCount,
+            Abyssal: Game.IsAbyssalMonster(target))
         {
             ImpaleStacks = target.Impale.Stacks,
             MaimCriticalChanceMorePct = Game.MaimCriticalChanceMore(target, now),
@@ -308,6 +310,8 @@ public static class TargetStateModifiers
         || get(Stat.BleedDamagePlusPctVsMaimedEnemiesFinal) != 0
         || get(Stat.BleedingDotMultiplierPlusVsPoisonedEnemies) != 0
         || get(Stat.IgniteDamageAgainstCursedEnemiesPlusPct) != 0
+        || get(Stat.DamageVsCursedEnemiesPerEnemyCursePlusPct) != 0
+        || get(Stat.DamagePlusPctVsAbyssalMonsters) != 0
         || (weaponLocal is not null && (
             weaponLocal.GetValueOrDefault(Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons) != 0
             || weaponLocal.GetValueOrDefault(Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons) != 0
@@ -352,6 +356,13 @@ public static class TargetStateModifiers
         int perElementalAilment = Sum(Stat.ElementalDamagePlusPctPerDifferentEnemyElementalAilment);
         if (perElementalAilment != 0 && state.ElementalAilmentCount > 0)
             elementalIncreased = ActorScale.Saturate((long)elementalIncreased + (long)perElementalAilment * state.ElementalAilmentCount);
+
+        if (state.Abyssal)
+        {
+            int abyssal = Sum(Stat.DamagePlusPctVsAbyssalMonsters);
+            hitIncreased += abyssal;
+            ailmentIncreased += abyssal;
+        }
 
         if (state.Bleeding)
         {
@@ -438,6 +449,12 @@ public static class TargetStateModifiers
         if (context.Attack && state.Blinded)
             addedHitFire = addedHitFire.Add(RangeOf(Local(Stat.MinimumAddedFireDamageToHitsVsBlindedEnemies), Local(Stat.MaximumAddedFireDamageToHitsVsBlindedEnemies)));
         int curses = state.CurseCount > 0 ? state.CurseCount : (state.Cursed ? 1 : 0);
+        if (curses > 0 && Sum(Stat.DamageVsCursedEnemiesPerEnemyCursePlusPct) is int perCurse and not 0)
+        {
+            int bonus = Game.ComputeDamageVsCursedPerCurse(perCurse, curses);
+            hitIncreased += bonus;
+            ailmentIncreased += bonus;
+        }
 
         // 4. Critical Strike Chance & Multiplier (VsPoisoned crit is handled by Blind.GroundCriticalWith)
         long critIncreased = 0;

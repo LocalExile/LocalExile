@@ -4430,6 +4430,7 @@ public static partial class Game
             RecordOwnerEnemyHitLocked(player, m, hitNow);
             player.RecentEvents.Record(StatConditions.HitEnemy, m.PlayerHitAt);
             GainConvergenceOnHitLocked(player, m, m.PlayerHitAt, hitStats);
+            OnUniqueKeystonePlayerHitEnemyLocked(player, m, hitStats ?? CharacterPlayerStats(player), m.PlayerHitAt);
         }
         if (m.Life == 0)
         {

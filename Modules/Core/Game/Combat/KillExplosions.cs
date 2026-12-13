@@ -347,7 +347,8 @@ public static partial class Game
             || stats.GetValueOrDefault(Stat.ExplodeEnemiesFor10PctLifeAsPhysicalOnKillChancePctWhileUsingPride) > 0
             || stats.GetValueOrDefault(Stat.BannerAffectedEnemiesExplodeFor10PctLifeAsPhysicalOnKillChancePct) > 0
             || stats.GetValueOrDefault(Stat.ExplodeCursedEnemiesFor25PctLifeAsChaosOnKillChancePct) > 0
-            || stats.GetValueOrDefault(Stat.EnemiesKilledOnFungalGroundExplodeFor10PctChaosDamagePctChance) > 0;
+            || stats.GetValueOrDefault(Stat.EnemiesKilledOnFungalGroundExplodeFor10PctChaosDamagePctChance) > 0
+            || stats.GetValueOrDefault(Stat.ExplodingToadTriggerPctChanceFromUnique) > 0;
     }
 
     public static async Task<bool> ExplodeOnKill(Player player, uint corpseId, SpawnedMonster corpse, (int X, int Y) at,
@@ -423,7 +424,9 @@ public static partial class Game
             inpulsaPercent = shocked ? Get(Stat.ShockedEnemiesExplodeForPctLifeAsLightningDamage) : 0;
             int fireOnHit = corpse.HitFireExplosionPercent;
             corpse.HitFireExplosionPercent = 0;
-            totalFirePercent += (fireTen ? 10L : 0L) + (burningFireProc ? 10L : 0L) + fireOnHit;
+            int toadChance = Get(Stat.ExplodingToadTriggerPctChanceFromUnique);
+            bool toadProc = toadChance > 0 && rng.Next(100) < toadChance;
+            totalFirePercent += (fireTen ? 10L : 0L) + (burningFireProc ? 10L : 0L) + (toadProc ? 10L : 0L) + fireOnHit;
         }
         if (percent <= 0 && chaosPercent <= 0 && inpulsaPercent <= 0 && element is null
             && annihilationElement is null && totalFirePercent <= 0)

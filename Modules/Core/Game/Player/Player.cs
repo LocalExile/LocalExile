@@ -771,6 +771,8 @@ public static partial class Game
             && playerStats.GetValueOrDefault(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0)
             Console.WriteLine($"[gateway] {CharacterName(player)}: skill 0x{skillId:x4} cost paid as Energy Shield (Whispers): es={es} left={player.EnergyShield.Current}");
         if (useSpell) lifeCost += SacrificeItemLifeLocked(player, supported.Effect, playerStats);
+        if (upfront && useSpell && lifeCost > 0)
+            RecordBloodPhylacterySpellLifeSpent(player, (int)Math.Min(int.MaxValue, lifeCost), playerStats);
         if (lifeCost > 0)
         {
             CorruptingFeverOnLifeSpentLocked(player, lifeCost, skillId, AreaTime(player));
