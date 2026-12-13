@@ -703,7 +703,10 @@ public sealed partial class MercenaryModule
             : baseAttack.Projectile is not null || catalog.IsProjectile(effect) || isBow || isWand;
         bool isArea = baseAttack.AreaRadius > 0 || catalog.HasType(effect, "Area") || catalog.HasType(effect, "AreaSpell")
             || catalog.HasType(effect, "Rain") || catalog.HasType(effect, "Slam");
-        bool isTrapOrMine = baseAttack.Trap is not null || catalog.HasType(effect, "Trapped") || catalog.HasType(effect, "RemoteMined");
+        // The payload no longer has a Trap child. Some builds trap an ordinary spell through native flags alone.
+        bool isTrap = baseAttack.Trap is not null || catalog.HasType(effect, "Trapped")
+            || skillStats.GetValueOrDefault(Stat.IsTrap) != 0 || skillStats.GetValueOrDefault(Stat.BaseSkillIsTrapped) != 0;
+        bool isTrapOrMine = isTrap || catalog.HasType(effect, "RemoteMined");
         bool isSlam = catalog.HasType(effect, "Slam");
 
         // 1. Base Damage (off-hand shield damage for shield attacks; weapon local damage * skill BaseMultiplier for attacks;
@@ -867,7 +870,7 @@ public sealed partial class MercenaryModule
             }
             if (isProjectile) commonInc += Get(Stat.ProjectileDamagePlusPct);
             if (isArea) commonInc += Get(Stat.AreaDamagePlusPct);
-            if (isTrapOrMine) commonInc += Get(Stat.TrapDamagePlusPct) + Get(Stat.MineDamagePlusPct);
+            if (isTrapOrMine) commonInc += Get(isTrap ? Stat.TrapDamagePlusPct : Stat.MineDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
 
             // Common More multipliers (Luminary + skill/support *_final)
             double commonMore = 1.0;
@@ -996,7 +999,7 @@ public sealed partial class MercenaryModule
         if (isTrapOrMine)
         {
             baseSec = baseAttack.Seconds;
-            speedInc = Get(Stat.TrapThrowingSpeedPlusPct) + Get(Stat.MineLayingSpeedPlusPct);
+            speedInc = Get(isTrap ? Stat.TrapThrowingSpeedPlusPct : Stat.MineLayingSpeedPlusPct);
             speedMore = Math.Max(0.2, 1.0 + Get(Stat.SupportTrapAndMineDamageTrapThrowingSpeedPlusPctFinal) / 100.0);
         }
         else if (catalog.IsWarcry(effect))
@@ -1141,7 +1144,8 @@ public sealed partial class MercenaryModule
             ProjectilesNova: projNova,
             ProjectileSpeedPct: Get(Stat.BaseProjectileSpeedPlusPct) + Get(Stat.ProjectileSpeedPlusPct),
             AreaScaleFactor: areaScale,
-            ExtraTrapsToThrow: Math.Max(0, Get(Stat.NumberOfAdditionalTrapsToThrow)),
+            ExtraTrapsToThrow: Math.Max(0, Get(Stat.NumberOfAdditionalTrapsToThrow)
+                + (isTrap && weapons.IsDualWielding ? Get(Stat.ThrowXAdditionalTrapsIfDualWielding) : 0)),
             ExtraTrapsAllowed: Math.Max(0, Get(Stat.NumberOfAdditionalTrapsAllowed)),
             ExtraTotemsAllowed: Math.Max(0, Get(Stat.BaseNumberOfTotemsAllowed)));
     }
@@ -2794,8 +2798,8 @@ public sealed partial class MercenaryModule
     {
         int effect = pending.Skill.Effect;
         var off = EvaluateForEffectLocked(player, comp, effect, pending.ScaledAttack, null, now, false);
-        int count = Math.Clamp(1 + off.ExtraTrapsToThrow, 1, 6);
-        int limit = Math.Max(3, 3 + off.ExtraTrapsAllowed);
+        int limit = MonsterTrapsAllowed + off.ExtraTrapsAllowed;
+        int count = Math.Min(limit, Math.Clamp(1 + off.ExtraTrapsToThrow, 1, 6));
         var aim = !pending.Target.Dead && MinionMayTarget(pending.Target) ? pending.Target.Walk.Position(now) : pending.Aim;
         var catalog = SkillsFor(player);
         var native = GolemData.TrySkill(catalog, effect, comp.Mercenary.Level, out var ns) ? ns.Item2 : new Dictionary<uint, int>();
