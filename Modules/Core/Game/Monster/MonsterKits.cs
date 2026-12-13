@@ -291,6 +291,14 @@ public static class MonsterKits
         {
             if (!seen.Add(effect)) continue;
             string? id = catalog.EffectId(effect);
+            if (variety.Row == 7723 && effect == LioneyeFlareObject) continue;
+            if (IsLioneyeFlare(variety, effect))
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                primaries.Add((2, new MonsterKitSkill(effect, BuildLioneyeFlare(catalog, raw), Math.Max(12,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
+                continue;
+            }
             if (KaruiDashSlam.Handles(variety, effect))
             {
                 var dash = KaruiDashSlam.Build(player, variety, level, 0x4000);

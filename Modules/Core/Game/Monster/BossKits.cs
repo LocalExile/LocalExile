@@ -199,6 +199,7 @@ public static class BossKits
         if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.VineTrap
             || NamharimAttacks.IsAmbush(variety, effect) || NamharimAttacks.IsProwl(variety, effect)) return true;
         if (JanaarAttacks.IsDash(variety, effect) || JanaarAttacks.IsScreech(variety, effect)) return true;
+        if (IsLioneyeFlare(variety, effect)) return true;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
         // Blink Arrow supports ground targeting as well as allies. Jeinei aims it at a walkable cell.
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
@@ -510,6 +511,7 @@ public static class BossKits
         foreach (int effect in effects)
         {
             // The first entry stays a monster's own attack whatever it is; the other entries must be something.
+            if (variety.Row == 7723 && effect == LioneyeFlareObject) continue;
             if (variety.Row == 8637 && ErsiVolatileRing.IsChild(effect)) continue;
             if (variety.Row == 9413 && (BeidatProjectiles.IsAxeChild(effect) || effect == BeidatProjectiles.SnipeImpact)) continue;
             bool kept = kit.Count == 0 && keepFirst;
@@ -1239,6 +1241,8 @@ public static class BossKits
                 Debuffs = [new(drain, debuff, drainDuration / 1000d)],
             };
         }
+        if (IsLioneyeFlare(variety, effect))
+            return BuildLioneyeFlare(catalog, attack);
         if (IsToruulSpectralThrow(effect) && catalog.Projectile("Metadata/Projectiles/HandfingerHammer") is { } hammer)
         {
             var projectile = new SkillCatalog.MonsterProjectileInfo(hammer.Id, hammer.Speed, false, 2)
