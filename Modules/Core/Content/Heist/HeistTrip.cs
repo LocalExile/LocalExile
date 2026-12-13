@@ -100,17 +100,18 @@ static class HeistTrip
     {
         if (level is < 1 or > 83 || AreaTerrainPlugins.IdOf(HeistTables.HeistPluginId) is not { } plugin
             || ClientTables.Table("WorldAreas").Row(worldArea)?.Text("Id") is not { } area) return null;
+        bool hardMode = LeagueFor(p).HardMode;
         foreach (var biome in ClientTables.Table("HeistAreas"))
         {
             if (!biome.Ints("WorldAreasKeys").Contains(worldArea)) continue;
-            if (HeistBlueprintRolls.Roll(biome, level, p.LeagueModule?.HardMode == true, AreaRng(p),
+            if (HeistBlueprintRolls.Roll(biome, level, hardMode, AreaRng(p),
                     fullyRevealed: true, invited: true) is not { } wing
                 || HeistContractPlan.Create(biome, wing.AreaLevel,
                     new HeistLayout(wing.Seed, HeistLayout.Blueprint, byte.MaxValue, wing.Wings)) is not { } plan
                 || plan.Area != area) return null;
             var state = plan.State();
             if (!LevelGenerator.ProvidesLayout(HeistTables.HeistPluginId, state)) return null;
-            uint seed = ServerLevels.PlayableSeed(area, plan.Seed, level, null, 60, [(plugin, state)]);
+            uint seed = ServerLevels.PlayableSeed(area, plan.Seed, level, null, 60, [(plugin, state)], hardMode);
             if (!Ready(ServerLevels.For(area, seed, level), plan)) return null;
             var ticket = new Dictionary<string, string> { [StateKey] = Convert.ToHexString(state) };
             HeistCrew.Capture(p, plan, ticket);
