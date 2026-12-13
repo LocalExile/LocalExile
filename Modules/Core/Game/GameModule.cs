@@ -424,7 +424,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.Kill.Add(id, global::SareshAltar.Killed);
         GameEvents.PlayerEntered.Add(id, global::SareshAltar.OnPlayerEntered);
         GameEvents.ObjectUse.Add(id, global::SareshAltar.Use);
-        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::VaalOversoul.Area, global::VaalOversoul.Tick));
+        foreach (string area in new[] { global::VaalOversoul.Area, "MapAtziri1", "MapAtziri2" })
+            GameEvents.AreaTick.Add(id, GameEvents.InArea(area, global::VaalOversoul.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DepravedTrinity.Area, global::DepravedTrinity.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Arakaali.Area, global::Arakaali.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Arakaali.Area, global::ArakaaliLasers.Tick));

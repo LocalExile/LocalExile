@@ -316,11 +316,14 @@ public static partial class Game
         if (ballLightning)
         {
             profile = BallLightningPulses("BallLightning", profile, SkillStat);
+            int radius = SkillStat(Stat.ActiveSkillBaseAreaOfEffectRadius);
+            if (nativeEffect == 2489) // IncaBossBallLightning has its own duration and +22% radius, no base.
+            {
+                if (radius == 0) radius = 20; // [ESTIMATE] BallLightning, GrantedEffectStatSets 2469.
+                profile = profile with { Range = speed * SkillStat(Stat.BaseSkillEffectDuration) / 1000d };
+            }
             if (profile.Pulse is { } pulse)
-                profile = profile with
-                {
-                    Pulse = pulse with { Radius = SkillArea.Radius(SkillStat(Stat.ActiveSkillBaseAreaOfEffectRadius), SkillStat, spell: true) },
-                };
+                profile = profile with { Pulse = pulse with { Radius = SkillArea.Radius(radius, SkillStat, spell: true) } };
         }
         if (toruulThrow)
         {
