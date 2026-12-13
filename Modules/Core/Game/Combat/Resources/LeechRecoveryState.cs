@@ -64,10 +64,13 @@ public sealed class LeechRecoveryState(UtilityFlasks.Effects? manaRestrictions)
         double remaining = amount - instant;
         if (remaining > 0)
         {
-            double rate = maximumPool * .02;
+            double ratePct = !hasOverrides ? 2.0 : Quantities.Constant("leech_instance_rate_%_per_second", 2.0);
+            double rate = maximumPool * (ratePct / 100.0);
+            if (rate <= 0 || !double.IsFinite(rate)) return instant;
             double expiry = at + remaining / rate;
             if (hasOverrides)
                 expiry = Quantities.OfDouble("leech_instance_expiry", expiry, s_leechInstanceExpiryInputs, [at, remaining, rate]);
+            if (!double.IsFinite(expiry) || expiry <= at) return instant;
             expiries.Enqueue(new(rate, attack), expiry);
             if (attack) attackCount++;
             baseRate += rate;

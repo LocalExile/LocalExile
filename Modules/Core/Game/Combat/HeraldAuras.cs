@@ -1,5 +1,15 @@
 static partial class Game
 {
+    static readonly string[] FarewellMoreInputs = ["reserved_pct", "per_1_pct"];
+
+    static long ComputeFarewellHeraldMorePct(int reservedPct, int perPct)
+    {
+        long code = (long)reservedPct * perPct;
+        return !Quantities.HasOverrides ? code
+            : (long)Math.Clamp(Quantities.Of("farewell_herald_reserved_more_pct", code, FarewellMoreInputs,
+                [reservedPct, perPct]), long.MinValue, long.MaxValue);
+    }
+
     /// <summary>"X% increased Effect of Herald Buffs on you" scales only the five herald auras. The client names
     /// them in the GrantedEffects id ("Herald of Ash" is HeraldOfAsh, ...); the rule stays here, in the game logic,
     /// and the started aura carries the answer to AuraCatalog.RawStats.</summary>
@@ -32,7 +42,7 @@ static partial class Game
         if (!aura.IsHerald) return 0;
         int perPct = sources.GetValueOrDefault(Stat.AlternateAscendancyHeraldBuffEffectPlusPctFinalPer1PctManaReserved);
         if (perPct == 0) return 0;
-        return ActorScale.Saturate((long)HeraldManaReservationPct(player, aura) * perPct);
+        return ActorScale.Saturate(ComputeFarewellHeraldMorePct(HeraldManaReservationPct(player, aura), perPct));
     }
 
     internal static double HeraldLifeReservationDamageMore(Player player, AuraCatalog.Aura? aura, IReadOnlyDictionary<uint, int> stats)
@@ -41,7 +51,7 @@ static partial class Game
         int perPct = GolemStat(stats, Stat.AlternateAscendancyHeraldMinionAndHeraldDamagePlusPctFinalPer1PctLifeReserved);
         if (perPct == 0) return 1;
         int lifePct = HeraldLifeReservationPct(player, aura);
-        return lifePct <= 0 ? 1 : Math.Max(0, 1 + (long)perPct * lifePct / 100.0);
+        return lifePct <= 0 ? 1 : Math.Max(0, 1 + ComputeFarewellHeraldMorePct(lifePct, perPct) / 100.0);
     }
 
     internal static AuraCatalog.Aura? HeraldAuraForMinion(Player player, GolemState.Golem golem)

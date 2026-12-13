@@ -12,6 +12,28 @@ namespace GameServer.Modules.Heist;
 /// </summary>
 public sealed class HeistMissionController
 {
+    static readonly string[] HeistLockdownRemainingInputs = ["remaining", "dt"];
+
+    static double ComputeHeistLockdownRemaining(double remaining, double dt)
+    {
+        double code = MathF.Max(0, (float)remaining - (float)dt);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_heist_lockdown_tick_live", code, HeistLockdownRemainingInputs,
+            [remaining, dt]);
+        return Math.Clamp(value, 0, Math.Max(0, remaining));
+    }
+
+    static readonly string[] HeistAlertClampInputs = ["current", "delta"];
+
+    static double ComputeHeistAlertClamp(double current, double delta)
+    {
+        double code = Math.Clamp((float)current + (float)delta, 0f, 1f);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_heist_alert_clamp_live", code, HeistAlertClampInputs,
+            [current, delta]);
+        return Math.Clamp(value, 0, 1);
+    }
+
     const string StateKey = "Heist.Mission";
     const float DefaultLockdownSeconds = 20f;
 
@@ -32,7 +54,7 @@ public sealed class HeistMissionController
         public bool AddAlert(float delta, float lockdownDuration = DefaultLockdownSeconds)
         {
             if (LockdownActive || LockdownFinished || !float.IsFinite(delta) || delta <= 0f) return false;
-            AlertLevel = Math.Clamp(AlertLevel + delta, 0f, 1f);
+            AlertLevel = (float)ComputeHeistAlertClamp(AlertLevel, delta);
             if (AlertLevel >= 1f)
             {
                 LockdownActive = true;
@@ -47,7 +69,7 @@ public sealed class HeistMissionController
         public int? TickLockdown(float dt)
         {
             if (!LockdownActive || LockdownFinished || dt <= 0f) return null;
-            LockdownRemaining = MathF.Max(0f, LockdownRemaining - dt);
+            LockdownRemaining = (float)ComputeHeistLockdownRemaining(LockdownRemaining, dt);
             int sec = (int)MathF.Ceiling(LockdownRemaining);
             if (LockdownRemaining <= 0f)
             {

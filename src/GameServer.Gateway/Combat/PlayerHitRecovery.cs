@@ -36,6 +36,7 @@ public sealed class PlayerHitRecovery
     }
 
     static readonly string[] StunThresholdInputs = ["max_life", "max_es", "es_pct", "threshold_inc"];
+    static readonly string[] StunEffectiveDamageInputs = ["damage", "physical_share", "melee"];
     static readonly string[] StunRawChanceInputs = ["effective_damage", "threshold"];
     static readonly string[] StunFinalChanceInputs = ["raw_chance", "avoid_pct", "has_es"];
     static readonly string[] StunDurationInputs = ["duration_increased", "recovery_increased", "action_speed", "melee"];
@@ -97,6 +98,9 @@ public sealed class PlayerHitRecovery
             double inherent = hit.Melee ? 1.25 : 1.0;
             double effectiveDamage = damage * (physShare * inherent + (1.0 - physShare) * (inherent - 0.25))
                 * (hit.Melee ? 1.0 : 0.75);
+            if (Quantities.HasOverrides)
+                effectiveDamage = Quantities.OfDouble("stun_effective_damage", effectiveDamage, StunEffectiveDamageInputs,
+                    [damage, physShare, hit.Melee ? 1 : 0]);
             if (effectiveDamage <= 0) return 0;
             chance = threshold <= 0 ? 100 : Math.Min(100, 200 * effectiveDamage / threshold) is var r && r <= 20 ? 0 : r;
             if (Quantities.HasOverrides && threshold > 0)
