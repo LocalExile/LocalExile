@@ -61,13 +61,7 @@ static class NapuatziSoulWaves
             ownedAdmission: () => MonsterPresent(player, id, boss));
         if (daemon == 0 || !area.Monsters.TryGetValue(daemon, out var body)) return;
 
-        var wave = new StagedAttack(area, world =>
-        {
-            if (!ReferenceEquals(world.Monsters.GetValueOrDefault(daemon), body)) return;
-            world.Monsters.Remove(daemon);
-            instance.World.MonsterOrigins.TryRemove(daemon, out _);
-            ArenaHazards.RetireObjects(world, [daemon]);
-        });
+        var wave = StagedAttack.Body(player, daemon, body);
         double now = AreaTime(player);
         var from = body.Walk.Position(now);
         body.Walk.Slide(finish.X, finish.Y, lifetime, now);

@@ -60,6 +60,18 @@ internal sealed class StagedAttack : IDisposable
     internal static StagedAttack Visual(Player player, uint id) =>
         new(player.Area, area => ArenaHazards.RetireObjects(area, [id]));
 
+    internal static StagedAttack Body(Player player, uint id, SpawnedMonster body)
+    {
+        var instance = player.Instance;
+        return new(player.Area, world =>
+        {
+            if (!ReferenceEquals(world.Monsters.GetValueOrDefault(id), body)) return;
+            world.Monsters.Remove(id);
+            instance.World.MonsterOrigins.TryRemove(id, out _);
+            ArenaHazards.RetireObjects(world, [id]);
+        });
+    }
+
     internal static StagedAttack Submerge(Player player, uint id, SpawnedMonster monster, bool hidden = false)
     {
         bool immune = monster.DamageImmune, nonBlocking = monster.NonBlocking;

@@ -11,25 +11,40 @@ internal static class HeavyGuardStampede
     {
         var area = player.Area;
         var instance = player.Instance;
-        if (!area.Monsters.TryGetValue(id, out var body) || body.Variety is not { Row: Daemon } variety
-            || ClientTables.TableOrNull("GeometryTrigger")?.Row(14) is not { } trigger
+        if (!area.Monsters.TryGetValue(id, out var body) || body.Variety is not { Row: Daemon } variety)
+            return Task.CompletedTask;
+
+        var daemon = StagedAttack.Body(player, id, body);
+        if (ClientTables.TableOrNull("GeometryTrigger")?.Row(14) is not { } trigger
             || trigger.Int("GrantedEffect") != Stampede
             || ClientTables.TableOrNull("EffectDrivenSkill")?.Row(9) is not { } shape
-            || shape.Int("__col0") != 10) return Task.CompletedTask;
+            || shape.Int("__col0") != 10)
+        {
+            daemon.Dispose();
+            return Task.CompletedTask;
+        }
 
         var direction = GroundSlamWave.Direction(origin, aim);
         double heading = Math.Atan2(direction.Y, direction.X);
         double length = shape.Int("__col18") * body.Effects.AreaScaleFactor;
         int[] variants = [.. shape.Ints("Animation")];
-        if (length <= 0 || variants.Length == 0) return Task.CompletedTask;
+        if (length <= 0 || variants.Length == 0)
+        {
+            daemon.Dispose();
+            return Task.CompletedTask;
+        }
         var hit = BossKits.TriggeredHit(player, body, variety, Stampede)
             with { Spell = true };
-        double until = AreaTime(player) + trigger.Int("__col4") / 1000d;
+        // The summon has no expiry of its own. Keep it through the trigger window
+        // and allow a wave started on the final frame to finish.
+        double window = trigger.Int("__col4") / 1000d;
+        double until = AreaTime(player) + window;
+        daemon.ExpireAfter(player, window + WaveSeconds + .12);
         StagedAttack.After(player, .05, AwaitContact);
         return Task.CompletedTask;
 
         bool Present(Player peer) => ReferenceEquals(peer.Instance, instance) && ReferenceEquals(peer.Area, area)
-            && !peer.Closed && !peer.LeavingArea;
+            && !peer.Closed && !peer.LeavingArea && peer.PendingTransfer is null && !peer.RageRetired;
         IEnumerable<Player> Viewers() => instance.Presence.PlayersExcept(player.Id).Prepend(player).Where(Present);
         bool Current(Player viewer) => MonsterPresent(viewer, id, body);
 
