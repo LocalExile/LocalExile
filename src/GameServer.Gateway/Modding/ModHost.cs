@@ -82,6 +82,28 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
             await done.Task.WaitAsync(cancellation).ConfigureAwait(false);
     }
 
+    /// <summary>Whether this host is currently executing a hot reload batch (as opposed to an explicit disable).</summary>
+    public bool IsReloading => _replacing is not null;
+
+    /// <summary>Whether any active mod, league, or module host is currently executing a hot reload batch.</summary>
+    public static bool AnyReloading
+    {
+        get
+        {
+            foreach (var host in _hosts)
+                if (host.IsReloading) return true;
+            return false;
+        }
+    }
+
+    /// <summary>Waits until every currently active reload batch across all hosts completes.</summary>
+    public static async Task WaitForAllReloadsAsync(CancellationToken cancellation = default)
+    {
+        foreach (var host in _hosts)
+            if (host.IsReloading)
+                await host.WaitForReloadAsync(cancellation).ConfigureAwait(false);
+    }
+
     readonly Dictionary<string, LoadedMod> _loaded = new(StringComparer.Ordinal);
     // Why a folder's mod is not loaded, as last logged (logged again only when it changes).
     readonly Dictionary<string, string> _failed = new(StringComparer.Ordinal);
@@ -310,6 +332,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
             }
             else
             {
+                batch.Begin([.. _loaded.Values]);
                 if (id is null) foreach (string all in UnloadOrder([.. _loaded.Keys])) Unload(all, notifications);
                 else foreach (string affected in UnloadOrder(Dependents(id))) Unload(affected, notifications);
                 if (id is null) _failed.Clear(); else _failed.Remove(id);
@@ -455,6 +478,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
             else if (id == StateFile) busy = !ChoicesChanged(notifications);
             else
             {
+                batch.Begin([.. _loaded.Values]);
                 foreach (string affected in UnloadOrder(Dependents(id))) Unload(affected, notifications);
                 _failed.Remove(id);
                 LoadMissing(notifications: notifications);
