@@ -189,7 +189,7 @@ public static class BossKits
         bool auraAttacks = false)
     {
         if (effect == MapVaultMechanism.DelayedBlastEffect && MapVaultMechanism.HasHidePair(variety)) return false;
-        if (variety.Row == 9413 && effect == BeidatProjectiles.AxeThrow) return true;
+        if (variety.Row == 9413 && effect is (BeidatProjectiles.AxeThrow or BeidatProjectiles.Snipe)) return true;
         if (SareshPhase.Continuation(variety, effect)) return true;
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
@@ -501,7 +501,7 @@ public static class BossKits
         foreach (int effect in effects)
         {
             // The first entry stays a monster's own attack whatever it is; the other entries must be something.
-            if (variety.Row == 9413 && BeidatProjectiles.IsAxeChild(effect)) continue;
+            if (variety.Row == 9413 && (BeidatProjectiles.IsAxeChild(effect) || effect == BeidatProjectiles.SnipeImpact)) continue;
             bool kept = kit.Count == 0 && keepFirst;
             bool saresh = SareshPhase.Continuation(variety, effect);
             if (!kept && !saresh && boundChildren is not null && boundChildren.Contains(effect) && !MonsterSkills.IsFleshrendRaise(effect)) continue;
@@ -663,6 +663,14 @@ public static class BossKits
             bool isTeleport = BossMoves.IsTeleport(catalog, effect);
             int trigger = DamageTakenThreshold(catalog, effect, effectLevel);
             ushort id = (ushort)(0x4000 + kit.Count);
+            if (variety.Row == 9413 && effect == BeidatProjectiles.Snipe)
+            {
+                if (BeidatProjectiles.SnipeAttacks(player, variety, level, id) is not { } snipe) continue;
+                kit.Add(new(effect, modifiers is null ? snipe.Shot : ScaleAttack(snipe.Shot), Math.Max(cooldown, 6)));
+                kit.Add(new(BeidatProjectiles.SnipeImpact, modifiers is null ? snipe.Impact : ScaleAttack(snipe.Impact), 0)
+                    { ContinuationOnly = true });
+                continue;
+            }
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
             {
                 if (player.Layout.Id != "MapWorldsHydra") continue;

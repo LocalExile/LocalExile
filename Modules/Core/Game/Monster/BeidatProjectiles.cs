@@ -24,7 +24,8 @@ internal static class BeidatProjectiles
         };
     }
 
-    internal const int AxeThrow = 8247;
+    internal const int AxeThrow = 8247, Snipe = 3842, SnipeImpact = 7333;
+    const double SnipeClipSeconds = 3.166, SnipeRange = 75;
     const int LeftAxe = 3843, RightAxe = 3844, AxeImpact = 7332;
     const double GroundSeconds = 3;
     static readonly ConditionalWeakTable<SpawnedMonster, long[]> ThrowGenerations = new();
@@ -94,6 +95,72 @@ internal static class BeidatProjectiles
                 };
             });
         }
+    }
+
+    internal static (MonsterAttack Shot, MonsterAttack Impact)? SnipeAttacks(Player player, MonsterCatalog.Variety variety,
+        byte level, ushort skillId)
+    {
+        const string path = "Metadata/Projectiles/HellscapePaleBossMegaSnipe";
+        if (SkillsFor(player).Projectile(path) is not { } projectile) return null;
+        var info = new SkillCatalog.MonsterProjectileInfo(path, projectile.Speed, false, 2);
+        var shot = HellscapeProjectile(player, variety, level, Snipe, skillId, info, SnipeRange);
+        var impact = BossKits.AttackFor(player, variety, level, SnipeImpact, (ushort)(skillId + 1));
+        shot = ConvertLightning(shot, Snipe) with { Seconds = SnipeClipSeconds };
+        impact = ConvertLightning(impact, SnipeImpact) with
+        {
+            Effect = SnipeImpact, AreaRadius = 13, AreaHitsAllPlayers = true,
+        };
+        return (shot, impact);
+
+        MonsterAttack ConvertLightning(MonsterAttack attack, int effect)
+        {
+            var native = GolemData.Skill(SkillsFor(player), effect, level);
+            int conversion = native.Stats.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToLightning);
+            var damage = attack.Damage;
+            if (damage.IsZero && Monsters.BaseDamage(variety, level) is { } baseDamage)
+                damage = DamagePacket.Of(DamageType.Physical, baseDamage.Min, baseDamage.Max).Scale(native.Multiplier);
+            return attack with
+            {
+                Damage = damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning, conversion)).Round(),
+            };
+        }
+    }
+
+    internal static async Task FireSnipe(Player player, uint id, SpawnedMonster boss, MonsterAttack attack, int action,
+        double start, double seconds, (int X, int Y) origin, (int X, int Y) aim, ushort sequence)
+    {
+        if (attack.Projectile is not { } shot
+            || boss.Kit.FirstOrDefault(skill => skill.Effect == SnipeImpact)?.Attack is not { } impact) return;
+        double facingEnd = start + seconds * 2.337690 / SnipeClipSeconds;
+        if (!await WaitMonsterActionTime(player, id, boss, action, facingEnd)) return;
+        var lockedAim = player.Walk.Position(facingEnd);
+        if (lockedAim == origin) lockedAim = aim;
+        var facing = GroundSlamWave.Direction(origin, lockedAim);
+        if (!await WaitMonsterActionTime(player, id, boss, action, start + seconds * 2.499600 / SnipeClipSeconds)) return;
+        var direction = new ProjectileVector(facing.X, facing.Y);
+        var contact = new ContactPoint(0, -113.374f, -195.858f);
+        var release = new ProjectileVector(origin.X, origin.Y) + direction * contact.ForwardCells;
+        var from = Cell(release);
+        var target = Cell(release + direction * SnipeRange);
+        var session = ProjectilesFor(player);
+        var instance = player.Instance;
+        session.Advance();
+        session.Schedule(session.Runtime.Now, () => MonsterActionCurrent(player, id, boss, action), () =>
+        {
+            var use = MonsterProjectileUse(session, id, boss, attack, shot, action, orderedAim: target, sequence: sequence,
+                releasedFrom: from);
+            var offense = (HostileProjectileOffense)use.Payload!;
+            return use with
+            {
+                Profile = use.Profile with { Pierce = -1, Chain = 0, TerrainChainChance = 0, Count = 1, Range = SnipeRange },
+                Payload = offense with
+                {
+                    Presentation = (offense.Presentation ?? new()) with { LaunchHeight = contact.HeightSteps },
+                    OnEnd = end => Impact(player, instance, id, boss, impact, end, sequence,
+                        () => ReferenceEquals(player.Instance, instance) && MonsterPresent(player, id, boss)),
+                },
+            };
+        });
     }
 
     static (int X, int Y) Cell(ProjectileVector at) => ((int)Math.Round(at.X), (int)Math.Round(at.Y));

@@ -2661,9 +2661,12 @@ public static partial class Game
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
-        if (m.Variety?.Row == 9413 && a.Effect == BeidatProjectiles.AxeThrow)
+        if (m.Variety?.Row == 9413 && a.Effect is BeidatProjectiles.AxeThrow or BeidatProjectiles.Snipe)
         {
-            await BeidatProjectiles.ThrowAxes(player, id, m, action, startedAt, seconds, beamOrigin, beamAim, seq);
+            if (a.Effect == BeidatProjectiles.Snipe)
+                await BeidatProjectiles.FireSnipe(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim, seq);
+            else
+                await BeidatProjectiles.ThrowAxes(player, id, m, action, startedAt, seconds, beamOrigin, beamAim, seq);
             return false;
         }
         if (a.Effect is int directed && MonsterDirectedAttacks.Handles(directed))
