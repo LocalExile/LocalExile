@@ -13,24 +13,12 @@ public sealed class HideoutEditingModule : IModule
         GameEvents.AreaGenerated.Add(module.Manifest.Id, async player =>
         {
             await SpawnDecorations(player);
-            await HideDefaultBenchOnEntry(player);
             await SpawnMonsterStatues(player);
         });
-        // The default Waypoint object is rebuilt in the enter-area messages on every entry (not only when this
-        // player generates the area), so hide it on every PlayerEntered once the skin's decoration is present.
-        GameEvents.PlayerEntered.Add(module.Manifest.Id, async player =>
-        {
-            await HideDefaultWaypointOnEntry(player);
-            await SyncAreaDecorations(player);
-        });
+        GameEvents.PlayerEntered.Add(module.Manifest.Id, SyncAreaDecorations);
+        GameEvents.ObjectUse.Add(module.Manifest.Id, UseStationSkin);
         GameEvents.ObjectUse.Add(module.Manifest.Id, (player, use, at) =>
             UseDisplayCase(player, use, at));
-        GameEvents.ObjectUse.Add(module.Manifest.Id, (player, use, at) =>
-            UseStashSkin(player, use, at));
-        GameEvents.ObjectUse.Add(module.Manifest.Id, (player, use, at) =>
-            UseGuildStashSkin(player, use, at));
-        GameEvents.ObjectUse.Add(module.Manifest.Id, (player, use, at) =>
-            UseWaypointSkin(player, use, at));
         GameEvents.Command(module.Manifest.Id, "save_hideout", "/save_hideout (save and report the current hideout layout)",
             (player, _) => global::Game.SaveHideoutLayout(player));
         foreach (ushort id in new[] { InstanceHideoutEditing.PlaceId, InstanceHideoutEditing.PlaceByHashId })
