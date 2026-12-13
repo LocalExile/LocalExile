@@ -1584,6 +1584,13 @@ public static class BossKits
         bool nativeTrap = Get(Stat.IsTrap) != 0;
         string? effectId = catalog.EffectId(effect);
         var groundSpec = ActionGround(effectId, kind);
+        if (IsMonsterFuseArrow(variety, effect) && catalog.Projectile(FuseArrowProjectile) is { } fuseArrow)
+        {
+            var shot = new SkillCatalog.MonsterProjectileInfo(fuseArrow.Id, fuseArrow.Speed, false,
+                catalog.ProjectileContactCells(fuseArrow.Id) ?? 2) { AnimationKey = "Bow" };
+            return attack with { Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = shot,
+                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shot) };
+        }
         bool trapped = nativeTrap || catalog.HasType(effect, "Trapped") || Get(Stat.BaseSkillIsTrapped) != 0;
         if (trapped && !setOff)
         {

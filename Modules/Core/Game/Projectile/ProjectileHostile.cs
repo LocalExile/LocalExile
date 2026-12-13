@@ -932,6 +932,8 @@ public static partial class Game
             HostileLightningArrowContact(session, contact, shot);
             if (player.PlayerLife > 0) LioneyeRetractArrows.Attach(player, shot, contact);
         }
+        if (!outcome.Blocked)
+            AttachMonsterFuseArrow(session, shot, contact);
         session.World(shot.MonsterId, outcome.HitPacket, $"0x01af monster 0x{shot.MonsterId:x} projectile hit on the player ({shot.Label})");
         session.Enqueue(() => PresentMonsterHit(player, shot.MonsterId, outcome));
         return outcome.Blocked ? ProjectileHitResult.Blocked : ProjectileHitResult.Hit;

@@ -337,6 +337,7 @@ public static partial class Game
         if (player.Closed || player.LeavingArea || player.PlayerLife != 0
             || expectedEpoch is int expected && expected != player.IncomingHitEpoch
             || player.DeathNotificationEpoch == player.IncomingHitEpoch) return;
+        DetonateMonsterFusesOnPlayerDeath(player);
         RecordHardcoreDeath(player);
         player.InvalidateIncomingHits();
         ClearIncomingHitTriggers(player);
