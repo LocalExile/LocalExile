@@ -329,11 +329,11 @@ public static class MonsterKits
             if (variety.Row == 10457 && effect is 12764 or 12765
                 || variety.Row == 10450 && effect == 12732
                 || variety.Row == 10468 && effect is 12779 or 12780) continue;
-            if (UsesBreachDemonFlame(variety, effect))
+            if (UsesBreachDemonFlame(variety, effect) || UsesBreachDemonFireballs(variety, effect))
             {
                 var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
-                if (BossKits.Shaped(player, variety, level, effect, raw) is { } fire)
-                    primaries.Add((2, new MonsterKitSkill(effect, fire,
+                if (BossKits.Shaped(player, variety, level, effect, raw) is { } shapedDemonAttack)
+                    primaries.Add((2, new MonsterKitSkill(effect, shapedDemonAttack,
                         catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
                 continue;
             }

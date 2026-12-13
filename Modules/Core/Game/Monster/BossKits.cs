@@ -1383,6 +1383,8 @@ public static class BossKits
                 ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, spear),
             };
+        if (UsesBreachDemonFireballs(variety, effect))
+            return ShapeBreachDemonFireballs(catalog, attack);
         if (UsesBreachDemonFlame(variety, effect))
             return attack with { Seconds = 1.5, Range = 22, StationaryAttack = true,
                 FireExposureChance = Get(Stat.BaseInflictFireExposureOnHitPctChance) };
