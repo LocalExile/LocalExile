@@ -181,8 +181,10 @@ static class LegionSkillHooks
     static bool AllowEffect(MonsterCatalog.Variety variety, int effect, string? effectId)
     {
         if (Loaded is not { } table) return true;
-        // GeometryAttack 266 plays on impact. The Sergeant has no GroundSlam action.
-        if (effectId == "LegionMarakethSergeantRangedDeceleratingProjectileExplode") return false;
+        // GeometryAttack 222, 264 and 266 belong to projectile impacts. The Rider and
+        // Sergeant rigs cannot play their GroundSlam as an independent actor action.
+        if (effectId is "LegionMarakethQuicksandExplosion" or "LegionMarakethSergeantMortarExplode"
+            or "LegionMarakethSergeantRangedDeceleratingProjectileExplode") return false;
         if (table.HyrriRiderRows.Contains(variety.Row) && table.HyrriRiderBlockedEffects.Contains(effect))
             return false;
         if (table.HyrriBodyRows.Contains(variety.Row) && effect == table.HyrriRocketJumpEffect)
