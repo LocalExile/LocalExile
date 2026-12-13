@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Login;
 
 namespace GameServer.Core.Protocol.Instance;
@@ -346,6 +347,23 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// sets <c>GemFlags</c> bit 4 <c>0x10</c> when non-zero, e.g. Imbued gems).</summary>
     public ushort SupportGemIndex { get; init; }
 
+    // Legacy Maps with no intrinsic tier need the creation tier on the wire. Without it the
+    // client looks up tier 0 in MapTiers and displays monster level 1 (3.29.3d 0x1423fa520).
+    static readonly ConditionalWeakTable<object, Dictionary<uint, byte>> LegacyMapTiers = new();
+
+    static Dictionary<uint, byte> LoadLegacyMapTiers(object _)
+    {
+        var result = new Dictionary<uint, byte>();
+        var maps = ClientTables.TableOrEmpty("Maps");
+        var bases = ClientTables.TableOrEmpty("BaseItemTypes");
+        foreach (var row in ClientTables.TableOrEmpty("MapCreationInformation"))
+            if (row.IntOrNull("MapsKey") is int index && maps.Row(index) is { } map && map.IntOrNull("Tier") == 0
+                && map.IntOrNull("BaseItemTypesKey") is int item && bases.Row(item)?.UIntOrNull("HASH32") is uint hash
+                && row.IntOrNull("Tier") is int tier && tier is > 0 and <= byte.MaxValue)
+                result.TryAdd(hash, (byte)tier);
+        return result;
+    }
+
     sealed record UniqueFlavourCache(object TableKey, Dictionary<ushort, ushort> Map);
     static volatile UniqueFlavourCache? _uniqueFlavourByVisual;
 
@@ -509,9 +527,12 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 case "Tincture": w.U8((byte)(TinctureActive ? 1 : 0)); break;
                 case "ScryingOrb": w.U16(ScryingAreaHash ?? 0); break; // WorldAreas HASH16, 0x14250a320
                 case "Stack": w.U16(StackSize); break;                // 0x1423fb5f0
-                // 0x1423fa9d0 (write 0x1423fa920): u8 +0x19, u8 +0x18, u8 flag (1: a u32 HASH32 follows, looked up in a
-                // table; stored at +0x20). Zeros: the map's tier and area come from Maps.dat by its type.
-                case "Map": w.U8(0).U8(0).U8(0); break;
+                // 0x1423fa9d0 (write 0x1423fa920): tier override enabled (+0x19), tier (+0x18),
+                // optional HASH32 present (+0x20). With no override 0x1423fa030 reads Maps.Tier.
+                case "Map":
+                    byte tier = LegacyMapTiers.GetValue(ClientTables.CacheKey, LoadLegacyMapTiers).GetValueOrDefault(TypeHash);
+                    w.U8((byte)(tier == 0 ? 0 : 1)).U8(tier).U8(0);
+                    break;
                 // MapKey 0x1424b5290 reads a flag byte, then optional u32/u16/u8. The generic map base already names its
                 // tier; 0 sends no overrides.
                 case "MapKey":
