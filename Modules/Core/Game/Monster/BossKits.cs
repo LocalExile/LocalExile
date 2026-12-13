@@ -675,6 +675,15 @@ public static class BossKits
             }
             if (variety.Row == 7699 && effect is 9249 or 9666) continue;
             if (variety.Row == 7738 && ScoutQuicksand.IsPayload(effect)) continue;
+            if (ScorpionBackstab.Handles(variety, effect))
+            {
+                var backstab = ScorpionBackstab.Build(player, variety, level, effect, id);
+                kit.Add(new(effect, modifiers is null ? backstab : ScaleAttack(backstab), cooldown)
+                {
+                    ContinuationOnly = effect == ScorpionBackstab.Strike,
+                });
+                continue;
+            }
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
             {
                 if (player.Layout.Id != "MapWorldsHydra") continue;

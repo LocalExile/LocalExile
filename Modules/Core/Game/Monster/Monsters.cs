@@ -2632,6 +2632,11 @@ public static partial class Game
             await KaruiDashSlam.Play(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);
             return false;
         }
+        if (m.Variety?.Row == 7747 && a.Effect == ScorpionBackstab.Teleport)
+        {
+            await ScorpionBackstab.Play(player, id, m, action, startedAt, seconds);
+            return false;
+        }
 // A clip-only action (a dev command's NoContact) lands nothing: its hit or area belongs to the caller, which
         // sends it on its own clock. A zero-damage contact here would only play the clip's hit effect.
         if (a.NoContact) return true;

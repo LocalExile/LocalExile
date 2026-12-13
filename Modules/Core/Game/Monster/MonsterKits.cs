@@ -281,6 +281,16 @@ public static class MonsterKits
             }
             if (variety.Row == 7699 && effect is 9249 or 9666) continue;
             if (variety.Row == 7738 && ScoutQuicksand.IsPayload(effect)) continue;
+            if (ScorpionBackstab.Handles(variety, effect))
+            {
+                int effectLevel = catalog.MaxLevelAt(effect, level);
+                double cooldown = catalog.CooldownMs(effect, effectLevel) / 1000d;
+                primaries.Add((2, new MonsterKitSkill(effect, ScorpionBackstab.Build(player, variety, level, effect, 0x4000), cooldown)
+                {
+                    ContinuationOnly = effect == ScorpionBackstab.Strike,
+                }));
+                continue;
+            }
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
 
             if (DefiledExtractorSawblade.Handles(variety, effect))
