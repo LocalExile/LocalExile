@@ -2576,6 +2576,7 @@ public static partial class Game
         (int X, int Y) areaAim = default;
         (int X, int Y)? summonAim = null;
         (int X, int Y) beamOrigin = default, beamAim = default;
+        bool viperSnakes = a.Effect == BossSummons.ViperSnakes && m.Variety?.Row == 7816;
         bool hillockSlam = a.Effect == MonsterNativeCombatCues.HillockSlam && MonsterNativeCombatCues.IsHillock(m.Variety);
         bool wheelAttack = MonsterNativeCombatCues.UsesBoulder(m.Variety, a.Effect);
         bool walkUp = use is null && !area && !a.InPlace;
@@ -2607,6 +2608,12 @@ public static partial class Game
             // own GrantedEffects.Animation row (e.g. 23 SpellBuff on SSMExpeditionVolatileZombie) over SummonAnimation (22).
             if (a.Summon is { KeepsAttack: false })
             {
+                // The impact owns the animation. Viper has no SpellAreaOfEffect on her rig.
+                if (viperSnakes)
+                {
+                    if (player.Connection.LockstepClient) seq = m.NextSequence();
+                    return InstanceProtocol.Orientation(id, MathF.Atan2(playerAt.X - from.X, from.Y - playerAt.Y));
+                }
                 byte anim = a.Effect switch
                 {
                     BossSummons.DwellerSummonEffect => DwellerSummonAnimation,
@@ -2663,7 +2670,10 @@ public static partial class Game
                 && boulderState is not null) actionBytes = [.. boulderState, .. actionBytes];
             return stopTeleport is null ? actionBytes : [.. stopTeleport, .. actionBytes];
         }, trace
-            ? (a.Summon is not null ? $"0x01d1 monster 0x{id:x} ({m.Label}) summons, requested cast time {seconds:0.00} s"
+            ? (viperSnakes ? $"0x01b9 monster 0x{id:x} ({m.Label}) aims LegionVaalViperSummonSnakes, requested cast time {seconds:0.00} s"
+                : a.Effect == MonsterCandidateCues.ViperCausticSpark && m.Variety?.Row == 7817
+                    ? $"0x01d1 monster 0x{id:x} ({m.Label}) plays low_attack for LegionVaalViperCausticSpark, requested cast time {seconds:0.00} s"
+                : a.Summon is not null ? $"0x01d1 monster 0x{id:x} ({m.Label}) summons, requested cast time {seconds:0.00} s"
                 : $"0x01ab monster 0x{id:x} ({m.Label}) attacks the player with {(a.Effect is int used ? SkillsFor(player).EffectId(used) : null) ?? "its attack"} 0x{a.SkillId:x4}, requested attack time {seconds:0.00} s")
             : null)) return false;
         if (trace && seconds != requestedSeconds)
@@ -2815,7 +2825,7 @@ public static partial class Game
                 return false;
             }
             contactDelay = MonsterLaunchDelay(a, contact, seconds);
-            if (a.AreaHitsAllPlayers)
+            if (a.AreaHitsAllPlayers || viperSnakes)
             {
                 var next = await WaitSharedMonsterAction(player, id, m, action, startedAt + contactDelay);
                 if (!ContinueMonsterAction(ref player, next)) return false;
@@ -2831,6 +2841,22 @@ public static partial class Game
             if (a.Effect == 5572 && a.Projectile is { } orbMortar)
                 LaunchMonsterProjectile(player, id, m, a with { Damage = DamagePacket.Empty }, orbMortar,
                     action, projectileAim, sequence: seq);
+            else if (viperSnakes)
+            {
+                // EffectDrivenSkill 14 centres on the locked cell, facing along the cast. Its size is
+                // fixed at 25 cells for 175 art units (141a54a70). One impact has three summon events.
+                double contact = AreaTime(player);
+                if (!await TriggerAt(player, id, m, action, seq, a, beamOrigin, beamAim)) return false;
+                double facing = Math.Atan2(beamAim.Y - beamOrigin.Y, beamAim.X - beamOrigin.X);
+                var single = summon with { Count = 1 };
+                foreach (var (delay, offset) in BossSummons.SnakeSpawns)
+                {
+                    var next = await WaitSharedMonsterAction(player, id, m, action, contact + delay);
+                    if (!ContinueMonsterAction(ref player, next)) return false;
+                    var cell = MonsterCombos.ComputeEventOrigin(beamAim, offset.Scaled(25 * WorldUnits.PerCell / 175), facing);
+                    await MonsterSummon(player, id, m, single, cell);
+                }
+            }
             else
                 await MonsterSummon(player, id, m, summon, summonAim);
             return false;
@@ -3161,7 +3187,9 @@ public static partial class Game
         double now = AreaTime(player);
         var (from, playerAt) = (m.Walk.Position(now), player.Walk.Position(now));
         double dx = playerAt.X - from.X, dy = playerAt.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy), ahead = summon.Offset / WorldUnits.PerCell;
-        at = aim is { } landing ? player.Layout.Near(landing) : summon.AtTarget ? player.Layout.Near(playerAt)
+        // EffectDrivenEvent already supplies the proposed spawn cell. Near offsets even a clear cell by six.
+        at = aim is { } impact && m.Variety?.Row == 7816 && summon.Variety == 7817 ? impact
+            : aim is { } landing ? player.Layout.Near(landing) : summon.AtTarget ? player.Layout.Near(playerAt)
             : length < 1 ? from : ((int)Math.Round(from.X + dx / length * ahead), (int)Math.Round(from.Y + dy / length * ahead));
         surplus = SurplusMinionsLocked(player, id, summon, summon.Count);
         expires = now + summon.Lifetime;
