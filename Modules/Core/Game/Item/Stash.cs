@@ -540,14 +540,14 @@ public static partial class Game
         {
             if (items.Items(PlayerInventories.Cursor) is [var held]
                 && (held.Item.StackSize != 1 || x is < 0 or > byte.MaxValue || y is < 0 or > byte.MaxValue)
-                && IsPrimordialFragment(player, held.Item))
+                && AssemblyFragment(player, held.Item) is not null)
             {
                 why = "invalid fragment placement";
                 return null;
             }
             var move = ItemMoves.HeldToStash(stash, items, tab, x, y, one, ShapeOf, out why);
             if (move is null || move.Merged || move.One) return move;
-            var added = AssemblePrimordialRow(player, items, move.InTab, out consumed, stash: stash, tab: move.Tab);
+            var added = AssembleFragments(player, items, move.InTab, out consumed, stash: stash, tab: move.Tab);
             return ReferenceEquals(added, move.InTab) ? move : move with { InTab = added };
         });
         if (done is null)
@@ -557,10 +557,7 @@ public static partial class Game
         }
         tab = done.Tab;
         var (inTab, before) = (done.InTab, done.HeldBefore);
-        uint[] removedAspects = done.Displaced is null ? [] : [done.Displaced.Id];
-        if (!done.Merged && AssembleVaalAspects(player, inTab, ref removedAspects, stash: stash, tab: tab) is { } jewel)
-            await SendTabChange(player, stash, tab, removedAspects, [jewel], $"0x00bf stash tab {tab}: assembled The Adorned {jewel.Id}");
-        else if (done.Merged)
+        if (done.Merged)
             await SendTabChange(player, stash, tab, [inTab.Id], [inTab], $"0x00bf stash tab {tab}: stack {inTab.Id} now {inTab.Item.StackSize}");
         else
         {

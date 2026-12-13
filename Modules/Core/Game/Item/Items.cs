@@ -3359,8 +3359,6 @@ public static partial class Game
             done = done with { Placed = EmptyIfEquippedInHostileArea(player, items, done.Placed) };
         var d = done.Displaced;
         uint[] removedIds = d is not null ? [d.Id] : done.DestroyedId is uint gone ? [gone] : [];
-        if (AssembleVaalAspects(player, done.Placed, ref removedIds, done.Row) is { } jewel)
-            done = done with { Placed = jewel };
         uint target = PlayerInventories.InventoryId(done.Row);
         await SendPlacementDelta(player, items, done, target, removedIds, consumed);
         if (ItemModStats.EquipmentRows.Contains(done.Row)) await SendEquipment(player, items);
@@ -3487,8 +3485,6 @@ public static partial class Game
             done = done with { Placed = EmptyIfEquippedInHostileArea(player, items, done.Placed) };
         var d = done.Displaced;
         uint[] removedIds = d is not null ? [d.Id] : done.DestroyedId is uint gone ? [gone] : [];
-        if (!done.Merged && done.Rest is null && AssembleVaalAspects(player, done.Placed, ref removedIds, done.Row) is { } jewel)
-            done = done with { Placed = jewel };
         uint target = PlayerInventories.InventoryId(done.Row);   // may differ from the clicked one (off hand → main hand)
         if (done.Merged || done.Rest is not null)
         {

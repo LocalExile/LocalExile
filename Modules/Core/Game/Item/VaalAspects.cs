@@ -79,13 +79,9 @@ public static partial class Game
     }
 
     static InventoryItem? AssembleVaalAspects(Player player, InventoryItem placed, ref uint[] removed,
-        byte row = PlayerInventories.MainInventory, AccountStash? stash = null, int tab = 0)
+        byte row, AccountStash? stash, int tab)
     {
-        if (row is not (PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory)) return null;
         var items = ItemsFor(player);
-        if (items.ByHash(placed.Item.TypeHash)?.Class != "UniqueFragment") return null;
-        if (stash is not null && (!ReferenceEquals(stash, PersonalStashOf(player)) || stash.TabType(tab) is not byte kind
-            || !StashRules.IsGrid(kind) || kind == StashRules.Trade)) return null;
         var uniques = UniquesFor(player);
         int index = AspectIndex(placed.Item, items, uniques);
         if (index < 0) return null;
@@ -105,10 +101,10 @@ public static partial class Game
             || uniques.Create("The Adorned", AreaRng(player)) is not { Corrupted: true } jewel
             || items.ByHash(jewel.TypeHash)?.Id != "Metadata/Items/Jewels/JewelStr") return null;
         var result = stash is null
-            ? ItemsOf(player).ExchangeGridItems(row, pieces, jewel, ShapeOf)
-            : stash.ExchangeGridItems(tab, pieces, jewel, ShapeOf);
+            ? ItemsOf(player).CombineCells(row, pieces, jewel, ShapeOf, allowMultiCellInputs: true)
+            : stash.CombineCells(tab, pieces, jewel, ShapeOf, allowMultiCellInputs: true);
         if (result is not null)
-            removed = [.. removed, .. pieces.Where(i => i.Id != placed.Id).Select(i => i.Id)];
+            removed = [.. pieces.Where(i => i.Id != placed.Id).Select(i => i.Id)];
         return result;
     }
 }
