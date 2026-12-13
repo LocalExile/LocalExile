@@ -184,7 +184,8 @@ public sealed partial class HeistModule : IModule
             : HeistTables.IsMissionArea(p.Layout.Id, p.Layout.Hash) && HeistTrip.Plan(MapRunOf(p)) is not null
                 ? [("0x001f HeistContractRules", InstanceRulesets.Attach(contractRules))] : []);
         GameEvents.ItemCurrencyEffect.Add(id, HeistEnchantments.Effect);
-        VendorStock.Provide(id, WhakanoStock.NpcId, WhakanoStock.Open);
+        VendorStock.Provide(id, HeistStock.Whakano, HeistStock.Open);
+        VendorStock.Provide(id, HeistStock.Adiyah, HeistStock.Open);
         module.Lifetime.Own(new Cleanup(() =>
         {
             _states.Clear();
@@ -287,13 +288,6 @@ public sealed partial class HeistModule : IModule
 
         GameEvents.NpcOption.Add(id, async talk =>
         {
-            if (talk.Category == "EndlessHeistContracts")
-            {
-                await WorldOf(talk.Player).NpcClose("0x0084 close NPC dialogue for Heist screen");
-                await talk.ModPlayer.Tell("Adiyah's Endless Heist contract shop is unavailable.");
-                return true;
-            }
-
             if (talk.Category == "OpenHeistNPCBlueprint")
             {
                 SpawnedNpc? npc;

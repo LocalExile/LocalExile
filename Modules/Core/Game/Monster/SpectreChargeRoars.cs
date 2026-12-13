@@ -100,7 +100,7 @@ public static partial class Game
     }
 
     static void GrantMinionChargeLocked(Player owner, GolemState.Golem fighter, ChargeType type, int amount, double now,
-        bool toMaximum = false)
+        bool toMaximum = false, bool shared = false)
     {
         if (PlayerStat(owner, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0) return;
         ExpireMinionChargesLocked(owner, fighter, now);
@@ -110,6 +110,8 @@ public static partial class Game
         var limits = Charges.LimitsOf(type, name => fighter.Monster.Effects[name], charges.Held(type), maximum);
         var (before, count) = charges.Gain(type, amount, now, limits, toMaximum);
         if (count == 0) return;
+        if (!shared)
+            ShareNearbyActorCharge(owner.Area, fighter.Monster.Walk.Position(now), type, Math.Max(1, count - before), now);
         if (fighter.Definition.Kind == "AnimatedGuardian" && type == ChargeType.Power
             && before < limits.Maximum && count == limits.Maximum)
         {

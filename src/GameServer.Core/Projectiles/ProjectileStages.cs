@@ -134,12 +134,26 @@ public sealed partial class ProjectileRuntime
             var direction = recipe.RandomDirections ? parent.Direction.Rotate(angle) : baseDirection.Rotate(angle);
             var use = parent.Use with { Profile = child, Origin = parent.Position, Payload = payload,
                 Aim = parent.Position + direction * child.Range };
-            var spawned = Spawn(use, parent.UseId, parent.ChildEmission, parent.Id, parent.Position, direction);
-            if (excluded is { } target) spawned.TurnaroundTarget = target;
-            // Point Blank/Far Shot measure the whole continuation, not just the child's own segment.
-            spawned.Distance = parent.Distance;
+            long delay = recipe.LaunchWindow > 0 ? i * recipe.LaunchWindow / child.Count : 0;
+            if (delay > 0)
+                ScheduleChild(Now + delay, use, parent.UseId, parent.ChildEmission, parent.Id, direction, parent.Distance, excluded);
+            else
+                EmitChild(use, parent.UseId, parent.ChildEmission, parent.Id, direction, parent.Distance, excluded);
         }
         parent.EmissionNumber++;
+    }
+
+    // Keep the emission id, origin and distance from the launch. The parent may already be gone.
+    void ScheduleChild(long at, ProjectileUse use, long useId, long emission, long parentId,
+        ProjectileVector direction, double distance, ProjectileActorKey? excluded) =>
+        Schedule(at, () => EmitChild(use, useId, emission, parentId, direction, distance, excluded));
+
+    void EmitChild(ProjectileUse use, long useId, long emission, long parentId, ProjectileVector direction,
+        double distance, ProjectileActorKey? excluded)
+    {
+        var spawned = Spawn(use, useId, emission, parentId, use.Origin, direction);
+        if (excluded is { } target) spawned.TurnaroundTarget = target;
+        spawned.Distance = distance;
     }
 
     void TargetedHits(ProjectileEntity p, ProjectileActor primary, ProjectileTargetedRecipe recipe)

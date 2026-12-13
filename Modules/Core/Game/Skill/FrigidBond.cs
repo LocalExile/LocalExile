@@ -75,7 +75,7 @@ public static partial class Game
         double dotMultiplier = Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ColdDotMultiplierPlus)) / 100d);
         return basis * Math.Max(0, 1 + increased / 100d) * more * dotMultiplier
             * DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal))
-            * DamageStats.SkillDotMore(DamageType.Cold, get);
+            * Game.SupportedDotMore(DamageType.Cold, get, lifetap: false);
     }
 
     static bool InsideBondBeam((int X, int Y) at, (int X, int Y) from, (int X, int Y) to, int radius)

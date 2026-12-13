@@ -181,17 +181,13 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
 
     public Character? FindCharacter(string name) => store.FindCharacter(name);
 
-    /// <summary>True when the account has freed the Scion in Act 3 (or already has a legacy Scion character).</summary>
+    /// <summary>Since 3.29 every account can create a Scion, regardless of Act 3 progress.</summary>
     public bool IsScionUnlocked(Guid accountId)
     {
-        lock (_gate)
-        {
-            if (store.GetAccount(accountId) is not { } acc) return false;
-            return acc.ScionUnlocked || store.CharactersOf(accountId).Any(c => c.Class == CharacterClass.Scion);
-        }
+        lock (_gate) return store.GetAccount(accountId) is not null;
     }
 
-    /// <summary>Marks Scion as unlocked account-wide (persisted in <see cref="Account.ScionUnlocked"/>).</summary>
+    /// <summary>Records the legacy account flag for freeing the Scion in Act 3.</summary>
     public bool UnlockScion(Guid accountId)
     {
         lock (_gate)
@@ -211,11 +207,8 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
         if (level is < 1 or > 100) return Result<Character>.Fail(AuthError.InvalidLevel);
         lock (_gate)
         {
-            if (store.GetAccount(accountId) is not { } acc) return Result<Character>.Fail(AuthError.NotFound);
-            var existing = store.CharactersOf(accountId);
-            if (cls == CharacterClass.Scion && !acc.ScionUnlocked && !existing.Any(c => c.Class == CharacterClass.Scion))
-                return Result<Character>.Fail(AuthError.InvalidClass);
-            if (existing.Count >= maxCharacters) return Result<Character>.Fail(AuthError.LimitReached);
+            if (store.GetAccount(accountId) is null) return Result<Character>.Fail(AuthError.NotFound);
+            if (store.CharactersOf(accountId).Count >= maxCharacters) return Result<Character>.Fail(AuthError.LimitReached);
             if (store.FindCharacter(name) is not null) return Result<Character>.Fail(AuthError.CharacterNameTaken);
             var now = _clock.GetUtcNow();
             var c = new Character(Guid.NewGuid(), accountId, name, cls, level, inLeague ?? league, StartingArea, now, now);

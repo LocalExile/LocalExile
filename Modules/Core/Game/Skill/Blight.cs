@@ -116,6 +116,12 @@ public static partial class Game
         return BlightDebuffs.GetValue(monster, _ => new(now));
     }
 
+    static void SpreadingRotLocked(SpawnedMonster target, Player caster, Func<uint, int> get, double now)
+    {
+        int ms = get(Stat.BlightTertiarySkillEffectDuration);
+        if (ms > 0) ApplyWitherStacksLocked(target, 1, WitherDurationSeconds(ms / 1000d, get), get, now, caster.Id);
+    }
+
     static void PulseBlight(Player player, AimedPulseChannel channel, int effect, int action, double elapsed, double pact)
     {
         string? effectId = SkillsFor(player).EffectId(effect);
@@ -128,7 +134,10 @@ public static partial class Game
         int radius = SkillRadius(player, baseRadius, own, spell: true, effect, caster);
         int maximum = Own(Stat.DisplayMaxBlightStacks);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own);
-        double hinder = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Player, Own);
+        double hinder = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Player,
+            key => key == SkillDurationModifiers.IncreasedDuration
+                ? ActorScale.Saturate((long)Own(key) + Get(Stat.BlightSecondarySkillEffectDurationPlusPct)) : Own(key),
+            SkillDurationModifiers.Kinds.Secondary);
         if (maximum <= 0 || seconds <= 0 || radius <= 0) return;
 
         double dps = BlightDamage(Own, caster, seconds, pact
@@ -150,11 +159,13 @@ public static partial class Game
                     || ArenaHazards.Untargetable(player, monster)) continue;
                 var at = monster.Walk.Position(now);
                 if (!AimedPulseChannel.InFront(origin, direction, at) || Dist(origin, at) > radius) continue;
+                SpreadingRotLocked(monster, player, Get, now);
                 var state = BlightOn(player.Area, id, monster, now);
                 state.Accrue(monster, now);
                 double rate = Math.Max(.25, monster.RecipientDebuffRate);
                 if (state.Layers.Count == 0 && state.HinderUntil <= now)
-                    ApplyBlightHinderLocked(monster, state, slow, hinder / rate, regeneration, Get(Stat.HinderEnemyChaosDamageTakenPlusPct), now);
+                    ApplyBlightHinderLocked(monster, state, slow, hinder / rate, regeneration, Get(Stat.HinderEnemyChaosDamageTakenPlusPct)
+                        + Get(Stat.BlightHinderEnemyChaosDamageTakenPlusPct), now);
                 state.Add(new(cast, now + seconds / rate));
                 PresentBlight(player.Area, id, state);
                 if (ServerTrace.Skills)
@@ -176,7 +187,7 @@ public static partial class Game
             more *= Math.Max(0, 1 + own(stat) / 100d);
         double dps = DamageStats.Prohibited(DamageType.Chaos, Get) ? 0
             : own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d) * Math.Max(0, multiplier) * more
-                * DamageStats.SkillDotMore(DamageType.Chaos, Get);
+                * Game.SupportedDotMore(DamageType.Chaos, Get);
         return new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
     }
 

@@ -174,6 +174,7 @@ public static partial class Game
             dps = Quantities.OfDouble("death_aura_scaled_dps", dps, DeathAuraScaledDpsInputs,
                 [basis, auraEffect, increased]);
         foreach (uint stat in DeathAuraSupportMore) dps *= Math.Max(0, 1 + Own(stat) / 100d);
+        dps *= DotSupportMore(key => ActorScale.Saturate((long)Get(key)), lifetap: false);
         if (lifetapActive && Own(Lifetap.DamageStat) is int lifetap and not 0)
             dps *= Math.Max(0, 1 + lifetap / 100d);
         dps = dps * Math.Max(0, 100 + Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100;

@@ -868,7 +868,7 @@ public sealed class ItemRolls
             if (kept[i].Section == ModSection.Explicit && catalog.Mods.ByHash(kept[i].Hash) is { } km)
                 Track(km);
         int keptCount = chosen.Count;
-        if (guaranteed is not null) Track(guaranteed);
+        if (guaranteed is not null && guaranteed.CanGenerateWith(t.Tags, chosen)) Track(guaranteed);
 
         bool Fits(ModCatalog.Mod mod)
         {
@@ -876,7 +876,7 @@ public sealed class ItemRolls
             if (usedHashes.Contains(mod.Hash)) return false;
             for (int f = 0; f < mod.Families.Count; f++)
                 if (usedFamilies.Contains(mod.Families[f])) return false;
-            return true;
+            return mod.CanGenerateWith(t.Tags, chosen);
         }
         if (requiredTag is not null)
         {
@@ -1158,7 +1158,8 @@ public sealed class ItemRolls
         var have = item.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
         return [.. Pool(t, item).Where(p => (rules is null || rules.Allows(p.Mod)) &&
             have.Count(h => h.GenerationType == p.Mod.GenerationType) < (p.Mod.GenerationType == Prefix ? max.Prefix : max.Suffix) &&
-            !have.Any(h => h.Families.Intersect(p.Mod.Families).Any()) && (requiredTag is null || p.Mod.Tags.Contains(requiredTag)))];
+            !have.Any(h => h.Families.Intersect(p.Mod.Families).Any()) && p.Mod.CanGenerateWith(t.Tags, have) &&
+            (requiredTag is null || p.Mod.Tags.Contains(requiredTag)))];
     }
 
     public delegate IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> AffixFilter(

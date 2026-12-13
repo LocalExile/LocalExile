@@ -174,10 +174,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   waves and guard the box, Revive raises the dead near it. An opening plays as the game's (live 2026-11-22): the
   model's own `open` clip with its lid sounds, the rarity's `ChestEffects` glow while closed and its open effect, the
   box shown opened once the clip is over; the guards' dust columns and spawn sounds come in three waves 7, 14 and 22
-  frames after the click, and the items drop only once all the guards are dead. The spell daemons' hits act, but their
-  falling projectiles are not right yet: Firestorm and Lightning Storm show only the client's first meteor/bolt, and
-  Putrifying's single delayed corpse explosion finds nothing unless corpses already lie within 21 cells (the "Strongbox
-  daemon spells" issue). Gems with experience drop at a random level up to 20; Deshret's weapons drop identified; the
+  frames after the click, and the items drop only once all the guards are dead.
+  Firestorm and Lightning Storm use native art and shared storm falls. Putrifying checks corpses through the last wave.
+  Gems with experience drop at a random level up to 20. Deshret's weapons drop identified and the
   party's currency bonus applies (not to Diviner's or Cartographer's).
   3.29: Arcanist's holds no quality currency (not checked in the client).
   Magic+ boxes spawn unidentified (poewiki); Wisdom or activating identifies them, rolling currency refuses them.
@@ -283,6 +282,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   grid, the walkability and projectile grids, the doodads, every cell's ground height (`CellHeights.cs`) and the area
   transitions and waypoints (`AreaObjects.cs`: the tiles' objects, and a room's `Waypoint` line where no tile places
   one, as The Ledge's `waypoint.arm`).
+  Player Z and projectile paths use static height shapes, movable hideout surfaces and optional surface captures.
   Dungeon floors share one Vaal side-area roll until a floor keeps an entrance or places the fallback room.
   1669 of the 1671 seed-1 traces match the client in tile hash, both grids, every random draw the port makes and every doodad,
   and 2884 of the 2886 loads the 3.29.3 client logged match by tile hash (`scripts/re/levelgen/gate.ps1`); of the 118

@@ -21,8 +21,8 @@ public static partial class Game
         var ordinary = save?.Passives ?? [];
         var ascendancy = save?.MainAscendancy ?? new();
         AscendancyPolicies.RequireAvailable(player, ascendancy.Selection);
-        if (ordinary.Any(n => PassivesFor(player).Find(n) is not { IsAscendancy: false }))
-            throw new UnknownSavedItemException("unknown or ascendancy nodes in the ordinary passive allocation; the save was retained");
+        if (ordinary.Any(n => PassivesFor(player).Find(n) is { IsAscendancy: true }))
+            throw new UnknownSavedItemException("ascendancy nodes in the ordinary passive allocation; the save was retained");
         Game.AscendancyRules.Validate((byte)SkillsFor(player).ClassFor(player.Character.ClassRow).IntegerId, ascendancy);
         if (save?.Descendancy is { } descRow && descRow != 0)
         {
@@ -42,6 +42,23 @@ public static partial class Game
     internal static List<ushort> SavedOrdinaryPassives(Player player, List<ushort> saved, AscendancyProgress ascendancy, bool log)
     {
         var tree = PassivesFor(player);
+        if (saved.Any(id => tree.Find(id) is null))
+        {
+            byte baseClass = (byte)SkillsFor(player).ClassFor(player.Character.ClassRow).IntegerId;
+            var family = ascendancy.Selection?.Family ?? AscendancyFamily.Normal;
+            var known = new List<ushort>(saved.Count);
+            foreach (var id in saved)
+            {
+                if (tree.Find(id) is not null) known.Add(id);
+                else if (!OrdinaryPassives.Removed(baseClass, family, id))
+                    throw new UnknownSavedItemException($"incomplete passive graph at {id}; the save was retained");
+            }
+            var providers = AllocationBypassNodes(player, known);
+            var unreachable = OrdinaryPassives.Detached(baseClass, family, known, ascendancy.Allocated,
+                providers.Keys.ToHashSet(), providers);
+            known.RemoveAll(id => Array.IndexOf(unreachable, id) >= 0);
+            return known;
+        }
         // No allocated socket, no Passage jewel: and a save-less character must not load (and so build) its items here.
         if (!saved.Any(id => tree.Find(id) is { IsJewelSocket: true })) return saved;
         var mods = ItemsFor(player).Mods;
@@ -111,7 +128,7 @@ public static partial class Game
         AscendancyPolicies.SelectionChanged(player);
         player.Character.Passives = [.. ordinary];
         EnsureAccountAtlasMigrated(player);
-        var accountAtlas = LoadAccountAtlasPassives(PersonalStashOf(player));
+        var accountAtlas = RecoverAccountAtlas(player);
         var atlasPresets = accountAtlas?.Presets ?? save?.AtlasPassivePresets ?? [];
         IncompleteAtlasPresetsOnEntry.AddOrUpdate(player,
             [.. Enumerable.Range(0, atlasPresets.Count).Where(i => HasUnavailableAtlasPassives(atlasPresets[i]))]);
@@ -186,7 +203,9 @@ public static partial class Game
         player.Character.TattooRevision++;
         player.Character.SavedPassiveProgress = new(player.Character.MainAscendancy, player.Character.Passives, player.Character.MasteryEffects, player.Character.RefundPoints);
         // Persist the pre-existing ordinary level/mastery normalization once. The compare protects a newer connection.
-        if (!player.Character.SavedPassiveProgress.Matches(save ?? new CharacterSaves.Save([])))
+        if (save?.Passives is { } original && original.Any(id => PassivesFor(player).Find(id) is null))
+            RecoverSavedPassives(player, save, original.Except(ordinary).ToArray());
+        else if (!player.Character.SavedPassiveProgress.Matches(save ?? new CharacterSaves.Save([])))
             CharacterSaves.SetMainAscendancy(CharacterName(player), player.Character.MainAscendancy, player.Character.Passives, player.Character.MasteryEffects,
                 expected: CharacterSaves.PassiveProgressSnapshot.From(save));
         player.Pools = PoolsFor(player, level);
@@ -980,6 +999,7 @@ public static partial class Game
             if (AttributeModifiers.IsInput(key))
                 clusterAttributes[key] = clusterAttributes.GetValueOrDefault(key) + value;
         }
+        Dictionary<uint, int>? thresholdBonuses = null;
         // Threshold jewels: Path of Building's Threshold pass sums the attributes of every ordinary passive in
         // radius, allocated or not, and grants the skill stat only when the total reaches the requirement. The
         // client applies the same local mods; this keeps the server's stat view in step. Unknown target stats are
@@ -1006,6 +1026,8 @@ public static partial class Game
                 if (ThresholdJewels.Met(effect, thresholdAttributes))
                 {
                     passives[effect.Key] = passives.GetValueOrDefault(effect.Key) + effect.Value;
+                    thresholdBonuses ??= [];
+                    thresholdBonuses[effect.Key] = thresholdBonuses.GetValueOrDefault(effect.Key) + effect.Value;
                     Console.WriteLine($"[gateway] threshold jewel socket {thresholdSocket}: " +
                         $"{Stats.Name(effect.Key)} {effect.Value}");
                 }
@@ -1125,7 +1147,7 @@ public static partial class Game
                     _ => equipmentValues.TryGetValue(name, out int count) ? count : null,
                 }, KnownRecent: TrackedItemRecentEvents, Flags: itemFlags, Amounts: recentAmounts,
                 ItemValue: (item, key) => rings.Value(item, key) ?? hands.Value(item, key), NamedConditions: NamedItemConditionSuffixes,
-                InfluencedEquipment: influencedEquipment);
+                InfluencedEquipment: influencedEquipment, DeferFold: CappedManaCoefficient);
         }
 
         static Dictionary<uint, long>? GrantedPassiveAttributes(Player player, PassiveTree tree, HashSet<ushort> allocated,
@@ -1419,6 +1441,7 @@ public static partial class Game
             DevotionStats.Apply(sources, Stats, conditionFlags);
             GrandSpectrum.Apply(sources, Stats);
         }
+        ApplyCappedManaStats(sources, recentAmounts);
         sourcesKey = sourcesKey with { Flags = conditionFlags };
         if (sources.GetValueOrDefault(Stat.ElementalDamagePctToAddAsChaosPerShaperItemEquipped) is int perShaper and not 0
             && conditionSubject.Value?.Invoke("equipped_shaper") is int shaperItems and > 0)
@@ -1725,6 +1748,7 @@ public static partial class Game
         player.StatSourcesCache = new(sourcesKey with { Before = inactive }, new(sources), attributes, inactive, wornItems,
             extraModsRev, grantedPassivesRev, reqAttrRev)
         {
+            ThresholdBonuses = thresholdBonuses,
             HasConditionalPassives = hasConditionalPassives,
             NgamahuJewels = ngamahuFire || ngamahuStrength != 0 ? socketedJewels : null,
         };
@@ -1764,6 +1788,25 @@ public static partial class Game
                     if (Stats.Key(target) is uint targetKey) Add(targetKey, value);
         }
         return folded;
+    }
+
+    // These limits apply once to the combined coefficient, before adding other sources of the plain stat.
+    internal static bool CappedManaCoefficient(string name) => name is "spell_damage_+%_per_200_mana_spent_recently"
+        or "arcane_surge_effect_+%_per_200_mana_spent_recently_up_to_50%";
+
+    internal static void ApplyCappedManaStats(Dictionary<uint, int> sources, IReadOnlyDictionary<string, long> amounts)
+    {
+        Apply(Stat.SpellDamagePlusPctPer200ManaSpentRecently, Stat.SpellDamagePlusPct, 2000);
+        Apply(Stat.ArcaneSurgeEffectPlusPctPer200ManaSpentRecentlyUpTo50Pct, Stat.ArcaneSurgeEffectPlusPct, 50);
+
+        void Apply(uint key, uint target, int cap)
+        {
+            if (!sources.Remove(key, out int coefficient) || coefficient == 0) return;
+            long groups = amounts.GetValueOrDefault(StatConditions.SpentMana) / 200;
+            if (groups <= 0) return;
+            long value = Math.Min(cap, Math.Min(groups, (long)int.MaxValue + 1) * coefficient);
+            sources[target] = ActorScale.Saturate(sources.GetValueOrDefault(target) + value);
+        }
     }
 
     static int ActiveNonVaalSkillMinionCountLocked(Player player, double now)
@@ -2071,6 +2114,7 @@ public static partial class Game
         HashSet<uint> Inactive, List<ItemModStats.Worn> Worn, long ItemExtraModsRevision = 0, long GrantedPassivesRevision = 0,
         long RequirementAttributeRevision = 0)
     {
+        internal IReadOnlyDictionary<uint, int>? ThresholdBonuses { get; init; }
         public bool HasConditionalPassives { get; init; }
         // A cluster jewel with no implicit mods is absent from Worn but still gives Ngamahu its radius.
         internal IReadOnlyList<InventoryItem>? NgamahuJewels { get; init; }

@@ -695,6 +695,10 @@ public static partial class Game
         if (SkillStatDeltasAtGate(player, skills, out bool detonate) is { } deltas)
         {
             RecordSkillDeltas(player, skills, detonate);
+            // Unlike SendSkills, stat-only callers have no separate cooldown send after this batch.
+            foreach (var state in player.SingleUseCooldowns.Values)
+                if (state.NativeRefreshDue(player.Connection.ServerFrame))
+                    return DueCooldownRecord(player, player.ProjectileEpoch) is { } cooldown ? [.. deltas, cooldown] : deltas;
             return deltas;
         }
         var batches = InstanceEntities.PlayerSkillsChangeBatches(player.Id, skills, [], canDetonateMines: detonate = CanDetonateMines(player));

@@ -89,13 +89,8 @@ public static partial class Game
         {
             string name = Stats.Name(key);
             uint target;
-            long amount = value;
-            if (key == Stat.MinionDamagePlusPctPer5Dex)
-            {
-                target = Stat.DamagePlusPct;
-                amount *= Math.Max(0, GolemStat(playerStats, Stat.Dexterity)) / 5;
-            }
-            else if (name.StartsWith("minion_", StringComparison.Ordinal))
+            if (key == Stat.MinionDamagePlusPctPer5Dex) continue; // Already in the owner's minion damage.
+            if (name.StartsWith("minion_", StringComparison.Ordinal))
                 target = name[7..] switch
                 {
                     "elemental_resistance_%" => Stat.BaseResistAllElementsPct,
@@ -119,7 +114,7 @@ public static partial class Game
             else if (key is Stat.EnergyShieldPlusPctFinalForMinion or Stat.MinionsHaveNoArmourOrEnergyShield)
                 target = key;
             else continue;
-            values[target] = ActorScale.Saturate(values.GetValueOrDefault(target) + amount);
+            values[target] = ActorScale.Saturate((long)values.GetValueOrDefault(target) + value);
         }
         foreach (var (key, value) in golem.Own)
         {
@@ -900,9 +895,12 @@ public static partial class Game
         GolemStat(stats, Stat.MinionsUseYourMainHandBaseCritChanceFromWeapon) != 0 && WeaponIn(player, ActiveMainHand(player)) is not null
             ? HandWeaponCritical(player, AttackHand.Main) : null;
 
-    static int SharedMinionStrength(IReadOnlyDictionary<uint, int> owner) =>
-        GolemStat(owner, Stat.MinionsGainYourStrength) > 0 || GolemStat(owner, Stat.MinionsGainHalfYourStrengthFromAscendancy) > 0
-            ? Math.Max(0, GolemStat(owner, Stat.Strength)) / 2 : 0;
+    internal static int SharedMinionStrength(IReadOnlyDictionary<uint, int> owner)
+    {
+        int halves = (GolemStat(owner, Stat.MinionsGainYourStrength) > 0 ? 1 : 0)
+            + (GolemStat(owner, Stat.MinionsGainHalfYourStrengthFromAscendancy) > 0 ? 1 : 0);
+        return (int)(Math.Max(0, GolemStat(owner, Stat.Strength)) * (long)halves / 2);
+    }
 
     static bool LivingZombieCorpse(GolemState.Golem golem, IReadOnlyDictionary<uint, int> stats) =>
         golem.Definition.Kind == "Zombie" && GolemStat(stats, Stat.RaisedZombiesAreUsableAsCorpsesWhenAlive) > 0;

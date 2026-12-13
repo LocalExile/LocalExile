@@ -534,7 +534,12 @@ public static class GatewayProjectileSkillProfiles
             Returns = false, ReturnChancePercent = 0, ReturnRolls = null, CannotReturn = true,
             EndArea = null, EndAreaReasons = null, EndAreaOnReturnTurnaround = false,
             ContactArea = null, ContactTargets = null,
-            EndEmission = new(child, Radial: true) { Delay = ProjectileRuntime.Time(0.221) }
+            // The first ray is the aim direction. Keep the circular release inside one server tick.
+            EndEmission = new(child, Radial: true)
+            {
+                Delay = ProjectileRuntime.Time(0.221),
+                LaunchWindow = ProjectileRuntime.TickQuanta,
+            }
         };
     }
 

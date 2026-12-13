@@ -58,7 +58,7 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
 - **Atlas anomalies**. Compare discovery rates, Cadiro's stock and prices, Ventor's Lockpick odds, gift
   pools, Court of Chaos tier and quality weights, Lake reflections and safehouse invitations with recorded runs.
 - **Open:** Restore God's Chosen and The Hallowed Husk in the Shaper's Nexus once the Sceptre phase change works.
-- **Start:** live client verification of the remaining Act 11 Atlas endgame storylines, including Maven's corner;
+- **Start:** verify the remaining Act 11 Atlas storylines in game, including Maven's Crucible and boss fight;
   the map stash tab's layout (18 A5); unique maps' own mechanics (Grandmaster build fidelity,
   Mao Kun pirate conversion and ghost damage rewards,
   The Apex Assembly's own arm skills, the Synthesis mods' ambush chests and veiled drops); official drop pools.
@@ -110,6 +110,7 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
 - **Start:** live-verify custom decoration placement/reclaim/reset (`0x59`/`0x5a`/`0x5d`/`0x5e`), `/save_hideout`,
   music box (`0x255`), Item Display Case (`0x67`/`0x68`) and Horticrafting `0xf9`, plus default non-station doodads;
   maps: retail calibration of Resplendent Tempest placement/decay and Wildwood Wisp selection/scaling;
+  live checks of the Act 7 Trialmaster introduction and party re-entry at both campaign altars;
   retail calibration for Ultimatum density, hazard placement, remaining boss contacts and reward weights;
   retail calibration of Alva’s one-entry fallback, cache and Vial odds, normal Sadist’s Den possession count, wall volleys, phantasm count and shield per sacrifice,
   Betrayal board calibration,

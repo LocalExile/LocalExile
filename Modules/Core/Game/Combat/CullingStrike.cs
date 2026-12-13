@@ -19,6 +19,16 @@ public static partial class Game
         internal bool GrantPowerChargeOnCull { get; init; }
         internal GolemState.Golem? MinionRecipient { get; init; }
 
+        internal Cull WithAllyCull(Cull ally) => this with { Threshold = Math.Max(Threshold, ally.Threshold), Proxy = true };
+
+        internal Cull WithHand(IReadOnlyDictionary<uint, int> stats, AttackHand? hand)
+        {
+            if (hand is null) return this;
+            bool bleed = hand != AttackHand.Off && stats.GetValueOrDefault(Stat.MainHandCullingStrikeVsBleedingEnemies) != 0
+                || hand != AttackHand.Main && stats.GetValueOrDefault(Stat.OffHandCullingStrikeVsBleedingEnemies) != 0;
+            return bleed ? this with { AgainstBleedingWithWeapon = true } : this;
+        }
+
         public Cull WithWeapon(IReadOnlyDictionary<uint, int>? local)
         {
             if (local is null) return this;

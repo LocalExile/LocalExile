@@ -114,6 +114,7 @@ public static partial class Game
                 break;
         }
         SyncMonsterChargeStatsLocked(area, id, m, state, now, refreshType: type);
+        if (maximum > 0) ShareNearbyActorCharge(area, m.Walk.Position(now), type, Math.Min(count, maximum), now);
     }
 
     /// <summary>Removes <paramref name="count"/> (or all when <paramref name="count"/> is at most 0) charges of

@@ -1160,19 +1160,18 @@ public static partial class Game
                     ? ClusterSlotOpen(player, item.X) && JewelFitsCell(item.X, item.Item)
                     : Passives.JewelNodeForSlot(item.X) is { } node && allocated.Contains(node) && JewelFitsCell(item.X, item.Item));
             if (valid) continue;
-            var removed = items.Remove(PlayerInventories.PassiveJewels, item.Id);
-            if (removed is null) continue;
-            var shape = ShapeOf(removed.Item);
-            if (shape is { } s && items.FreeCell(PlayerInventories.MainInventory, s.Width, s.Height, ShapeOf) is { } cell)
+            if (ShapeOf(item.Item) is not { } shape
+                || items.FreeCell(PlayerInventories.MainInventory, shape.Width, shape.Height, ShapeOf) is not { } cell)
             {
-                var placed = items.Add(PlayerInventories.MainInventory, cell.X, cell.Y, removed.Item);
-                Console.WriteLine($"[gateway] passive jewel {removed.Id} at slot {removed.X} is not in an allocated ordinary socket; moved to the inventory as {placed.Id}");
+                Console.WriteLine($"[gateway] passive jewel {item.Id} at slot {item.X} retained in the pane without stats; no inventory space");
+                continue;
             }
-            else
+            Saves.Atomically(() =>
             {
-                items.Put(PlayerInventories.PassiveJewels, removed);
-                Console.WriteLine($"[gateway] passive jewel {removed.Id} at slot {removed.X} is not valid and the inventory is full; its stats are not counted");
-            }
+                if (items.Remove(PlayerInventories.PassiveJewels, item.Id) is not { } removed) return;
+                items.Put(PlayerInventories.MainInventory, removed with { X = cell.X, Y = cell.Y });
+                Console.WriteLine($"[gateway] passive jewel {item.Id} at unallocated slot {item.X} moved to the inventory");
+            });
         }
     }
 
@@ -2874,7 +2873,8 @@ public static partial class Game
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, affixError);
             }
             if (type?.Id is CurrencyEffects.OrbOfFusing or CurrencyEffects.JewellersOrb or CurrencyEffects.TaintedJewellersOrb
-                || refusedAction is "reroll_socket_links" or "reroll_socket_numbers")
+                || refusedAction is "reroll_socket_links" or "reroll_socket_numbers"
+                    or "heist_weapon_enchant" or "heist_armour_enchant")
             {
                 if (target.Item.Sockets.Any(s => s.Gem is not null))
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorSocketsNotEmpty);

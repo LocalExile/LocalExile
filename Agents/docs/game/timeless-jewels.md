@@ -1,11 +1,8 @@
 # Timeless jewels (Legion)
 
-**Status: implemented and checked live (2026-10-29) for the item, radius tree, node stats and Militant Faith's
-per-Devotion item mods; the conqueror keystone mechanics are not modelled yet.** This page records what the target
-3.29.3b client does with a timeless jewel, what the server reproduces, and what remains. It is the reference for the
-[unique-jewels roadmap](../../roadmap/unique-jewels.md) phase 5 and
-[status/progression.md](../../status/progression.md).
-
+The item, radius tree, node stats and Militant Faith devotion mods have been checked in game.
+The 18 current conquerors and five legacy replacements have server consumers.
+The [keystone table](timeless-jewel-list.md#keystones-23-rows-18-current-conquerors--5-legacy) links each rule to code.
 The full generated list of alternate keystones, notables, small passives, additions and Militant Faith devotion mods,
 with a works/partial/inert note for each, is [timeless-jewel-list.md](timeless-jewel-list.md).
 
@@ -67,11 +64,8 @@ row with `ManaCostEfficiencyPerDevotion` ("3% increased Mana Cost Efficiency per
 the 15 current rows, so the item tooltip and the client's item data are complete.
 
 `DevotionStats` then scales each per-10-Devotion stat by `floor(Devotion / 10)` into the normal stat it names. At 145
-Devotion the resistance row adds `2 × 14 = 28%` to all elemental resistances. The working targets are elemental and area
-damage, all-elemental resistance, aura effect, mana regeneration, and (panel-only) non-damaging ailment effect and
-self elemental ailment duration. The targets with no server consumer remain inert: curse duration, totem/brand/channelled
-damage, minion speed/accuracy, mana cost (legacy and efficiency) and shield defences. The full 16-row list is in
-[timeless-jewel-list.md](timeless-jewel-list.md) (section "Militant Faith devotion mods").
+Devotion the resistance row adds `2 × 14 = 28%` to all elemental resistances. The full 16-row list is in
+[timeless-jewel-list.md](timeless-jewel-list.md) under Militant Faith devotion mods.
 
 ## Seeds and conquerors
 
@@ -87,7 +81,7 @@ damage, minion speed/accuracy, mana cost (legacy and efficiency) and shield defe
 The version (`v0`/`v1`) selects between the old and current alternate keystone of the same conqueror index in
 `AlternatePassiveSkills` (`ConquerorIndex` is `__col18`, `ConquerorVersion` is `__col24`). Current items have internal
 revision 1 and use the current row where one exists; a legacy item (revision 0) uses the v0 row. The pre-3.11
-conquerors (Zerphi, Kiloava, Deshret, Venarius, Chitus) are legacy items and are not offered by `/timeless`.
+conquerors (Zerphi, Kiloava, Deshret, Venarius, Chitus) are selected by their full names. Numeric indices keep the current owner.
 
 ## How the client replaces nodes
 
@@ -197,16 +191,12 @@ The client must be launched only through `scripts/dev/live.ps1`; the verificatio
 
 ## Scope and remaining work
 
-- **Keystones.** Their stat rows are applied (the client shows e.g. Divine Flesh and the server removes the original
-  keystone's stats), but the special gameplay mechanics of the conqueror keystones are not modelled. Those need separate
-  consumers (damage conversion, recovery, charge rules, etc.).
-- **Legacy conquerors** (Zerphi, Kiloava, Deshret, Venarius, Chitus) and their keystones are listed in the table above
-  for reference, but the command creates the current variants only.
-- **Militant Faith devotion mods.** The item carries two distinct current per-10-Devotion mods, and `DevotionStats`
-  scales them by `floor(Devotion / 10)` into the normal stats. Elemental/area damage, all-elemental resistance, aura
-  effect, mana regeneration and two panel-only ailment stats are consumed; curse duration, totem/brand/channelled damage,
-  minion speed/accuracy, mana cost and shield defences still have no consumer. The legacy
-  `ReducedManaCostPerDevotion` row is not rolled on current items.
+- **Supreme Grandstanding** uses the nearby ally charge radius. It receives gains from players, owned minions
+  and monsters. Enemies hitting the holder roll a 10% chance to gain one random standard charge.
+  Shared grants do not propagate. Co-op range and the client display still need live checks.
+- **Legacy conquerors** use revision zero. The signed selector between name lookup and creation never appears
+  on the item. Drops still choose only current names.
+- **Militant Faith** rolls two distinct current per-10-Devotion mods. The legacy Mana cost row remains readable.
 - **Elegant Hubris seed input.** The command accepts the displayed seed (2000..160000 in steps of 20) and stores
   `seed / 20` in the item, matching the tooltip. The other jewels accept their stored seed.
 - **Cluster sockets.** Timeless jewels are accepted only in ordinary tree sockets; a cluster-expansion socket has no

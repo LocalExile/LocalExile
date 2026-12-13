@@ -29,6 +29,20 @@ public static partial class Game
             _ => 0u,
         }) != 0;
 
+    // Supreme Grandstanding receives gains. A shared grant never starts another sharing pass.
+    static void ShareNearbyActorCharge(GameArea? area, (int X, int Y) origin, ChargeType type, int count, double now)
+    {
+        if (area is null || InGame.IsEmpty || count <= 0) return;
+        foreach (var (recipient, _) in InGame)
+        {
+            if (!ReferenceEquals(recipient.Area, area) || recipient.Closed || recipient.LeavingArea
+                || !recipient.Connection.PlayerSent || recipient.PlayerLife == 0
+                || Dist(origin, recipient.Walk.Position(now)) > GuardianShareRadius
+                || PlayerStat(recipient, Stat.KeystoneMagneticCharge) == 0) continue;
+            ChargesOf(recipient).Enqueue(new ChargeEvent.Grant(type, count, "Supreme Grandstanding") { Shared = true });
+        }
+    }
+
     static bool ContainsId(List<uint>? ids, uint id)
     {
         if (ids is null) return false;
@@ -44,7 +58,7 @@ public static partial class Game
             foreach (var fighter in group.Values)
                 if (!fighter.Monster.Dead && fighter.Monster.Life > 0 && GolemCurrent(owner, fighter)
                     && Dist(origin, fighter.Monster.Walk.Position(now)) <= radius)
-                    GrantMinionChargeLocked(owner, fighter, type, count, now);
+                    GrantMinionChargeLocked(owner, fighter, type, count, now, shared: true);
         }
         GrantGroup(owner.Golems.All);
         GrantGroup(owner.Summons.Fighters);
@@ -92,11 +106,13 @@ public static partial class Game
                 if (!IsAlliedAreaPeer(player, member) || member.PlayerLife == 0) continue;
                 double dist = Dist(here, member.Walk.Position(AreaTime(member)));
                 bool byConduit = conduit && dist <= ConduitRadius;
-                bool byGuardian = dist <= GuardianShareRadius
-                    && (guardian || CharacterPlayerStats(member).GetValueOrDefault(Stat.GuardianNearbyAlliesShareCharges) != 0);
-                if ((byConduit || byGuardian) && !ContainsId(granted, member.Id))
+                var nearby = dist <= GuardianShareRadius ? PlayerStatValues(member) : null;
+                bool byGuardian = nearby is not null && (guardian || nearby.GetValueOrDefault(Stat.GuardianNearbyAlliesShareCharges) != 0);
+                bool magnetic = nearby is not null && nearby.GetValueOrDefault(Stat.KeystoneMagneticCharge) != 0;
+                if ((byConduit || byGuardian || magnetic) && !ContainsId(granted, member.Id))
                 {
-                    ChargesOf(member).Enqueue(new ChargeEvent.Grant(type, count, byConduit ? "Conduit" : "Greatwolf's Call") { Shared = true });
+                    ChargesOf(member).Enqueue(new ChargeEvent.Grant(type, count, byConduit ? "Conduit"
+                        : byGuardian ? "Greatwolf's Call" : "Supreme Grandstanding") { Shared = true });
                     (granted ??= []).Add(member.Id);
                 }
             }
@@ -129,7 +145,7 @@ public static partial class Game
                     }
                 }
                 else if (OwnedFighter(player, link.Target) is { } fighter && ActiveMinionLink(player, fighter, now) is not null)
-                    GrantMinionChargeLocked(player, fighter, type, count, now);
+                    GrantMinionChargeLocked(player, fighter, type, count, now, shared: true);
             }
         }
     }
@@ -176,7 +192,7 @@ public static partial class Game
         if (ownerHeld > 0 && ownerSession.State.ExpiresAt(type) > now)
         {
             int fighterHeld = fighter.CombatCharges is { } fc && fc.ExpiresAt(type) > now ? fc.Held(type) : 0;
-            if (fighterHeld < ownerHeld) GrantMinionChargeLocked(owner, fighter, type, ownerHeld - fighterHeld, now);
+            if (fighterHeld < ownerHeld) GrantMinionChargeLocked(owner, fighter, type, ownerHeld - fighterHeld, now, shared: true);
         }
         if (fighter.CombatCharges is { } mc && mc.Held(type) is int fHeld && fHeld > ownerHeld && mc.ExpiresAt(type) > now)
             RestoreSyncedChargeLocked(owner, type, fHeld, mc.ExpiresAt(type) - now, now);

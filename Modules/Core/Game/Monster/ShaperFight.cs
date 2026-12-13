@@ -107,7 +107,7 @@ sealed partial class ShaperFight(uint id, SpawnedMonster boss, Player player) : 
     const string CloneBeamVariety = "Metadata/Monsters/AtlasBosses/TheShaperBossBeamOnly";
     const string CloneProjectileVariety = "Metadata/Monsters/AtlasBosses/TheShaperBossProjectilesOnly";
     const string CloneMeleeVariety = "Metadata/Monsters/AtlasBosses/TheShaperBossMeleeOnly";
-    const int CloneBeamEffect = 6094, CloneProjectileEffect = 6107;
+    const int CloneBeamEffect = 6094, CloneProjectileEffect = AtlasBosses.FragmentProjectilesEffect;
     const double CloneEvery = 5;
     double nextClone;
     readonly List<(uint Id, double Gone)> clones = [];
@@ -597,20 +597,6 @@ sealed partial class ShaperFight(uint id, SpawnedMonster boss, Player player) : 
         SwingWith(player, ring, effect);
         waveAt = now + 0.9;
         busyUntil = now + 0.8;
-    }
-
-    // Each projectile session tests its own player. All sessions use the cast's aim and only one draws the ring.
-    internal static void ReleaseRing(Player target, uint actor, SpawnedMonster source, MonsterAttack attack,
-        SkillCatalog.MonsterProjectileInfo shot, int action, (int X, int Y) aim, ushort sequence)
-    {
-        var from = source.Walk.Position(AreaTime(target));
-        LaunchMonsterProjectile(target, actor, source, attack, shot, action, aim, sequence: sequence);
-        foreach (var peer in target.Instance.PlayersExcept(target.Id))
-        {
-            if (!ReferenceEquals(peer.Instance, target.Instance) || peer.PlayerLife == 0 ||
-                !InWakeZone(from, peer.Walk.Position(AreaTime(peer)))) continue;
-            LaunchMonsterProjectile(peer, actor, source, attack, shot, action, aim, sequence: sequence, hideVisual: true);
-        }
     }
 
     protected override async Task OnIntermissionAborted(Player player)

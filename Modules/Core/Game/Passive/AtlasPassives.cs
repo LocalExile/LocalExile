@@ -66,7 +66,7 @@ public sealed class AtlasPassives
         IReadOnlyDictionary<ushort, HashSet<ushort>> links, ushort start) =>
         Reached(allocated, links, start).Contains(node);
 
-    static HashSet<ushort> Reached(IReadOnlyCollection<ushort> allocated, IReadOnlyDictionary<ushort, HashSet<ushort>> links,
+    internal static HashSet<ushort> Reached(IReadOnlyCollection<ushort> allocated, IReadOnlyDictionary<ushort, HashSet<ushort>> links,
         ushort start)
     {
         var rest = allocated.ToHashSet();

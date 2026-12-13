@@ -123,9 +123,6 @@ public static partial class Game
             if (GetIn(stats, Stat.MinionDamagePlusPctIfEnemyHitRecently) is int minionHitDamage and not 0
                 && player.RecentEvents.Happened(OwnedEnemyHitRecently, now))
                 AddTo(stats, Stat.MinionDamagePlusPct, minionHitDamage);
-            int minionDamageShare = PlayerMinionDamageShare(sources);
-            if (minionDamageShare > 0)
-                AddTo(stats, Stat.DamagePlusPct, (long)GetIn(stats, Stat.MinionDamagePlusPct) * minionDamageShare / 100);
             if (GetIn(stats, Stat.TwoHandedMeleeAreaDamagePlusPct) is int twoHandArea and not 0
                 && WeaponProfileFor(player, activeSet: true).TwoHandMelee)
                 AddTo(stats, Stat.AreaDamagePlusPct, twoHandArea);
@@ -519,6 +516,9 @@ public static partial class Game
             if (attributeCritical != 0)
                 AddTo(stats, Stat.CriticalStrikeChancePlusPct, attributeCritical);
             DynamicScalingStats.ApplyAttributeAndPoolStats(stats);
+            int minionDamageShare = PlayerMinionDamageShare(stats);
+            if (minionDamageShare > 0)
+                AddTo(stats, Stat.DamagePlusPct, (long)GetIn(stats, Stat.MinionDamagePlusPct) * minionDamageShare / 100);
             if (GetIn(stats, Stat.PhysicalDamageTakenPlusPerLevel) is int takenPerLevel and not 0)
                 AddTo(stats, Stat.PhysicalDamageTakenPlus, (long)takenPerLevel * player.Pools.Level);
         });
@@ -691,6 +691,11 @@ public static partial class Game
                 if (evasion > 0) AddTo(stats, Stat.BaseLifeRegenerationRatePerMinute, (long)evasion * evaRegenPct / 100);
             }
             WithLeechConditions(player, stats);
+            if (player.Lifetap.ActiveAt(statsAt))
+            {
+                stats[Stat.HasLifetapBuff] = 1;
+                StatsChangeIn(player.Lifetap.Until - statsAt);
+            }
             // The low-life flag the damage pipeline reads (Pain Attunement's "30% more Spell Damage when on Low Life"), kept
             // here with the other live state flags so it cannot go stale with the cached stat head.
             stats[Stat.OnLowLife] = CriticalOnLowLife(player, stats) ? 1 : 0;

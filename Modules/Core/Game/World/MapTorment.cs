@@ -72,6 +72,7 @@ public static partial class MapTorment
         public int Version { get; set; }
         public byte[] Magic { get; set; } = [];
         public byte[] Stats { get; set; } = [];
+        public byte[][] Actor { get; set; } = [];
         public List<int> Spirits { get; set; } = [];
         public Dictionary<uint, int> DropStats { get; set; } = [];
     }
@@ -356,6 +357,7 @@ public static partial class MapTorment
         {
             await SendWorldRecord(player, id, mark.Magic, null);
             await SendWorldRecord(player, id, mark.Stats, null);
+            foreach (var record in mark.Actor) await SendWorldRecord(player, id, record, null);
             if (buff)
             {
                 ushort buffId = NextBuffId(player);
@@ -529,12 +531,7 @@ public static partial class MapTorment
             stats[Stat.BaseDamageTakenPlusPct] = stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPct) + taken;
         var before = m.Effects;
         m.Mods = m.Mods with { Mods = [.. m.Mods.Mods, .. mods], Effects = m.Mods.Effects.Combine(stats) };
-        if (!RefreshTormentKit(player, m) && m.Attack is { } attack)
-            m.Attack = attack with
-            {
-                Damage = MonsterModEffects.AddedTo(attack.Damage, stats),
-                Seconds = before.AttackSeconds(attack.Seconds, stats.GetValueOrDefault(Stat.AttackSpeedPlusPct)),
-            };
+        RefreshTormentKit(player, m);
         Show(player, area, id, m, mark =>
         {
             mark.Grip |= grip;
@@ -604,14 +601,16 @@ public static partial class MapTorment
         if (m.Attack is { } a) client.AddRange(a.Stats());
         // The record a client that comes later is created from (SyncInstanceMonsters).
         string? name = null;
+        IReadOnlyList<GrantedSkill>? skills = null;
         if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
         {
+            skills = TormentSkills(player, m, origin.Object.Skills);
             var keys = client.Select(c => c.Key).ToHashSet();
             player.Instance.World.MonsterOrigins[id] = origin with
             {
                 Object = origin.Object with
                 {
-                    Mods = m.Mods.Mods,
+                    Mods = m.Mods.Mods, Skills = skills,
                     Stats = [.. (origin.Object.Stats ?? []).Where(s => !keys.Contains(s.Key)), .. client],
                 },
             };
@@ -627,6 +626,7 @@ public static partial class MapTorment
             mark.Version = ++area.Version;
             mark.Magic = InstanceEntities.ComponentUpdate(id, 2, magic.ToArray());
             mark.Stats = InstanceEntities.StatsUpdate(id, client);
+            if (skills is { Count: > 0 }) mark.Actor = InstanceEntities.PlayerSkillsChangeBatches(id, skills, []);
             KeepMarks(player, area);
         }
     }

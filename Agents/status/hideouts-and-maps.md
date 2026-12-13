@@ -113,8 +113,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: Gateway (`UsePortalScroll`, `UseMapReturnPortal`).
   Docs: [21](../docs/protocol/21-hideouts.md) §5.
 - Hideouts and progression unlocks (2026-11-29): fresh accounts start with zero pre-granted quest flags or league quest
-  flags (no World panel hub pins, no hideout, no crafting recipes beyond the 15 defaults, no Map Device, and Scion locked
-  until freed in Act 3 Upper Sceptre of God via `Account.ScionUnlocked` / login `0x04 Flags0` bit 0). Personal hideout
+  flags (no World panel hub pins, no hideout, no crafting recipes beyond the 15 defaults, no Map Device).
+  Scion is playable from the first login. Freeing her in Act 3 still grants the achievement. Personal hideout
   access unlocks account-wide via Act 2 *"Safe and Sound"* (`hideout1`: clear `HideoutForest_Claim` in The Dread Thicket
   and talk to Helena), and the 29 discoverable gameplay hideouts (`UnlockMtx IS NULL`) unlock account-wide when cleared;
   the 75 MTX hideouts become selectable only after unlocking a personal hideout (`0x01f6` still always sent, empty when
@@ -180,6 +180,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.
 - [Ultimatum](../docs/game/league-encounters.md#ultimatum) has party voting and personal rewards. Two clients verified
   Inscribed trials in Utzaal, stake recovery, owner departure and shared rune capture through a reload.
+  The Vaal City and Temple of Decay Level 1 each have one Ultimatum at the authored altar, without Atlas modifiers.
   Live combat covered both time stops, the shrine phase, accelerated spear throws and a Stormcaller charge
   through a reload. Probes covered all 18 reward categories. With forced rolls the client showed
   two identical rings, separate catalyst stacks and a single Glimpse of Chaos in the Tower.
@@ -209,6 +210,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   `/atlas_unlock`), Karui Shores War Room Map Device works for `a11q1`, and Eagon stands in hideouts once unlocked.
   `0x01a3` carries Tangle/Cleansing 28-map counts and sections `0x04` (Maven witnessed), `0x08` (Memory Lines), and
   `0x10` (Astrolabe Shaped Regions); `0x01a4` bit `0x04` marks incremental witnessing.
+  Completing a Maven invitation or carrying The Maven's Writ unlocks her boss encounter in the Map Device.
+  Memory Lines follow the client’s seeded Atlas path and repair invalid saved paths before area entry.
   Envoy encounters, Maven witnessing and Crucible (`0x7b` `0x52`, `0x0298`, Ruleset 112), Eldritch influence packs and
   Altars (`0x028e`, Ruleset 99), Zana/Eagon Memory Tears (`0x7b` `0x42`, `0x0297`), Astrolabes (`0x0075`/`0x0076`),
   Memory Vaults, all nine Atlas Books of Skill (138-point retail budget), and Merciless/Eternal
@@ -234,6 +237,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and drop fully revealed Blueprints. Open caches stay open on re-entry.
 - Rogue Harbour supports rogue recruitment, equipment, blueprint reveals and crew planning. Adiyah charges
   once on entry. Faustus buys secured targets. The Catch unlocks the trinket slot in a Grand Heist.
+  Adiyah sells six level-scaled regular contracts per character and refreshes them on level-up.
   Two 3.29.3d clients completed contracts and Grand Heists in Standard and Ruthless. Reward rooms matched
   each mode. After a reload, extracted gear kept its sockets and links and both players received separate XP.
   A cracked case survived a guest-first return and the leader extracted one reward without paying again.
@@ -358,7 +362,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - A monster's Massive Shrine aura now updates the life pool, retained maximum life and actor size for new
   observers. If a spirit has marked the monster, its saved stat update is refreshed too. Checked with two
   3.29.3d clients joining the same instance after possession and aura removal.
-- Possession and touch rebuild the ordinary and boss AI skills from the same inputs as spawn, retaining
+- Spirits refresh single attacks, boss and Essence kits and Actor skills for current and late viewers, keeping
   skill slots and cooldowns. Live monsters retain the inputs across module reloads. Verified the hit and
   timing of both Massier skills with a T16 Strand boss
   damage/speed modifier and a fresh spawn carrying the same modifiers. Also checked a rare Noxious Crawler.

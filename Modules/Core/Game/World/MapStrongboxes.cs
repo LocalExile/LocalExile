@@ -82,6 +82,7 @@ public static partial class MapStrongboxes
         public readonly Dictionary<uint, (uint Id, string Art)> Worn = [];
         /// <summary>The daemons' ground effects (StrongboxDaemonSpells.cs).</summary>
         public readonly List<Zone> Zones = [];
+        public readonly Dictionary<int, (int Cycle, CorpseExplosion Spell)> Explosions = [];
     }
     static readonly Store<InstanceState, Area> Areas = new();
     static readonly Store<Player, HashSet<uint>> Presented = new();
@@ -1291,8 +1292,10 @@ public static partial class MapStrongboxes
                 // The drop waits for every guard to die (chest_delay_drops_until_daemons_finish): no branch drops
                 // while a wave is still unspawned, a spawn still pending, or a guard still standing. DropAtTicks is
                 // only an extra minimum floor on top of that gate.
-                if (prior.Pending.Count > 0 || prior.Waves.Count > 0 || (!prior.SpawningStarted && prior.Guards.Count == 0)) continue;
-                if (prior.Guards.Any(id => player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0)) continue;
+                bool fighting = prior.Pending.Count > 0 || prior.Waves.Count > 0 || (!prior.SpawningStarted && prior.Guards.Count == 0)
+                    || prior.Guards.Any(id => player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0);
+                if (area.Explosions.Count > 0) await TickCorpseExplosion(player, area, prior, finished: !fighting);
+                if (fighting) continue;
                 if (prior.DropAtTicks > 0 && DateTime.UtcNow.Ticks < prior.DropAtTicks) continue;
                 if (!player.Instance.SetState($"Ambush/rewards/{prior.Index}/{prior.Cycle}")) continue;
                 var opened = prior with { Phase = 2 };

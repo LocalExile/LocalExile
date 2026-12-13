@@ -169,6 +169,10 @@ public static partial class Game
             && MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, false, sourceWeapon.ItemClass, local);
         bool secondChills = offInputs is { Secondary: false }
             && MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, false, bothOff?.ItemClass, bothOff?.LocalSources);
+        bool onlyOff = forceArea && state.OffHandSplash && offInputs is not null;
+        bool doubleMain = !onlyOff && offInputs is not null && IsDualStrike(state.EffectId)
+            && playerStats.GetValueOrDefault(global::Stat.DualStrikeMainHandDealsDoubleDamagePct) is int chance and > 0
+            && RandomRolls.Chance(chance, 100, AreaRng(player));
         bool captureHandHits = offInputs is not null && primaryChills != secondChills;
 
         DamagePacket Hit(long increased, out SweepHandHits? handHits, bool? burning = null)
@@ -182,7 +186,9 @@ public static partial class Game
                 : SupportedSwingHit(player, skillId, state.Hand, w =>
                 {
                     bool isOff = w is not null && offInputs is not null;
+                    if (onlyOff && !isOff) return DamagePacket.Empty;
                     var result = HandHit(isOff ? offInputs! : capturedInputs);
+                    if (doubleMain && !isOff) result = result.Scale(2);
                     if (captureHandHits)
                     {
                         var captured = capturedHands ?? new SweepHandHits(DamagePacket.Empty, DamagePacket.Empty);
@@ -372,7 +378,7 @@ public static partial class Game
         {
             PlayerStats = playerStats,
             AilmentSkillStats = ailmentSkillStats,
-            FortifySkill = WithStrikeFortifySkillStat(playerStats, skillStats, isStrikeSkill) ?? skillStats,
+            FortifySkill = WithStrikeFortifySkillStat(playerStats, skillStats, isStrikeSkill, state.CleaveAttack) ?? skillStats,
             Penetration = pen,
             ResistMods = mods,
             ExtraArcRolls = extraArcRolls,
@@ -415,6 +421,7 @@ public static partial class Game
             Impale = impale,
             CriticalImpale = criticalImpale,
             SweepDamageRoll = sweepDamageRoll,
+            DoubleMainHand = doubleMain,
             HeavyStrikeDoubleDamage = heavyStrikeDoubleDamage,
             CriticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats),
             VsBleedingCritIncrease = state.Spell ? 0
@@ -446,9 +453,11 @@ public static partial class Game
             HasElusiveCrit = hasElusiveCrit,
             CachedElusiveActive = hasElusiveCrit && ElusiveFactor(player) > 0,
             CullNormal = Cull.Of(playerStats, skillStats, critical: false, state.Spell, weaponHit: !state.Spell,
-                bowAttack: weaponAttack && sourceWeapon.Bow && capturedInputs is { Attack: true, Secondary: false }).WithWeapon(local),
+                bowAttack: weaponAttack && sourceWeapon.Bow && capturedInputs is { Attack: true, Secondary: false })
+                .WithWeapon(local).WithWeapon(offHandLocal).WithHand(playerStats, weaponAttack ? state.Hand : null),
             CullCritical = Cull.Of(playerStats, skillStats, critical: true, state.Spell, weaponHit: !state.Spell,
-                bowAttack: weaponAttack && sourceWeapon.Bow && capturedInputs is { Attack: true, Secondary: false }).WithWeapon(local),
+                bowAttack: weaponAttack && sourceWeapon.Bow && capturedInputs is { Attack: true, Secondary: false })
+                .WithWeapon(local).WithWeapon(offHandLocal).WithHand(playerStats, weaponAttack ? state.Hand : null),
             SweepKillLoot = KillLootSupport.Read(skillStats),
             SweepBlind = WithWeaponHandBlind(
                 BlindHitInput.Capture(playerStats, skillStats, local).WithWeapon(offHandLocal),
@@ -558,6 +567,8 @@ public static partial class Game
                     lowLife, maimed, close, conditionalDamage, evaluatedEffects: tsEffects, random: AreaRng(player),
                         ailmentSourceType: coldSplash ? DamageType.Cold : null);
                 var conditionalHit = snap.MainHandMore == 1 ? woven.Hit : woven.Hit.Scale(snap.MainHandMore);
+                if (isSplashVictim && state.OffHandSplash) conditionalHit = DamagePacket.Empty;
+                if (snap.DoubleMainHand) conditionalHit = conditionalHit.Scale(2);
                 PlacedSkills.DamageProfile? offWoven = null;
                 if (snap.SweepOffSpider is { } off)
                 {
@@ -584,6 +595,8 @@ public static partial class Game
                     MergeSwingAilment(woven.Bleed, offWoven?.Bleed, snap.MainHandMore, snap.DualWieldMore),
                     MergeSwingPoison(woven.Poison, offWoven?.Poison, snap.MainHandMore, snap.DualWieldMore)) { HandHits = handHits };
             }
+            if (InfernalIgniteMore(state.WarcryTriggers, playerStats) is var igniteMore && igniteMore != 1)
+                profile = profile with { Ignite = RepeatAilment(profile.Ignite, igniteMore) };
             var fullLifeStrike = state.DualStrikeBonuses.Against(m);
             double profileMore = state.PhaseDamageMore * state.HitAndAilmentMore * fullLifeStrike.DamageMore;
             if (overlay.Boneshatter is not null)
@@ -1085,6 +1098,9 @@ public static partial class Game
             {
                 if (!state.Spell && (overlay.Melee ?? snap.IsMeleeSkill))
                     IntimidateOnRuthlessHitLocked(m, state.Ruthless.HitMore, playerStats, at);
+                if (IsDualStrike(state.EffectId) && playerStats.GetValueOrDefault(global::Stat.DualStrikeIntimidateOnHitWhileWieldingAxe) != 0
+                    && WeaponProfileFor(player).Axe)
+                    ApplyPlayerIntimidateLocked(player, m, at, at + HitDebuffSeconds, 0);
                 if (state.Sunder is not null && !sunderShockwave) state.Sunder.RecordEmitter(id, m.Walk.Position(at));
                 var fortificationDamage = RawFortificationDamage(rolled, critical, multiplier);
                 if (snap.IsStrikeSkill) BeheadOnStrikeLocked(player, m, skillStats, applied.Value.Life == 0, snap.WeaponAttack && state.Weapon.Melee);
@@ -1099,10 +1115,18 @@ public static partial class Game
                 }
                 if (state.EffectId == "VaalCleave" && applied.Value.Life == 0)
                     VaalCleaveOnKillLocked(player, m, skillStats, playerStats);
+                int vigil = !state.VigilGranted && !isSplashVictim && state.EffectId is ("VigilantStrike" or "VigilantStrikeRoyale")
+                    ? playerStats.GetValueOrDefault(global::Stat.VigilantStrikeAppliesToNearbyAlliesForXSeconds) : 0;
+                if (vigil > 0)
+                {
+                    state.VigilGranted = true;
+                    FortifyVigilAlliesLocked(player, vigil, at);
+                }
                 bool fortifiedThisHit = !state.FortificationGranted && (state.FortificationGranted = FortificationOnHitLocked(player, m,
                     fortificationDamage, snap.IsMeleeSkill, playerStats, snap.FortifySkill, random: null,
                     movement: snap.IsMovementSkill, retaliation: state.Retaliation,
-                    extraFortifyMs: ClusterNotableMechanics.OverlordFortifyMs(playerStats, snap.SweepWeaponClass, snap.SecondSweepWeaponClass)));
+                    extraFortifyMs: Math.Max(vigil * 1000,
+                        ClusterNotableMechanics.OverlordFortifyMs(playerStats, snap.SweepWeaponClass, snap.SecondSweepWeaponClass))));
                 if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
                 stun = stun with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };
                 if (!state.RageGranted)

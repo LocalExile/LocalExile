@@ -55,7 +55,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   placed; other league NPCs and remaining quest-stage variants are not placed ([17](../docs/protocol/17-npcs.md) §2).
   Niko also stands in Act 4 Highgate at the player's confirmed position and facing.
   Jun stands in Highgate, Karui Shores and the Act 9 Oasis vault at her room lines; her talk uses league flags.
-  Clicking walks to them and opens the dialogue window (S→C 0x84); talk options play (0x82 → 0x84 + index);
+  NPCs accept fresh clicks and controller interactions (0x84). Talk options play (0x82 → 0x84 + index).
   Continue and Goodbye (C→S 0x85) are answered; Purchase Items opens the shop (S→C 0xc0 manager 1 + 0x8c) and buying
   (C→S 0x88) uses item-specific prices; Sell Items: the sell window (S→C 0xb8) takes drops, Ctrl + click (first free
   cell) and Shift + click, Accept pays the quoted reward and Cancel returns them, and the player can walk
