@@ -145,8 +145,7 @@ public static partial class Game
     }
 
     // Power Siphon (power_siphon_base_fire_at_x_targets, projectiles_are_not_fired, number_of_projectiles_override 1):
-    // one projectile at each of the nearest enemies in front of or beside the caster, up to the stat's count; with
-    // none in range, one along the aim. Each aims at its enemy's cell at release.
+    // One projectile aims at the release cell of each nearby enemy selected for this attack.
     // shortcut: "nearby" is the projectile's flight range and "in front" the half-plane of the aim; neither is read
     // from the client.
     static ProjectileUse AtNearbyTargets(ProjectileReleaseContext context, ProjectileUse use)
@@ -163,7 +162,7 @@ public static partial class Game
             .Select(m => ProjectileSession.Vector(m.Walk.Position(now)))
             .Where(at => (at - caster).Length <= use.Profile.Range && (at - caster).X * aim.X + (at - caster).Y * aim.Y >= 0)
             .OrderBy(at => (at - caster).Length).Take(most).Select(at => at - use.Origin).ToArray();
-        if (targets.Length == 0) return use with { Profile = use.Profile with { Count = 1, NativeVolley = new() { Angles = [0] } } };
+        if (targets.Length == 0) return use with { Profile = use.Profile with { Count = 0, NativeVolley = null } };
         double along = Math.Atan2(use.Aim.Y - use.Origin.Y, use.Aim.X - use.Origin.X);
         return use with { Profile = use.Profile with { Count = targets.Length,
             NativeVolley = new() { Angles = [.. targets.Select(to => Math.Atan2(to.Y, to.X) - along)] } } };

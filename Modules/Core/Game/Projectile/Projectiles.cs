@@ -413,6 +413,7 @@ public static partial class Game
         /// <summary>Releases a resolved use at the runtime's current instant. Call in the area's frame.</summary>
         public long ReleaseNow(ProjectileUse use)
         {
+            if (use.Profile is { Count: 0, LaunchArea: null }) return 0;
             if (use.Payload is ProjectileOffense { Fusillade: { } cast } shot)
             {
                 QueueFusillade(use, shot, cast);
