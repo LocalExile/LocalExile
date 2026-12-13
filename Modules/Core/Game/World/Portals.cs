@@ -5,6 +5,9 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    // Social calls this after resolving the party member and checking area access.
+    public static Func<Player, Player, PendingTransfer, Task<PendingTransfer>>? PartyDeviceVisit;
+
     sealed class MapRunProgress(Guid run, int[] bosses)
     {
         public readonly Guid Run = run;

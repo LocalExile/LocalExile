@@ -73,6 +73,9 @@ static class PartyTravel
                 ? destination with { Instance = 0 }
                 : destination with { Instance = 0, ArriveAt = null };
         }
+        if ((isMapOrigin || member.Layout.Id == MapDevice.EndgameTownArea)
+            && destination.Instance != 0 && global::Game.PartyDeviceVisit is { } visit && Member(player, name) == member)
+            destination = await visit(player, member, destination);
         if (destination.Area == player.Layout.Hash && destination.Instance != 0 && destination.Instance == player.InstanceNumber) return true;
         // Pin the selected member's instance: another party member may be in a different copy of the same area.
         await ChangeArea(player, destination with { TransitionType = InstanceTransfer.TransitionMapPortal }, $"party panel: travel to {name}");
