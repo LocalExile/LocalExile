@@ -19,6 +19,8 @@ public sealed record HideoutObject(int GridX, int GridY, float Rotation, IReadOn
     /// <summary>The type's define_shared_timer count: the client's StateMachine reader requires the type's timer count
     /// (#2031: the Djinn map devices' countdown). Each is written idle.</summary>
     public int SharedTimers { get; init; }
+    /// <summary>Base-data script variables available before the object's animation and state callbacks run.</summary>
+    public IReadOnlyList<EntityVariable> Variables { get; init => field = Owned.List(value); } = [];
     static readonly HashSet<string> Supported = ["Positioned", "BaseEvents", "Animated", "InteractionAction", "HideoutDoodad", "StateMachine", "MinimapIcon", "ItemDisplayCase",
         "Functions", "ControlZone", "TriggerableBlockage"];
 
@@ -28,7 +30,8 @@ public sealed record HideoutObject(int GridX, int GridY, float Rotation, IReadOn
     {
         if (!CanSerialize(Components)) throw new ArgumentException($"unsupported components: {string.Join(", ", Components)}");
         var w = new BlobWriter();
-        w.U8(0).U8(0);                                                              // object flags, base data entry count
+        w.U8(0);                                                                    // object flags
+        EntityVariable.WriteAll(w, Variables);
         foreach (string c in Components)
             switch (c)
             {

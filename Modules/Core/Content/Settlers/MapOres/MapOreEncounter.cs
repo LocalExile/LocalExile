@@ -185,8 +185,14 @@ public sealed class MapOreEncounter
             // Fallback to LeagueChances if AreaInfo is unavailable.
             var rng = new Random(unchecked(area.Seed ^ (int)RollSalt));
             if (!stats.DisabledFromChance)
-                nativeCount = LeagueChances.Current.Count(area.Player.Layout.Id, LeagueChances.Settlers, rng,
-                    Program.LeagueFor(area.Player).HardMode, stats.ChancePlusPct, stats.AdditionalChancePct);
+            {
+                string areaId = area.Player.Layout.Id;
+                int leagueBase = rawStats.GetValueOrDefault(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0
+                    ? -100 : rawStats.GetValueOrDefault(Stat.MapLeagueBaseChancePlusPctFinal);
+                int added = AdditionalLeagueChance(areaId, LeagueChances.Settlers, rawStats, stats.AdditionalChancePct);
+                nativeCount = LeagueChances.Current.Count(areaId, LeagueChances.Settlers, rng,
+                    Program.LeagueFor(area.Player).HardMode, leagueBase, added, stats.ChancePlusPct);
+            }
         }
 
         int total = nativeCount + stats.AdditionalOres;

@@ -285,11 +285,14 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, bool? ownHit = null,
-        ulong impaleToken = 0, IReadOnlyDictionary<uint, int>? weaponLocal = null) =>
-        QueueDotBuff(session, BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect, playerOwned,
+        ulong impaleToken = 0, IReadOnlyDictionary<uint, int>? weaponLocal = null)
+    {
+        if (BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect, playerOwned,
             playerStats, skillStats, cursedBeforeHit, physicalHit, attackHit, ownHit: ownHit, impaleToken: impaleToken,
-            weaponLocal: weaponLocal),
-            BleedingLog(id, target, critical, now));
+            weaponLocal: weaponLocal)
+            is { Count: > 0 } packets)
+            QueueDotBuff(session, packets, BleedingLog(id, target, critical, now));
+    }
 
     /// <summary>A bleeding monster's mitigation: its physical damage over time taken (resistance, damage taken, Pride;
     /// armour stops hits only), times <see cref="BleedMovingMore"/> while it moves, but not for Crimson Dance's

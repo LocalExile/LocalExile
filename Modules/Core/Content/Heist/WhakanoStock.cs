@@ -33,6 +33,7 @@ static class WhakanoStock
 
         // Lazily filter the cached Heist tables only when at least one slot actually needs generating.
         HeistTables.BlueprintAreaInfo[]? areaRows = null;
+        Dictionary<int, int[]>? tiers = null;
         HeistTables.BlueprintRewardRoomInfo[]? rewardRooms = null;
         ModCatalog.Mod[]? implicitPool = null;
 
@@ -40,8 +41,10 @@ static class WhakanoStock
         {
             int escape = HeistTables.EscapeRoomRow;
             if (escape is < 0 or >= 128 || fallbackPrice.Count == 0) return null;
+            tiers ??= HeistJobTiers.At(bpLevel);
             areaRows ??= HeistTables.BlueprintAreas
-                .Where(a => items.Row(a.BaseRow) is { Supported: true } t && !rules.ShopExcludedClasses.Contains(t.Class))
+                .Select(a => a with { Jobs = [.. a.Jobs.Where(tiers.ContainsKey)] })
+                .Where(a => a.Jobs.Length > 0 && items.Row(a.BaseRow) is { Supported: true } t && !rules.ShopExcludedClasses.Contains(t.Class))
                 .ToArray();
             if (areaRows.Length == 0) return null;
             rewardRooms ??= HeistTables.BlueprintRewardRooms
@@ -52,7 +55,6 @@ static class WhakanoStock
 
             var picked = areaRows[(slot + random.Next(areaRows.Length)) % areaRows.Length];
             if (items.Row(picked.BaseRow) is not { Supported: true } type) return null;
-            int maxJobLevel = Math.Clamp((bpLevel - 40) / 10 + 1, 1, 5);
             int wingCount = random.Next(3, 5);
             var wings = new List<HeistWing>(wingCount);
             for (int w = 0; w < wingCount; w++)
@@ -60,6 +62,8 @@ static class WhakanoStock
                 bool revealed = w == 0;
                 int jobCount = Math.Min(picked.Jobs.Length, random.Next(2, 4));
                 var pickedJobs = picked.Jobs.OrderBy(_ => random.Next()).Take(jobCount).ToArray();
+                var requirements = HeistJobTiers.RollWing(pickedJobs, tiers, random);
+                if (requirements is null) return null;
                 var allowed = rewardRooms.Where(r => r.Jobs.Overlaps(pickedJobs)).ToArray();
                 if (allowed.Length == 0) allowed = rewardRooms;
                 int totalWeight = allowed.Sum(r => r.Weight);
@@ -77,7 +81,7 @@ static class WhakanoStock
                 wingRooms.Add(new((byte)escape, false));
                 wings.Add(new(
                     revealed,
-                    [.. pickedJobs.Select(j => new HeistJob((byte)j, (byte)random.Next(1, maxJobLevel + 1)))],
+                    requirements,
                     [.. Enumerable.Repeat((byte)0xff, jobCount)],
                     wingRooms));
             }

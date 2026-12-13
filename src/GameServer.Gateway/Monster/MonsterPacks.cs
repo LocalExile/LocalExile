@@ -1376,7 +1376,10 @@ public static class AreaPopulation
     // be reused for each placement. Each roll still uses its own taken cells and random sequence.
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AreaPopulated, EncounterSites> PopulationSites = new();
 
-    public static (int X, int Y)? EncounterSpot(AreaPopulated area, IReadOnlyList<(int X, int Y)> taken, Random rng)
+    public static (int X, int Y)? EncounterSpot(AreaPopulated area, IReadOnlyList<(int X, int Y)> taken, Random rng) =>
+        EncounterSpot(area, taken, rng, 20);
+
+    public static (int X, int Y)? EncounterSpot(AreaPopulated area, IReadOnlyList<(int X, int Y)> taken, Random rng, int spacing)
     {
         var sites = PopulationSites.GetValue(area, static population =>
         {
@@ -1385,7 +1388,7 @@ public static class AreaPopulation
                 [.. layout.AreaTransitions.Select(t => (t.Transition.GridX, t.Transition.GridY))],
                 layout.Level?.FeatureAreas);
         });
-        return PickEncounterSpot(sites, taken, rng, 20);
+        return PickEncounterSpot(sites, taken, rng, spacing);
     }
 
     sealed record EncounterSites(List<(int X, int Y)> Candidates, List<(int X, int Y)> NearArrival);

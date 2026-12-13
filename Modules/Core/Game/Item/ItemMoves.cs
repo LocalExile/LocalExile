@@ -227,7 +227,7 @@ public static class ItemMoves
     /// <summary>Quick-moves a Heist equipment item between carried inventory (main/expanded) and one of the nine Heist NPC
     /// equipment rows (rows 45..53, kind 0x22; C→S 0x00fd and controller C→S 0x002d).</summary>
     public static BenchMove? MoveHeistNpcEquipment(PlayerInventories items, byte slot, uint itemId, bool intoTarget,
-        bool fromExpanded, Func<Item, PlayerInventories.Shape?> shapeOf) => Saves.Atomically<BenchMove?>(() =>
+        bool fromExpanded, Func<Item, PlayerInventories.Shape?> shapeOf, Func<byte, Item, byte, bool>? canEquip = null) => Saves.Atomically<BenchMove?>(() =>
     {
         if (slot >= PlayerInventories.HeistNpcEquipmentCount) return null;
         byte targetRow = (byte)(PlayerInventories.HeistNpcEquipmentFirst + slot);
@@ -252,7 +252,7 @@ public static class ItemMoves
                 "HeistEquipmentReward" => 6,
                 _ => null,
             };
-            if (slotX is not byte x) return null;
+            if (slotX is not byte x || canEquip?.Invoke(to, item.Item, x) == false) return null;
             bool occupied = items.Items(to).Any(i => shapeOf(i.Item) is { } s && i.X < x + shape.Width && x < i.X + s.Width && i.Y < shape.Height);
             if (occupied || items.Remove(from, itemId) is not { } taken) return null;
             return new(from, to, items.Put(to, taken with { X = x, Y = 0 }));
