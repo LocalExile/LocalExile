@@ -367,8 +367,48 @@ public static partial class Game
             // Never restart shared walks for one observer. Preserve the ordinary charge resync.
             if (player.Instance?.PlayersSnapshot.Length > 1) return blink ? null : ResyncPacketLocked(player, now);
             StepWalkers(player, now);
-            return ResyncPacketLocked(player, now, landing: true);
+            var packet = ResyncPacketLocked(player, now, landing: true);
+            if (blink && player.Walk.Speed > 0)
+                CheckBlinkExit(player, epoch);
+            return packet;
         }));
+    }
+
+    // A return into a pack can leave the two walks on opposite sides of an obstacle.
+    // Allow time to cross the landing region. Only check a stopped walk that failed
+    // to reach its goal. Native 0x128 ignores even persistent gaps under 20 cells (07 §6).
+    static void CheckBlinkExit(Player player, int epoch)
+    {
+        var walk = player.Walk;
+        int teleports = walk.TeleportCount, interruption = player.ActionInterruptionGeneration;
+        double crossing = 2 * ResyncRadius / walk.Speed;
+        SendAfter(player, crossing, () => Check(waitForWalk: true));
+
+        Task Check(bool waitForWalk) =>
+            Send(player, [], "0x01b7 blocked Frostblink exit", atGate: () =>
+            {
+                if (!player.ProjectileActive(epoch) || player.Connection.LockstepClient || player.PlayerLife == 0
+                    || player.Instance?.PlayersSnapshot.Length > 1 || player.ActionInterruptionGeneration != interruption
+                    || player.Walk != walk || walk.TeleportCount != teleports || walk.Slides || walk.ChargesThrough) return null;
+                double now = AreaTime(player);
+                if (now < player.LandingUntil) return null;
+                // The blink may have landed short of the pack. Wait at most once for the
+                // current order, and never correct an active walk or a clear path.
+                if (walk.Moving(now))
+                {
+                    double remaining = walk.ArrivesAt - now;
+                    if (waitForWalk && remaining > 0 && remaining <= crossing)
+                        SendAfter(player, remaining + TickSeconds, () => Check(waitForWalk: false));
+                    return null;
+                }
+                if (walk.ReachedGoal || player.ChannelSkill != 0 || now < player.NextAttackAt) return null;
+                var at = walk.Position(now);
+                foreach (var (_, m) in player.Area.MonstersNear(at, ResyncRadius))
+                    if (m.Hostile && !m.Asleep && LivingCollision.Blocks(m) && !LivingCollision.PlayerPassesThrough(m)
+                        && Dist(m.Walk.Position(now), at) <= ResyncRadius)
+                        return InstanceProtocol.Teleport(player.Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+                return null;
+            });
     }
 
     public static Task SendResync(Player player, string why) =>
