@@ -826,6 +826,7 @@ public static partial class Game
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || PlayerActionBlocked(player, now, now)) return;
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skill);
         if (gem.Name is null || GemSkillInstanceDisabled(player, gem.Effect, skill) is not null) return;
+        if (up.Charge) AdvanceShieldChargeForUse(player, now, attack: true);
         CancelMeleeRepeats(player, now);
         int action = Interlocked.Increment(ref player.ActionCount);
         SetChannelSkill(player, 0, now);
@@ -894,6 +895,7 @@ public static partial class Game
         if (InTown(player)) return;
         double now = ProjectileWorldTime(player);
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || PlayerActionBlocked(player, now, now)) return;
+        AdvanceShieldChargeForUse(player, now, attack: true);
         CancelMeleeRepeats(player, now);
         int action = Interlocked.Increment(ref player.ActionCount);
         SetChannelSkill(player, 0, now);
