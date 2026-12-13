@@ -184,6 +184,7 @@ public static partial class Game
     // Stats an actor has while a rule/grant remains alive and active (the "stats" effect kind or StandingGrant).
     sealed class StandingStatSet { public ((uint Key, int Value)[] Stats, Func<bool> On, Func<bool> Alive)[] All = []; }
     static readonly RuleTable<Player, StandingStatSet> StandingStats = new();
+    [ThreadStatic] static HashSet<Player>? _rebuildingStanding;
 
     /// <summary>The player has these stats while <paramref name="on"/> holds; the entry stays tracked while
     /// <paramref name="alive"/> remains true (defaulting to <paramref name="on"/>) so temporary range-exit does not
@@ -193,7 +194,37 @@ public static partial class Game
         var isAlive = alive ?? on;
         var set = StandingStats.GetOrCreateValue(player);
         lock (set) set.All = [.. set.All.Where(s => s.Alive()), (stats, on, isAlive)];
-        MarkPlayerStats(player, PlayerStatStep.Sources);
+        if (stats.Any(s => s.Value != 0))
+        {
+            var active = _rebuildingStanding ??= [];
+            if (active.Add(player))
+            {
+                try { PlayerStatBuffsChanged(player); }
+                finally { active.Remove(player); }
+            }
+            else
+                MarkPlayerStats(player, PlayerStatStep.Sources);
+        }
+        else
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+    }
+
+    internal static Dictionary<uint, long>? StandingAttributeInputs(Player player)
+    {
+        if (!StandingStats.TryGetValue(player, out var standing)) return null;
+        var entries = Volatile.Read(ref standing.All);
+        Dictionary<uint, long>? result = null;
+        foreach (var (stats, on, alive) in entries)
+        {
+            if (!alive() || !on()) continue;
+            foreach (var (key, value) in stats)
+            {
+                if (value == 0 || !AttributeModifiers.IsInput(key)) continue;
+                result ??= [];
+                result[key] = result.GetValueOrDefault(key) + value;
+            }
+        }
+        return result;
     }
 
     internal static List<(string Id, (uint Key, int Value)[] Stats, double Effect, double Remaining)> ActiveTimedBuffs(Player player, double now)
