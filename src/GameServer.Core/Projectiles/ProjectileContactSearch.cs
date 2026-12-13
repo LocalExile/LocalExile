@@ -122,6 +122,10 @@ public sealed partial class ProjectileRuntime
             if (reuseFlights && !sameActors)
             {
                 FindChanges(before);
+                // Same keys in the same slots, with every new swept box inside its old one.
+                // Keep the broad-phase grid. Motion already has the exact new endpoints, so
+                // still invalidate the previous contact results.
+                if (Indexed && before == Count && changed.Count == 0) return true;
                 // For a crowd that changed course together, use the grid instead of checking each against every flight.
                 if (changed.Count >= 16) reuseFlights = false;
             }
