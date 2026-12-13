@@ -4,12 +4,24 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    static int GenericDoubleArmourChance(Player player, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        int chance = stats.GetValueOrDefault(RecentEnemyHits.GenericChance);
+        int fromSuppression = stats.GetValueOrDefault(Stat.SpellSuppressionChanceModifiersApplyToChanceToDoubleArmourEffectOnHitAtPctValue);
+        if (fromSuppression <= 0) return chance;
+        long suppression = CharacterStats.UncappedSuppressionChance(player.Pools,
+            CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, stats), player.Walk.Moving(now),
+            now - player.LastEnemyHitAt <= RecentlySeconds, player.PlayerLife > 0 && player.EnergyShield.Full);
+        return ActorScale.Saturate(chance + (long)ActorScale.Saturate(suppression) * fromSuppression / 100);
+    }
+
     // Read sources, count and clock together. Development input cannot replace either authoritative output.
     public static (int Count, int Chance) RecentEnemyHitStatsLocked(Player player, IReadOnlyDictionary<uint, int> sources)
     {
-        int count = player.RecentEnemyHits.Count(AreaTime(player));
-        int Get(uint key) => sources.GetValueOrDefault(key);
-        return (count, RecentEnemyHits.Chance(count, Get(RecentEnemyHits.PerHit), Get(RecentEnemyHits.GenericChance)));
+        double now = AreaTime(player);
+        int count = player.RecentEnemyHits.Count(now);
+        return (count, RecentEnemyHits.Chance(count, sources.GetValueOrDefault(RecentEnemyHits.PerHit),
+            GenericDoubleArmourChance(player, sources, now)));
     }
 
     public static void AddRecentEnemyHitStatsLocked(Player player, StatMap stats)
@@ -39,7 +51,7 @@ public static partial class Game
                 stats[RecentEnemyHits.GenericChance] = ActorScale.Saturate(
                     (long)stats.GetValueOrDefault(RecentEnemyHits.GenericChance) + bonus);
         }
-        int generic = stats.GetValueOrDefault(RecentEnemyHits.GenericChance);
+        int generic = GenericDoubleArmourChance(player, stats, now);
         if (perHit == 0 && generic == 0)
         {
             if (stats.GetValueOrDefault(RecentEnemyHits.Counter) != 0) stats[RecentEnemyHits.Counter] = 0;
@@ -59,7 +71,8 @@ public static partial class Game
         // The caller captures membership before ALL stat readers, which may prune a later clock boundary.
         EnsureConditionalItemPools(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
-        int doubleArmourChance = RecentEnemyHits.Chance(priorContacts, Get(RecentEnemyHits.PerHit), Get(RecentEnemyHits.GenericChance));
+        int doubleArmourChance = RecentEnemyHits.Chance(priorContacts, Get(RecentEnemyHits.PerHit),
+            GenericDoubleArmourChance(player, stats, AreaTime(player)));
         int armour = HitArmour(player, stats, projectile);
         if (!relevant || armour <= 0 || doubleArmourChance == 100)
             return RecentEnemyHits.Resolve(armour, doubleArmourChance, relevant, player.IncomingHitRandom);
@@ -102,6 +115,7 @@ public static partial class Game
             var sources = PlayerStatValues(player);
             if (sources.GetValueOrDefault(RecentEnemyHits.PerHit) == 0
                 && sources.GetValueOrDefault(RecentEnemyHits.GenericChance) == 0
+                && sources.GetValueOrDefault(Stat.SpellSuppressionChanceModifiersApplyToChanceToDoubleArmourEffectOnHitAtPctValue) == 0
                 && player.PresentedRecentEnemyHits == (0, 0))
                 return null;
             var value = RecentEnemyHitStatsLocked(player, sources);
