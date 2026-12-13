@@ -39,6 +39,7 @@ public static class AilmentPanelStats
         public bool Attack => Hand is "main_hand" or "off_hand";
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
         public bool Dead { get; init; }
+        internal bool TargetBleeding { get; init; }
         internal bool AllDamageWithTriggeredSpell { get; init; }
         internal bool CapturePoisonAgainstVines { get; init; }
         internal bool PoisonTargetConditionsKnown { get; init; }
@@ -125,7 +126,7 @@ public static class AilmentPanelStats
             get(context.Hand == "off_hand" ? Stat.OffHandWeaponType : Stat.MainHandWeaponType)), get);
         var rows = new List<(uint, int)>();
         var paths = conversion.Trace(raw);
-        double more = ChargeEffects.DamageMore(get, context.Spell, ailment: true)
+        double more = Game.DotSupportMore(get) * ChargeEffects.DamageMore(get, context.Spell, ailment: true)
             * DamageStats.ElementalMore(get(Stat.EnfeebleDamagePlusPctFinal));
         int DamageRow(double damage, int percent)
         {
@@ -259,6 +260,7 @@ public static class AilmentPanelStats
         bool attack = context.Attack && !context.Spell;
         bool bowAttack = attack
             && get(context.Hand == "off_hand" ? Stat.OffHandWeaponType : Stat.MainHandWeaponType) == WeaponTypeStats.Bow;
+        if (context.Spell && get(Stat.StrongCasting) != 0) common += DamageStats.StrengthDamageBonus(get);
         if (attack) common += get(Stat.AttackAilmentDamagePlusPct);
         if (bowAttack) common += (double)get(Stat.BowDamagePlusPct) + get(Stat.BowAilmentDamagePlusPct)
             + get(Stat.BowHitAndAilmentDamagePlusPct) + get(Stat.DamageOverTimePlusPctWithBowSkills)
@@ -404,6 +406,8 @@ public static class AilmentPanelStats
             double factor = Math.Max(0, 1 + increased / 100) * multiplier * more
                 .Where(m => m.Type == DamageTypeHistory.None || (types & m.Type) != 0)
                 .Aggregate(1.0, (v, m) => v * Math.Max(0, 1 + get(m.Stat) / 100.0));
+            if (context.TargetBleeding && context.Melee && attack && (path.History & DamageTypeHistory.Physical) != 0)
+                factor *= Math.Max(0, 1 + get(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) / 100d);
             if (context.Prismatic) factor *= Game.CombatFocusMore(types, get);
             // Elemental Overload's window reaches an elemental ailment (ignite) as it reaches the hit; bleed and poison
             // deal physical and chaos damage, whatever their portion converted from.

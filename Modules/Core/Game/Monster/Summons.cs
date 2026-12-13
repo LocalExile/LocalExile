@@ -867,13 +867,20 @@ public static partial class Game
         SpectreChildSummon? spectreChild = null, bool arrival = false, SpawnedMonster? plannedCorpse = null,
         Func<bool>? payForAnimatedSource = null)
     {
-        int mageVariant = definition.Id == "SummonSkeletonsAltY" ? AreaRng(player).Next(1, 4) : 1;
+        // Legacy Dead Reckoning changes the variety, keeping the warrior gem's source, duration and shared limit.
+        bool mage = definition.Id == "SummonSkeletonsAltY"
+            || definition.Id == "SummonSkeletons" && restoredVariety is null
+                && PlayerStat(player, Stat.NumberOfMeleeSkeletonsToSummonAsMageSkeletons) is int mages and > 0
+                && player.Summons.Fighters.Values.Count(g => g != replacingOld && g.Definition.Id == definition.Id
+                    && !g.Monster.Dead && g.Monster.Variety?.Id.Contains("Spellcaster", StringComparison.Ordinal) == true) < mages;
+        int mageVariant = mage ? AreaRng(player).Next(1, 4) : 1;
+        var visual = mage ? definition with { Id = "SummonSkeletonsAltY" } : definition;
         if (replacingOld is null)
         {
             string? prePath = restoredVariety ?? (definition.Variety.Length > 0 && definition.Id != "SummonHolyRelicAltX"
                 && definition.Family != "Clone"
-                    ? ResolveSummonCosmeticVariety(player, source, definition, mageVariant)
-                        ?? (definition.Id != "SummonSkeletonsAltY" ? definition.Variety : null)
+                    ? ResolveSummonCosmeticVariety(player, source, visual, mageVariant)
+                        ?? (!mage ? definition.Variety : null)
                     : null);
             if (prePath is not null && Monsters.Find(prePath) is { Supported: true } preVariety)
             {
@@ -934,7 +941,7 @@ public static partial class Game
         SpawnedMonster? corpse = consumedCorpse;
         MonsterCatalog.Variety? corpseVariety = null;
         AnimatedSource? animated = null;
-        string path = restoredVariety ?? ResolveSummonCosmeticVariety(player, source, definition, mageVariant) ?? definition.Variety;
+        string path = restoredVariety ?? ResolveSummonCosmeticVariety(player, source, visual, mageVariant) ?? definition.Variety;
         if (restoredVariety is null && SummonNeedsCorpse(definition, playerStats))
         {
             corpse = SummonCorpse(player, aim, target, cannotUseSpectreCorpses: GolemStat(gem.Stats, Stat.CannotUseSpectreCorpses) != 0,
@@ -950,8 +957,8 @@ public static partial class Game
             if (animated.Ground is { } item) aim = (item.GridX, item.GridY);
             else if (animated.BladeAt is { } bladeAt) aim = bladeAt;
         }
-        if (definition.Id == "SummonSkeletonsAltY" && restoredVariety is null)
-            path = ResolveSummonCosmeticVariety(player, source, definition, mageVariant)
+        if (mage && restoredVariety is null)
+            path = ResolveSummonCosmeticVariety(player, source, visual, mageVariant)
                 ?? $"Metadata/Monsters/RaisedSkeletons/RaisedSkeletonSpellcaster{mageVariant}Jewel";
         if (definition.Id == "SummonHolyRelicAltX") path = "Metadata/Monsters/Relic/HolyRelicSkull";
         if ((definition.Family == "Clone" || definition.Id == MistyReflectionEffect) && restoredVariety is null)

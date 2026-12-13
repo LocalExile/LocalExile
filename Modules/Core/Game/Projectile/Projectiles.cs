@@ -1181,8 +1181,11 @@ public static partial class Game
                         allyAt: shot.Spell ? null : RoundCell(contact.Projectile.Use.Origin), byMinion: true);
                     return ProjectileHitResult.Blocked;
                 }
-                var ownedHit = ApplyMonsterHitLocked(Player, target, ownedDamage, rampageSource: true,
-                    allyAt: shot.Spell ? null : RoundCell(contact.Projectile.Use.Origin));
+                var ownerStats = CharacterPlayerStats(Player);
+                var origin = RoundCell(contact.Projectile.Use.Origin);
+                var ownedHit = ApplyMonsterHitLocked(Player, target, ownedDamage, rampageSource: true, playerStats: ownerStats,
+                    allyAt: shot.Spell ? null : origin, cull: shot.Spell ? Cull.Of(ownerStats, shot.SkillStats, crit, spell: true)
+                        : MinionCullLocked(Player, null, origin, contactTime));
                 if (ownedHit is null) return ProjectileHitResult.Miss;
                 ApplyFlameWallBurn(contact, target, Player.Area);
                 Player.RecentEvents.RecordCriticalOutcome(
@@ -1388,6 +1391,9 @@ public static partial class Game
                     Bleed = RepeatAilment(shot.Bleed, ailmentMore),
                     Poison = RepeatAilment(shot.Poison, ailmentMore),
                 };
+            if (exertedAttack && shot.CriticalRoll is { } attackRoll
+                && InfernalIgniteMore(MeleeWarcryTriggersFor(attackRoll), player) is var igniteMore && igniteMore != 1)
+                shot = shot with { Ignite = RepeatAilment(shot.Ignite, igniteMore) };
             if (shot.DamageMorePerGroundBounce != 0 && contact.Projectile.GroundBounces > 0)
                 shot = shot.ScaleDamage(Math.Max(0, 1 + shot.DamageMorePerGroundBounce * (double)contact.Projectile.GroundBounces / 100));
             if (shot.DamageMoreAfterPierce != 0 && contact.Projectile.EnemiesPierced > 0)
@@ -1551,7 +1557,8 @@ public static partial class Game
             var hit = ApplyMonsterHitCoreLocked(Player, target, damage, rampageSource: null, playerStats: player,
                 allyAt: shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage ? null : ((int)contact.Projectile.Use.Origin.X, (int)contact.Projectile.Use.Origin.Y),
                 cull: Cull.Of(player, shot.SkillStats, critical, shot.Spell, weaponHit: !shot.Spell,
-                    bowAttack: shot.WeaponAttack && shot.DirectAttackContact && shot.WeaponClass == "Bow").WithWeapon(weaponLocal),
+                    bowAttack: shot.WeaponAttack && shot.DirectAttackContact && shot.WeaponClass == "Bow").WithWeapon(weaponLocal)
+                    .WithHand(player, shot.WeaponAttack ? shot.OffHandWeapon ? AttackHand.Off : AttackHand.Main : null),
                 cullPlayer: null, chaosDamage: chaosDamage,
                 bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune, critical: critical,
                 onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at),

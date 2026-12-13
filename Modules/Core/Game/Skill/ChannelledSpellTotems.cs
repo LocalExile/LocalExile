@@ -93,7 +93,7 @@ public static partial class Game
             more *= Math.Max(0, 1 + Own(stat) / 100d);
         double dps = DamageStats.Prohibited(DamageType.Chaos, Get) ? 0
             : Own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d) * Math.Max(0, multiplier) * more
-                * DamageStats.SkillDotMore(DamageType.Chaos, Get);
+                * Game.SupportedDotMore(DamageType.Chaos, Get);
         dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
         var cast = new BlightCast(player, dps, maximum, Spreads: effectId == "BlightAltX");
         int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
@@ -137,7 +137,7 @@ public static partial class Game
             caster.GetValueOrDefault, own.GetValueOrDefault);
         double dps = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d
             * Math.Max(0, 1 + increased / 100d) * more * multiplier
-            * DamageStats.SkillDotMore(DamageType.Fire, Get);
+            * Game.SupportedDotMore(DamageType.Fire, Get);
         dps = new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new(DamageType.Fire, dps, duration)).DamagePerSecond;
         double length = RayBaseLength * Math.Max(0, 1 + Get(Stat.FireBeamLengthPlusPct) / 100d);
         if (length <= 0 || duration <= 0 || dps <= 0) return;

@@ -178,6 +178,7 @@ public static partial class Game
         public ImpaleRules Impale { get; init; }
         public ImpaleRules CriticalImpale { get; init; }
         public HitRollModifiers SweepDamageRoll { get; init; }
+        public bool DoubleMainHand { get; init; }
         public int HeavyStrikeDoubleDamage { get; init; }
         public long CriticalDoubleDamage { get; init; }
         public long VsBleedingCritIncrease { get; init; }
@@ -389,6 +390,8 @@ public static partial class Game
         public AreaSweepSnapshot? Snapshot;
         public PlayerStatScope? SweepStats;
         public bool FortificationGranted;
+        public bool VigilGranted;
+        public bool OffHandSplash;
         public bool RageGranted;
         public HolySweepHammers.Settings? HolyHammers;
         public List<(uint Id, (int X, int Y) At)>? HammerTargets;

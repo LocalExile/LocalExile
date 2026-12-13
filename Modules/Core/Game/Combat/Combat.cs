@@ -834,6 +834,8 @@ public static partial class Game
                         Bleed = RepeatAilment(prehit.Bleed, exertedMore),
                         Poison = RepeatAilment(prehit.Poison, exertedMore)
                     };
+                if (InfernalIgniteMore(warcryTriggers, playerStats) is var igniteMore && igniteMore != 1)
+                    prehit = prehit with { Ignite = RepeatAilment(prehit.Ignite, igniteMore) };
                 double contactAt = AreaTime(player);
                 if (m.Effects[Stat.BaseCannotBeDamaged] > 0
                     || MapEssences.ProximityShieldBlocksLocked(player, m, null)
@@ -981,7 +983,8 @@ public static partial class Game
                 int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, contactAt);
                 RecordMonsterPreHitEsLocked(m, shieldBefore, contactAt);
                 var hitCull = StunCullsLocked(ref stun,
-                    Cull.Of(playerStats, ownPenetration, critical, spell: false).WithWeapon(weapon.LocalSources),
+                    Cull.Of(playerStats, ownPenetration, critical, spell: false).WithWeapon(weapon.LocalSources)
+                        .WithHand(playerStats, AttackHand.Main),
                     m, playerStats, ownPenetration, contactAt, AreaRng(player));
                 (m.Life, stageStarts) = TakeOwnerHitLocked(player, m, lifeDamage, hitCull, rampageSource, playerStats);
                 ApplyMonsterReflectToPlayerLocked(player, targetId, m, defaultTaken, directDamage, critical, at,
@@ -2915,6 +2918,8 @@ public static partial class Game
         // (live 2026-11-04: Reap at the character's area of effect had radius 28.5 and repeats 28-29 cells apart; the
         // client draws each effect half a radius toward the caster, so the hit centre is the aim +- one radius).
         List<(int X, int Y)> cascadeAreas = spell ? SpellCascadeAreas(player, gem.Effect, supported.Stats, from, to) : [];
+        int cascadeCount = cascadeAreas.Count;
+        double WaveDelay(int index) => index < 0 || index >= cascadeCount ? 0 : CascadeDelay(supported.Stats, index);
         if (beidat is { ExtraAreas: > 0 })
             AppendBeidatAreas(player, gem.Effect, supported.Stats, from, to, beidat.ExtraAreas, cascadeAreas);
         var jobs = new List<Task>();
@@ -3090,10 +3095,11 @@ public static partial class Game
                 var areas = repeat == 0 ? cascadeAreas : SpellCascadeAreas(player, gem.Effect, supported.Stats, origin, landing);
                 if (repeat > 0 && beidat is { ExtraAreas: > 0 })
                     AppendBeidatAreas(player, gem.Effect, supported.Stats, origin, landing, beidat.ExtraAreas, areas);
-                return Task.WhenAll(areas.Prepend(landing).Select(centre => ExecuteAreaSkillHitAsync(new SkillCastContext
+                return Task.WhenAll(areas.Prepend(landing).Select((centre, index) => ExecuteAreaSkillHitAsync(new SkillCastContext
                 {
                     Player = player, SkillId = skillId, Gem = gem, From = origin, To = centre,
-                    Immediate = repeat > 0, Sequence = sequence, ActionToken = action, CooldownUse = cooldownUse,
+                    Immediate = repeat > 0, RepeatDelay = WaveDelay(index - 1),
+                    Sequence = sequence, ActionToken = action, CooldownUse = cooldownUse,
                     TargetId = repeat == 0 ? targetId : 0, Repeat = repeat, SwingAt = repeat == 0 ? swingAt : null,
                     UseOverlay = new()
                     {
@@ -3169,8 +3175,8 @@ public static partial class Game
                 var session = ProjectilesFor(player);
                 session.ScheduleTimedAreaSpell(gem, to, targetId, windup, sequence, CanReleaseTimedSpell, criticalRoll, sacrifice, more, repeat,
                     suspendExtraAreas: release == 0 ? cascadeAreas : null);
-                foreach (var area in cascadeAreas)
-                    session.ScheduleTimedAreaSpell(gem, area, 0, windup, sequence, CanReleaseTimedSpell, criticalRoll, sacrifice, more, repeat);
+                for (int i = 0; i < cascadeAreas.Count; i++)
+                    session.ScheduleTimedAreaSpell(gem, cascadeAreas[i], 0, windup + WaveDelay(i), sequence, CanReleaseTimedSpell, criticalRoll, sacrifice, more, repeat);
                 continue;
             }
             if (fallingStorm is { } storm)
@@ -3179,17 +3185,17 @@ public static partial class Game
                     * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
                 storm.Session.ScheduleFallingStorm(gem, to, windup, CanReleaseTimedSpell, sacrifice, criticalRoll, repeat, more,
                     suspendExtraAreas: release == 0 ? cascadeAreas : null);
-                foreach (var area in cascadeAreas)
-                    storm.Session.ScheduleFallingStorm(gem, area, windup, CanReleaseTimedSpell, sacrifice, criticalRoll, repeat, more);
+                for (int i = 0; i < cascadeAreas.Count; i++)
+                    storm.Session.ScheduleFallingStorm(gem, cascadeAreas[i], windup + WaveDelay(i), CanReleaseTimedSpell, sacrifice, criticalRoll, repeat, more);
                 continue;
             }
             if (stormCall)
             {
                 jobs.Add(PlaceStormCall(player, skillId, gem, to, repeat, actionToken, cooldownUse,
                     criticalRoll, sacrifice, sealDelay, more, release == 0 ? cascadeAreas : null));
-                foreach (var area in cascadeAreas)
-                    jobs.Add(PlaceStormCall(player, skillId, gem, area, repeat, actionToken, cooldownUse,
-                        criticalRoll, sacrifice, sealDelay, more));
+                for (int i = 0; i < cascadeAreas.Count; i++)
+                    jobs.Add(PlaceStormCall(player, skillId, gem, cascadeAreas[i], repeat, actionToken, cooldownUse,
+                        criticalRoll, sacrifice, sealDelay + WaveDelay(i), more));
                 continue;
             }
             // Dark Bargain explodes at skeletons (or the player), not at the aim: each repeat pays and chains again.
@@ -3212,17 +3218,17 @@ public static partial class Game
                 double windup = sealDelay + spatialCast / 1000d
                     * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
                 var session = ProjectilesFor(player);
-                foreach (var area in cascadeAreas.Prepend(to))
-                    session.ScheduleSpatialSpell(gem, from, area, windup, Current, sacrifice, criticalRoll, sequence, repeat, more,
-                        targetId: area == to ? targetId : 0);
+                for (int i = -1; i < cascadeAreas.Count; i++)
+                    session.ScheduleSpatialSpell(gem, from, i < 0 ? to : cascadeAreas[i], windup + WaveDelay(i),
+                        Current, sacrifice, criticalRoll, sequence, repeat, more, targetId: i < 0 ? targetId : 0);
                 continue;
             }
-            void Hit((int X, int Y) centre, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null) => jobs.Add(ExecuteAreaSkillHitAsync(new SkillCastContext
+            void Hit((int X, int Y) centre, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null, double wave = 0) => jobs.Add(ExecuteAreaSkillHitAsync(new SkillCastContext
             {
                 Player = player, SkillId = skillId, Gem = gem, From = from, To = centre,
                 Immediate = channelled, Sequence = sequence, ActionToken = actionToken, CooldownUse = cooldownUse,
                 ChannelGeneration = channelGeneration, TargetId = targetId, Repeat = repeat, SwingAt = swingAt,
-                RepeatDelay = repeat * repeatInterval + sealDelay,
+                RepeatDelay = repeat * repeatInterval + sealDelay + wave,
                 UseOverlay = new()
                 {
                     RuthlessUse = repeatRuthless, CriticalRoll = criticalRoll, RadiusMore = seismicRadiusMore,
@@ -3243,7 +3249,7 @@ public static partial class Game
                 },
             }));
             Hit(to, spell && !channelled && release == 0 ? cascadeAreas : null);
-            foreach (var area in cascadeAreas) Hit(area);
+            for (int i = 0; i < cascadeAreas.Count; i++) Hit(cascadeAreas[i], wave: WaveDelay(i));
         }
         return Task.WhenAll(jobs);
     }
@@ -3842,6 +3848,10 @@ public static partial class Game
             && Supports.Of(gem.Effect)?.Types.Contains(47) == true
             && GemSkillInstanceDisabled(player, gem.Effect, receipt.Skill) is null;
     }
+
+    // Centres are appended in pairs, along the aim first and then perpendicular to it.
+    internal static double CascadeDelay(IReadOnlyDictionary<uint, int> skill, int index) =>
+        (1 + index / 2) * .10 * Math.Max(0, 1 + skill.GetValueOrDefault(Stat.SupportSpellCascadeAreaDelayPlusPct) / 100d);
 
     static List<(int X, int Y)> SpellCascadeAreas(Player player, int effect, IReadOnlyDictionary<uint, int> stats,
         (int X, int Y) from, (int X, int Y) to, int? resolvedRadius = null)

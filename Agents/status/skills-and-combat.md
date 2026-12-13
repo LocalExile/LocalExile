@@ -220,6 +220,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Minion damage per five Dexterity uses final Dexterity before the owner receives the 100% or 150% share.
+
+- Recent Mana payments scale damage, costs, Surge and curses. Indigon caps its spell bonus at 2000%.
+
 - Map charge limits, Snakepit chains and timed combat effects have offline coverage. Live checks are pending.
 - Ailment prevention stops reapplication while the first chill or shock still affects speed or damage taken.
 - Combat parity (offline verified): stun thresholds, ES 50% avoid, block recovery, and boss freeze action floor.
@@ -619,7 +623,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Passive-granted skills and Summon Elemental Relic.
   Docs: [11](../docs/protocol/11-skills.md) §13, [Paladin](../docs/game/paladin.md).
 - Critical hits summon wolves from Pack Mentality or the Cleave/Reave weapon passive, and tigers from Huntleader.
-- Item and passive Raise Spiders share nearby corpse selection, including corpses removed from the live monster index.
+- Item and passive Raise Spiders share corpse selection and recheck the granting source on each release.
 - Radiant Crusade's Sentinel of Radiance arrives when the summon cast releases in Standard and Ruthless.
 - Spirit Chieftain Leadership scales with allocated tattoos of its own tribe.
 - Honoured Alliance rolls one of ten Spirit Chieftain grants. Their on-kill effects share the Spirit cooldown.

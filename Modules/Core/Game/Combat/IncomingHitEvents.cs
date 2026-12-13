@@ -209,6 +209,12 @@ public static partial class Game
             RecoverBloodPhylacteryOnSavageHitLocked(player, stats);
             ConsumeSpiritChargesOnSavageHitLocked(player, stats, now);
         }
+        if (enemy && !blocked && attacker is { Hostile: true, Dead: false, Life: > 0 }
+            && stats.GetValueOrDefault(Stat.KeystoneMagneticCharge) != 0 && AreaRng(player).Next(100) < 10)
+        {
+            var types = Charges.Types;
+            GrantMonsterChargeLocked(player.Area, attacker.ObjectId, attacker, types[AreaRng(player).Next(types.Length)], now);
+        }
         ChargesWhenHit(player, blocked, spell, critical, attacker, stats, now, attacker?.ObjectId ?? 0,
             attack && !projectile, Math.Max(0, physicalDamage), suppressed);
     }

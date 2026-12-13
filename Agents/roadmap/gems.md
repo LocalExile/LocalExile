@@ -73,7 +73,7 @@ What is known about the client and the data is in [19](../docs/protocol/19-gems.
 - Minion support verification (#614): Minion Damage, Minion Life and Minion Speed have a 3.29.3d zombie replay.
   Minion Instability culling and the health threshold also have a native replay. Other minion archetypes remain open.
 - The 3.29.3d Ruthless replay covers zombie and Ursa melee stuns, bleeding, poison and ignite.
-  Verify the counter across cancelled melee uses.
+  Replay cancelled player attacks, per-child Arrow Nova timing and Righteous Fire link changes in the client.
 - **Next:** implement remaining trigger payloads beyond CWDT projectile spells, attack repeats (Multistrike), Ice Nova's
   repeated rings and Spell Echo's final-repeat stats (Greater and Awakened Spell Echo), projectile branching,
   remaining totem payloads (beams, channels and pulses; melee monsters now target closer ordinary player totems;

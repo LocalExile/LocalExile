@@ -67,6 +67,8 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? own = null) =>
         WeaponAccuracyFor(player, weapon, playerStats, own, effect: -1);
 
+    static bool IsDualStrike(string? id) => id is "DualStrike" or "DualStrikeAltX" or "DualStrikeAltY" or "DualStrikeRoyale";
+
     static int WeaponAccuracyFor(Player player, SkillCatalog.Unarmed? weapon,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? own, int effect, long extraIncreased = 0,
         bool blind = true)
@@ -74,7 +76,7 @@ public static partial class Game
         var weapons = WeaponProfileFor(player, activeSet: true);
         int jewel = playerStats.GetValueOrDefault(Stat.DualStrikeAccuracyRatingPlusPctWhileWieldingSword);
         if (jewel != 0 && (!weapons.Sword || effect < 0
-            || SkillsFor(player).EffectId(effect) is not ("DualStrike" or "DualStrikeAltX" or "DualStrikeAltY" or "DualStrikeRoyale")))
+            || !IsDualStrike(SkillsFor(player).EffectId(effect))))
             jewel = 0;
         long Own(uint key) => (own?.GetValueOrDefault(key) ?? 0L) + (key == Stat.AccuracyRatingPlusPct ? jewel + extraIncreased : 0);
         var local = weapon?.LocalSources;

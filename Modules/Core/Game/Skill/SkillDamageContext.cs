@@ -6,6 +6,26 @@ public static partial class Game
     internal static readonly uint RingBurningDamageFactorDelta = Stat.Of("server_ring_burning_damage_factor_delta_per_million");
     internal static double RingBurningDamageFactor(int delta) => Math.Max(0, 1 + delta / 1_000_000d);
 
+    // Use the caster snapshot, including standard (unconverted) Power Charges. Some persistent effects
+    // integrate Lifetap separately over the elapsed interval, so their snapshot excludes just that factor.
+    internal static double DotSupportMore(Func<uint, int> get, bool lifetap = true)
+    {
+        double more = 1;
+        if (lifetap && get(Stat.HasLifetapBuff) != 0)
+            more *= Math.Max(0, 1 + get(Lifetap.DamageStat) / 100d);
+        if (get(Stat.SupportPowerChargeOnCritDamagePlusPctFinalPerPowerCharge) is int per and not 0)
+            more *= Math.Max(0, 1 + per * (double)Math.Max(0, get(Stat.CurrentPowerCharges)) / 100);
+        if (get(Stat.OnFullEnergyShield) != 0)
+            more *= Math.Max(0, 1 + get(Stat.SupportEnergyShieldLeechDamagePlusPctOnFullEnergyShieldFinal) / 100d);
+        if (get(Stat.IsEsLeeching) != 0)
+            more *= Math.Max(0, 1 + get(Stat.SupportEnergyShieldLeechDamagePlusPctWhileLeechingEnergyShieldFinal) / 100d);
+        return more;
+    }
+
+    internal static double SupportedDotMore(DamageType type, Func<uint, int> get, bool spell = false,
+        bool includeCharges = true, bool lifetap = true) =>
+        DamageStats.SkillDotMore(type, get, spell, includeCharges) * DotSupportMore(get, lifetap);
+
     static double LifetapDamageOverTimeMore(Player player, double now, Func<uint, int> own)
     {
         int more = own(Lifetap.DamageStat);

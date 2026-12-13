@@ -48,6 +48,7 @@ public static partial class Game
         // The half-second source cadence is too slow for an exact eight-second window. Re-evaluate only this golem's
         // timed modifier; the input hash leaves an unchanged actor and its ability objects untouched.
         ExpireMinionChargesLocked(player, g, now);
+        ExpireMinionLifetap(player, g, now);
         RefreshGolemLocked(player, g, currentPlayer, now);
         if (m.Dead || m.Life == 0) return;
         // BuffDefinitions#6 (grace_period): minions_take_no_actions, minions_deal_no_damage, minions_cannot_be_damaged.
@@ -395,6 +396,12 @@ public static partial class Game
             && (victim.Dead || victim.Life == 0 || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(pending.Target), victim)
                 || player.Area.Owned && player.Area.Delta.HasCreateFor(pending.Target, player));
         if (staleTarget || InGracePeriod(player) || !MinionPowered(player, g, now) || rate == 0 || !MinionEchoCurrent(player, g, pending))
+        {
+            g.Pending = null;
+            g.Monster.BusyUntil = now;
+            return null;
+        }
+        if (pending.RepeatIndex == 0 && Lifetap.Supported(g.Own) && !PayMinionLifetap(player, g, pending.Ability, now))
         {
             g.Pending = null;
             g.Monster.BusyUntil = now;
@@ -1005,6 +1012,9 @@ public static partial class Game
         bool controlledBlaze = supported.Stats.ContainsKey(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal)
             && MinionMelee(player, a);
         int recentIgnites = controlledBlaze ? RecentMinionSkillIgnites(g, a.Effect, now) : 0;
+        if (supported.Stats.GetValueOrDefault(Lifetap.DamageStat) is int lifeMore and not 0
+            && MinionLifetaps.TryGetValue(g, out var tap) && tap.ActiveAt(now))
+            ailmentFactor *= Math.Max(0, 1 + lifeMore / 100d);
         ailmentFactor *= ControlledBlazeDamageFactor(supported.Stats, recentIgnites);
         double factor = ailmentFactor * SappedDamageFactor(g.Monster, now);
         if (supported.Stats.ContainsKey(Stat.SupportDamageWhileOnFullLifePlusPctFinal)

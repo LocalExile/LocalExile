@@ -24,6 +24,7 @@ public static partial class Game
                 var own = source.Stats;
                 int Own(uint key) => own.GetValueOrDefault(key);
                 int Caster(uint key) => caster.GetValueOrDefault(key);
+                int Get(uint key) => Caster(key) + Own(key);
                 const SkillDurationModifiers.Kinds vaal = SkillDurationModifiers.Kinds.Vaal;
                 double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Caster, Own, vaal);
                 double hinder = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Caster,
@@ -53,14 +54,14 @@ public static partial class Game
                     var cast = new BlightCast(Player, dps, maximum, Spreads: false);
                     long due = first + ProjectileRuntime.Time(wave * VaalBlightWaveGap);
                     ScheduleContact(due, WavesCurrent,
-                        () => ReleaseVaalBlightWave(origin, waveRadius, cast, duration, hinder, slow, chaosTaken, regeneration, hindered));
+                        () => ReleaseVaalBlightWave(origin, waveRadius, cast, duration, hinder, slow, chaosTaken, regeneration, hindered, Get));
                 }
             });
             return true;
         }
 
         void ReleaseVaalBlightWave((int X, int Y) origin, int radius, BlightCast cast, double duration,
-            double hinder, int slow, int chaosTaken, int regeneration, HashSet<SpawnedMonster> hindered)
+            double hinder, int slow, int chaosTaken, int regeneration, HashSet<SpawnedMonster> hindered, Func<uint, int> get)
         {
             double now = Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
             // The client's Vaal Blight cast natively draws all three expanding waves (including Astral Projector casts).
@@ -71,6 +72,7 @@ public static partial class Game
                 var position = monster.Walk.Position(now);
                 if (Dist(origin, position) > radius + LivingCollision.Size(monster)
                     || Player.Layout.Sight is { } sight && ClientPathfinder.LineBelow(origin, position, sight, 1)) continue;
+                SpreadingRotLocked(monster, Player, get, now);
                 var state = BlightOn(Player.Area, id, monster, now);
                 state.Accrue(monster, now);
                 double rate = Math.Max(.25, monster.RecipientDebuffRate);

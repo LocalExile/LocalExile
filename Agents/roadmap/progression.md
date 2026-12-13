@@ -6,6 +6,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Verify removed-node recovery across mod changes with a full inventory and multiple account Atlas presets.
+
 ### Character progression: the rest of the Passive Skill Tree
 
 - **Known:** experience, levels, S→C 0x33 and C→S 0x34 (allocate) work ([15](../docs/protocol/15-progression.md)).

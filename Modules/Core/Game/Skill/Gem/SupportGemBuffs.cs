@@ -72,6 +72,8 @@ public static partial class Game
         {
             double prior = player.Lifetap.Until;
             Lifetap.Spend(player, own, life, lifePaidAt ?? now);
+            if (Lifetap.Supported(own)) PresentLifeSpent(player, player.Id, player.Lifetap.Spent);
+            if (prior != player.Lifetap.Until) MarkPlayerStats(player, PlayerStatStep.Recovery);
             TransfusionOnLifePaidLocked(player, own, life, now);
             if (prior != player.Lifetap.Until && player.RighteousFire is { ConditionalSupportMore.Lifetap: not 0 } rf)
                 RecordRighteousFireSupportChangeLocked(player, rf, now);
