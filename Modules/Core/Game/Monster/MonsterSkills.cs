@@ -228,7 +228,7 @@ public static partial class MonsterSkills
             Release = new("consumecorpse", 433d / 2666, null, false),
         };
         double cooldown = catalog.CooldownMs(BirdmanConsumeCorpse, catalog.MonsterEffectLevel(BirdmanConsumeCorpse, level)) / 1000d;
-        return new(BirdmanConsumeCorpse, attack, Math.Max(3, cooldown));
+        return new(BirdmanConsumeCorpse, attack, cooldown);
     }
 
     /// <summary>A skill that targets a corpse (ActiveSkills ActiveSkillTargetTypes 6: Detonate Dead, Raise Zombie,
