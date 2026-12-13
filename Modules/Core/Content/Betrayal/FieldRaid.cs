@@ -127,6 +127,11 @@ internal static partial class Safehouses
         if (!PlayerActionCurrent(p, walk.Action) || p.Closed || p.LeavingArea || p.PlayerLife == 0
             || !PlayerWalk.InWalkUpRange(p.Walk.Position(AreaTime(p)), (gate.X, gate.Y), AreaTransitionObjectSize))
             return true;
+        if (!ReachedHighgate(p))
+        {
+            await PlayerOf(p).Tell(HighgateRequired);
+            return true;
+        }
         var instance = p.Instance;
         var state = instance.ContentState;
         var claim = $"{p.Id}:{Guid.NewGuid():N}";

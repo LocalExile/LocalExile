@@ -38,6 +38,10 @@ public static class GameHooks
     /// map run, the opener's allocated Atlas nodes, and the mutable composed Atlas stats dictionary.</summary>
     public static readonly GameEvent<Action<string?, MapDevice.Run, IReadOnlyList<AtlasPassives.Node>, Dictionary<uint, int>>> MapAtlas = new();
 
+    /// <summary>A reason to deny this entrant before a device portal is spent.
+    /// Refusing the subsequent transfer would instead close the entire run.</summary>
+    public static readonly GameEvent<Func<Player, MapDevice.OpenMap, string?>> MapPortalRefusal = new();
+
     /// <summary>Plan the Syndicate roster for an Atlas invitation before terrain selection, using
     /// the opener, the WorldAreas row and the area level. A missing roster refuses the opening.</summary>
     public static readonly GameEvent<Func<Player, int, int, Dictionary<string, string>?>> PlanSafehouseAnomaly = new();

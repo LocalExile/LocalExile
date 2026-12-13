@@ -177,6 +177,12 @@ static class PortalsFeature
             await ExpireMapRun(player, open, notify: true);
             return;
         }
+        foreach (var check in GameHooks.MapPortalRefusal.For(player))
+            if (check(player, open) is { } refusal)
+            {
+                await PlayerOf(player).Tell(refusal);
+                return;
+            }
         bool preserve = RandomRolls.Chance(run.Mods.Get(Stat.MapPctChanceToNotConsumePortalOnEntry), 100, global::Game.AreaRng(player));
         if (MapDevice.TakePortal(character, at.Index, run.Run, preserve) is not var (map, left))
         {

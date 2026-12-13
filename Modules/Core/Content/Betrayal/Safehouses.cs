@@ -56,9 +56,18 @@ internal static partial class Safehouses
     // The client indexes its error table by result + 1 (0x14039a820).
     enum Access : byte { Ready, Busy, NotOwner, NoJun, Town, Insufficient, NoRoom, Locked = 10 }
 
+    // WorldAreas 2_9_town grants QuestFlags 1501. Jun and device portals
+    // both check the character's first visit to Act 9 Highgate since 3.27.
+    static bool ReachedHighgate(Player player) => ClientHasQuestFlag(player, "Visited-9_town");
+    const string HighgateRequired = "You must enter Highgate in Act 9 before raiding a Safehouse.";
+
+    internal static string? PortalRefusal(Player player, MapDevice.OpenMap map) =>
+        map.ContentData?.ContainsKey(Key) == true && !ReachedHighgate(player) ? HighgateRequired : null;
+
     static async ValueTask<Access> Location(Player player)
     {
         if (InTown(player)) return Access.Town;
+        if (!ReachedHighgate(player)) return Access.Locked;
         if (MapDevices.IsMapArea(player.Layout.Hash))
         {
             var owner = MapRunOf(player)?.Owner ?? player.Instance.ContentState.GetValueOrDefault("Betrayal.owner");
@@ -108,6 +117,7 @@ internal static partial class Safehouses
         }
         var access = await Location(player);
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
+        if (access == Access.Locked && !ReachedHighgate(player)) await PlayerOf(player).Tell(HighgateRequired);
         if (access != Access.Ready) return await Reply(access);
         var board = BetrayalBoard.Load(player);
         if (Area(job, board.AreaLevel(job, LeagueFor(player).HardMode)) is not { } area)
