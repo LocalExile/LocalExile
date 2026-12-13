@@ -501,7 +501,18 @@ public sealed partial class BetrayalEncounter
                 if (run.Choice != 0) return;
                 await CompleteChoices(player, run.Plan);
             }
-            foreach (var due in run.Step(seconds)) await Run(player, live, due);
+            var due = run.Step(seconds);
+            for (int i = 0; i < due.Count; i++)
+            {
+                try { await Run(player, live, due[i]); }
+                catch when (before == BetrayalRun.Stage.Chosen && run.Plan.MastermindStage == 0 && !run.Failed)
+                {
+                    // Step removes the entire frame. The current reward may already be on
+                    // the ground, so retain only the unstarted part of a committed payout.
+                    for (int j = i + 1; j < due.Count; j++) run.After(0, due[j]);
+                    throw;
+                }
+            }
             if (run.Plan.MastermindStage > 0)
             {
                 await AdvanceMastermind(player, live, seconds);

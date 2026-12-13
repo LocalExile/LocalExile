@@ -225,10 +225,25 @@ internal static partial class Safehouses
         }
         var obj = new QuestObject(cell.X, cell.Y, chest.Components, Model: chest.Model) { InteractionFlags = 1 };
         var id = player.Instance.World.TakeObjectId();
-        if (await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(chest.Type), obj.Blob()),
-            $"0x02bb {run.Plan.Member.Id} reward chest 0x{id:x} at {cell}", awaitBirth: false))
-            run.Cache = id;
-        else await BetrayalRewards.Drop(player, run, ChestCount(player, run.Plan.Member));
+        var objects = player.Area.Objects;
+        try
+        {
+            if (await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(chest.Type), obj.Blob()),
+                $"0x02bb {run.Plan.Member.Id} reward chest 0x{id:x} at {cell}", awaitBirth: false))
+            {
+                run.Cache = id;
+                return;
+            }
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException)
+        {
+            // A direct create can already be retained for re-entry when the write
+            // fails. Bind that exact chest, or let the next runner create it once.
+            if (objects.Has(id)) run.Cache = id;
+            else run.After(0, BetrayalRun.Due.Cache);
+            throw;
+        }
+        await BetrayalRewards.Drop(player, run, ChestCount(player, run.Plan.Member));
     }
 
     internal static bool Trapped(Member member, bool hardMode) =>
