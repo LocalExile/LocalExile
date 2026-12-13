@@ -974,8 +974,8 @@ public static class BossKits
         }
         var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
         var kind = ActionClasses.OfEffect(effect);
-        // The Sentry's Blast Rain uses the action radius and delayed ground impacts, not a direct weapon contact.
-        if (effect == Game.KraitynSentryBlastRain && kind?.BaseRadius is int blastRainRadius && blastRainRadius > 0)
+        // Blast Rain fires in place. A melee chase bypasses the volley and hits only its target.
+        if (MonsterBlastRain(effect) && kind?.BaseRadius is int blastRainRadius && blastRainRadius > 0)
             return attack with
             {
                 Ranged = true,
@@ -1599,7 +1599,10 @@ public static class BossKits
     /// <summary>The kit as the actor's skill list: 0x4000 + the kit index names the action, as the campaign's own kits do
     /// (DepravedTrinity.Skill).</summary>
     public static IReadOnlyList<GrantedSkill> SkillsOf(Player player, MonsterCatalog.Variety variety, byte level,
-        IReadOnlyList<MonsterKitSkill> kit)
+        IReadOnlyList<MonsterKitSkill> kit) => SkillsOf(player, variety, level, kit, null);
+
+    internal static IReadOnlyList<GrantedSkill> SkillsOf(Player player, MonsterCatalog.Variety variety, byte level,
+        IReadOnlyList<MonsterKitSkill> kit, MonsterModEffects? effects)
     {
         var catalog = SkillsFor(player);
         List<GrantedSkill> skills = [];
@@ -1607,7 +1610,8 @@ public static class BossKits
         {
             var entry = kit[i];
             int effectLevel = catalog.MaxLevelAt(entry.Effect, level);
-            var stats = MonsterActionSkillStats(player, entry.Effect, effectLevel, entry.Attack);
+            var stats = MonsterActionSkillStats(player, entry.Effect, effectLevel, entry.Attack,
+                MonsterBlastRain(entry.Effect) ? effects : null);
             if (catalog.FindByRow((ushort)(0x4000 + i), entry.Effect, effectLevel, stats) is { } granted) skills.Add(granted);
         }
         return skills;

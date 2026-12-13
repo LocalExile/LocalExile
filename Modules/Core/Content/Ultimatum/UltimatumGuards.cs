@@ -34,10 +34,6 @@ public sealed partial class UltimatumModule
         // The post-leap geometry has no independent clip on the dagger guard.
         var kit = BossKits.KitFromEffects(p, guard, level,
             [.. effects.Where(e => catalog.EffectId(e) != "GAVaalGuardPostLeap")], mods);
-        // Blast Rain already has a landing area. Resolve it for every player in that area.
-        if (guard.Id.EndsWith("/GuardBowFireRuin", StringComparison.Ordinal))
-            return [.. kit.Select(skill => catalog.EffectId(skill.Effect) == "BlastRainUltimatumRuin"
-                ? skill with { Attack = skill.Attack with { AreaHitsAllPlayers = true } } : skill)];
         if (guard.Id == Goliath)
             return GoliathKit(p, guard, level, mods, kit);
 

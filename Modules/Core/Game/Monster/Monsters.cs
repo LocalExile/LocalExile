@@ -137,6 +137,11 @@ public static partial class Game
         if (effect == MonsterCandidateCues.SewerNova && NativeMonsterSkillStats(SkillsFor(player), effect, (byte)level) is { } native
             && stats.All(s => s.Item1 != Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal))
             stats = [.. stats, (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, SkillArea.RadiusPercent(native.GetValueOrDefault, spell: true))];
+        if (MonsterBlastRain(effect) && NativeMonsterSkillStats(SkillsFor(player), effect, (byte)level) is { } rain)
+        {
+            var (speed, radius) = MonsterRainStats(rain, effects ?? MonsterModEffects.None);
+            stats = [.. stats, (Stat.ArrowRainFallSpeedPlusPct, speed), (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, radius)];
+        }
         if (!attack.Proxy) return stats;
         var totem = TotemFlags.ToHashSet();
         return [.. stats.Where(s => !totem.Contains(s.Item1))];
@@ -1070,7 +1075,9 @@ public static partial class Game
         // The kit's first entry is the effect the default attack uses, given its own id in the kit: the actor needs that
         // list, not a second copy of the default attack under the hash-derived id. The stage skill stays: it is 0x0103.
         IReadOnlyList<GrantedSkill>? kitSkills = kit.Count > 0
-            ? (fromOrdinaryKit ? MonsterKits.SkillsForOrdinary(player, variety, level, kit) : BossKits.SkillsOf(player, variety, level, kit))
+            ? (fromOrdinaryKit && !kit.Any(s => MonsterBlastRain(s.Effect))
+                ? MonsterKits.SkillsForOrdinary(player, variety, level, kit)
+                : BossKits.SkillsOf(player, variety, level, kit, mods.Effects))
             : null;
         var skills = scriptedSkills is { Count: > 0 } ? scriptedSkills
             : kitSkills is not null ? (stageSkill is null ? kitSkills : [.. kitSkills, stageSkill])
@@ -2713,6 +2720,9 @@ public static partial class Game
         // their clip too), half the attack time without rig data. A weapon-stanced monster's skill lands on its stance
         // clip's contact, ahead of the native melee clock.
         double? stanceContact = a.Release is null ? StanceContact(player, m, a, seq) : null;
+        if (stanceContact is null && a.Effect is int rain && MonsterBlastRain(rain) && m.Variety is { } archer
+            && SkillAnimations.Key(SkillsFor(player), rain, DualWields(archer)) is { } shotKey)
+            stanceContact = SkillsFor(player).MonsterContact(archer.Id, shotKey, seq)?.ContactFraction;
         // Hillock's contact also starts the triggered geometry. The melee batch only commits hits.
         if (AreaSetup.Runs(player) && !hillockSlam && a.Effect != PietyArcEffect && !area && a.AreaRadius <= 0 && a.Hits <= 1 && a.Summon is null && a.Trap is null
             && a.Strike is null && a.Storm is null && a.Projectile is null && actionType != VaalGlacialHammerAction
@@ -2803,11 +2813,10 @@ public static partial class Game
             }
             return false;
         }
-        if (a.Effect == KraitynSentryBlastRain && a.AreaRadius > 0)
+        if (MonsterBlastRain(a.Effect) && a.AreaRadius > 0)
         {
-            using (ProjectileMutation(player))
-                if (MonsterActionCurrent(player, id, m, action))
-                    ReleaseKraitynSentryBlastRain(player, id, m, a, areaAim, seq);
+            if (MonsterActionCurrent(player, id, m, action))
+                await ReleaseMonsterBlastRain(player, id, m, a, areaAim, seq);
             return false;
         }
         if (a.Effect == ExileVaalColdSnap && a.Ground is not null)
