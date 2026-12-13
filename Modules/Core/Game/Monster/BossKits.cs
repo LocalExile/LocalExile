@@ -201,11 +201,6 @@ public static class BossKits
         if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.VineTrap
             || NamharimAttacks.IsAmbush(variety, effect) || NamharimAttacks.IsProwl(variety, effect)) return true;
         if (JanaarAttacks.IsDash(variety, effect) || JanaarAttacks.IsScreech(variety, effect)) return true;
-        if (IsLioneyeFlare(variety, effect)) return true;
-        if (IsHarvestCrabFissures(variety, effect)) return true;
-        if (IsHarvestChimeralSpikes(variety, effect)) return true;
-        if (ErebixCurtain.Handles(variety, effect)) return true;
-        if (variety.Row == 1092 && effect == PoporoLightningOrbs) return true;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
         // Blink Arrow supports ground targeting as well as allies. Jeinei aims it at a walkable cell.
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
@@ -520,8 +515,6 @@ public static class BossKits
         foreach (int effect in effects)
         {
             // The first entry stays a monster's own attack whatever it is; the other entries must be something.
-            if (variety.Row == 7723 && effect == LioneyeFlareObject) continue;
-            if (variety.Row == 8620 && effect == HarvestChimeralSpikesHit) continue;
             if (variety.Row == 8637 && ErsiVolatileRing.IsChild(effect)) continue;
             if (variety.Row == 9413 && (BeidatProjectiles.IsAxeChild(effect) || effect == BeidatProjectiles.SnipeImpact)) continue;
             bool kept = kit.Count == 0 && keepFirst;
@@ -799,12 +792,6 @@ public static class BossKits
                     { ContinuationOnly = true });
                 continue;
             }
-            if (IsLioneyeFlare(variety, effect))
-            {
-                var flare = AttackFor(player, variety, level, effect, id);
-                kit.Add(new(effect, BuildLioneyeFlare(catalog, flare), Math.Max(12, cooldown)));
-                continue;
-            }
             if (LioneyeDelayedBarrage.Handles(variety, effect))
             {
                 var barrage = LioneyeDelayedBarrage.Build(player, variety, level, id);
@@ -911,12 +898,25 @@ public static class BossKits
                 kit.Add(new(effect, scaledQuake, Math.Max(cooldown, scaledQuake.Seconds)));
                 continue;
             }
+            // These casts can have no direct damage. Their contact handlers own the payload,
+            // even when a generic animation binding also matches the parent.
+            if (IsEncounterCast(variety, effect))
+            {
+                var cast = AttackFor(player, variety, level, effect, id) with { Effect = effect };
+                if (Shaped(player, variety, level, effect, cast) is { } shapedCast)
+                {
+                    var (minimum, group) = KitSkillConstraints(catalog, effect, level, shapedCast.Range);
+                    kit.Add(new(effect, ScaleNewNativeAction(shapedCast), cooldown) { MinRange = minimum, CooldownGroup = group });
+                }
+                continue;
+            }
             if (unique && !MonsterSkills.IsFleshrendRaise(effect) && (SkillCatalog.IsEmptyAction(effect) || MonsterCandidateCues.IsDirectCombo(variety, effect))
                 && MonsterCombos.HasCombo(catalog, variety, effect))
             {
                 if (MonsterCombos.BuildParentAttack(player, variety, level, effect, id, comboChildIds) is { } combo)
                 {
-                    double comboCd = Math.Max(cooldown, Math.Max(combo.Seconds + 1.5, 4.0));
+                    double comboCd = effect == MonsterCandidateCues.SewerCascade ? cooldown
+                        : Math.Max(cooldown, Math.Max(combo.Seconds + 1.5, 4.0));
                     var scaledCombo = MonsterCombos.ScaleComboAttack(combo, modifiers ?? MonsterModEffects.None,
                         c => modifiers is null ? ApplyNativeConversion(c) : ScaleAttack(c));
                     var (comboMin, comboGroup) = KitSkillConstraints(catalog, effect, level, scaledCombo.Range);
@@ -945,18 +945,6 @@ public static class BossKits
             bool keepsDefault = kit.Count == 0 && defaultAttack is not null && !(unique && built.Summon is not null);
             var attack = (keepsDefault
                 ? defaultAttack! with { SkillId = id } : built) with { Effect = effect };
-            if (ErebixCurtain.Handles(variety, effect) && catalog.Projectile(ErebixCurtain.Projectile) is { } orb)
-            {
-                var payload = AttackFor(player, variety, level, ErebixCurtain.Payload, id);
-                var projectile = new SkillCatalog.MonsterProjectileInfo(orb.Id, orb.Speed, false,
-                    catalog.ProjectileContactCells(orb.Id) ?? 2);
-                kit.Add(new(effect, Scaled(attack with
-                {
-                    Ranged = true, Spell = true, Damage = payload.Damage, Range = 85,
-                    Seconds = catalog.CastTimeMs(effect) / 1000d, Projectile = projectile, AreaRadius = 0,
-                }), Math.Max(cooldown, 9)));
-                continue;
-            }
             var resolvedUse = unique && !IsStagedCast(variety, effect) ? MonsterSkills.UseOf(catalog, effect, level) : null;
             if (resolvedUse is null && unique && keepUnshaped && catalog.HasType(effect, "Mark"))
             {
@@ -980,7 +968,8 @@ public static class BossKits
                         ? Math.Max(attack.Range, Math.Min(variety.AggroRange, ActionClasses.SpellActionDistance(effect, UseStat)))
                         : Math.Max(variety.AggroRange, attack.Range);
                 attack = attack with { Use = use, Range = reach };
-                cooldown = isTeleport ? (cooldown > 0 ? cooldown : BossMoves.TeleportCooldown)
+                cooldown = MonsterSkills.UseNativeCooldown(effect) ? cooldown
+                    : isTeleport ? (cooldown > 0 ? cooldown : BossMoves.TeleportCooldown)
                     : SkillCatalog.ActionTypeId(effect) == "Cyclone" ? Math.Max(cooldown, 5.0)
                     : BossMoves.IsMove(catalog, effect) ? (cooldown > 0 ? Math.Max(cooldown, 3) : BossMoves.MoveCooldown)
                     : use.Shape == MonsterSkillShape.Travel ? Math.Max(cooldown, 3)
@@ -1111,11 +1100,18 @@ public static class BossKits
         return true;
     }
 
+    static bool IsEncounterCast(MonsterCatalog.Variety variety, int effect) =>
+        IsLioneyeFlare(variety, effect) || IsHarvestCrabFissures(variety, effect)
+        || IsHarvestChimeralSpikes(variety, effect) || IsSprigganPod(variety, effect)
+        || IsWickerRighteousFire(variety, effect) || ErebixCurtain.Handles(variety, effect)
+        || variety.Row == 1092 && effect == PoporoLightningOrbs;
+
     internal static bool IsStagedCast(MonsterCatalog.Variety variety, int effect) =>
         effect is MonsterDirectedAttacks.ArchitectSawblades or IncursionWaterVortex
             or MonsterDirectedAttacks.ArchitectBloodBeam or HayoxiGrenade
         || (variety.Row, effect) is (9290, ExpeditionOrb or ExpeditionEgg)
             or (9276, ExpeditionSnipe or ExpeditionRain) or (9299, ExpeditionScytheDash) or (7709, 1543)
+        || IsEncounterCast(variety, effect)
         || IsExpeditionReap(variety, effect) || IsExpeditionBalls(variety, effect)
         || IsExpeditionLaser(variety, effect) || IsLegionDeceleratingShield(variety, effect);
 
@@ -1299,6 +1295,23 @@ public static class BossKits
                 Release = new("blood_siphon_01", .59104 / 2.5, null, false),
                 Debuffs = [new(drain, debuff, drainDuration / 1000d)],
             };
+        }
+        if (IsLioneyeFlare(variety, effect)) return BuildLioneyeFlare(catalog, attack);
+        if (IsSprigganPod(variety, effect))
+            return attack with { Ranged = true, Range = 40, Projectile = null, StationaryAttack = true };
+        if (IsWickerRighteousFire(variety, effect))
+        {
+            double auraRadius = AreaRadius(catalog, effect, level) ?? 18;
+            return attack with { Range = auraRadius, AreaRadius = auraRadius, AreaAtSelf = true,
+                StationaryAttack = true, Ranged = false, Projectile = null, Damage = DamagePacket.Empty };
+        }
+        if (ErebixCurtain.Handles(variety, effect) && catalog.Projectile(ErebixCurtain.Projectile) is { } orb)
+        {
+            var payload = AttackFor(player, variety, level, ErebixCurtain.Payload, attack.SkillId);
+            var projectile = new SkillCatalog.MonsterProjectileInfo(orb.Id, orb.Speed, false,
+                catalog.ProjectileContactCells(orb.Id) ?? 2);
+            return payload with { Effect = effect, Ranged = true, Spell = true, Range = 85,
+                Seconds = catalog.CastTimeMs(effect) / 1000d, Projectile = projectile, AreaRadius = 0 };
         }
         if (IsHarvestCrabFissures(variety, effect))
             return BuildHarvestCrabFissures(catalog, attack);
@@ -2193,6 +2206,17 @@ public static class BossKits
             int more = Raw(Stat.ActiveSkillDamagePlusPctFinal);
             damage = DamagePacket.Of(DamageType.Physical, min, max).Scale(native.Multiplier * Math.Max(0, 1 + more / 100d));
         }
+        if (effect is MonsterCandidateCues.SewerNova or MonsterCandidateCues.SewerBurst
+            && Raw(Stat.SkillColdDamagePctToConvertToChaos) is > 0 and var coldToChaos)
+            damage = damage.Convert(new DamageConversion().AddSkill(DamageType.Cold, DamageType.Chaos, coldToChaos));
+        int physicalToChaos = effect switch
+        {
+            MonsterPulse.Viper => Raw(Stat.SkillPhysicalDamagePctToConvertToChaos),
+            SprigganPodHit => Raw(Stat.BasePhysicalDamagePctToConvertToChaos),
+            _ => 0,
+        };
+        if (physicalToChaos > 0)
+            damage = damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos, physicalToChaos));
         if (Raw(Stat.SkillLightningDamagePctToConvertToChaos) is > 0 and var lightningToChaos)
             damage = damage.Convert(new DamageConversion().AddSkill(DamageType.Lightning, DamageType.Chaos, lightningToChaos));
         if (Raw(Stat.DaressoAttackComboPhysicalDamagePctToAddAsCold) is > 0 and var comboCold)

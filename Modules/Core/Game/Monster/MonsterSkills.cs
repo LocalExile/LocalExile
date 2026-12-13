@@ -49,10 +49,13 @@ public static partial class MonsterSkills
 
     internal const int HydraTeleportShot = 6052;
 
-    /// <summary>How far a travel skill reaches and the nearest the player must be for it (cells, ours): within the
-    /// nearer, the monster walks or swings.</summary>
     const int MolluscIllusoryWarp = 4008;
     internal const int BlackguardTeleportStrike = 6690;
+    internal static bool UseNativeCooldown(int effect) =>
+        effect is BlackguardTeleportStrike or MolluscIllusoryWarp or DrenchedArcticArmour || AllyThornsRow(effect) != 0;
+
+    /// <summary>How far a travel skill reaches and the nearest the player must be for it (cells, ours): within the
+    /// nearer, the monster walks or swings.</summary>
     public const double TravelReach = 45, TravelMinRange = 14;
 
     /// <summary>The radius a travel's landing hits within, and where it lands short of the player (cells, ours).</summary>
@@ -335,6 +338,7 @@ public static partial class MonsterSkills
         && (!LioneyeRetractArrows.Handles(m.Variety, a.Effect) || LioneyeRetractArrows.HasArrows(m, now))
         && BramblebackSkillReady(m, a.Effect, now)
         && (!a.IsDischarge || HasAnyMonsterCharge(m))
+        && (a.Effect != DrenchedArcticArmour || ActiveSkillBuff(m, DrenchedArcticArmour, now) is null)
         && (!IsWickerRighteousFire(m.Variety, a.Effect) || !WickerRighteousFireActive(player.Area, m))
         && (a.Effect is not (6193 or 6824) || BuffRecipient(player, m, a.Effect.Value, now) is not null)
         && (a.Effect is not int volatileEffect || !SyntheteVolatiles.Handles(m.Variety, volatileEffect)
@@ -1016,7 +1020,7 @@ public static partial class MonsterSkills
         double closestDistance = ThornsAllyReach;
         foreach (var (id, ally) in player.Area.MonstersNear(from, ThornsAllyReach))
         {
-            if (id == caster || !ally.Hostile || ally.Dead || ally.Life == 0) continue;
+            if (id == caster || !ally.Hostile || ally.Dead || ally.Life == 0 || StagedAttack.HeldGeneral(ally)) continue;
             double distance = Dist(from, ally.Walk.Position(now));
             if (distance > closestDistance || (distance == closestDistance && closest != 0 && id >= closest)) continue;
             (closest, closestDistance) = (id, distance);

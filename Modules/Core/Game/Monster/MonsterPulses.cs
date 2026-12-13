@@ -19,7 +19,7 @@ public static partial class Game
             var frames = player.Frames;
             var initial = AreaPlayers(player).ToArray();
             var struck = new HashSet<uint>();
-            bool Active() => CurrentGameRules && !m.Dead && m.Life > 0
+            bool Active() => CurrentGameRules && !StagedAttack.HeldGeneral(m) && !m.Dead && m.Life > 0
                 && ReferenceEquals(area.Monsters.GetValueOrDefault(id), m);
 
             async Task Hit(Player[] peers, bool last)

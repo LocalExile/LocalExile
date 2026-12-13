@@ -3,6 +3,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal const int LightningReprisal = 2370;
     internal const int IceElementalColdThorns = 4675, GrennTempestShield = 1574;
     internal const ushort ColdThornsBuffRow = 379;
 
@@ -78,6 +79,7 @@ public static partial class Game
 
     static void QueueMonsterThornsLocked(Player player, SpawnedMonster monster, double now)
     {
+        if (StagedAttack.HeldGeneral(monster)) return;
         var cold = MonsterSkills.ActiveSkillBuff(monster, 2443, now)
             ?? MonsterSkills.ActiveSkillBuff(monster, IceElementalColdThorns, now);
         if (cold?.GetValueOrDefault(Stat.MaximumColdDamageToReturnWhenHit) is > 0 and var maximum)
@@ -91,21 +93,21 @@ public static partial class Game
 
     static void QueueLightningReprisalLocked(Player player, SpawnedMonster monster, double now)
     {
-        const int reprisal = 2370;
+        if (monster.KitReadyAt.GetValueOrDefault(LightningReprisal) > now) return;
         var catalog = SkillsFor(player);
         if (catalog.Projectile("Metadata/Projectiles/SnakeLightningSpray") is not { } art) return;
-        var stats = GolemData.Skill(catalog, reprisal, monster.Level).Stats;
+        var stats = GolemData.Skill(catalog, LightningReprisal, monster.Level).Stats;
         int maximum = stats.GetValueOrDefault(Stat.SpellMaximumBaseLightningDamage);
         if (maximum <= 0) return;
         int minimum = Math.Clamp(stats.GetValueOrDefault(Stat.SpellMinimumBaseLightningDamage), 0, maximum);
-        var damage = monster.Effects.Hit(DamagePacket.Of(DamageType.Lightning, minimum, maximum), monster.Level);
+        var damage = monster.Mods.Effects.Hit(DamagePacket.Of(DamageType.Lightning, minimum, maximum), monster.Level);
         var shot = new SkillCatalog.MonsterProjectileInfo(art.Id, art.Speed, false, catalog.ProjectileContactCells(art.Id) ?? 2)
         {
             Count = Math.Clamp(1 + stats.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles), 1, 32),
         };
         var attack = new MonsterAttack(0, 0, 0, damage)
         {
-            Effect = reprisal, Spell = true, Ranged = true, Projectile = shot,
+            Effect = LightningReprisal, Spell = true, Ranged = true, Projectile = shot,
         };
         var origin = ProjectileSession.Vector(monster.Walk.Position(now));
         var aim = ProjectileSession.Vector(player.Walk.Position(now));
@@ -118,9 +120,12 @@ public static partial class Game
         };
         var session = ProjectilesFor(player);
         uint id = monster.ObjectId;
+        if (!session.Active || !MonsterPresent(player, id, monster)) return;
+        monster.KitReadyAt[LightningReprisal] = now + MonsterKits.NativeCooldown(player, LightningReprisal, monster.Level)
+            / Math.Max(.01, 1 + monster.Effects[Stat.BaseCooldownSpeedPlusPct] / 100d);
         var owner = session.ActorKey(id, monster);
         ushort sequence = monster.NextSequence();
-        session.Schedule(session.Runtime.Now, () => session.Active && MonsterPresent(player, id, monster),
+        session.Schedule(session.Runtime.Now, () => session.Active && MonsterPresent(player, id, monster) && !StagedAttack.HeldGeneral(monster),
             () => new ProjectileUse(profile, owner, owner, 2, origin, aim)
             {
                 Sequence = sequence,
@@ -138,7 +143,7 @@ public static partial class Game
             uint manaBefore;
             using (ProjectileMutation(player, advance: false))
             {
-                if (!session.Active || player.IncomingHitEpoch != epoch || player.PlayerLife == 0 || InGracePeriod(player)) return;
+                if (!session.Active || player.IncomingHitEpoch != epoch || !StagedAttack.Eligible(player, player.Instance)) return;
                 manaBefore = player.PlayerMana;
                 int amount = minimum == maximum ? maximum
                     : (int)player.IncomingHitRandom.NextInt64(minimum, (long)maximum + 1);

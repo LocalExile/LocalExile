@@ -111,7 +111,10 @@ public static class MonsterCandidateCues
         // These contacts have no independent cast: the parent owns their timing and aim.
         (variety?.Row, effect) is (7696, 1906 or 1907 or 4480 or 9130 or 9266 or 9267)
             or (7699, 9249 or 9666) or (7726, 10423) or (7754, 10738) or (7783, 8993 or 6987)
-            or (7816, NapuatziSpectralVipers.Summon or (>= 8606 and <= 8611) or 9667)
+            or (7723, Game.LioneyeFlareObject) or (7724, 10426) or (7725, 10427)
+            or (8620, Game.HarvestChimeralSpikesHit) or (9600, Game.SprigganPodObject or Game.SprigganPodHit)
+            or (6050 or 6053, ErebixCurtain.Payload) or (3818, Game.LightningReprisal)
+            or (7816, Game.MonsterPulse.Viper or NapuatziSpectralVipers.Summon or (>= 8606 and <= 8611) or 9667)
         || effect == MonsterCombos.AtmohuaFirestorm && variety?.GrantedEffects?.Contains(MonsterCombos.AtmohuaArmour) == true
         || (variety?.Row, effect) is (7699, ValakoMoltenArrows.Rain or ValakoMoltenArrows.Snipe)
             or (7720, 9191 or 9193 or 9195 or 9197)

@@ -191,7 +191,7 @@ public static class MonsterKits
     {
         var template = TemplateFor(player, variety, level);
         if (template.BaseKit.Count == 0 || (template.BaseKit.Count == 1 && template.BaseKit[0].Effect == defaultEffect
-            && !IsIncursionPipe(variety)
+            && !IsIncursionPipe(variety) && !IsCarnagePillarBoneSpire(variety, defaultEffect)
             && template.BaseKit[0].Attack.Use is null && template.BaseKit[0].Attack.ComboSteps is null))
             return ([], template.AuraStats, template.AuraRows);
         var effectiveMods = applyAuraStats && template.AuraStats.Count > 0 ? mods.Combine(template.AuraStats) : mods;
@@ -274,7 +274,8 @@ public static class MonsterKits
         var deathSkills = BuildDeathSkills(player, catalog, variety, level, [.. effects, .. daemonEffects], daemonEffects);
 
         // Single-effect plain attacks stay on the fast single-attack path; utility/corpse/combo single-effect monsters still build a kit.
-        if (effects.Count == 1 && MonsterSkills.UseOf(catalog, effects[0], level) is null
+        if (effects.Count == 1 && !IsCarnagePillarBoneSpire(variety, effects[0])
+            && MonsterSkills.UseOf(catalog, effects[0], level) is null
             && !MonsterCombos.HasCombo(catalog, variety, effects[0]))
             return new([], deathSkills, auraStats, auraRows, false);
 
@@ -292,60 +293,6 @@ public static class MonsterKits
         {
             if (!seen.Add(effect)) continue;
             string? id = catalog.EffectId(effect);
-            if (variety.Row == 7723 && effect == LioneyeFlareObject) continue;
-            if (IsLioneyeFlare(variety, effect))
-            {
-                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
-                primaries.Add((2, new MonsterKitSkill(effect, BuildLioneyeFlare(catalog, raw), Math.Max(12,
-                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
-                continue;
-            }
-            if (IsHarvestCrabFissures(variety, effect))
-            {
-                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
-                primaries.Add((2, new MonsterKitSkill(effect, BuildHarvestCrabFissures(catalog, raw), Math.Max(4,
-                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
-                continue;
-            }
-            if (variety.Row == 8620 && effect == HarvestChimeralSpikesHit) continue;
-            if (IsHarvestChimeralSpikes(variety, effect))
-            {
-                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
-                primaries.Add((2, new MonsterKitSkill(effect, BuildHarvestChimeralSpikes(catalog, raw), Math.Max(6,
-                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
-                continue;
-            }
-            if (variety.Row == 9600 && effect is SprigganPodObject or SprigganPodHit) continue;
-            if (IsSprigganPod(variety, effect))
-            {
-                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
-                primaries.Add((2, new MonsterKitSkill(effect, raw with
-                {
-                    Effect = effect, Ranged = true, Range = 40, Projectile = null, StationaryAttack = true,
-                }, Math.Max(4, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
-                continue;
-            }
-            if (variety.Row == 4200 && effect is SewerGoliathPus or SewerGoliathNova) continue;
-            if (IsSewerGoliathCascade(variety, effect))
-            {
-                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
-                primaries.Add((2, new MonsterKitSkill(effect, raw with
-                {
-                    Effect = effect, Ranged = true, Range = 34, Spell = true, Projectile = null, StationaryAttack = true,
-                }, Math.Max(4, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
-                continue;
-            }
-            if (IsWickerRighteousFire(variety, effect))
-            {
-                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
-                double radius = BossKits.AreaRadius(catalog, effect, level) ?? 18;
-                primaries.Add((2, new MonsterKitSkill(effect, raw with
-                {
-                    Effect = effect, Range = radius, AreaRadius = radius, AreaAtSelf = true, StationaryAttack = true,
-                    Ranged = false, Projectile = null, Damage = DamagePacket.Empty,
-                }, 2.5)));
-                continue;
-            }
             if (KaruiDashSlam.Handles(variety, effect))
             {
                 var dash = KaruiDashSlam.Build(player, variety, level, 0x4000);
@@ -381,6 +328,13 @@ public static class MonsterKits
                 continue;
             }
             if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id)) continue;
+            if (IsCarnagePillarBoneSpire(variety, effect))
+            {
+                var spire = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                primaries.Add((2, new(effect, spire with { Effect = effect, Ranged = true, StationaryAttack = true },
+                    NativeCooldown(player, effect, level))));
+                continue;
+            }
             if (variety.Row == 9262 && effect == ExpeditionIceQuake)
             {
                 var quake = BuildExpeditionIceQuake(player, variety, level, 0x4000);
@@ -578,7 +532,8 @@ public static class MonsterKits
                 double comboCd = catalog.CooldownMs(effect, comboLvl) / 1000d;
                 if (MonsterCombos.BuildParentAttack(player, variety, level, effect, 0x4000, comboChildIds) is { } comboAttack)
                 {
-                    comboCd = Math.Max(comboCd, Math.Max(comboAttack.Seconds + 1.5, 4.0));
+                    if (effect != MonsterCandidateCues.SewerCascade)
+                        comboCd = Math.Max(comboCd, Math.Max(comboAttack.Seconds + 1.5, 4.0));
                     primaries.Add((1, new MonsterKitSkill(effect, comboAttack, comboCd)));
                     continue;
                 }
@@ -632,6 +587,7 @@ public static class MonsterKits
                     cooldown = Math.Max(cooldown, use.Seconds + 3.0);
                 }
 
+                if (MonsterSkills.UseNativeCooldown(effect)) cooldown = NativeCooldown(player, effect, level);
                 var attack = built with { Use = use with { MinRange = minRange }, Range = reach };
                 int prio = use.RallyCharge is not null ? 2 : use.Shape == MonsterSkillShape.Corpse ? 2 : use.Shape == MonsterSkillShape.Curse ? 3 : 4;
                 primaries.Add((prio, new MonsterKitSkill(effect, attack, cooldown)));

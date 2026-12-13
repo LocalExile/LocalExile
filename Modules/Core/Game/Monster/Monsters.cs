@@ -2918,12 +2918,6 @@ public static partial class Game
                 ArmWickerRighteousFire(player, id, m, a);
             return false;
         }
-        if (IsSewerGoliathCascade(m.Variety, a.Effect))
-        {
-            double contact = StanceContact(player, m, a, seq, "GroundSlam") ?? .6;
-            await RunSewerGoliathCascade(player, id, m, action, startedAt + seconds * contact, beamOrigin, beamAim);
-            return false;
-        }
         if (IsSprigganPod(m.Variety, a.Effect))
         {
             await RunSprigganPod(player, id, m, action, startedAt, seconds, beamAim);
@@ -2947,13 +2941,6 @@ public static partial class Game
         if (ErebixCurtain.Handles(m.Variety, a.Effect) && a.Projectile is { } despairOrb)
         {
             ErebixCurtain.Launch(player, id, m, a, despairOrb, action, seq, startedAt, beamAim);
-            return false;
-        }
-        if (IsNapuatziRetractingPulse(m.Variety, a.Effect))
-        {
-            double pulseContact = a.Release?.Fraction ?? StanceContact(player, m, a, seq) ?? .5;
-            if (await WaitMonsterActionTime(player, id, m, action, startedAt + MonsterLaunchDelay(a, pulseContact, seconds)))
-                ScheduleNapuatziRetractingPulse(player, id, m, a, beamOrigin);
             return false;
         }
         if (a.ComboSteps is { Count: > 0 })

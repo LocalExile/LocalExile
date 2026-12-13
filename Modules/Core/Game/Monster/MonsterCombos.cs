@@ -1272,11 +1272,6 @@ public static class MonsterCombos
         var child = step.ChildAttack;
         (int X, int Y)? customOrigin = eventOrigin != monsterPos ? eventOrigin : null;
 
-        if (IsNapuatziRetractingPulse(m.Variety, step.ChildEffect))
-        {
-            ScheduleNapuatziRetractingPulse(player, id, m, child, eventOrigin);
-            return;
-        }
         if (ArchitectProjectiles.Child(m.Variety, step.ChildEffect))
         {
             ArchitectProjectiles.Fire(player, id, m, action, seq, step, eventOrigin, stepAim);
@@ -1340,7 +1335,7 @@ public static class MonsterCombos
                     ScheduleLegionArrowRain(player, id, m, child, stepAim);
                     break;
                 }
-                var hitCenter = child.AreaAtSelf ? eventOrigin : (customOrigin ?? stepAim);
+                var hitCenter = child.AreaAtSelf || step.ChildEffect == MonsterPulse.Viper ? eventOrigin : (customOrigin ?? stepAim);
                 if (step.ChildEffect == ArchitectStomps.Chaos)
                     await MonsterAreaHit(player, id, m, child, action, eventOrigin,
                         child.AreaRadius * (100 + GeometryRadiusPercent(m.Effects)) / 100, seq);
