@@ -1,7 +1,6 @@
 /// <summary>Native actor cues for specific skills whose independent cast has no client animation.</summary>
 public static class MonsterCandidateCues
 {
-    const int ChaosArchitectProjectileNova = 8531;
     const int AvariusHolySpark = 910;
     const int SpellNovaKitava = 6900;
     const byte SpellProjectile = 20;
@@ -44,7 +43,7 @@ public static class MonsterCandidateCues
     {
         (byte Animation, string Key, string Clip)? configured = effect switch
         {
-            ChaosArchitectProjectileNova when IsChaosArchitect(variety.Id) =>
+            ArchitectProjectiles.Nova when IsChaosArchitect(variety.Id) =>
                 (SpellProjectileChaos, "SpellProjectileChaos", "spellcast_aoe_02"),
             AvariusHolySpark when variety.Id is Innocence or Innocence + "Map" or Innocence + "Standalone" or Innocence + "MapStandalone" =>
                 (SpellProjectileUpwardLightning, "SpellProjectileUpwardLightning", "spellcast"),
@@ -73,6 +72,9 @@ public static class MonsterCandidateCues
 
     public static IReadOnlyList<MonsterKitHooks.ComboEventBinding>? ComboBindings(MonsterCatalog.Variety variety, int parentEffect) =>
         (variety.Id == VividSapsucker && parentEffect == VividVolley) ? VividVolleyBindings
+        : parentEffect == ArchitectProjectiles.Ruckus && variety.GrantedEffects?.Contains(Game.ChaosCascade) == true
+            ? ArchitectProjectiles.Bindings(variety, new("cascade", Game.ChaosCascade, MonsterComboDispatch.TriggeredAction)
+                { AlsoTrigger = [Game.ChaosUpheaval] })
         : parentEffect == SewerCascade ? SewerSlam
         : parentEffect == 8287 && IsLycia(variety) ? LyciaWindTunnel
         : parentEffect == RikerJump && IsRiker(variety) ? RikerJumpBindings
@@ -101,6 +103,8 @@ public static class MonsterCandidateCues
         // An independent GeometryAttack would request GroundSlam, absent on Lycia.
         || (effect is 7432 or 7433 && IsLycia(variety))
         // CastOnTriggerCascadeEventPct = 100. Neither child is a second cast.
+        || ArchitectProjectiles.Child(variety, effect ?? -1)
+        || (effect is Game.ChaosCascade or Game.ChaosUpheaval && variety?.GrantedEffects?.Contains(ArchitectProjectiles.Ruckus) == true)
         || (effect is SewerNova or SewerBurst && variety?.GrantedEffects?.Contains(SewerCascade) == true)
         || (effect == RikerCarrier && IsRiker(variety))
         || (effect == VividMortar && variety?.Id == VividSapsucker)

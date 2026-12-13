@@ -741,6 +741,16 @@ public static class MonsterCombos
         var catalog = SkillsFor(player);
         var raw = BossKits.AttackFor(player, variety, level, childEffect, childSkillId) with { Effect = childEffect };
 
+        if (ArchitectProjectiles.Child(variety, childEffect))
+            return ArchitectProjectiles.Attack(player, variety, level, childEffect, raw);
+        if (childEffect == ChaosUpheaval && variety.GrantedEffects?.Contains(ChaosCascade) == true)
+            return IncursionUpheaval(catalog, level, raw);
+        if (childEffect == ChaosCascade)
+            return raw with
+            {
+                Ranged = true, Spell = true, Seconds = catalog.CastTimeMs(childEffect) / 1000d,
+                Damage = DamagePacket.Empty,
+            };
         if (dispatch == MonsterComboDispatch.ServerSpawn)
         {
             if (raw.Summon is not null) return raw;
@@ -1039,6 +1049,15 @@ public static class MonsterCombos
             if (MonsterKitHooks.HasClipObservers && (idx == 0 || steps[idx - 1].Ms != step.Ms
                 || steps[idx - 1].EventName != step.EventName || steps[idx - 1].Point != step.Point))
                 MonsterKitHooks.NotifyClipEvent(player, id, m, parent.Effect ?? -1, step.EventName, now);
+            // The cascade places each upheaval itself. Leave the later nova events on the clip clock.
+            if (parent.Effect == ArchitectProjectiles.Ruckus && step.ChildEffect == ChaosCascade
+                && idx + 1 < steps.Count && steps[idx + 1] is { ChildEffect: ChaosUpheaval } spike)
+            {
+                await IncursionChaosCascade(player, id, m, action, seq, monsterPos, stepAim, step.ChildAttack, spike.ChildAttack);
+                continue;
+            }
+            if (parent.Effect == ArchitectProjectiles.Ruckus && step.ChildEffect == ChaosUpheaval
+                && idx > 0 && steps[idx - 1].ChildEffect == ChaosCascade) continue;
             await FireComboStepAsync(player, id, m, action, seq, step, monsterPos, eventOrigin, stepAim);
         }
     }
@@ -1125,6 +1144,11 @@ public static class MonsterCombos
         var child = step.ChildAttack;
         (int X, int Y)? customOrigin = eventOrigin != monsterPos ? eventOrigin : null;
 
+        if (ArchitectProjectiles.Child(m.Variety, step.ChildEffect))
+        {
+            ArchitectProjectiles.Fire(player, id, m, action, seq, step, eventOrigin, stepAim);
+            return;
+        }
         switch (step.Dispatch)
         {
             case MonsterComboDispatch.TriggeredAction:

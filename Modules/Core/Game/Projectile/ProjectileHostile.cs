@@ -134,6 +134,10 @@ public static partial class Game
                 .ToArray();
         }
         var profile = MonsterProjectileProfile(projectile, speed, landing, Math.Max(distance, a.Range) * 1.5 + 5);
+        if (nativeEffect == ArchitectProjectiles.Nova && SkillStat(Stat.ProjectilesNova) != 0)
+            profile = profile with { SpreadRadians = Math.Tau, Range = 150 };
+        else if (ArchitectProjectiles.Child(m.Variety, nativeEffect))
+            profile = ArchitectProjectiles.Glaive(profile, id, sequence, a, SkillStat);
         if (MonsterCandidateCues.IsVividComboMortar(m.Variety, a, projectile))
             profile = profile with { HideVisual = false };
         if (MonsterCandidateCues.IsDisgustMortar(m.Variety, a.Effect))
@@ -494,6 +498,12 @@ public static partial class Game
         (int X, int Y)? orderedAim = null, double? releaseAt = null, ushort sequence = MonsterActionSequence,
         bool turn = false, (int X, int Y)? releasedFrom = null, bool hideVisual = false)
     {
+        if (a.Effect == ArchitectProjectiles.Nova && releaseAt is null && !hideVisual)
+        {
+            ArchitectProjectiles.Launch(player, id, m, a, projectile, action,
+                orderedAim ?? player.Walk.Position(AreaTime(player)), sequence, releasedFrom);
+            return;
+        }
         var session = ProjectilesFor(player);
         session.Advance();
         session.Schedule(releaseAt is { } at ? ProjectileRuntime.Time(at) : session.Runtime.Now,
