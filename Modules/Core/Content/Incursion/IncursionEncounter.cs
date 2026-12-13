@@ -37,6 +37,7 @@ public sealed class IncursionEncounter
     /// <summary>The session quest flag Alva's "Enter Incursion" NPCTalk row requires (QuestFlag1), as Delve's
     /// DelveOwner is one: the client lists the option and the Gateway lets it through only with it.</summary>
     public const string OwnerFlag = "IncursionOwner";
+    const string StartedFlag = "IncursionStarted";
     const string FinishedFlag = "IncursionFinished";
     public const string ReadyFlag = "IncursionTempleReady";
     public const string TutorialFoundFlag = "AlvaTutorialIncursionFound";
@@ -544,24 +545,36 @@ public sealed class IncursionEncounter
             }
         if (seen && !ClientHasQuestFlag(player, TutorialFoundFlag))
             await SetEncounterFlag(player, TutorialFoundFlag);
-        bool finished = live.FinishedAlvas.Count != 0 && (!standing || live.FinishedAlvas.ContainsKey(player.TalkingTo));
-        await SyncTempleFlags(player, standing, finished);
+        await SyncAlvaFlags(player, live);
         if (ClientHasQuestFlag(player, MissionReceivedFlag) != seen) await SetEncounterFlag(player, MissionReceivedFlag, seen);
         if (ClientHasQuestFlag(player, MissionProgressedFlag) != inRun) await SetEncounterFlag(player, MissionProgressedFlag, inRun);
         if (ClientHasQuestFlag(player, MissionCompleteFlag) != complete) await SetEncounterFlag(player, MissionCompleteFlag, complete);
         if (ClientHasQuestFlag(player, MissionFailedFlag) != failed) await SetEncounterFlag(player, MissionFailedFlag, failed);
     }
 
-    // The flags are per player, while each Alva has her own dialogue. NPCTalk 1632
-    // offers View Temple after a run and 1633 (Enter Incursion) excludes IncursionFinished.
+    // NPCTalk 1632 requires IncursionFinished. Row 1633 excludes both a spent
+    // site and an already open portal. These flags describe the Alva being addressed.
+    static Task SyncAlvaFlags(Player player, Live live)
+    {
+        var stage = live.Run.Current;
+        bool standing = live.Alva != 0 && stage != IncursionRun.Stage.Over;
+        bool finished = standing ? live.FinishedAlvas.ContainsKey(player.TalkingTo)
+            : live.FinishedAlvas.Count != 0 || live.Alva != 0;
+        return SyncTempleFlags(player, standing, finished,
+            started: !finished && stage is IncursionRun.Stage.Open or IncursionRun.Stage.Inside);
+    }
+
     public async Task<bool> OnAlvaTalk(Player player, uint id, SpawnedNpc npc)
     {
-        if (npc.Npc.Id == IncursionWire.AlvaType && LiveOf(player) is { } live)
+        if (npc.Npc.Id != IncursionWire.AlvaType || LiveOf(player) is not { } live) return false;
+        await live.Gate.WaitAsync();
+        try
         {
-            bool active = id == live.Alva && live.Run.Current != IncursionRun.Stage.Over;
-            await SyncTempleFlags(player, active, finished: !active);
+            if (!Current(player) || player.TalkingTo != id) return true;
+            if (id == live.Alva || live.FinishedAlvas.ContainsKey(id)) await SyncAlvaFlags(player, live);
+            return false;
         }
-        return false;
+        finally { live.Gate.Release(); }
     }
 
     // ---- the tick ------------------------------------------------------------------------------------------------
@@ -693,36 +706,45 @@ public sealed class IncursionEncounter
 
     // TreasureHunter and TreasureHunterHideout reset open_temple locally after the opening clip.
     // The field Alva is shared. Retain her other states so opening the Temple cannot reopen a past room.
-    internal Task PlayTempleOpening(Player player, uint id, NpcCatalog.Npc npc)
+    internal async Task PlayTempleOpening(Player player, uint id, NpcCatalog.Npc npc)
     {
         if (npc.StateMachine is not { } states || states.IndexOf("open_temple") < 0
-            || npc.Components?.ToList().IndexOf("StateMachine") is not (int component and >= 0))
-            return Task.CompletedTask;
+            || npc.Components?.ToList().IndexOf("StateMachine") is not (int component and >= 0)) return;
         Task Play() => Component(player, id, InstanceEntities.StateMachineUpdate(id, (byte)component,
             states.Set("open_temple", 1)), "Alva open_temple 1");
-        if (npc.Id != IncursionWire.AlvaType) return Private(player, Play);
-        if (LiveOf(player) is not { } live || live.Alva != id) return Task.CompletedTask;
-        var stage = live.Run.Current;
-        states = states.Set("lookat", stage == IncursionRun.Stage.Over ? 2 : 1)
-            .Set("open_room", stage == IncursionRun.Stage.Shown ? 0 : 1);
-        return Play();
+        if (npc.Id != IncursionWire.AlvaType) { await Private(player, Play); return; }
+        if (LiveOf(player) is not { } live) return;
+        await live.Gate.WaitAsync();
+        try
+        {
+            if (id != live.Alva && !live.FinishedAlvas.ContainsKey(id)) return;
+            var stage = id == live.Alva ? live.Run.Current : IncursionRun.Stage.Over;
+            states = states.Set("lookat", stage == IncursionRun.Stage.Over ? 2 : 1)
+                .Set("open_room", stage == IncursionRun.Stage.Shown ? 0 : 1);
+            await Play();
+        }
+        finally { live.Gate.Release(); }
     }
 
     /// <summary>Alva's "Enter Incursion" (NPCTalkCategory <c>OpenIncursionPortal</c>, script
     /// <c>DispatchRulesetEvent(open_incursion_portal)</c>): her state machine goes to (1, 1, 0), open_room, and the
     /// portal's InteractionAction to 1 and Transitionable to 2, so it can be clicked [capture: the three updates in one
     /// frame].</summary>
-    public async Task<bool> Talk(Player player)
+    public Task<bool> Talk(Player player) => Talk(player, AlvaOf(player));
+
+    internal async Task<bool> Talk(Player player, uint alva)
     {
-        if (LiveOf(player) is not { } live || live.Alva == 0 || !CanStart(player)) return false;
+        if (alva == 0 || LiveOf(player) is not { } live) return false;
         await live.Gate.WaitAsync();
         try
         {
-            if (!live.Run.Step(IncursionRun.Stage.Shown, IncursionRun.Stage.Open)) return false;
+            if (!Current(player) || live.Alva != alva || !CanStart(player)
+                || !live.Run.Step(IncursionRun.Stage.Shown, IncursionRun.Stage.Open)) return false;
             await Component(player, live.Alva, InstanceEntities.StateMachineUpdate(live.Alva, IncursionWire.AlvaStateMachine,
                 new StateMachineData([1, 1, 0], 0)), "Alva open_room 1");
             await Component(player, live.Portal, InstanceEntities.ComponentUpdate(live.Portal, IncursionWire.PortalInteraction, [1]), "IncursionPortal1 interaction 1");
             await Component(player, live.Portal, InstanceEntities.TransitionableUpdate(live.Portal, IncursionWire.PortalTransitionable, 2), "IncursionPortal1 transitionable 2");
+            foreach (var client in Clients(player)) await SyncAlvaFlags(client, live);
             return true;
         }
         finally { Persist(player, live); live.Gate.Release(); }
@@ -735,7 +757,8 @@ public sealed class IncursionEncounter
     {
         if (LiveOf(player) is not { } live) return false;
         if (use.TargetId == live.Portal && live.Portal != 0)
-            return await Interact(player, live, use, requestedAt, live.PortalCell, 4, () => Enter(player, live));
+            return await Interact(player, live, use, requestedAt, live.PortalCell, 4, () =>
+                use.TargetId == live.Portal ? Enter(player, live) : Task.CompletedTask);
         if (live.Treasures.TryGetValue(use.TargetId, out var treasure))
             return await Interact(player, live, use, requestedAt, treasure.Cell, 4, () => OpenTreasure(player, live, use.TargetId));
         if (live.Doors.TryGetValue(use.TargetId, out var door))
@@ -1290,7 +1313,7 @@ public sealed class IncursionEncounter
         // A late join replays the transition without its opening animation, which leaves a clickable Time Portal.
         await EndRecord(player, live.Portal, "spent incursion portal");
         uint finishedAlva = live.Alva;
-        if (finishedAlva != 0 && (!temple.IsOpen || run.Current != IncursionRun.Stage.Over))
+        if (finishedAlva != 0)
         {
             live.FinishedAlvas[finishedAlva] = live.AlvaCell;
             live.Alva = 0;
@@ -1384,11 +1407,13 @@ public sealed class IncursionEncounter
         finally { player.Character.QuestGate.Release(); }
     }
 
-    internal static async Task SyncTempleFlags(Player player, bool standing, bool finished = false)
+    internal static async Task SyncTempleFlags(Player player, bool standing, bool finished = false, bool started = false)
     {
         bool ready = IncursionTemple.FromJson(WorldOf(player).CharacterData.Get(TempleKey)) is { IsOpen: true };
         bool owner = ready || ((standing || finished) && OwnsMap(player));
         bool viewOnly = finished && owner && !ready;
+        bool opened = started && owner && !ready;
+        if (ClientHasQuestFlag(player, StartedFlag) != opened) await SetEncounterFlag(player, StartedFlag, opened);
         if (ClientHasQuestFlag(player, FinishedFlag) != viewOnly) await SetEncounterFlag(player, FinishedFlag, viewOnly);
         if (ClientHasQuestFlag(player, OwnerFlag) != owner) await SetEncounterFlag(player, OwnerFlag, owner);
         if (ClientHasQuestFlag(player, ReadyFlag) != ready) await SetEncounterFlag(player, ReadyFlag, ready);
@@ -1419,7 +1444,7 @@ public sealed class IncursionEncounter
         List<Player> inside;
         lock (live.Inside) inside = [.. live.Inside];
         foreach (var client in inside) await ClearRoomUi(client);
-        inside.RemoveAll(client => !Current(client) || client.PlayerLife == 0);
+        inside.RemoveAll(client => !client.HasClient || !Current(client) || client.PlayerLife == 0);
         var layout = player.Layout;
         var back = (X: live.AlvaCell.X + IncursionTables.ExitOffset.X, Y: live.AlvaCell.Y + IncursionTables.ExitOffset.Y);
         var to = OnFloor(layout, back) ? back : OnFloor(layout, live.AlvaCell) ? live.AlvaCell : ((int X, int Y)?)null;
@@ -1464,7 +1489,7 @@ public sealed class IncursionEncounter
     static async Task Place(Player player, (int X, int Y) cell, string through = "incursion portal")
     {
         Interlocked.Increment(ref player.ActionCount);
-        await FadeTeleportPlayer(player, cell, through);
+        await FadeTeleportPlayer(player, cell, through, () => player.PlayerLife > 0);
     }
 
     // ---- the wire ------------------------------------------------------------------------------------------------

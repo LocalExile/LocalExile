@@ -94,7 +94,7 @@ public sealed class IncursionModule : IModule
             uint alva = encounter.AlvaOf(player);
             if (alva == 0 || alva != player.TalkingTo) return false;
             await WorldOf(player).NpcClose($"0x0084 object 0: Alva's dialogue ends (NPCTalk {talk.Row} \"{talk.Option}\")");
-            return await encounter.Talk(player);
+            return await encounter.Talk(player, alva);
         });
         GameEvents.ObjectUse.Add(id, encounter.OnUse);
         GameEvents.ObjectUse.Add(id, TempleRewards.Use);
