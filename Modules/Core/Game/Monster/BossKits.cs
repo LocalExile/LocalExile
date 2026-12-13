@@ -189,6 +189,7 @@ public static class BossKits
         bool auraAttacks = false)
     {
         if (effect == MapVaultMechanism.DelayedBlastEffect && MapVaultMechanism.HasHidePair(variety)) return false;
+        if (variety.Row == 9413 && effect == BeidatProjectiles.AxeThrow) return true;
         if (SareshPhase.Continuation(variety, effect)) return true;
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
@@ -500,6 +501,7 @@ public static class BossKits
         foreach (int effect in effects)
         {
             // The first entry stays a monster's own attack whatever it is; the other entries must be something.
+            if (variety.Row == 9413 && BeidatProjectiles.IsAxeChild(effect)) continue;
             bool kept = kit.Count == 0 && keepFirst;
             bool saresh = SareshPhase.Continuation(variety, effect);
             if (!kept && !saresh && boundChildren is not null && boundChildren.Contains(effect) && !MonsterSkills.IsFleshrendRaise(effect)) continue;
@@ -693,6 +695,20 @@ public static class BossKits
                 kit.Add(new(effect, modifiers is null ? ApplyNativeConversion(doom) : ScaleAttack(doom), cooldown));
                 continue;
             }
+            if (variety.Row == 9413 && effect == BeidatProjectiles.AxeThrow)
+            {
+                var children = BeidatProjectiles.AxeChildren(player, variety, level, (ushort)(id + 1)).ToArray();
+                if (children.Length != 3) continue;
+                var cast = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Damage = DamagePacket.Empty, Projectile = null, Ranged = true, Range = 55,
+                };
+                kit.Add(new(effect, modifiers is null ? cast : ScaleAttack(cast), Math.Max(cooldown, 5)));
+                foreach (var child in children)
+                    kit.Add(new(child.Effect!.Value, modifiers is null ? child : ScaleAttack(child), 0) { ContinuationOnly = true });
+                continue;
+            }
+
             if (unique && !MonsterSkills.IsFleshrendRaise(effect) && (SkillCatalog.IsEmptyAction(effect) || MonsterCandidateCues.IsDisgustVomit(variety, effect))
                 && MonsterCombos.HasCombo(catalog, variety, effect))
             {
