@@ -424,7 +424,7 @@ public sealed partial class MercenaryModule
             if (companions.TryGetValue(player, out var comp))
             {
                 comp.Closed = true;
-                CollectAndClearCompanionObjects(comp);
+                RetirePlacedObjects(player, player.Area, CollectAndClearCompanionObjects(comp));
                 ClearCompanionSharedAuras(player, comp.EntityId);
                 ClearCompanionBlasphemyAurasLocked(player, comp, player.Closed ? player.Area.Time : AreaTime(player));
                 ClearCompanionTauntsLocked(player, comp.EntityId);
