@@ -380,7 +380,8 @@ public static class MonsterCombos
                 var ev = deduped[i];
                 if (TryParseControlEvent(ev, clip.LengthMs, out var ctrl))
                     controls.Add(ctrl);
-                else if (!IsNonCombatEvent(ev))
+                // Napuatzi's move_daemons releases the wave pair, unlike ordinary move_* controls.
+                else if (!IsNonCombatEvent(ev) || (effect == NapuatziSoulWaves.Parent && NormalizeEventName(ev.Name) == "move_daemons"))
                     combat.Add(ev);
             }
             bool utility = IsUtilityParent(id, clip.Animation);
@@ -716,6 +717,7 @@ public static class MonsterCombos
 
         if (dispatch == MonsterComboDispatch.ServerSpawn)
         {
+            if (NapuatziSoulWaves.IsDispatch(variety, childEffect)) return raw;
             if (raw.Summon is not null) return raw;
             if (BossKits.Shaped(player, variety, level, childEffect, raw) is { } shapedSpawn && BossKits.Acts(shapedSpawn))
                 return shapedSpawn;
@@ -950,6 +952,11 @@ public static class MonsterCombos
             var step = steps[idx];
             var eventOrigin = ComputeEventOrigin(monsterPos, step.Point, facingAngle);
             var stepAim = trackingFace ? playerPos : aim;
+            if (parent.Effect == NapuatziSoulWaves.Parent && NapuatziSoulWaves.IsDispatch(m.Variety, step.ChildEffect))
+            {
+                await NapuatziSoulWaves.Release(player, id, m, eventOrigin, stepAim);
+                continue;
+            }
             if (parent.Effect == SanctusHolyBlast.Parent && SanctusHolyBlast.Handles(step.ChildEffect))
             {
                 await SanctusHolyBlast.Fire(player, id, m, action, step.ChildEffect, eventOrigin, stepAim);
