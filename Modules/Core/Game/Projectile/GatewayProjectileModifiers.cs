@@ -28,14 +28,14 @@ public static class GatewayProjectileModifiers
         // and the raw inputs, including the two legacy quiver stats.
         bool arrowSkill = arrows && attack && get(Stat.MainHandWeaponType) == WeaponTypeStats.Bow
             && get(Stat.SkillCanFireArrows) != 0;
-        int pierce = Math.Max(get(Stat.ProjectileNumberOfTargetsToPierce), get(Stat.ProjectileBaseNumberOfTargetsToPierce));
-        if (get(Stat.QuiverProjectilesPierce1AdditionalTarget) != 0) pierce += 1;
-        if (get(Stat.QuiverProjectilesPierce2AdditionalTargets) != 0) pierce += 2;
+        long rawPierce = Math.Max(get(Stat.ProjectileNumberOfTargetsToPierce), get(Stat.ProjectileBaseNumberOfTargetsToPierce));
+        if (get(Stat.QuiverProjectilesPierce1AdditionalTarget) != 0) rawPierce += 1;
+        if (get(Stat.QuiverProjectilesPierce2AdditionalTargets) != 0) rawPierce += 2;
         if (arrowSkill)
-            pierce = Math.Max(get(Stat.ArrowNumberOfTargetsToPierce), ActorScale.Saturate((long)pierce
+            rawPierce = Math.Max(get(Stat.ArrowNumberOfTargetsToPierce), rawPierce
                 + get(Stat.ArrowBaseNumberOfTargetsToPierce) + get(Stat.ArrowsPierceAdditionalTarget)
-                + get(Stat.ArrowsPierce1AdditionalTargetPer10StatValue) / 10));
-        pierce = Math.Max(0, ActorScale.Saturate((long)pierce + skillPierce));
+                + get(Stat.ArrowsPierce1AdditionalTargetPer10StatValue) / 10);
+        int pierce = Math.Max(0, ActorScale.Saturate(rawPierce + skillPierce));
         if (get(Stat.AlwaysPierce) != 0 || get(Stat.VirtualAlwaysPierce) != 0
             || arrowSkill && (get(Stat.ArrowsAlwaysPierce) != 0 || get(Stat.BaseArrowsAlwaysPierce) != 0)) pierce = -1;
         int chains = Math.Max(get(Stat.NumberOfChains), get(Stat.VirtualNumberOfChainsForProjectiles))

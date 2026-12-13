@@ -1561,8 +1561,7 @@ public static class BossKits
             return attack with { Ground = SkillGround(kind, groundSpec, ActionClasses.GroundAt.ProjectileEnd, Get, names, null, spell) };
         if (fromUser)
         {
-            // Ranged weapon attacks (MonsterSplitArrow, MonsterBurningArrow, MonsterCausticArrowAtAnimationSpeed)
-            // whose art table carries no projectile row still fire as instant ranged weapon attacks (matching default attack).
+            // Preserve ranged attacks without skill art so ordinary kits can resolve their weapon fallback.
             if (!spell && catalog.IsRangedAttack(effect) && !attack.Damage.IsZero)
                 return attack with { Ground = SkillGround(kind, groundSpec, ActionClasses.GroundAt.ProjectileEnd, Get, names, null, spell) };
             return null;
@@ -1718,7 +1717,7 @@ public static class BossKits
     internal static int SkillProjectileCount(IReadOnlyDictionary<uint, int>? stats)
     {
         int Get(uint key) => stats?.GetValueOrDefault(key) ?? 0;
-        return Get(Stat.NumberOfProjectilesOverride) is > 0 and var fixedCount ? fixedCount
+        return Get(Stat.NumberOfProjectilesOverride) is > 0 and var fixedCount ? Math.Min(fixedCount, 256)
             : (int)Math.Clamp((long)Math.Max(1, Get(Stat.BaseNumberOfProjectiles)) + Get(Stat.NumberOfAdditionalProjectiles)
                 + Get(Stat.NumberOfAdditionalArrows), 1, 256);
     }
