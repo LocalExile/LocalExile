@@ -136,6 +136,7 @@ public static partial class Game
     static bool IsSummonedVariety(SpawnedMonster monster, SkillCatalog.MonsterSummonInfo summon)
     {
         if (monster.Variety?.Row is not int row) return false;
+        if (summon.Variety is >= 6962 and <= 6964 && row is >= 6962 and <= 6964) return true;
         if (row == summon.Variety) return true;
         if (summon.Groups is { } groups)
             foreach (var group in groups)
