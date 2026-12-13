@@ -189,7 +189,8 @@ public static class BossKits
         bool auraAttacks = false)
     {
         if (effect == MapVaultMechanism.DelayedBlastEffect && MapVaultMechanism.HasHidePair(variety)) return false;
-        if (ThornmaulWall(variety, effect) || variety.Row == 9413 && effect is (BeidatProjectiles.AxeThrow or BeidatProjectiles.Snipe)) return true;
+        if (ThornmaulWall(variety, effect) || ErsiVolatileRing.Handles(variety, effect)
+            || variety.Row == 9413 && effect is (BeidatProjectiles.AxeThrow or BeidatProjectiles.Snipe)) return true;
         if (SareshPhase.Continuation(variety, effect)) return true;
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
@@ -501,6 +502,7 @@ public static class BossKits
         foreach (int effect in effects)
         {
             // The first entry stays a monster's own attack whatever it is; the other entries must be something.
+            if (variety.Row == 8637 && ErsiVolatileRing.IsChild(effect)) continue;
             if (variety.Row == 9413 && (BeidatProjectiles.IsAxeChild(effect) || effect == BeidatProjectiles.SnipeImpact)) continue;
             bool kept = kit.Count == 0 && keepFirst;
             bool saresh = SareshPhase.Continuation(variety, effect);
@@ -671,6 +673,22 @@ public static class BossKits
                     Range = 55, Spell = true, Projectile = null, Use = null,
                 };
                 kit.Add(new(effect, wall, Math.Max(cooldown, 12)));
+                continue;
+            }
+            if (ErsiVolatileRing.Handles(variety, effect))
+            {
+                var cast = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = 3.166, Range = 38, Ranged = true, Damage = DamagePacket.Empty,
+                    Projectile = null, Use = null,
+                };
+                var impact = AttackFor(player, variety, level, ErsiVolatileRing.Impact, (ushort)(id + 1)) with
+                {
+                    Effect = ErsiVolatileRing.Impact, AreaRadius = 28, AreaHitsAllPlayers = true,
+                };
+                kit.Add(new(effect, modifiers is null ? cast : ScaleAttack(cast), Math.Max(cooldown, 6)));
+                kit.Add(new(ErsiVolatileRing.Impact, modifiers is null ? impact : ScaleAttack(impact), 0)
+                    { ContinuationOnly = true });
                 continue;
             }
             if (variety.Row == 9413 && effect == BeidatProjectiles.Snipe)
