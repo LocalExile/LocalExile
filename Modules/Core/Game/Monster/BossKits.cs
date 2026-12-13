@@ -367,6 +367,7 @@ public static class BossKits
             if (variety.Row == 9262 && effect == ExpeditionIceQuakeAftershock) continue;
             if (variety.Row == 9290 && effect == ExpeditionOrbBurst) continue;
             if (variety.Row == 9290 && effect == ExpeditionEggBurst) continue;
+            if (variety.Row == 9276 && effect is ExpeditionSnipePod or ExpeditionSnipeBurst) continue;
             if ((IsUsable(catalog, variety, effect, auraAttacks: includeCompanionExtras)
                     || effect == MonsterDirectedAttacks.ArchitectSawblades
                     || effect == IncursionWaterVortex
@@ -375,6 +376,7 @@ public static class BossKits
                     || variety.Row == 9262 && effect == ExpeditionIceQuake
                     || variety.Row == 9290 && effect == ExpeditionOrb
                     || variety.Row == 9290 && effect == ExpeditionEgg
+                    || variety.Row == 9276 && effect == ExpeditionSnipe
                     || (allowCombos && MonsterCombos.HasCombo(catalog, variety, effect)))
                 && !effects.Contains(effect))
                 effects.Add(effect);
@@ -1393,6 +1395,8 @@ public static class BossKits
             return BuildExpeditionOrb(player, variety, level, attack);
         if (variety.Row == 9290 && effect == ExpeditionEgg)
             return BuildExpeditionEgg(player, variety, level, attack);
+        if (variety.Row == 9276 && effect == ExpeditionSnipe)
+            return BuildExpeditionSnipe(player, attack);
         if (effect == BossMoves.GreustSpearBarrageEffect && ArtShot(catalog, effect, level) is { } spear)
             return attack with
             {

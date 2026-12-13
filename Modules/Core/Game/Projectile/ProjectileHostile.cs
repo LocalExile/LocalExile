@@ -410,6 +410,13 @@ public static partial class Game
         bool scoutSnipe = ScoutQuicksand.Handles(m, a.Effect);
         if (scoutSnipe)
             profile = profile with { Range = Math.Max(.5, (target - origin).Length), Pierce = -1, StopOnEnemy = false };
+        bool expeditionSnipe = m.Variety?.Row == 9276 && nativeEffect == ExpeditionSnipe;
+        if (expeditionSnipe)
+            profile = profile with
+            {
+                Count = 1, Range = Math.Max(.5, (target - origin).Length),
+                Pierce = 0, StopOnEnemy = true, Chain = 0, HideVisual = false,
+            };
         bool rocMarker = m.Variety?.Row == 7750 && a.Effect == RocMortarMarker.Arrow;
         if (rocMarker)
             profile = profile with { DirectDamage = false, EndArea = null, HideVisual = false };
@@ -445,6 +452,7 @@ public static partial class Game
                                 ? at => SanctusShatterShield.Land(player, projectileArea, id, m, at)
                             : scoutSnipe ? at => ScoutQuicksand.Land(player, projectileArea, id, m, at,
                                 ((int)Math.Round(target.X), (int)Math.Round(target.Y)))
+                            : expeditionSnipe ? at => LandExpeditionSnipe(player, projectileArea, id, m, at)
                             : rocMarker ? at => RocMortarMarker.Land(player, projectileArea, id, m, at)
                             : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
                             : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
