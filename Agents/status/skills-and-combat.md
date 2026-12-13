@@ -221,6 +221,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   effects, aliases, per-attribute stats, slot-gated item local stats, skill-specific stats, area modifiers, projected
   bundle `fx_rules` (`Bundles.ResolveBundleRules`, `MonsterRules` / `Grants` / `AreaGrants` with `include_rules`
   guard), and 182 active built effect rules (verified against `world.db`, `ModCompat`, and Gateway tests).
+- Map stats now cover monster ailments and conversion, player fire conversion and four-second Onslaught on kill.
 - Skill modifiers extend Frost Bomb debuffs and Viper Strike poisons and scale Lightning Trap shock and sap.
 - Warden shocks, failed freezes and ignite replacement now use their own ailment rules. See the combat roadmap.
 - Surveillance increases damage taken around each living totem. Replacing or moving a totem updates its own affected area.

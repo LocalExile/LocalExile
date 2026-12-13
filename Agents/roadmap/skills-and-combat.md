@@ -134,6 +134,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     `CooldownGroup`), `monster-contacts` v9 clip events, `EmptyAction*` combos (`MonsterCombos`), and `.ot`
     `StateMachine` visibility/state plumbing (`MonsterStateMachine`, `object_type_state_meta`) are implemented with
     automated coverage; live real-client verification and remaining unmapped projectile/combo families stay open.
+  - Check Simulacrum chill from non-cold hits and map Onslaught alongside other kill buffs in the live client.
   - Player stun: verify substituted thresholds, conditional avoidance and monster stun modifiers live.
   - Verify the missing-Energy-Shield Armour Mastery against incoming physical hits in the supported client.
   - Check overlapping Garb auras and timed Maim in a live party when one wearer leaves and rejoins.
