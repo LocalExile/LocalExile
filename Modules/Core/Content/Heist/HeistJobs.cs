@@ -22,12 +22,14 @@ static class HeistJobs
     {
         public double Starts { get; private set; } = double.PositiveInfinity;
         public double Ends => Starts + duration;
+        public int Restarts { get; private set; }
         public void Start(double now) => Starts = now;
 
         public void Contact(double at)
         {
             if (at < Starts || at >= Ends || avoid > 0 && random.Next(100) < avoid) return;
             Starts = at;
+            Restarts++;
         }
     }
 
@@ -42,6 +44,7 @@ static class HeistJobs
         public double BusyUntil;
         public IDisposable? Watch;
         public bool Acting;
+        public int Shown;
     }
 
     // Each job's skills on the rogues' monster varieties, by GrantedEffects Id
@@ -169,15 +172,17 @@ static class HeistJobs
                 {
                     order.Watch = ObserveAllyHits(p, id, ally, order.Progress.Contact);
                     await JobState(runner, id, ally, order.Job, order.Tier);
-                    if (JobSkill(p, ally, order.Job) is > 0 and var skill)
-                    {
-                        var pos = ally.Walk.Position(now);
-                        order.Acting = await SendWorldRecord(runner, id, () => InstanceProtocol.ActionStarted(id, pos.X, pos.Y,
-                            order.X, order.Y, skill, ally.NextSequence(), 0x0800, order.Target), $"Heist rogue 0x{id:x} works job {order.Job}");
-                    }
+                    order.Acting = await Act(runner, id, ally, order, now);
                     if (order.Job == 4) await HeistBarriers.Working(runner, order.Target, true);
                     string? name = ClientTables.Table("HeistJobs")[order.Job].Text("Name");
                     await PlayerOf(p).Tell($"{ally.Variety?.Name} is performing {name}.");
+                }
+                // A hit that interrupts the work restarts the timer. The client's
+                // bar runs from the action, so the action restarts with it.
+                else if (order.Acting && order.Shown != order.Progress.Restarts)
+                {
+                    await SendWorldRecord(runner, id, InstanceProtocol.ActionEnded(id), $"Heist rogue 0x{id:x} is interrupted");
+                    await Act(runner, id, ally, order, now);
                 }
                 continue;
             }
@@ -193,6 +198,16 @@ static class HeistJobs
             if (live) await order.Complete(p);
             if (order.Job == 4 && order.Watch is not null) await HeistBarriers.Working(runner, order.Target, false);
         }
+    }
+
+    static async Task<bool> Act(Player runner, uint id, SpawnedMonster ally, Order order, double now)
+    {
+        order.Shown = order.Progress.Restarts;
+        ushort skill = JobSkill(order.Leader, ally, order.Job);
+        if (skill == 0) return false;
+        var pos = ally.Walk.Position(now);
+        return await SendWorldRecord(runner, id, () => InstanceProtocol.ActionStarted(id, pos.X, pos.Y,
+            order.X, order.Y, skill, ally.NextSequence(), 0x0800, order.Target), $"Heist rogue 0x{id:x} works job {order.Job}");
     }
 
     // A hot reload discards completion delegates. Release the job animation
