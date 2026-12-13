@@ -181,7 +181,7 @@ internal static partial class Safehouses
             && StrongboxCatalog.RollUnique(run.Level, AreaRng(player)) is { } special)
         {
             var request = new MapStrongboxes.SpawnRequest(cell.X, cell.Y, null, run.Level, MapMods.None)
-                { Unique = special.Unique.Id };
+                { Unique = special.Unique.Id, MapOwnerOnly = true };
             if (await MapStrongboxes.SpawnAt(player, [request], AreaRng(player)) > 0) return;
         }
         var obj = new QuestObject(cell.X, cell.Y, chest.Components, Model: chest.Model) { InteractionFlags = 1 };
