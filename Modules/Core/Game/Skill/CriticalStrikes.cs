@@ -120,6 +120,10 @@ public static partial class Game
             || attack && Flag(Stat.CannotCriticalStrikeWithAttacks);
     }
 
+    static bool CanCritTarget(SpawnedMonster target, IReadOnlyDictionary<uint, int> stats, double now) =>
+        !target.Effects.CannotBeCrit && (stats.GetValueOrDefault(Stat.CannotCritNonShockedEnemies) == 0
+            || AilmentOn(target, AilmentType.Shock, now));
+
     static int WeaponCriticalChanceOverride(int chance, IReadOnlyDictionary<uint, int>? weaponLocal) =>
         weaponLocal?.GetValueOrDefault(Stat.LocalWeaponCritChanceIsPct) is > 0 and var fixedPct
             ? Math.Min(100, fixedPct) * 100 : chance;

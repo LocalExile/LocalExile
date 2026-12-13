@@ -96,6 +96,15 @@ public static partial class Game
     internal readonly record struct MinionContact(MonsterHit Hit, int Damage, byte HitCode, bool Critical, bool KnockedBack,
         StunHit? Stun = null);
 
+    static DamagePacket ColdOnlyMinionHit(DamagePacket rolled)
+    {
+        var cold = rolled[DamageType.Cold];
+        if (cold.IsZero) return DamagePacket.Empty;
+        return rolled[DamageType.Physical].IsZero && rolled[DamageType.Fire].IsZero
+            && rolled[DamageType.Lightning].IsZero && rolled[DamageType.Chaos].IsZero
+            ? rolled : DamagePacket.Of(DamageType.Cold, cold);
+    }
+
     internal static MinionContact? MinionHitTargetLocked(Player player, uint id, SpawnedMonster m,
         uint targetId, SpawnedMonster targetMonster, double now, Random random, bool checkReach,
         MonsterAttack? attack = null, int? accuracy = null, GolemState.Ability? beastAttack = null,
@@ -151,7 +160,7 @@ public static partial class Game
                 chilled: t.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
                 lowLife: FlaskRecovery.LowLife(t.Life, t.MaxLife), fullLife: m.Life >= m.MaxLife, lifetap: false,
                 poisonStacks: t.Poisons.Stacks(now), powerCharges: powerCharges, enduranceCharges: 0);
-            critical = !t.Effects.CannotBeCrit && GolemCriticalStrike(supported, m.Mods, random.Next(10_000),
+            critical = CanCritTarget(t, effects.Stats, now) && GolemCriticalStrike(supported, m.Mods, random.Next(10_000),
                 additionalIncrease: MinionPowerChargeCritIncrease * powerCharges + IcicleMineCriticalChance(t, now),
                 additionalChance: t.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] + BrittleCriticalChance(t, now));
             double crit = critical && !t.Effects.NoExtraCriticalDamage ? 1.3
@@ -167,9 +176,9 @@ public static partial class Game
         var rolled = default(HitRollModifiers).Against(t, now).ApplyDamageMultiplier(offense.Roll(random), random);
         if (!blocked && !a.Spell && !a.Secondary)
             TryConsumeHallowingFlameLocked(player, t, ref rolled, now, isMinion: true);
-        if ((supported is not null || player.Minions.Owns(id, m))
-            && CharacterPlayerStats(player).GetValueOrDefault(Stat.MinionDealNoNonColdDamage) != 0)
-            rolled = DamagePacket.Empty.Add(DamageType.Cold, rolled[DamageType.Cold]);
+        bool coldOnly = (beast is not null || player.Minions.Owns(id, m))
+            && CharacterPlayerStats(player).GetValueOrDefault(Stat.MinionDealNoNonColdDamage) != 0;
+        if (coldOnly) rolled = ColdOnlyMinionHit(rolled);
         var mitigated = MitigateMonsterHit(t, rolled, now, profile?.Penetration ?? default,
             cannotPenetrateOrIgnore: m.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random);
         bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, random, supported?.Stats);
@@ -233,9 +242,12 @@ public static partial class Game
                     targetWasFullLife: false, minionAttack: !a.Spell && !a.Secondary);
                 WitherOnHitLocked(t, Get, now, random);
                 InflictMonsterBlind(player, targetId, t, now, BlindHitInput.Capture(Get), a.Spell, critical, random, ownerStats: null);
-                MinionAilmentsLocked(player, beast, supported, beast.Own, targetId, t, critical, now, ailmentFactor,
-                    controlledBlaze: false, recentIgnites: 0);
-                ApplyMinionDecayLocked(player, beast, supported, targetId, t, now, beastCompanion: true);
+                if (!coldOnly)
+                {
+                    MinionAilmentsLocked(player, beast, supported, beast.Own, targetId, t, critical, now, ailmentFactor,
+                        controlledBlaze: false, recentIgnites: 0);
+                    ApplyMinionDecayLocked(player, beast, supported, targetId, t, now, beastCompanion: true);
+                }
                 if (damage > 0)
                 {
                     int flee = Get(Stat.GlobalHitCausesMonsterFleePct);

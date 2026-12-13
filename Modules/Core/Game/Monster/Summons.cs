@@ -692,11 +692,12 @@ public static partial class Game
 
         var gem = SupportedSkill(player, minion.Source) with { Stats = minion.Own };
         double expiry = now + SummonDuration(player, definition, gem);
-        if (expiry <= previousExpiry) return;
-        player.Summons.Until[minion.Id] = expiry;
+        if (!double.IsFinite(expiry) || expiry <= previousExpiry) return;
         foreach (var living in player.Minions.All)
         {
             if (living.Id != minion.Id || !ReferenceEquals(living.Monster, minion.Monster)) continue;
+            if (living.Until <= now || living.Until >= expiry || living.Monster.Dead || living.Monster.Life == 0) return;
+            player.Summons.Until[minion.Id] = expiry;
             living.Until = expiry;
             break;
         }
