@@ -2721,8 +2721,9 @@ public static partial class Game
         var stats = SelfCurseConditionInputs(player, conditionTime: now);
         int fullShield = player.PlayerLife > 0 && player.EnergyShield.Full
             ? stats.GetValueOrDefault(Stat.SpellDamagePctSuppressedWhileOnFullEnergyShield) : 0;
+        int recent = stats.GetValueOrDefault(Stat.SpellDamagePctSuppressed);
         return (SpellDefences(player, stats, now).Suppression,
-            (int)Math.Clamp((long)player.Pools.SpellSuppressionEffect + fullShield, 0, 100),
+            (int)Math.Clamp((long)player.Pools.SpellSuppressionEffect + fullShield + recent, 0, 100),
             player.Pools.SpellSuppressionLucky, player.Pools.SpellSuppressionUnlucky);
     }
 
