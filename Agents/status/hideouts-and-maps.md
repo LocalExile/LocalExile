@@ -370,8 +370,17 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Dannig (discounted exchanges `0x0173`) persist stock across restarts and refresh via `0x0171`
   ([protocol](../docs/protocol/21-hideouts.md#expedition-logbooks-explosives-and-vendors-3293cd)).
   Map and Act 6 Coast encounters are client-verified; Logbook, subarea, boss and vendor flows need live checks.
-- Incursions have per-instance past rooms and portals, one architect choice per room and Time Dilation.
-  A Stone of Passage opens a selected connection and removes its door. The present-day temple is pending.
+- [Alva and Chronicles](../docs/game/league-encounters.md) on 3.29.3d. Two clients completed 12 incursions across
+  four tier 16 maps, including a guest opening a passage, owner disconnect and retry, and a Timelines Chronicle.
+  A shared level 83 temple verified guest caches, explosives, owner-only corruption and re-entry after logout.
+  Live checks also covered both corruption altars, a vial upgrade, the Omnitect’s shield and lightning walls,
+  six portals and re-entry after death.
+  Tier III rooms also produced two Legion generals, Tempests, parasite eggs, linked traps and
+  Atziri’s spell circles and spear volleys. Local probes covered 1,000 saved 12-room cycles
+  and 528 empowerment layouts. A failed return packet still left one saved outcome and one payout
+  in the two-player probe. Offline checks also verified that interrupted cache openings and departures
+  preserved loot and unused kegs exactly once. Room modifiers matched 85 room types in Standard
+  and Ruthless, including the separate roaming and possession counts.
 - All four Betrayal map missions use the member choice flow ([league encounters](../docs/game/league-encounters.md)).
   A completed mission sets LQF 592 (Jun's Invite to Hideout); Jun stands in the Oasis vault, Highgate, Karui Shores.
 

@@ -334,8 +334,14 @@ static partial class LegionMonolith
     static async Task Place(IModuleContext module, AreaPopulated area)
     {
         var player = area.Player;
-        if (!AllowsRandomLeagueEncounters(player) || player.Instance is not { } instance || AllOf(module, player).Length > 0) return;
-        var locators = player.Layout.Level?.RoomObjects.Where(o => LocatorTypes.Contains(o.Type)).ToList();
+        if (player.Instance is not { } instance || AllOf(module, player).Length > 0) return;
+        bool random = AllowsRandomLeagueEncounters(player);
+        // The present-day Legion room supplies its own locator even though Atzoatl has no random encounters.
+        bool temple = player.Layout.Id.StartsWith("Incursion_Temple", StringComparison.Ordinal);
+        if (!random && !temple) return;
+        var locators = player.Layout.Level?.RoomObjects.Where(o => random ? LocatorTypes.Contains(o.Type) :
+            o.Type == LocatorType && o.SourceRoom?.Room.Path.StartsWith(
+                "Metadata/Terrain/Leagues/Incursion/Rooms/Features/legion_present_", StringComparison.OrdinalIgnoreCase) == true).ToList();
         if (locators is not { Count: > 0 }) return;
         var all = new Encounter[locators.Count];
         for (int i = 0; i < locators.Count; i++)
