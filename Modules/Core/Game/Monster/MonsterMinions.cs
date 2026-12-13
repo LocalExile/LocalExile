@@ -94,9 +94,15 @@ public static partial class Game
         };
     }
 
+    const string ParasiteTreeSpawner = "Metadata/Monsters/Monkeys/TreeMonkeySpawnerParasite";
+    static readonly RuleTable<ServerLevels.Level, (int X, int Y)[]> ParasiteTrees = new();
+
     static (int X, int Y)? ParasiteTreeFor(Player player, (int X, int Y) from, double reach)
     {
-        if (player.Layout.Level?.ParasiteTrees is not { Count: > 0 } trees) return null;
+        if (player.Layout.Level is not { } level) return null;
+        var trees = ParasiteTrees.GetValue(level, static layout => layout.TileMonsterObjects.Concat(layout.RoomObjects)
+            .Where(o => o.Type.Equals(ParasiteTreeSpawner, StringComparison.OrdinalIgnoreCase))
+            .Select(o => (o.X, o.Y)).Distinct().ToArray());
         (int X, int Y)? closest = null;
         double nearest = reach;
         foreach (var tree in trees)

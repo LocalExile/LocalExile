@@ -22,7 +22,10 @@ public static partial class Game
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadMonsterModsData()
     {
-        MonsterModRolls = new MonsterModCatalog(Items.Mods);
+        MonsterModRolls = new MonsterModCatalog(Items.Mods)
+        {
+            AdditionalSupportedMods = new HashSet<string>(StringComparer.Ordinal) { "MonsterModSoulConduit" },
+        };
         LoadMonsterChargesData();
         LoadMonsterAurasData();
         LoadMonsterGroundAndMarkModData();
