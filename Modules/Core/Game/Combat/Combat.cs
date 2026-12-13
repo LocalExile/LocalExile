@@ -881,10 +881,9 @@ public static partial class Game
                     applyTargetStateFactors: false),
                     playerStats, ownPenetration, spell: false, includeFullLifeIncrease: true, at: contactAt, targetId: targetId, melee: weapon.Melee);
                 critical = CanCritTarget(m, playerStats, contactAt)
-                    && ((RollCriticalStrike(player, WeaponCriticalChanceOverride(defaultCritChance, weapon.LocalSources),
-                            ownPenetration, skillRoll: criticalRoll)
-                        && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom))
-                        || ConsumeLashOfRetributionCritLocked(player, attack: true, channelled: false, contactAt));
+                    && RollCriticalStrike(player, WeaponCriticalChanceOverride(defaultCritChance, weapon.LocalSources),
+                        ownPenetration, skillRoll: criticalRoll)
+                    && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
                 ownRolled = damageRoll.CompleteCriticalMultiplier(ownRolled, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
                 ownRolled = HitRollModifiers.ApplyStrikeDamage(ownRolled, critical, playerStats);
                 if (exertedMore != 1) ownRolled = ownRolled.Scale(exertedMore);
@@ -1010,9 +1009,6 @@ public static partial class Game
                 RecordOwnerEnemyHitLocked(player, m, m.PlayerHitAt);
                 // The "recently" stats (issue #504): hit an enemy, and crit with it when the roll was a critical one.
                 player.RecentEvents.RecordHit(m.PlayerHitAt, critical, attack: true);
-                ClawStealChargeOnHitLocked(player, weapon, playerStats, m);
-                OnUniqueHitPlayerHitMonsterLocked(player, m, playerStats, isAttack: true,
-                    isCrit: critical, inflictedElementalAilment: false, at);
                 if (m.Hostile)
                 {
                     player.RecentEvents.Record(OwnedEnemyHitRecently, m.PlayerHitAt);

@@ -234,7 +234,6 @@ public static partial class Game
         SigilManaSpent(player, amount, AreaTime(player));
         RecordArcaneWakeManaSpentLocked(player, amount, AreaTime(player));
         RecordZerphiManaSpentLocked(player, amount, AreaTime(player));
-        RecordKalisaManaSpentLocked(player, amount, playerStats, AreaTime(player));
         var state = ResourceEffectsOf(player);
         if (!ResourceEffectsCurrent(player, state)) return;
         int Get(uint key) => playerStats.GetValueOrDefault(key);
@@ -358,8 +357,6 @@ public static partial class Game
             }
         }
         if (activated && effect >= 0) BlindOnElementalSkillUseLocked(player, effect, now, raw);
-        OnUniqueTriggerSkillUseLocked(player, effect, activated, raw, now);
-        OnUniqueHitSkillUseLocked(player, effect, activated, raw, now);
         ApplySiphoningSkillUseLocked(player, now, raw);
         if (activated && effect >= 0
             && raw.GetValueOrDefault(Stat.RecoverPctOfMaximumManaOver1SecondOnGuardSkillUse) is > 0 and var manaPercent
@@ -441,8 +438,6 @@ public static partial class Game
         if (player.PlayerLife > 0) AdvanceRecentHitLifeLossLocked(player, now);
         if (player.PlayerLife > 0) AdvanceDelayedHitLifeLossLocked(player, now);
         if (player.PlayerLife > 0) AdvanceMinionPoolLossLocked(player, from, now, stats);
-        if (player.PlayerLife > 0) AdvanceUniqueTriggerDegenAndRegenLocked(player, from, now, stats);
-        if (player.PlayerLife > 0) AdvanceUniqueHitEffectsLocked(player, from, now, stats);
         if (player.PlayerLife == 0)
         {
             manaCarry = 0; LeechOf(player).Clear(now); FortificationOf(player).Clear();

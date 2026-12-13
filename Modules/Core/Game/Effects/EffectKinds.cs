@@ -70,9 +70,9 @@ public static partial class Game
             Prepare = BuffSpecOf,
         });
 
-        // Stats the target has while a "worn" rule stands ("stats": stat name to value): for self, item_self, or area.
+        // Stats the target has while a "worn" rule stands ("stats": stat name to value): for self.
         // "percent": how much of each listed number is given (100 unless said).
-        EffectRules.Register(new("stats", ["percent"], ["to"], _ => { }, (_, word) => word is "self" or "item_self" or "area")
+        EffectRules.Register(new("stats", ["percent"], ["to"], _ => { }, (_, word) => word == "self")
         {
             Defaults = new Dictionary<string, double> { ["percent"] = 100 },
             NameDefaults = new Dictionary<string, string> { ["to"] = "self" },
@@ -92,33 +92,17 @@ public static partial class Game
                 double percent = standing.Values[0];
                 var scaled = percent == 100 ? listed
                     : listed.Select(s => (s.Item1, ActorScale.Saturate((long)Math.Round(s.Item2 * percent / 100, MidpointRounding.AwayFromZero)))).ToArray();
-                string to = standing.Word("to") ?? "self";
-                if (to == "self")
-                {
-                    GainStandingStats(standing.Conn, scaled, standing.On);
-                    return;
-                }
-                var dict = new Dictionary<uint, int>(scaled.Length);
-                foreach (var (k, v) in scaled)
-                    if (v != 0) dict[k] = ActorScale.Saturate((long)dict.GetValueOrDefault(k) + v);
-                if (dict.Count == 0) return;
-                var set = GrantSets.GetOrCreateValue(standing.Conn);
-                string key;
-                lock (set) key = $"fx:{standing.Conn.Id}:{++set.Serial}:stats:{standing.Stat}";
-                if (to == "item_self" && ResolveItem(standing.Source, null, to) is { } item)
-                    SetItemRuleGrant(item.Item, key, dict, standing.On);
-                else if (to == "area")
-                    SetAreaRuleGrant(standing.Conn.Area, key, dict, () => standing.On() && !standing.Conn.Closed && !standing.Conn.LeavingArea);
+                GainStandingStats(standing.Conn, scaled, standing.On);
             },
             StandOnly = true,
         });
 
-        // A bundle of stats (Bundles.cs) for any actor, item, or the area (Grants.cs).
+        // A bundle of stats (Bundles.cs) for any actor (Grants.cs).
         EffectRules.Register(new("grant", ["roll", "effect", "radius", "seconds", "own", "count"], ["to", "of", "flags", "kinds"], GrantOnEvent,
             (parameter, word) => parameter switch
             {
                 "to" => word is "enemies_area" or "enemies_near" or "enemy" or "self" or "players_area"
-                    or "allies_near" or "minions" or "item_self" or "item_target" or "area",
+                    or "allies_near" or "minions",
                 "of" => OriginWord(word),
                 _ => true,
             })
@@ -525,178 +509,6 @@ public static partial class Game
         {
             Defaults = new Dictionary<string, double> { ["count"] = 1, ["stack"] = 1, ["spread"] = 0 },
             NameDefaults = new Dictionary<string, string> { ["at"] = "self", ["of"] = "self" },
-        });
-
-        // Summons minion(s) for the actor at self, enemy, or ground point(s), respecting "limit".
-        EffectRules.Register(new("summon", ["count", "limit", "seconds", "spread"], ["which", "at", "of"], fire =>
-        {
-            double now = AreaTime(fire.Conn);
-            int count = Math.Max(1, (int)Math.Round(fire.Number("count")));
-            int limit = Math.Max(0, (int)Math.Round(fire.Number("limit")));
-            var points = GroundPointsLocked(fire.Conn, fire.Event, fire.Word("at") ?? "self", fire.Word("of") ?? "self",
-                count, fire.Number("spread"), now);
-            SummonByRuleLocked(fire.Conn, fire.Word("which") ?? "", points, count, limit, fire.Number("seconds"), now);
-        }, (parameter, word) => parameter switch
-        {
-            "at" => word is "self" or "enemy" or "random",
-            "of" => OriginWord(word),
-            _ => true,
-        })
-        {
-            Defaults = new Dictionary<string, double> { ["count"] = 1, ["limit"] = 0, ["seconds"] = 0, ["spread"] = 0 },
-            NameDefaults = new Dictionary<string, string> { ["at"] = "self", ["of"] = "self" },
-        });
-
-        // Fires projectile(s) in aim, fan, or nova pattern from the actor.
-        EffectRules.Register(new("projectile", ["count", "spread", "speed", "range", "damage"], ["which", "pattern", "damage_type"], fire =>
-        {
-            double now = ProjectileWorldTime(fire.Conn);
-            int count = Math.Max(1, (int)Math.Round(fire.Number("count")));
-            FireRuleProjectilesLocked(fire.Conn, fire.Event, fire.Word("which") ?? "", fire.Word("pattern") ?? "aim",
-                count, fire.Number("spread"), fire.Number("speed"), fire.Number("range"),
-                fire.Word("damage_type") ?? "physical", fire.Number("damage"), now);
-        }, (parameter, word) => parameter switch
-        {
-            "pattern" => word is "aim" or "fan" or "nova",
-            "damage_type" => word is "physical" or "fire" or "cold" or "lightning" or "chaos",
-            _ => true,
-        })
-        {
-            Defaults = new Dictionary<string, double> { ["count"] = 1, ["spread"] = 45, ["speed"] = 80, ["range"] = 60, ["damage"] = 0 },
-            NameDefaults = new Dictionary<string, string> { ["which"] = "projectile", ["pattern"] = "aim", ["damage_type"] = "physical" },
-        });
-
-        // Modifies item_self or item_target (sockets, quality, corrupt, rarity, mods, use_up).
-        EffectRules.Register(new("item", ["value"], ["what", "param", "to"], fire =>
-            ModifyItemByRuleLocked(fire.Conn, fire.Source, fire.Event, fire.Word("to") ?? "item_target",
-                fire.Word("what") ?? "", fire.Word("param") ?? "", fire.Number("value")),
-            (parameter, word) => parameter switch
-            {
-                "what" => word is "set_sockets" or "set_quality" or "add_quality" or "corrupt" or "set_rarity"
-                    or "add_mod" or "remove_mod" or "clear_mods" or "reroll_mods" or "use_up",
-                "to" => word is "item_self" or "item_target",
-                _ => true,
-            })
-        {
-            Defaults = new Dictionary<string, double> { ["value"] = 0 },
-            NameDefaults = new Dictionary<string, string> { ["param"] = "", ["to"] = "item_target" },
-            Stand = standing =>
-            {
-                double val = standing.Values[0];
-                ModifyItemByRuleLocked(standing.Conn, standing.Source, null, standing.Word("to") ?? "item_self",
-                    standing.Word("what") ?? "", standing.Word("param") ?? "", val);
-            },
-        });
-
-        // Modifies the target area (add_stat / change_drops, add_patches, add_packs).
-        EffectRules.Register(new("area", ["value", "radius", "seconds"], ["what", "param"], fire =>
-            ModifyAreaByRuleLocked(fire.Conn, fire.Word("what") ?? "", fire.Word("param") ?? "",
-                fire.Number("value"), fire.Number("radius"), fire.Number("seconds"), AreaTime(fire.Conn)),
-            (parameter, word) => parameter != "what" || word is "add_stat" or "change_drops" or "add_patches" or "add_packs")
-        {
-            Defaults = new Dictionary<string, double> { ["value"] = 1, ["radius"] = 0, ["seconds"] = 0 },
-            NameDefaults = new Dictionary<string, string> { ["param"] = "" },
-            Stand = standing =>
-            {
-                ModifyAreaByRuleLocked(standing.Conn, standing.Word("what") ?? "", standing.Word("param") ?? "",
-                    standing.Values[0], standing.Values[1], standing.Values[2], AreaTime(standing.Conn), standing.On);
-            },
-        });
-
-        // Standing data-driven resistance override ("zero" or "equal_to_source") on self or nearby enemies (any damage type).
-        EffectRules.Register(new("override_resistance", ["radius"], ["damage_type", "mode", "to"], _ => { },
-            (parameter, word) => parameter switch
-            {
-                "damage_type" => word is "fire" or "cold" or "lightning" or "chaos" or "elemental" or "physical",
-                "mode" => word is "zero" or "equal_to_source",
-                "to" => word is "self" or "enemies_near" or "enemies_area",
-                _ => true,
-            })
-        {
-            Defaults = new Dictionary<string, double> { ["radius"] = 60 },
-            NameDefaults = new Dictionary<string, string> { ["damage_type"] = "chaos", ["mode"] = "zero", ["to"] = "enemies_near" },
-            Stand = standing =>
-            {
-                string dt = standing.Word("damage_type") ?? "chaos";
-                string mode = standing.Word("mode") ?? "zero";
-                string to = standing.Word("to") ?? "enemies_near";
-                double radius = standing.Values[0] > 0 ? standing.Values[0] : 60;
-                if (mode == "equal_to_source")
-                {
-                    uint eqStat = dt switch
-                    {
-                        "fire" => DamageStats.NearbyEnemiesEqualFireResist,
-                        "cold" => DamageStats.NearbyEnemiesEqualColdResist,
-                        "lightning" => DamageStats.NearbyEnemiesEqualLightningResist,
-                        "chaos" => DamageStats.NearbyEnemiesEqualChaosResist,
-                        _ => 0,
-                    };
-                    if (eqStat != 0) GainStandingStats(standing.Conn, [(eqStat, 1)], standing.On);
-                    return;
-                }
-                uint zeroStat = dt switch
-                {
-                    "fire" => Stat.ZeroFireResistance,
-                    "cold" => Stat.ZeroColdResistance,
-                    "lightning" => Stat.ZeroLightningResistance,
-                    "chaos" => Stat.ZeroChaosResistance,
-                    "elemental" => Stat.ZeroElementalResistance,
-                    "physical" => Stat.HitsIgnoreEnemyMonsterPhysicalDamageReduction,
-                    _ => 0,
-                };
-                if (zeroStat == 0) return;
-                if (to == "self")
-                {
-                    GainStandingStats(standing.Conn, [(zeroStat, 1)], standing.On);
-                    return;
-                }
-                var dict = new Dictionary<uint, int> { [zeroStat] = 1 };
-                var set = GrantSets.GetOrCreateValue(standing.Conn);
-                string key;
-                lock (set)
-                {
-                    key = $"fx:{standing.Conn.Id}:{++set.Serial}:zero_res:{dt}";
-                    set.Standing = [.. set.Standing, new(key, $"Zero {dt} Resistance", to, dict, radius, standing.On) { MonsterStats = dict }];
-                }
-                StartGrantSteps(standing.Conn, set);
-            },
-            StandOnly = true,
-        });
-
-        // Standing data-driven full damage conversion across any damage types.
-        EffectRules.Register(new("convert_all", [], ["from", "to"], _ => { },
-            (parameter, word) => parameter switch
-            {
-                "from" => word is "elemental" or "physical" or "chaos",
-                "to" => word is "fire" or "cold" or "lightning" or "chaos" or "physical",
-                _ => true,
-            })
-        {
-            NameDefaults = new Dictionary<string, string> { ["from"] = "elemental", ["to"] = "chaos" },
-            Stand = standing =>
-            {
-                string from = standing.Word("from") ?? "elemental";
-                string to = standing.Word("to") ?? "chaos";
-                uint stat = (from, to) switch
-                {
-                    ("elemental", "fire") => DamageStats.ConvertAllElementalToFire,
-                    ("elemental", "cold") => DamageStats.ConvertAllElementalToCold,
-                    ("elemental", "lightning") => DamageStats.ConvertAllElementalToLightning,
-                    ("elemental", "physical") => DamageStats.ConvertAllElementalToPhysical,
-                    ("elemental", "chaos") => Stat.ConvertAllElementalDamageToChaos,
-                    ("physical", "fire") => Stat.ConvertAllPhysicalDamageToFire,
-                    ("physical", "cold") => DamageStats.ConvertAllPhysicalToCold,
-                    ("physical", "lightning") => DamageStats.ConvertAllPhysicalToLightning,
-                    ("physical", "chaos") => DamageStats.ConvertAllPhysicalToChaos,
-                    ("chaos", "fire") => DamageStats.ConvertAllChaosToFire,
-                    ("chaos", "cold") => DamageStats.ConvertAllChaosToCold,
-                    ("chaos", "lightning") => DamageStats.ConvertAllChaosToLightning,
-                    ("chaos", "physical") => DamageStats.ConvertAllChaosToPhysical,
-                    _ => 0,
-                };
-                if (stat != 0) GainStandingStats(standing.Conn, [(stat, 1)], standing.On);
-            },
-            StandOnly = true,
         });
 
             Volatile.Write(ref _effectKinds, true);

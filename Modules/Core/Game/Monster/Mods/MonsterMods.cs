@@ -253,28 +253,6 @@ public static partial class Game
             if (lowest is int ownResist)
                 return resistance with { Value = ownResist, Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) };
         }
-        if (m.HasSourceValues)
-        {
-            string? eqKey = type switch
-            {
-                DamageType.Fire => "fx_equal_res:fire",
-                DamageType.Cold => "fx_equal_res:cold",
-                DamageType.Lightning => "fx_equal_res:lightning",
-                DamageType.Chaos => "fx_equal_res:chaos",
-                _ => null,
-            };
-            if (eqKey is not null)
-            {
-                int? lowestEq = null;
-                foreach (var (_, encoded) in m.SourceValues(eqKey))
-                {
-                    int v = encoded - DoryaniResistOffset;
-                    if (lowestEq is null || v < lowestEq.Value) lowestEq = v;
-                }
-                if (lowestEq is int fxOwn)
-                    return resistance with { Value = fxOwn, Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) };
-            }
-        }
         int tyrant = 0;
         if (type != DamageType.Physical && m.HasSourceValues)
             foreach (var (_, value) in m.SourceValues(TyrantCrownResistance)) tyrant = Math.Min(tyrant, value);
