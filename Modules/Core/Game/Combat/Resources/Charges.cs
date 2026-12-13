@@ -612,12 +612,20 @@ public static partial class Game
     static void StartCharges(Player player, PlayerUpdatesState updates)
     {
         var session = ChargesOf(player);
-        if (CarriedCharges.TryRemove(player.Ticket, out var entry) && entry.Charges is var carried)
+        if (CarriedCharges.TryRemove(player.Ticket, out var entry) && entry.Charges is { Count: > 0 } carried)
+        {
+            // A town takes the charges: the client clears its buff bar there, so charges kept on the server went on giving
+            // their stats (a Frenzy Charge's speed) and orbited the character with nothing on the bar until they ran out.
+            if (InTown(player))
+                Console.WriteLine($"[gateway] {player.Connection.Remote} charges carried from the last area dropped in town: " +
+                    string.Join(", ", carried.Select(c => $"{c.Held} {Charges.Name(c.Type)}")));
+            else
             {
                 session.State.Restore(carried, updates.Schedule.Now(player));
                 Console.WriteLine($"[gateway] {player.Connection.Remote} charges carried from the last area: " +
                     string.Join(", ", carried.Select(c => $"{c.Held} {Charges.Name(c.Type)} ({c.Remaining:0.0} s left)")));
             }
+        }
         session.Woken = () => WakeCharges(player);
         WakeCharges(player);
     }
