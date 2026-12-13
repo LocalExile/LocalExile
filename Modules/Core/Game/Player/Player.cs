@@ -1609,6 +1609,7 @@ public static partial class Game
         double lifeCarry = 0, manaCarry = 0, burnCarry = 0, trapCarry = 0, physicalTrapCarry = 0, legacyChaosCarry = 0, elementalHealingCarry = 0, chaosHealingCarry = 0, flaskCarry = 0, last = updates.Schedule.Now(player);
         player.FlaskEffects.ResumeAt(last);
         double equipmentLifeLossCarry = 0;
+        double? passiveVaalSoulCarry = null;
         double lifeRate = 0, esFromLifeRate = 0, manaRate = 0, burnPerSecond = 0, preventedPerSecond = 0, lifeRegenFactor = 1;
         double dotOnset = double.NegativeInfinity;
         double? corpseRecoveryDue = null;
@@ -1678,6 +1679,7 @@ public static partial class Game
                     // A failed transfer can resume this connection. Do not catch up old cached rates through loading.
                     // These sessions accrue independently of 'last'; settle and discard their loading-time recovery.
                     DiscardLoadingRecovery(player, now);
+                    passiveVaalSoulCarry = null;
                     player.UtilityFlaskEffects.ForgetManaRestrictionsThrough(now);
                     periodicRegenStart = periodicShieldRegenStart = periodicCleanseStart = null;
                     masteryRecoveryStart = defenceRegenStart = null;
@@ -1794,6 +1796,7 @@ public static partial class Game
                     cachedSelfBurn = selfBurn;
                 }
                 double recoveryFrom = last;
+                passiveVaalSoulCarry = AdvancePassiveVaalSoulsLocked(player, recoveryFrom, now, recoveryStats, passiveVaalSoulCarry);
                 bool lifeFlaskActive = player.FlaskEffects.AnyLife;
                 double life, mana;
                 bool trackManaWaiver = player.BladefallTrarthus is { Ended: false, PaysLife: false };
