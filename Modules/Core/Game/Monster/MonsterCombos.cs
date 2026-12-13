@@ -909,6 +909,8 @@ public static class MonsterCombos
         var aim = initialAim;
         double facingAngle = Math.Atan2(initialAim.Y - initialOrigin.Y, initialAim.X - initialOrigin.X);
 
+        ValakoMoltenArrows? moltenArrows = parent.Effect == ValakoMoltenArrows.Parent && m.Variety?.Row == 7699
+            ? new(player, id, m) : null;
         for (int t = 0; t < timeline.Count; t++)
         {
             var (at, isControl, idx) = timeline[t];
@@ -952,6 +954,11 @@ public static class MonsterCombos
             var step = steps[idx];
             var eventOrigin = ComputeEventOrigin(monsterPos, step.Point, facingAngle);
             var stepAim = trackingFace ? playerPos : aim;
+            if (moltenArrows is not null && step.ChildEffect == ValakoMoltenArrows.Snipe)
+            {
+                await moltenArrows.Detonate(action, eventOrigin, stepAim);
+                continue;
+            }
             if (parent.Effect == NapuatziSoulWaves.Parent && NapuatziSoulWaves.IsDispatch(m.Variety, step.ChildEffect))
             {
                 await NapuatziSoulWaves.Release(player, id, m, eventOrigin, stepAim);
@@ -980,6 +987,9 @@ public static class MonsterCombos
             }
 
             await FireComboStepAsync(player, id, m, parent.Effect ?? -1, action, seq, step, monsterPos, eventOrigin, stepAim);
+            if (moltenArrows is not null && step.ChildEffect == ValakoMoltenArrows.Rain
+                && MonsterActionCurrent(player, id, m, action))
+                await moltenArrows.Deploy(stepAim);
             if (m.Variety?.Row == 7816 && parent.Effect == 8051 && step.ChildEffect == 9265
                 && MonsterActionCurrent(player, id, m, action))
                 await NapuatziSoulWaves.ReleaseQuad(player, id, m, eventOrigin, stepAim);

@@ -673,6 +673,7 @@ public static class BossKits
                 kit.Add(new(effect, KaruiDashSlam.Build(player, variety, level, id), cooldown));
                 continue;
             }
+            if (variety.Row == 7699 && effect is 9249 or 9666) continue;
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
             {
                 if (player.Layout.Id != "MapWorldsHydra") continue;
