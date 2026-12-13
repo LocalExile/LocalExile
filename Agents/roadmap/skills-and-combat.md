@@ -38,6 +38,10 @@ Each needs its sources, consumers and lifecycle traced; no completion follows fr
 matching source name.
 The issue #75 native matrices were run on the source LocalExile revisions, not repeated on this port.
 
+- Verify Bound Flesh and Hale Negator on the same Savage Hit, Soul Harvest timing, nearby ally thresholds and
+  Omniscience gear swaps on both client builds. Check combat stat CPU time with the same equipment before and after.
+- Complete Explosive Toad travel and targeting (currently an immediate corpse explosion) and Blood Barrier recovery
+  and absorption for the eight-item Corruption’s Embrace threshold.
 - Verify Kalisa’s Grace, damage per 500 maximum Mana and Evasion-based block recovery in the live client.
 - **Accuracy and criticals:** review the remaining ordinary-bow snapshots and special repeats, complete the remaining
   accuracy conditions, correct off-hand sources and publish all chance/always-hit rows; dual-hand, multi-hit and
