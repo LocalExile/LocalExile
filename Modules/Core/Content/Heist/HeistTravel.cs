@@ -24,8 +24,11 @@ sealed partial class HeistTravel(HeistMissionController missions)
         public double NextCheck;
         public readonly SemaphoreSlim Gate = new(1, 1);
         public volatile Passage? Adiyah;
+        // The viewer's MissionEntryPortal (0 until created); written under Gate.
+        public volatile uint Stand;
         // A signature whose portal waits for the retired one's closing; Signing names the latest, so an older wait drops.
-        public int Signing, Signed;
+        // Written under Gate, read by Tick outside it.
+        public volatile int Signing, Signed;
         public bool Placing => Signing != Signed;
     }
 
@@ -142,7 +145,13 @@ sealed partial class HeistTravel(HeistMissionController missions)
             && HeistTables.IsRogueHarbour(p.Layout.Id) ? [OpenFlag] : []);
         GameEvents.PlayerLeaving.Add(id, (p, reason) =>
         {
-            if (harbours.Remove(p)) p.Instance.ContentState.TryRemove(PortalKey(p), out _);
+            // A module reload starts a new table, so the keys go even without a view.
+            harbours.Remove(p);
+            if (HeistTables.IsRogueHarbour(p.Layout.Id))
+            {
+                p.Instance.ContentState.TryRemove(PortalKey(p), out _);
+                p.Instance.ContentState.TryRemove(OpenKey(p), out _);
+            }
             return Task.CompletedTask;
         });
         GameEvents.AreaTick.Add(id, start => HeistTables.IsRogueHarbour(start.Layout.Id) ? Tick : null);
@@ -172,8 +181,6 @@ sealed partial class HeistTravel(HeistMissionController missions)
         if (view.NextCheck > now) return;
         view.NextCheck = now + 1;
         if (view.Adiyah is { } active && !Valid(p, active)) await ClosePortal(p, view, active);
-        else if (view.Adiyah is null && p.Instance.ContentState.ContainsKey(PortalKey(p)))
-            await ClosePortal(p, view, null);
         foreach (var (id, portal) in view.Portals)
         {
             if (!Available(p, portal.Trip) || Replaced(p, view, portal.Trip)) await Remove(p, view, id);
@@ -215,6 +222,8 @@ sealed partial class HeistTravel(HeistMissionController missions)
             }
             finally { Program.ViewOf.Value = previous; }
         }
+        // After the routes, so a paid route's portal is created standing open rather than opening.
+        if (view.Stand == 0) await ShowStand(p, view);
     }
 
     static async Task Remove(Player player, Harbour view, uint id)
