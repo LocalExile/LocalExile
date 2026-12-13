@@ -7,6 +7,7 @@ internal static class NamharimAttacks
 {
     internal const int VineTrap = 11303, Entangle = 9204;
     internal const int FirstAmbush = 11295, SecondAmbush = 11296, AmbushImpact = 11297;
+    internal const int ProwlCast = 11343, ProwlSpike = 11344, ProwlTrigger = 11345;
     const ushort VinesBuff = 2031;
     const string VineModel = "Metadata/Effects/Spells/monsters_effects/LeagueHarvest/harvest_boss/scale/vine_entrap.ao";
     const int VineCount = 10, SlowPerVine = -5;
@@ -16,6 +17,40 @@ internal static class NamharimAttacks
 
     internal static bool IsAmbush(MonsterCatalog.Variety? variety, int? effect) =>
         IsNamharim(variety) && effect is (FirstAmbush or SecondAmbush);
+
+    internal static bool IsProwl(MonsterCatalog.Variety? variety, int? effect) =>
+        IsNamharim(variety) && effect == ProwlCast;
+
+    internal static (int X, int Y) ProwlEnd(Player player, SpawnedMonster boss,
+        (int X, int Y) from, (int X, int Y) aim)
+    {
+        var stats = GolemData.Skill(SkillsFor(player), ProwlCast, boss.Level).Stats;
+        int minimum = stats.GetValueOrDefault(Stat.Of("leap_slam_minimum_distance"), 20);
+        int maximum = stats.GetValueOrDefault(Stat.Of("wall_maximum_length"), 70);
+        double distance = Math.Clamp(ArenaHazards.Distance(from, aim), minimum, maximum);
+        var end = ArenaHazards.Toward(from, aim, distance);
+        return ArenaHazards.Landing(player, boss, from, end);
+    }
+
+    internal static async Task Prowl(Player player, uint id, SpawnedMonster boss, int action,
+        (int X, int Y) from, (int X, int Y) end, double start, double seconds, ushort sequence)
+    {
+        if (from == end || boss.Kit.FirstOrDefault(skill => skill.Effect == ProwlSpike)?.Attack is not { } spike) return;
+        var trigger = ClientTables.TableOrNull("GeometryTrigger")?.Row(174);
+        if (trigger is not { } row || row.Int("GrantedEffect") != ProwlSpike) return;
+        int interval = row.Int("__col26"), duration = row.Int("__col4");
+        if (interval <= 0 || duration <= 0) return;
+        // Sample each spike in the middle of its segment, before the next order takes over.
+        for (double offset = interval / 2d; offset < duration; offset += interval)
+        {
+            double at = start + seconds * offset / duration;
+            if (!await WaitMonsterActionTime(player, id, boss, action, at)) return;
+            var point = boss.Walk.Position(at);
+            if (!await SendMonsterAction(player, id, boss, action, () => InstanceProtocol.InstantAction(id, spike.SkillId,
+                point.X, point.Y, point, targetObjectId: 0, sequence: sequence, triggered: true))) return;
+            await MonsterAreaHit(player, id, boss, spike, action, point, spike.AreaRadius * boss.Effects.AreaScaleFactor, sequence);
+        }
+    }
 
     internal static async Task Ambush(Player player, uint id, SpawnedMonster boss, MonsterAttack attack, int action)
     {

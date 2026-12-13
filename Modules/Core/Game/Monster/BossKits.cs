@@ -191,7 +191,7 @@ public static class BossKits
         if (SareshPhase.Continuation(variety, effect)) return true;
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
         if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.VineTrap
-            || NamharimAttacks.IsAmbush(variety, effect)) return true;
+            || NamharimAttacks.IsAmbush(variety, effect) || NamharimAttacks.IsProwl(variety, effect)) return true;
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
         // Blink Arrow supports ground targeting as well as allies. Jeinei aims it at a walkable cell.
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
@@ -502,7 +502,8 @@ public static class BossKits
         {
             // The first entry stays a monster's own attack whatever it is; the other entries must be something.
             bool kept = kit.Count == 0 && keepFirst;
-            if (NamharimAttacks.IsNamharim(variety) && effect is (NamharimAttacks.Entangle or NamharimAttacks.AmbushImpact)) continue;
+            if (NamharimAttacks.IsNamharim(variety) && effect is (NamharimAttacks.Entangle or NamharimAttacks.AmbushImpact
+                or NamharimAttacks.ProwlTrigger or NamharimAttacks.ProwlSpike)) continue;
 
             bool saresh = SareshPhase.Continuation(variety, effect);
             if (!kept && !saresh && boundChildren is not null && boundChildren.Contains(effect) && !MonsterSkills.IsFleshrendRaise(effect)) continue;
@@ -691,6 +692,22 @@ public static class BossKits
                     kit.Add(new(NamharimAttacks.AmbushImpact, modifiers is null ? hit : ScaleAttack(hit), 0)
                         { ContinuationOnly = true });
                 }
+                continue;
+            }
+            if (NamharimAttacks.IsProwl(variety, effect))
+            {
+                var prowl = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = 1.5, Range = 70, Ranged = true,
+                    Use = null, Damage = DamagePacket.Empty,
+                };
+                var spike = AttackFor(player, variety, level, NamharimAttacks.ProwlSpike, (ushort)(id + 1)) with
+                {
+                    Effect = NamharimAttacks.ProwlSpike, AreaRadius = 14, AreaHitsAllPlayers = true,
+                };
+                kit.Add(new(effect, prowl, Math.Max(cooldown, 6)));
+                kit.Add(new(NamharimAttacks.ProwlSpike, modifiers is null ? spike : ScaleAttack(spike), 0)
+                    { ContinuationOnly = true });
                 continue;
             }
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
