@@ -1077,10 +1077,15 @@ public sealed record BladefallTrarthusState(ushort CostBuff, ushort BladesBuff, 
     public int CostPerMinute;
     public int? ManaCostPctPerMinute;
     public int ShownManaCostPerMinute;
-    public bool PaysLife, OutOfLife;
+    public bool PaysLife, OutOfLife, OutOfMana;
+    // The area frame its two buffs were set in, so an end in that same frame can let the add go out first.
+    public long BuffsSetFrame;
     public double LifeCostCarry;
     public bool Ended;
     public readonly List<(uint Id, (int X, int Y) At, double Landed, double Gone)> Blades = [];
+    public GemSourceLifetimes.SourceLifetime? SourceLifetime;
+    public double PaidUntil, ManaCostCarry;
+    public readonly Queue<(uint Id, double Until)> Impacts = [], Sounds = [];
 }
 
 // The last instance list shown (0xae); 0xaf picks a row of it.

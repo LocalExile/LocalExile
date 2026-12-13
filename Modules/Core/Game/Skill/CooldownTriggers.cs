@@ -464,6 +464,7 @@ public static partial class Game
         uint instantTarget = 0;
         var effect = SkillsFor(player).EffectId(gem.Effect);
         bool warcry = trigger.Row == AutoexertionBuffRow;
+        bool bladefall = effect == BladefallVolleys.EffectId;
         bool frostblink = IsFrostblinkEffect(effect);
         bool guard = TriggerGuardSpell(player, gem);
         CooldownUseTicket? committedTicket = null;
@@ -492,18 +493,7 @@ public static partial class Game
                 if (Current()) await ToggleBanner(player, skillId, Current, allowRemove: false);
             });
         }
-        else if (IsBladefallTrarthus(gem.Effect))
-        {
-            if (player.BladefallTrarthus is not null) return;
-            var playerStats = CharacterPlayerStats(player);
-            bool paysLife = Lifetap.ConvertsCostToLife(gem.Stats, playerStats);
-            bool freeMana = playerStats.GetValueOrDefault(Stat.NoManaCost) != 0;
-            if (paysLife ? player.PlayerLife <= 1 : !freeMana && player.PlayerMana == 0) return;
-            release = () => session.Enqueue(async () =>
-            {
-                if (Current()) await ActivateBladefallTrarthus(player, skillId);
-            });
-        }
+        else if (bladefall) release = null; // Activated synchronously after ticket admission.
         else if (effect == "SignalPrey")
         {
             const int SignalPreyRange = 120;
@@ -583,9 +573,10 @@ public static partial class Game
             if (guard && SelfBuffRefused(player, gem.Effect, skillId, triggered: true) is not null) return;
             release = PrepareTriggeredPayload(player, session, skillId, aim, Current);
         }
-        if (release is null || !TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { },
+        if ((!bladefall && release is null) || !TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { },
                 out var ticket, null, true, null, skillId, Current, triggered: true)
             || ticket?.TryExecute(player, gem.Effect) != true) return;
+        if (bladefall && (!Current() || !TryActivateBladefall(player, skillId, out _))) return;
         committedTicket = ticket;
         int supportCooldownMs = SkillsFor(player).CooldownMs(support.Gem.Effect, support.Gem.Level);
         if (supportCooldownMs > 0)
@@ -598,7 +589,7 @@ public static partial class Game
         }
         ticket.CommitNativeUse(player, skillId);
         if (frostblink) FinishFrostblinkCooldown(player, skillId, ticket, aim, instantAim);
-        release();
+        release?.Invoke();
         if (!guard)
         {
             var instant = InstanceProtocol.InstantAction(player.Id, skillId, instantAim.X, instantAim.Y,
