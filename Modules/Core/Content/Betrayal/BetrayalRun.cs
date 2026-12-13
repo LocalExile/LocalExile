@@ -139,7 +139,8 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
     /// <summary>Puts <paramref name="what"/> <paramref name="frames"/> frames from now.</summary>
     public void After(int frames, Due what)
     {
-        lock (gate) timers.Add((clock + frames * FrameSeconds, what));
+        lock (gate)
+            if (stage != Stage.Done) timers.Add((clock + frames * FrameSeconds, what));
     }
 
     /// <summary>The area ran <paramref name="seconds"/>: what is due now, the earliest first.</summary>
