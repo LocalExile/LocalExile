@@ -3248,6 +3248,11 @@ public static partial class Game
             ReleaseExilePerforate(player, id, m, a, action, beamAim, seq);
             return false;
         }
+        if (m.Variety is { Row: 8720 } shade && a.Effect is >= 8628 and <= 8637)
+        {
+            await ReleaseShadeCoffin(player, id, m, shade, a, beamOrigin, beamAim);
+            return false;
+        }
         if (m.Variety is { Row: 8700 } sapling && a.Effect == 9866)
         {
             await PlaceIceSaplingRunes(player, id, m, sapling, a, areaAim);
@@ -3450,6 +3455,61 @@ public static partial class Game
     /// <c>.act</c>: <c>spawn</c>, its doors opening and shutting).</summary>
     public const byte SummonAnimation = 22;
     const byte DwellerSummonAnimation = 62; // Animation.dat Taunt, assigned by EASDwellerSummon.
+
+    static async Task ReleaseShadeCoffin(Player player, uint id, SpawnedMonster monster, MonsterCatalog.Variety variety,
+        MonsterAttack cast, (int X, int Y) origin, (int X, int Y) aim)
+    {
+        const string artRoot = "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Grave_Trough/";
+        if (cast.Effect is not int effect || ClientTables.TableOrNull("MoveDaemon")?.Row(68 + effect - 8628) is not { } rule)
+            return;
+        var (dx, dy) = GroundSlamWave.Direction(origin, aim);
+        double offset = rule.Int("__col4"), lane = rule.Int("__col8");
+        (int X, int Y) Step(double side) => ((int)Math.Round(aim.X + lane * dx - side * dy),
+            (int)Math.Round(aim.Y + lane * dy + side * dx));
+        var from = Step(offset);
+        var to = Step(-offset);
+        double duration = Math.Max(.1, rule.Int("__col12") / 1000d);
+        var direction = GroundSlamWave.Direction(from, to);
+        var area = player.Area;
+        bool Present() => ReferenceEquals(player.Area, area) && MonsterPresent(player, id, monster);
+        uint visual = player.TakeObjectId();
+        var coffin = new EffectObject(from.X, from.Y, artRoot + "coffin_blast.ao")
+            { Rotation = (float)Math.Atan2(direction.Y, direction.X), Flags0 = EffectObject.FixedRotation, AnimatedFlags = 8 };
+        await SendWorldCreate(player, visual, () => InstanceEntities.CreateObject(visual,
+            InstanceEntities.ObjectTypeHash(EffectObject.TypePath), coffin.Blob()), null, wake: true, awaitBirth: false);
+        await SendWorldRecord(player, visual, InstanceProtocol.MoveTo(visual, to.X, to.Y, (float)duration, 0x7fffffff),
+            "Restless Shade coffin sweep");
+        var push = BossKits.AttackFor(player, variety, monster.Level, 7224, cast.SkillId) with
+        {
+            Effect = 7224, Projectile = null,
+            AreaCone = new(direction.X, direction.Y, 0, Knockback: true),
+        };
+        var geometry = ClientTables.TableOrNull("GeometryAttack")?.Row(669);
+        double radius = (geometry?.Int("__col6") ?? 14) * monster.Effects.AreaScaleFactor;
+        double delay = (geometry?.Int("__col26") ?? 1300) / 1000d;
+        var blast = BossKits.AttackFor(player, variety, monster.Level, 7239, cast.SkillId) with
+            { Effect = 7239, Projectile = null, AreaRadius = radius };
+        await PlaceMonsterMarker(player, id, monster, blast, new(duration + delay, null, artRoot + "coffin_spawn.ao", 1, false), to);
+        var contacts = new ConcurrentDictionary<uint, byte>();
+        int steps = Math.Max(1, (int)Math.Ceiling(duration / .075));
+        for (int step = 1; step <= steps; step++)
+        {
+            double fraction = step / (double)steps;
+            var point = ((int)Math.Round(from.X + (to.X - from.X) * fraction),
+                (int)Math.Round(from.Y + (to.Y - from.Y) * fraction));
+            var previous = ((int)Math.Round(from.X + (to.X - from.X) * (step - 1d) / steps),
+                (int)Math.Round(from.Y + (to.Y - from.Y) * (step - 1d) / steps));
+            SendAfter(player, fraction * duration, async () =>
+            {
+                if (!Present()) return;
+                await Task.WhenAll(AreaPlayers(player).Select(peer => ArenaHazards.Hit(peer, id, monster, push,
+                    target => Dist(target, point) <= 5 || Dist(target, previous) <= 5, Present,
+                    firstContact: target => contacts.TryAdd(target, 0))));
+            });
+        }
+        SendAfter(player, duration, () => ReferenceEquals(player.Area, area)
+            ? SendWorldRemoval(player, visual, null) : Task.CompletedTask);
+    }
 
     static async Task PlaceIceSaplingRunes(Player player, uint id, SpawnedMonster monster, MonsterCatalog.Variety variety,
         MonsterAttack cast, (int X, int Y) aim)
