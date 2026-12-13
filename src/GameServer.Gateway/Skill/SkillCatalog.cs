@@ -1824,6 +1824,7 @@ public sealed class SkillCatalog
         public double ImpactRadius { get; init; }
         /// <summary>Ordered falls in a directed cascade. Zero uses the ordinary random storm placement.</summary>
         public int CascadeCount { get; init; }
+        public bool SelfTargeted { get; init; }
         /// <summary>The falls one cast brings: the duration over the delay (30 for Fire Fury's 3000 ms / 100 ms).</summary>
         public int Falls => Math.Clamp(CascadeCount > 0 ? CascadeCount : DurationMs / DelayMs, 1, MaxFalls);
         public double IntervalSeconds => DelayMs / 1000.0;
@@ -1866,7 +1867,11 @@ public sealed class SkillCatalog
         double impactRadius = explosionPct != 0
             ? baseRadius * Math.Sqrt(Math.Max(0, 1 + explosionPct / 100.0))
             : dropRadius > 0 ? Math.Min(baseRadius, dropRadius) : baseRadius;
-        return new(duration, delay, dropRadius, damage) { ImpactRadius = impactRadius };
+        return new(duration, delay, dropRadius, damage)
+        {
+            ImpactRadius = impactRadius,
+            SelfTargeted = Get(Stat.FirestormTargetRadiusAffectedOnlyBySelf) != 0,
+        };
     }
 
     /// <summary>Measured launch frames for monster projectile skills: frames of 33 ms from the start of the action,

@@ -20,6 +20,7 @@ using static Program;
 /// </summary>
 public static class MonsterCombos
 {
+    const int AtmohuaArmour = 7977, AtmohuaFirestorm = 1496;
     /// <summary>Base Actor skill id reserved for S3 triggered combo children (<c>0x4400+</c>), strictly above kit slots
     /// (<c>0x4000..0x43ff</c>) and stage skills (<c>0x0103</c>) so binary search in <c>Actor+0x6f0..0x6f8</c>
     /// (<c>0x14219c24d</c>) stays sorted and collision-free even with <c>BossKits.WithExtra</c>.</summary>
@@ -370,6 +371,13 @@ public static class MonsterCombos
         {
             string? animKey = effect == MonsterCandidateCues.SewerCascade ? "SpellAreaOfEffect"
                 : SkillCatalog.EffectAnimationName(effect) ?? SkillCatalog.EmptyActionFallbackAnimation(effect);
+            if (variety.Row == 6878 && effect == AtmohuaArmour && effects.Contains(AtmohuaFirestorm))
+            {
+                const int length = 3500, contact = 2611;
+                parentInfos.Add(new(effect, id, at, "raise_armour_01", length,
+                    [new("contact", contact, null)], [], false));
+                continue;
+            }
             if (string.IsNullOrEmpty(animKey)) continue;
             var pool = catalog.MonsterContactPool(variety.Id, animKey);
             if (pool is not { Length: > 0 }) continue;
@@ -413,6 +421,16 @@ public static class MonsterCombos
                 string en = NormalizeEventName(ev.Name);
                 if (!groups.TryGetValue(en, out var list)) groups[en] = list = [];
                 list.Add(ev);
+            }
+
+            if (variety.Row == 6878 && pi.Effect == AtmohuaArmour && effects.Contains(AtmohuaFirestorm))
+            {
+                var ev = pi.CombatEvents[0];
+                var release = new ResolvedComboEvent(ev.Name, ev.Ms, ev.Ms / (double)pi.ClipLengthMs,
+                    AtmohuaFirestorm, MonsterComboDispatch.TriggeredAction, ev.Point);
+                resolvedParents[pi.Effect] = new(pi.Effect, pi.ClipAnimation, pi.ClipLengthMs, [release], pi.Controls);
+                boundChildren.Add(AtmohuaFirestorm);
+                continue;
             }
 
             var nativeBindings = MonsterCandidateCues.ComboBindings(variety, pi.Effect);
@@ -847,6 +865,8 @@ public static class MonsterCombos
 
         if (ArchitectStomps.IsStomp(childEffect))
             return ArchitectStomps.Attack(catalog, variety, level, childEffect, raw);
+        if (raw.Storm is { SelfTargeted: true })
+            return raw with { Spell = true, AreaAtSelf = true };
         var shapedTrig = BossKits.Shaped(player, variety, level, childEffect, raw);
         if (shapedTrig is not null)
         {
@@ -1274,12 +1294,20 @@ public static class MonsterCombos
             {
                 // S->C 0x1ce (flags |= 0x80, optional 0x2000 origin): runs child ExecuteTriggered (+0x268) on client
                 // WITHOUT interrupting the playing parent EmptyAction* on Actor+0x1b0!
+                bool selfStorm = child.Storm is { SelfTargeted: true };
+                var target = selfStorm ? monsterPos : stepAim;
                 if (!await SendMonsterAction(player, id, m, action, () =>
-                    InstanceProtocol.InstantAction(id, child.SkillId, stepAim.X, stepAim.Y, customOrigin,
-                        targetObjectId: player.Id, sequence: seq, triggered: true),
+                    InstanceProtocol.InstantAction(id, child.SkillId, target.X, target.Y, selfStorm ? null : customOrigin,
+                        targetObjectId: selfStorm ? id : player.Id, sequence: seq, triggered: true),
                     ServerTrace.Combat || ServerTrace.Ai
                         ? $"0x01ce monster 0x{id:x} ({m.Label}) combo event '{step.EventName}' -> child 0x{child.SkillId:x4}"
                         : null)) return;
+
+                if (child.Storm is { } storm)
+                {
+                    MonsterFirestormStorm(player, id, m, child, action, storm, AreaTime(player), target, seq);
+                    break;
+                }
 
                 var hitCenter = child.AreaAtSelf ? eventOrigin : (customOrigin ?? stepAim);
                 if (step.ChildEffect == ArchitectStomps.Chaos)

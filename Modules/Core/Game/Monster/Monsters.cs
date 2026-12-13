@@ -2621,7 +2621,7 @@ public static partial class Game
             if (RetainsMonsterProjectileAim(SkillsFor(player), a))
                 projectileAim = playerAt;
             // A storm is aimed where the player stood when the cast began; its falls scatter around that cell.
-            if (a.Storm is not null) stormAim = a.AreaAtSelf ? from : playerAt;
+            if (a.Storm is { } storm) stormAim = a.AreaAtSelf || storm.SelfTargeted ? from : playerAt;
             // An area skill lands where its action aims (a nova around its user), wherever the player goes meanwhile.
             areaAim = a.AreaAtSelf ? from : playerAt;
             seq = MonsterSwingSequence(player, m, walkUp, seq);
