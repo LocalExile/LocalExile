@@ -27,6 +27,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   clock, with pauses and default attacks between throws; then read every class and stance's Melee views from the ACT
   and .ao in `scripts/re/anim_contacts.py` instead of `SpectralThrowRelease`'s table.
   Done when: each hit lands as the drawn weapon reaches the monster, out and back, for every class and weapon.
+- Verify Frost Bomb debuff duration independently of detonation time and Lightning Trap shock and sap in game.
 - Verify Ice Nova of Deep Freeze with repeat supports.
 - **Cyclone's area:** check the `/set_aoe` radius live.
 
