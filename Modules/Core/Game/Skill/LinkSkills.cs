@@ -60,8 +60,8 @@ public static partial class Game
 
     /// <summary>
     /// Links the skill to its target: the aimed object when it qualifies, else the nearest that does, one not linked yet
-    /// first (the client's candidate order, 0x141bfab10). A link replaces the caster's previous use of that skill and
-    /// the recipient's previous link. It lasts <c>base_skill_effect_duration</c> at the effective gem level
+    /// first (the client's candidate order, 0x141bfab10). A link replaces the previous link to that recipient.
+    /// The same skill can maintain links to several recipients. Each lasts <c>base_skill_effect_duration</c> at the effective gem level
     /// (Deep Connections' +5 included) with the skill duration modifiers and <c>link_skill_duration_+%</c> (or infinitely
     /// with <c>link_skill_have_infinite_attachment_duration</c>), and costs the skill's <c>mana_cost_per_minute</c>
     /// (scaled by <c>link_skill_cost_+%_final</c>) while it lasts. False when nothing qualifies.
