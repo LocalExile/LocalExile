@@ -385,12 +385,14 @@ The first Act 9 encounter in the Vastiri Desert or Foothills requests a fort (ar
 Fort walls, healing totems and turrets occupy room points. Each living wall closes both hull layers
 for everyone present, including players joining after a restore. The totems grant 225% life regeneration per
 minute after a one-second cast. The nearest available totem supports one member at a time.
-Intervention fails when the owner dies. Research pairs the evidence and scientist markers in each room.
+A party death fails an active field Intervention while any attacker still fights. Safehouses are exempt.
+Research pairs the evidence and scientist markers in each room.
 A surviving scientist destroys its evidence after four damage stages. Only the Syndicate Conduit has
 BetrayalScientistReflectionBeam. Its short_beam_01 clip connects at 600 ms. The bounce order, two-cell
 half-width and use of the secondary duration (300 ms) between reflectors are estimates, as are the
 eight-second evidence pulses and one surviving cache requirement. Carts follow walkable ground from
-their three positions, staying put without a route. Cart speed and escape distance are estimates.
+their three positions. A straight route that clears all three rounded tracks can substitute for a
+longer path. Travel speed (7 cells per second on a path, 4 in formation) and escape distance are estimates.
 On a live party join eight seconds into a Dunes convoy, the client needed the remaining travel after
 the create frame. Replaying a retained MoveTo sent the guest back to the original cart position.
 A failed field encounter leaves no choices. Keep it ticking until every removal and the party's tracker

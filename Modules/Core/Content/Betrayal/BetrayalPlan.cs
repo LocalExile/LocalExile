@@ -53,6 +53,7 @@ public static class BetrayalPlan
         public int MastermindStage { get; init; }
         [JsonInclude] internal Safehouses.Raid? Raid { get; init; }
         public (int X, int Y)? ActivationCell { get; init; }
+        public (int X, int Y)? CartOffset { get; init; }
         /// <summary>Where the member comes out: the first cart, or the spot.</summary>
         public (int X, int Y) MemberCell => Carts.Count > 0 ? Carts[0] : Spot;
     }
@@ -181,6 +182,37 @@ public static class BetrayalPlan
         ((int)Math.Round(origin.X + along * Math.Cos(angle) - across * Math.Sin(angle)),
          (int)Math.Round(origin.Y + along * Math.Sin(angle) + across * Math.Cos(angle)));
 
+    internal static (int X, int Y)? FindCartRoute(IReadOnlyList<(int X, int Y)> carts, double angle, Func<int, int, bool> floor)
+    {
+        if (carts.Count == 0) return null;
+        bool Clear(int dx, int dy)
+        {
+            for (int i = 0; i < carts.Count; i++)
+                if (!floor(carts[i].X + dx, carts[i].Y + dy)) return false;
+            return true;
+        }
+
+        int clear = 0;
+        for (int distance = 1; distance <= 100; distance++)
+        {
+            var delta = Frame((0, 0), angle, distance, 0);
+            if (!Clear(delta.X, delta.Y)) break;
+            clear = distance;
+        }
+        // MoveTo follows the integer endpoint, which can cross different cells from the original angle.
+        for (; clear >= 30; clear--)
+        {
+            var delta = Frame((0, 0), angle, clear, 0);
+            int steps = Math.Max(Math.Abs(delta.X), Math.Abs(delta.Y));
+            int step = 1;
+            for (; step < steps; step++)
+                if (!Clear((int)Math.Round((double)delta.X * step / steps), (int)Math.Round((double)delta.Y * step / steps)))
+                    break;
+            if (step == steps) return delta;
+        }
+        return null;
+    }
+
     /// <summary>A cart faces down the line, away from the first cart.</summary>
     public static double CartRotation(double angle) => Math.Atan2(-Math.Cos(angle), Math.Sin(angle)) % Math.Tau;
 
@@ -207,9 +239,10 @@ public static class BetrayalPlan
     /// a few angles before giving up.
     /// </summary>
     public static Plan? Place(Member member, (int X, int Y) spot, Func<int, int, bool> floor, Random rng) =>
-        Place(member, spot, floor, rng, 0);
+        Place(member, spot, floor, rng, 0, requireStraight: true);
 
-    internal static Plan? Place(Member member, (int X, int Y) spot, Func<int, int, bool> floor, Random rng, int level)
+    internal static Plan? Place(Member member, (int X, int Y) spot, Func<int, int, bool> floor, Random rng, int level,
+        bool requireStraight = false)
     {
         if (member.Job is Job.Fortification or Job.Research) return null;
         for (int attempt = 0; attempt < 8; attempt++)
@@ -219,10 +252,14 @@ public static class BetrayalPlan
             List<(int X, int Y)> carts = [];
             List<(string Variety, (int X, int Y) Cell)> guards = [];
             List<(int Tier, (int X, int Y) Cell)> spawners = [];
+            (int X, int Y)? route = null;
             if (member.Job == Job.Transportation)
             {
                 carts = [.. CartOffsets.Select(o => Frame(spot, angle, o.Along, o.Across))];
                 if (!carts.All(c => floor(c.X, c.Y))) continue;
+                // A bent path may still work when the straight fallback does not.
+                route = FindCartRoute(carts, angle, floor);
+                if (route == null && requireStraight) continue;
                 foreach (var (variety, along, across) in GuardOffsets)
                     if (Snap(floor, Frame(spot, angle, along, across), 4) is { } cell) guards.Add((variety, cell));
                 if (guards.Count < GuardsNeeded) continue;
@@ -243,7 +280,7 @@ public static class BetrayalPlan
                 }
             double junRotation = rng.NextDouble() * Math.Tau;
             double memberRotation = member.Job == Job.Transportation ? CartRotation(angle) : rng.NextDouble() * Math.Tau;
-            return new Plan(member, spot, angle, jun, junRotation, memberRotation, carts, guards, spawners);
+            return new Plan(member, spot, angle, jun, junRotation, memberRotation, carts, guards, spawners) { CartOffset = route };
         }
         return null;
     }

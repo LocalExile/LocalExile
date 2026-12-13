@@ -30,6 +30,7 @@ public sealed partial class BetrayalEncounter
     public const int ChoiceReach = 3;
     public const string StartedFlag = "BetrayalEncounterStarted";
     public const string ChoicesReadyFlag = "BetrayalChoicesReady";
+    public const string FailedFlag = "BetrayalEncounterFailed";
     public const string CompleteFlag = "BetrayalEncounterComplete";
     /// <summary>LeagueQuestFlags 592: Jun's tutorial done. Town Jun's "Invite to Hideout" (NPCTalk 1891) and her later talk
     /// rows require it. Retail sets it through MasterNinjaCop's Investigation (NPCTalk 1916/1918,
@@ -67,6 +68,7 @@ public sealed partial class BetrayalEncounter
     internal sealed record Saved(BetrayalRun.Snapshot Run, bool Reinforcement,
         [property: JsonConverter(typeof(SavedMonster.StateMachineSnapshotConverter))] StateMachineData? Kneel)
     {
+        public bool FailurePending { get; init; }
         public Wave[]? Waves { get; init; }
         public Revival? Revive { get; init; }
         public Reflectors? Beams { get; init; }
@@ -80,6 +82,7 @@ public sealed partial class BetrayalEncounter
     {
         live.Snapshot = new(live.Run.Save(), live.Reinforcement, live.Kneel)
         {
+            FailurePending = live.Run.Failed && live.Run.Current != BetrayalRun.Stage.Done,
             Revive = live.Revive,
             Beams = live.Beams,
             Rage = live.Rage,
@@ -109,10 +112,19 @@ public sealed partial class BetrayalEncounter
         if (!lives.TryGetValue(instance, out var all))
         {
             if (!instance.ContentState.TryGetValue(SaveKey, out var text)) return [];
-            all = lives.GetValue(instance, _ => [.. (JsonSerializer.Deserialize<Saved[]>(text, Json) ?? []).Select(s =>
-                new Live(BetrayalRun.Restore(s.Run)) { Reinforcement = s.Reinforcement, Kneel = s.Kneel, Revive = s.Revive, Beams = s.Beams,
+            all = lives.GetValue(instance, _ =>
+            {
+                var saved = JsonSerializer.Deserialize<Saved[]>(text, Json) ?? [];
+                if (saved.Any(s => s.Run.Failed || s.FailurePending)) instance.ContentState.TryAdd(FailedKey, "1");
+                // A retained failure can have reached Done before its removals were sent.
+                return [.. saved.Select(s => new Live(BetrayalRun.Restore(s.FailurePending
+                    ? s.Run with { Stage = BetrayalRun.Stage.Chosen, Failed = true } : s.Run))
+                {
+                    Reinforcement = s.Reinforcement, Kneel = s.Kneel, Revive = s.Revive, Beams = s.Beams,
                     Rage = s.Rage, Callout = s.Callout, Waves = s.Waves ?? [], Snapshot = s,
-                    CheckWalls = s.Run.Plan is { Job: Job.Fortification, MastermindStage: 0 } })]);
+                    CheckWalls = s.Run.Plan is { Job: Job.Fortification, MastermindStage: 0 }
+                })];
+            });
         }
         Live[] snapshot;
         lock (all)
@@ -150,12 +162,13 @@ public sealed partial class BetrayalEncounter
         return snapshot;
     }
     Live? LiveOf(Player player) => AllOf(player).FirstOrDefault();
-    // A member that failed to spawn also reaches Done during cleanup, but has no id and offered no choice.
-    static bool MissionComplete(Live[] all) => all.All(l => l.Run.Current >= BetrayalRun.Stage.Chosen)
-        && all.Any(l => l.Run.Member != 0);
+    // A retained departure can already have removed its actor. A failed spawn never made a choice.
+    static bool MissionComplete(Live[] all) => all.All(l => !l.Run.Failed && l.Run.Current >= BetrayalRun.Stage.Chosen)
+        && all.Any(l => l.Run.ChoiceCell is not null);
 
     static byte? RulesetPayload(Live[] all)
     {
+        if (all.Any(l => l.Run.Failed)) return null;
         byte? idle = null;
         foreach (var live in all)
             if (live.Run.RulesetPayload is { } payload)
@@ -289,6 +302,8 @@ public sealed partial class BetrayalEncounter
             taken.Add(spot);
             if (arrival is not null && !arrival[spot.Y * layout.GridW + spot.X]) continue;
             plan = BetrayalPlan.Place(member, spot, Floor, rng, area.Level);
+            if (plan is { Job: Job.Transportation, CartOffset: null } && Route(layout, plan) == null)
+                plan = null;
         }
         if (plan is null) return;
         instance.ContentState["Betrayal.owner"] = MapRunOf(player)?.Owner ?? CharacterName(player);
@@ -445,7 +460,8 @@ public sealed partial class BetrayalEncounter
         if (primary.Run.Plan is { Job: Job.Fortification, Raid: null, MastermindStage: 0 }
             && all.Any(l => l.Run.Current == BetrayalRun.Stage.Fight))
             await HealFort(player, all, AreaTime(player));
-        if (primary.Run.Transport is { StoppedAt: null } && MoveCarts(player, primary, AreaTime(player)))
+        if (primary.Run.Carts.Count != 0 && primary.Run.TransportState() is { Travel.StoppedAt: null }
+            && MoveCarts(player, primary, AreaTime(player)))
             await Retreat(player, all);
         if (primary.Run.Research is { } lab)
         {
@@ -461,7 +477,7 @@ public sealed partial class BetrayalEncounter
     {
         if (!await live.Gate.WaitAsync(0)) return;
         var before = live.Run.Current;
-        var hadTimers = live.Run.HasTimers;
+        var saveStep = live.Run.NeedsSave;
         var callout = live.Callout;
         try
         {
@@ -512,7 +528,7 @@ public sealed partial class BetrayalEncounter
             if (before == BetrayalRun.Stage.Waiting && !live.Reinforcement
                 && live.Run is { Current: BetrayalRun.Stage.Fight, Member: 0, Plan: { Raid: null, MastermindStage: 0 } })
                 player.Instance.ContentState.TryAdd(FailedKey, NoActor);
-            if (hadTimers || before != live.Run.Current || callout != live.Callout) Persist(player, live);
+            if (saveStep || before != live.Run.Current || callout != live.Callout) Persist(player, live);
             live.Gate.Release();
         }
     }
@@ -613,11 +629,7 @@ public sealed partial class BetrayalEncounter
         if (plan.Raid == null && !live.Reinforcement && run.Member != 0 && lives.TryGetValue(instance, out var mission))
         {
             if (plan.Job == Job.Research) await StartResearch(player, live);
-            if (plan.Job == Job.Transportation && Route(player.Layout, plan, AreaTime(player)) is { } route)
-            {
-                run.Transport = route;
-                Console.WriteLine($"[betrayal] Transportation: {route.Stops.Length} points, escape in {route.Stops[^1].At:F1}s");
-            }
+            if (plan.Job == Job.Transportation) StartCarts(player, run);
             var rng = new Random(AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed) ^ 0x5245494e);
             if (Reinforcements(MapModsOf(player)?.Get(Stat.MapBetrayalSecondaryTargetAmountPlusPct) ?? 0, rng))
             {
@@ -758,9 +770,9 @@ public sealed partial class BetrayalEncounter
         if (cleared && all[0].Run.Carts.Count > 0)
         {
             var convoy = all[0];
-            if (convoy.Run.Transport is { } route)
+            if (convoy.Run.TransportState() != null)
             {
-                convoy.Run.Transport = route with { StoppedAt = AreaTime(player) };
+                convoy.Run.StopTransport(AreaTime(player));
                 MoveCarts(player, convoy, AreaTime(player));
                 Persist(player, convoy);
             }

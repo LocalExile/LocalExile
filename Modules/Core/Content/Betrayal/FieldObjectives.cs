@@ -7,13 +7,12 @@ public sealed partial class BetrayalEncounter
 {
     const string FailedKey = "Betrayal.failed", NoActor = "no-actor";
 
-    internal Task Died(Player player)
+    public Task PlayerDied(Player player)
     {
-        // Death can be reported by a monster action inside the area's tick. Defer world
-        // changes until the runner's next frame and never let a guest fail the owner's job.
+        // A death can occur inside a monster action. Commit the outcome immediately,
+        // then let the area runner remove all members together on its next frame.
         var all = AllOf(player);
-        if (all.Length > 0 && all[0].Run.Plan is { Job: Job.Intervention, Raid: null, MastermindStage: 0 }
-            && all.Any(l => l.Run.Current == BetrayalRun.Stage.Fight) && Owner(player) == player)
+        if (all.Length > 0 && all[0].Run.OnInterventionDeath(all.Any(l => l.Reinforcement && l.Run.Current == BetrayalRun.Stage.Fight)))
             player.Instance.ContentState.TryAdd(FailedKey, "1");
         return CancelInteractions(player);
     }
@@ -21,7 +20,7 @@ public sealed partial class BetrayalEncounter
     // QuestStates 408, 416, 425 and 434 use FailedAll for the last active mission.
     static async Task FailureFlags(Player player, Job job, bool owner)
     {
-        List<string> flags = ["BetrayalEncounterFailed"];
+        List<string> flags = [FailedFlag];
         if (owner)
         {
             flags.Add("BetrayalOwner");

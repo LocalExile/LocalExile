@@ -190,6 +190,7 @@ public static class BossKits
     {
         if (SareshPhase.Continuation(variety, effect)) return true;
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
+        if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
         // Blink Arrow supports ground targeting as well as allies. Jeinei aims it at a walkable cell.
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
         // TowerPair supplies the actual living ally as the beam target before starting the action.
@@ -703,6 +704,21 @@ public static class BossKits
                     kit.Add(new(effect, scaledCombo, comboCd) { MinRange = comboMin, CooldownGroup = comboGroup });
                     continue;
                 }
+            }
+            if (variety.Row == 6688 && effect == SiloEnrageEffect)
+            {
+                if (player.Layout.Id != "MapWorldsSilo") continue;
+                var stance = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect,
+                    Seconds = catalog.CastTimeMs(effect) / 1000d,
+                    Damage = DamagePacket.Empty,
+                    Ranged = true,
+                    Range = variety.AggroRange,
+                    Use = new(MonsterSkillShape.Self, 0, 0, new Dictionary<uint, int>()),
+                };
+                kit.Add(new(effect, stance, .1));
+                continue;
             }
             var built = AttackFor(player, variety, level, effect, id);
             // A unique's default skill that places a totem or a minion is that summon, not the plain hit its default

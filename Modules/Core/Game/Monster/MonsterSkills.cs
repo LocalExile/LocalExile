@@ -299,6 +299,7 @@ public static partial class MonsterSkills
             || Game.ResolveMonsterSummon(player, m, summon) is var resolved
                 && Game.LivingSummonsLocked(player, id, resolved, cachedAreaLists) < resolved.Limit)
         && TowerPair.Allows(player, m, a.Effect, now)
+        && Game.SiloStanceAllows(player, id, m, a.Effect)
         // A summon on its cooldown or at the cap of living summons waits too: chosen, the boss stood until it could.
         && Game.SummonReadyLocked(player, id, m, a, now, cachedAreaLists);
 
@@ -822,6 +823,12 @@ public static partial class MonsterSkills
                     }, null);
                 else
                 {
+                    if (m.Variety?.Row == 6688 && a.Effect == SiloEnrageEffect && player.Layout.Id == "MapWorldsSilo")
+                    {
+                        await SendMonsterAction(player, id, m, action, () => ApplySiloEnrage(player, id, m),
+                            $"0x01b5 Renkarr 0x{id:x} enraged stance");
+                        break;
+                    }
                     if (use.SelfEnduranceCharges > 0 && MonsterPresent(player, id, m) && !m.Dead && m.Life > 0)
                         GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Endurance, AreaTime(player), use.SelfEnduranceCharges);
                     ApplyBuff(player, id, m, id, use, a.Effect);

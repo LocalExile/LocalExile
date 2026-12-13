@@ -9,7 +9,7 @@ public sealed partial class BetrayalEncounter
     // reachable ground in short pathfinder searches. Speed and escape distance are estimates.
     const double CartSpeed = 7;
 
-    static BetrayalRun.Convoy? Route(AreaLayout layout, BetrayalPlan.Plan plan, double now)
+    static BetrayalRun.Stop[]? Route(AreaLayout layout, BetrayalPlan.Plan plan)
     {
         if (plan.Carts.Count != 3) return null;
         bool Floor(int x, int y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 1);
@@ -44,27 +44,53 @@ public sealed partial class BetrayalEncounter
             }
             if (before == from) break;
         }
-        // Skip the escape timer in a cramped area, never fail on an unseen/too-short route.
-        if (elapsed < 15) return null;
-        return new(now, [.. tracks]);
+        return elapsed < 15 ? null : [.. tracks];
     }
 
-    static (int Leg, double Seconds) CartLeg(BetrayalRun.Convoy route, int index, double now)
+    static void StartCarts(Player player, BetrayalRun run)
     {
-        var stops = route.Stops;
-        double seconds = Math.Max(0, now - route.Start) + stops[2 - index].At;
+        var plan = run.Plan;
+        if (Route(player.Layout, plan) is { } path) run.FollowPath(path, AreaTime(player));
+        else
+        {
+            // A shorter straight route moves the formation together. Its rounded
+            // trajectory must be clear for every cart, including the endpoints.
+            bool Floor(int x, int y) => (uint)x < player.Layout.GridW && (uint)y < player.Layout.GridH
+                && player.Layout.WalkableFor(x, y, 0);
+            if ((plan.CartOffset ?? BetrayalPlan.FindCartRoute(plan.Carts, plan.Angle, Floor)) is not { } offset
+                || !run.BeginTransport(offset)) return;
+        }
+        if (run.TransportState() is { Travel: var route })
+            Console.WriteLine($"[betrayal] Transportation: {route.Stops?.Length ?? 2} points, escape in {route.Seconds:F1}s");
+    }
+
+    readonly record struct Leg(int Index, (int X, int Y) From, (int X, int Y) To, double Seconds, double Duration)
+    {
+        public (int X, int Y) Position
+        {
+            get
+            {
+                double t = Math.Clamp(Seconds / Duration, 0, 1);
+                return (From.X + (int)Math.Round((To.X - From.X) * t), From.Y + (int)Math.Round((To.Y - From.Y) * t));
+            }
+        }
+    }
+
+    static Leg CartLeg(BetrayalPlan.Plan plan, (BetrayalRun.CartTravel Travel, double Fraction) state, int index)
+    {
+        var route = state.Travel;
+        double elapsed = state.Fraction * route.Seconds;
+        if (route.Stops is not { Length: > 3 } stops)
+        {
+            var cell = plan.Carts[index];
+            return new(1, cell, (cell.X + route.Offset.X, cell.Y + route.Offset.Y), elapsed, route.Seconds);
+        }
+        double seconds = elapsed + stops[2 - index].At;
         int leg = 3 - index;
         while (leg + 1 < stops.Length && stops[leg].At <= seconds) leg++;
-        return (leg, seconds);
-    }
-
-    static (int X, int Y) CartLocation(BetrayalRun.Convoy route, int index, double now)
-    {
-        var (leg, seconds) = CartLeg(route, index, route.StoppedAt ?? now);
-        var a = route.Stops[leg - 1];
-        var b = route.Stops[leg];
-        double fraction = Math.Clamp((seconds - a.At) / (b.At - a.At), 0, 1);
-        return (a.X + (int)Math.Round((b.X - a.X) * fraction), a.Y + (int)Math.Round((b.Y - a.Y) * fraction));
+        var a = stops[leg - 1];
+        var b = stops[leg];
+        return new(leg, (a.X, a.Y), (b.X, b.Y), seconds - a.At, b.At - a.At);
     }
 
     static void ShowCarts(Player player, Live live)
@@ -82,24 +108,20 @@ public sealed partial class BetrayalEncounter
     static bool MoveCarts(Player player, Live live, double now, bool join = false)
     {
         var run = live.Run;
-        if (run.Transport is not { } route || run.Carts.Count != 3) return false;
-        bool finish = route.StoppedAt.HasValue;
-        now = route.StoppedAt ?? now;
-        var stops = route.Stops;
-        if (!finish && now - route.Start >= stops[^1].At) return true;
+        if (run.TransportState(now) is not { } motion || run.Carts.Count != 3) return false;
+        bool finish = motion.Travel.StoppedAt.HasValue;
+        if (!finish && motion.Fraction >= 1) return true;
         live.CartLegs ??= new int[3];
         List<Player>? viewers = null;
         for (int i = 0; i < run.Carts.Count; i++)
         {
             uint id = run.Carts[i];
-            var (leg, seconds) = CartLeg(route, i, now);
-            if (!join && !finish && live.CartLegs[i] == leg) continue;
-            var a = stops[leg - 1];
-            var b = stops[leg];
+            var leg = CartLeg(run.Plan, motion, i);
+            if (!join && !finish && live.CartLegs[i] == leg.Index) continue;
             var records = new List<byte[]>();
             if (join || finish || live.CartLegs[i] == 0)
             {
-                var (x, y) = CartLocation(route, i, now);
+                var (x, y) = leg.Position;
                 records.Add(InstanceProtocol.Teleport(id, x, y, worldZ: InstanceProtocol.FollowTerrainZ));
                 // BetrayalEscortCartBase.ot maps movement 0/1 to idle_01/run_01.
                 var state = BetrayalWire.CartStates.Set("movement", finish ? 0 : 1).Set("cart_finished", finish ? 1 : 0);
@@ -107,18 +129,18 @@ public sealed partial class BetrayalEncounter
             }
             if (!finish)
             {
-                records.Add(InstanceProtocol.Orientation(id, (float)Math.Atan2(b.X - a.X, a.Y - b.Y)));
-                records.Add(InstanceProtocol.MoveTo(id, b.X, b.Y, (float)Math.Max(.05, b.At - seconds), InstanceProtocol.FollowTerrain));
+                records.Add(InstanceProtocol.Orientation(id, (float)Math.Atan2(leg.To.X - leg.From.X, leg.From.Y - leg.To.Y)));
+                records.Add(InstanceProtocol.MoveTo(id, leg.To.X, leg.To.Y, (float)Math.Max(.05, leg.Duration - leg.Seconds), InstanceProtocol.FollowTerrain));
             }
             // Retain the shared create and wake, never a time-relative MoveTo. A
             // joining viewer gets its own position without restarting a peer's leg.
             viewers ??= join ? [player] : Clients(player);
-            string log = $"Betrayal cart 0x{id:x} leg {leg}";
+            string log = $"Betrayal cart 0x{id:x} leg {leg.Index}";
             foreach (var viewer in viewers)
                 if (!viewer.Frames.WaitingFirstFrame(viewer))
                     foreach (var packet in records)
                         player.Area.Delta.Add(id, packet, log, only: viewer);
-            if (!join) live.CartLegs[i] = leg;
+            if (!join) live.CartLegs[i] = leg.Index;
         }
         return false;
     }

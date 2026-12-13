@@ -39,8 +39,20 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
     internal GearCast[] Casts { get; set; } = [];
 
     public sealed record Stop(int X, int Y, double At);
-    public sealed record Convoy(double Start, Stop[] Stops, double? StoppedAt = null);
-    internal Convoy? Transport { get; set; }
+
+    // Straight-formation fallback in cells per second. Escape is the lead cart's arrival.
+    const double TransportSpeed = 4;
+    public readonly record struct CartTravel((int X, int Y) Offset, double Seconds, double StartedAt, double? StoppedAt = null)
+    {
+        // Straight routes translate the formation. Longer routes lead all three
+        // carts along the same path, each starting at its own stop.
+        public Stop[]? Stops { get; init; }
+        public double? Start { get; init; } // area time for a path, run clock (StartedAt) for an offset
+        public double Progress(double now) => Math.Clamp(((StoppedAt ?? now) - (Start ?? StartedAt)) / Seconds, 0, 1);
+    }
+
+    CartTravel? transport;
+    bool failed;
 
     public sealed record Evidence(uint Id, uint Scientist);
     public sealed record Laboratory(double Start, Evidence[] Targets, int Damage);
@@ -52,12 +64,12 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
 
     public sealed record Snapshot(BetrayalPlan.Plan Plan, byte Level, Stage Stage, double Clock,
         (double At, Due What)[] Timers, uint Jun, uint[] Carts, uint[] Spawners, uint Portal, uint Member,
-        uint Choice, (int X, int Y)? ChoiceCell, uint Cache = 0, GearCast[]? Casts = null, Laboratory? Research = null, Convoy? Transport = null,
-        double? ExecutedAt = null);
+        uint Choice, (int X, int Y)? ChoiceCell, CartTravel? Transport = null, bool Failed = false,
+        uint Cache = 0, GearCast[]? Casts = null, Laboratory? Research = null, double? ExecutedAt = null);
 
     public Snapshot Save()
     {
-        lock (gate) return new(Plan, Level, stage, clock, [.. timers], Jun, [.. Carts], [.. Spawners], Portal, Member, Choice, ChoiceCell, Cache, Casts.Length == 0 ? null : [.. Casts], Research, Transport, ExecutedAt);
+        lock (gate) return new(Plan, Level, stage, clock, [.. timers], Jun, [.. Carts], [.. Spawners], Portal, Member, Choice, ChoiceCell, transport, failed, Cache, Casts.Length == 0 ? null : [.. Casts], Research, ExecutedAt);
     }
 
     public static BetrayalRun Restore(Snapshot saved)
@@ -65,8 +77,11 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
         var run = new BetrayalRun(saved.Plan, saved.Level)
         {
             stage = saved.Stage, clock = saved.Clock, ExecutedAt = saved.ExecutedAt, Jun = saved.Jun, Portal = saved.Portal,
-            Member = saved.Member, Choice = saved.Choice, ChoiceCell = saved.ChoiceCell, Cache = saved.Cache, Casts = saved.Casts ?? [], Research = saved.Research, Transport = saved.Transport,
+            Member = saved.Member, Choice = saved.Choice, ChoiceCell = saved.ChoiceCell, Cache = saved.Cache, Casts = saved.Casts ?? [], Research = saved.Research, transport = saved.Transport, failed = saved.Failed,
         };
+        // Older path saves have Start and Stops, but no explicit duration.
+        if (run.transport is { Seconds: <= 0, Stops.Length: > 3 } path)
+            run.transport = path with { Seconds = path.Stops[^1].At };
         foreach (var (at, what) in saved.Timers)
         {
             // Older instances scheduled a generic item with 5 immediately after
@@ -96,7 +111,70 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
     public (int X, int Y)? ChoiceCell { get; set; }
 
     public Stage Current { get { lock (gate) return stage; } }
-    public bool HasTimers { get { lock (gate) return timers.Count > 0; } }
+    public bool HasTimers { get { lock (gate) return timers.Count > 0 || transport is { StoppedAt: null }; } }
+    public bool Failed { get { lock (gate) return failed; } }
+
+    public bool BeginTransport((int X, int Y) offset)
+    {
+        lock (gate)
+        {
+            if (stage != Stage.Fight || Plan.Job != Job.Transportation || transport is not null || offset == (0, 0)) return false;
+            transport = new(offset, double.Hypot(offset.X, offset.Y) / TransportSpeed, clock);
+            return true;
+        }
+    }
+
+    internal void FollowPath(Stop[] stops, double now)
+    {
+        lock (gate)
+            transport = new CartTravel((stops[^1].X - stops[2].X, stops[^1].Y - stops[2].Y), stops[^1].At, clock) { Start = now, Stops = stops };
+    }
+
+    // Paths progress on the area clock. Advancing one does not dirty its whole
+    // snapshot on every tick. A retained straight convoy still uses its run clock.
+    internal bool NeedsSave { get { lock (gate) return timers.Count > 0 || transport is { Start: null, StoppedAt: null }; } }
+    public (CartTravel Travel, double Fraction)? TransportState() => TransportState(null);
+
+    internal (CartTravel Travel, double Fraction)? TransportState(double? now)
+    {
+        lock (gate)
+            return transport is { } move ? (move, move.Progress(TimeOf(move, now))) : null;
+    }
+
+    double TimeOf(CartTravel move, double? now) => move.Start is { } origin ? now ?? (origin + clock - move.StartedAt) : clock;
+
+    public void StopTransport() => StopTransport(null);
+
+    internal void StopTransport(double? now)
+    {
+        lock (gate)
+            if (transport is { StoppedAt: null } move) transport = move with { StoppedAt = TimeOf(move, now) };
+    }
+
+    public bool Fail()
+    {
+        lock (gate) return stage is (Stage.Fight or Stage.Defeated) && MarkFailed();
+    }
+
+    internal bool OnInterventionDeath(bool anotherMemberFighting = false)
+    {
+        lock (gate)
+        {
+            if (Plan.Raid != null || Plan.MastermindStage != 0 || Plan.Job != Job.Intervention || failed
+                || !(stage == Stage.Fight || stage == Stage.Defeated && anotherMemberFighting)) return false;
+            Retreat();
+            return true;
+        }
+    }
+
+    bool MarkFailed()
+    {
+        failed = true;
+        stage = Stage.Done;
+        timers.Clear();
+        StopTransport();
+        return true;
+    }
 
     /// <summary>The Intervention's ruleset data (0x2c9 of JobAssassinationRules): 1 while the member fights, else 0 [capture:
     /// 0 at the area's entry and at the defeat, 1 at the start]. Null for a Transportation, which has no ruleset, and once the
@@ -144,7 +222,8 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
         {
             if (stage != Stage.Done) stage = Stage.Chosen;
             timers.Clear();
-            Transport = null;
+            transport = null;
+            failed = true;
             Research = null;
         }
     }
@@ -152,7 +231,8 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
     /// <summary>Puts <paramref name="what"/> <paramref name="frames"/> frames from now.</summary>
     public void After(int frames, Due what)
     {
-        lock (gate) timers.Add((clock + frames * FrameSeconds, what));
+        lock (gate)
+            if (stage != Stage.Done) timers.Add((clock + frames * FrameSeconds, what));
     }
 
     /// <summary>The area ran <paramref name="seconds"/>: what is due now, the earliest first.</summary>

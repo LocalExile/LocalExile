@@ -60,9 +60,11 @@ public static class BetrayalTables
     public static (ushort NpcRow, ushort AudioRow)? JunChoicesInterventionAudio => junChoicesIntervention;
     public static (ushort NpcRow, ushort AudioRow)? JunInterrogateAudio => junInterrogate;
 
+    public static (ushort NpcRow, ushort AudioRow)? JunFailedCartAudio => lostConvoy;
+
     internal static (ushort NpcRow, ushort AudioRow)? FailureLine(Job job) => job switch
     {
-        Job.Transportation => lostConvoy,
+        Job.Transportation => JunFailedCartAudio,
         Job.Research => lostEvidence,
         _ => null,
     };

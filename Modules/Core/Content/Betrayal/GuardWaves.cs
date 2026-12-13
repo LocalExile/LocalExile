@@ -71,7 +71,7 @@ public sealed partial class BetrayalEncounter
             && player.Layout.WalkableFor(x, y, 1) && !player.Barrier.Contains((x, y));
         if (wave.Cart >= 0)
         {
-            if (run.Transport is { } route) at = CartLocation(route, wave.Cart, now);
+            if (run.TransportState(now) is { } motion) at = CartLeg(run.Plan, motion, wave.Cart).Position;
             if (BetrayalSpawners.Placement(wave.Type, run.Level) is { } group)
                 for (int i = 0; i < 8; i++)
                 {

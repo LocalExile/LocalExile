@@ -372,8 +372,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   A Stone of Passage opens a selected connection and removes its door. The present-day temple is pending.
 - All four Betrayal map missions use the member choice flow ([league encounters](../docs/game/league-encounters.md)).
   Act 9 requests a fort with breakable walls, turrets and healing totems. Siege, convoy and assassination
-  reinforcements use level-based groups. Missions can fail through cart escape,
-  destroyed evidence or assassination. Jun's Investigation handles all 25 choice actions, including
+  reinforcements use level-based groups. A party death during a field ambush, destroyed evidence
+  or a convoy's escape fails the mission. Carts stop when the last defender falls. A guest joining
+  a moving convoy in Dunes saw the same positions as the owner on later legs.
+  Jun's Investigation handles all 25 choice actions, including
   reserve replacements, prison releases and changes to division ranks and rivalries.
   All four safehouses have leader fights, member rewards and Ruthless variants.
   Jun opens raids from a hideout or a completed map mission.
@@ -466,6 +468,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Decorations panel loads its list in the owner's hideout (0x21 own-hideout bit; it stayed on "Loading…" without it,
   live 2026-11-22). Placing (`C→S 0x59` by owned record, `0x5a` by hash), deleting (`0x5c` Delete key, `0x5d`) and
   resetting (`0x5e`) custom decorations, capped at 750, are saved per account; pets stand as ownerless pet objects.
+  Stash, guild stash, waypoint and bench skins replace their stations until the last matching skin is removed.
   Entry, placement, removal, layout import (`0x0213`), and reset emit `S→C 0x0214` in-use decoration record updates.
   A placed map device variant replaces the working device, with its button from MapDevices.dat, a blocker that stops
   short of the button, and its model's own portal places or ring radius; the Puzzle Cube is refused.
