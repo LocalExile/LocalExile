@@ -938,20 +938,36 @@ static class VendorsFeature
         return window with { Tabs = [.. window.Tabs, .. development], Labelled = true };
     }
 
-    internal static async Task RefreshKirac(Player player)
+    internal static async Task RefreshKirac(Player player, bool command)
     {
-        if (player.Shop is not { } shop || VendorCatalog.Default.Find(shop.Npc.Npc.Id)?.Kind != KiracStock.Kind)
-        { await player.Commands!.Reply("Open Kirac's shop first."); return; }
-        var window = Saves.Atomically(() =>
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        uint npcObject;
+        OpenShop? shop;
+        lock (player.Npcs)
         {
-            if (PersonalStashOf(player).TrySpendGold(KiracTiers.For(PersonalStashOf(player)).ShopRerollCost) is null) return null;
-            return BuildWindow(player,shop.Npc,[],refresh:true);
+            shop = player.Shop;
+            npcObject = shop is null ? 0 : player.Npcs.FirstOrDefault(p => p.Value == shop.Npc).Key;
+        }
+        if (shop is null || npcObject == 0 || VendorCatalog.Default.Find(shop.Npc.Npc.Id)?.Kind != KiracStock.Kind)
+        {
+            if (command && player.Commands is { } commands) await commands.Reply("Open Kirac's shop first.");
+            return;
+        }
+
+        var account = PersonalStashOf(player);
+        var (window, cost) = Saves.Atomically(() =>
+        {
+            int cost = KiracTiers.For(account).ShopRerollCost;
+            var window = account.TrySpendGold(cost) is null ? null : BuildWindow(player, shop.Npc, [], refresh: true);
+            return (window, cost);
         });
-        if (window is null) { await player.Commands!.Reply($"Kirac's refresh costs {KiracTiers.For(PersonalStashOf(player)).ShopRerollCost} Gold."); return; }
-        
-        await Send(player,InstanceEntities.Gold(PersonalStashOf(player).Gold),"0x02aa Kirac refresh");
-        uint npcObject = player.Npcs.FirstOrDefault(p => p.Value == shop.Npc).Key;
-        await OpenNpcShop(player,npcObject,shop.Npc,window);
+        await Send(player, InstanceEntities.Gold(account.Gold), "0x02aa Kirac refresh balance");
+        if (window is null)
+        {
+            if (command && player.Commands is { } commands) await commands.Reply($"Kirac's refresh costs {cost} Gold.");
+            return;
+        }
+        await OpenNpcShop(player, npcObject, shop.Npc, window);
     }
 
 }

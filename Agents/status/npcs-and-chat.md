@@ -108,6 +108,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - PvP queue bar (`0x118`/`0x119`, `0x11a`/`0x18d`) and duel triggers (`0x155`/`0x156`) in `Modules/Core/Player/Social`
   (not yet checked live).
 - Direct vendor equipment purchases validate placement, preserve payment on failure and refresh equipped items; 3.29.3c belt purchase/swap protocol controls pass; rendered UI checks remain open.
+- Kirac charges Gold for a stock refresh in the open shop and refuses it when funds fall short.
 - Kirac's maps cost Gold by tier and Orbs of Chance by rarity (client costs); stock is normal, magic, rare or corrupted,
   with no influenced or special maps yet ([17](../docs/protocol/17-npcs.md)); prices checked live.
 
@@ -147,7 +148,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The five-matching-bases recipe refuses corrupted inputs (not checked live).
   60 Breach rings give an unidentified Grasping Mail with 1-3 Breachlord modifiers (not checked live).
   Live visibility verification pending; see protocol/17-npcs.md.
-- Captured gem grouping is restored; uncaptured classes/vendors use documented ordering, and Kirac refresh UI remains open.
+- Captured gem grouping is restored; uncaptured classes/vendors use documented ordering.
 - Campaign lore interactables (`Metadata/NPC/Info/*` from rooms and tiles, including Letters of Exile, Weathered
   Carvings, Sailor's Skin, Damp Diary, Shavronne's Journal and Arteri's Letter) spawn with `.ot`-matched components,
   read/close via `0x84`/`0x85` and fire `CharacterAudioEvents` lore reactions (not checked live).

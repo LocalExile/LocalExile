@@ -37,7 +37,12 @@ public sealed class VendorsModule : IModule
             return await BeginLillyGemIntroduction(player, id, npc);
         });
         GameEvents.Command(module.Manifest.Id, "vendor_refresh", "/vendor_refresh (refresh the open Kirac shop for its progression-based Gold cost)",
-            (player, args) => RefreshKirac(player));
+            (player, args) => RefreshKirac(player, command: true));
+        GameEvents.Packet(InstanceNpcs.KiracRefreshId).Add(module.Manifest.Id, async (player, _) =>
+        {
+            await RefreshKirac(player, command: false);
+            return true;
+        });
         GameEvents.NpcOption.Add(module.Manifest.Id, async talk =>
         {
             var player = talk.Player;
