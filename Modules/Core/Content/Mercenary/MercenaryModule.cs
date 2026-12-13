@@ -124,13 +124,15 @@ public sealed partial class MercenaryModule : IModule
                     {
                         // The body remains in the area. The next module binds its own callbacks to that same
                         // body, without spawning a second one or counting this as another area for a recruit.
+                        // An owner can leave before the next module binds, or the module may stay disabled.
+                        RetirePlacedObjects(p, area, CollectAndClearCompanionObjects(comp));
                         bool bodyRemains = false;
                         if (!comp.Closed && !p.Closed && !p.LeavingArea && !comp.Monster.Dead
                             && p.Companion?.EntityId == comp.EntityId && p.Instance is { } instance)
                         {
                             var kept = new KeptCompanion(comp.EntityId, comp.Mercenary.Key, comp.Mercenary.Seed,
                                 comp.ShieldPool.Capture(AreaTime(p)), comp.Cooldowns, comp.LastUsedAt,
-                                CollectAndClearCompanionObjects(comp),
+                                [],
                                 double.IsFinite(comp.LastCombatVoice) ? comp.LastCombatVoice : null);
                             instance.ContentState[CompanionKey(p)] = JsonSerializer.Serialize(kept);
                             bodyRemains = true;
@@ -252,6 +254,7 @@ public sealed partial class MercenaryModule : IModule
                 if (player.Instance.ContentState.TryRemove(CompanionKey(player), out var json)
                     && JsonSerializer.Deserialize<KeptCompanion>(json) is { } kept && !player.Closed && !player.LeavingArea)
                 {
+                    // An older module may still have handed off pending removals.
                     foreach (uint obj in kept.Removals)
                         await SendWorldRemoval(player, obj, $"0x02bd remove mercenary object 0x{obj:x} on reload");
                     if (Alive(player) && player.Companion is null)

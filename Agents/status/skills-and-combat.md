@@ -38,6 +38,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Consecrated Ground from a player wearing the mercenary chaos resistance modifier raises the maximum chaos
   resistance of the creator and allies on the ground. Overlapping patches grant the strongest bonus.
 - Hired mercenaries clear enemies overlapping their Leap Slam landing before the hit resolves.
+- A hired Blade Ambusher uses registered object types for Blade Trap and Bear Trap in The High Gardens.
 - Seismic Cry and warcries with Debeon's Dirge push and interrupt nearby enemies within an estimated half radius.
 - Black Zenith's socketed projectile spells gain hit damage, shorter skill duration, and an added cooldown.
   Triggered spells respect it, and a direct channel starts recovery when it ends.
