@@ -1179,6 +1179,7 @@ public static partial class Game
                 ? shot.ActualCaster ?? StatSourceValues(Player) : null;
             bool monsterBlocked = MonsterBlocks(target, random, shot.Spell, at, shot.SkillStats, attacker ?? shot.ActualCaster ?? StatSourceValues(Player),
                 projectile: projectileContact, playerId: Player.Id, weaponClass: shot.WeaponClass, weaponLocal: shot.WeaponLocal);
+            if (monsterBlocked && ownHit) QueueMonsterTempestShieldLocked(Player, target, AreaTime(Player));
             if (monsterBlocked && MonsterBlockedDamagePct(target) == 0 && (target.Invulnerable || target.CannotBeStunned || target.Effects.CannotBeStunned
                 || target.Effects[Stat.CannotBeStunnedByBlockedHits] != 0 || at < target.StunImmuneUntil))
                 return ProjectileHitResult.Blocked;
@@ -1440,11 +1441,12 @@ public static partial class Game
                 }
                 if (MonsterBlockedDamagePct(target) is > 0 and var blockedPct)
                 {
-                    bool owned = shot.ActualCaster is not null || shot.FromTrapOrMine || shot.Mirage;
+                    bool owned = shot.ActualCaster is not null || shot.FromTrapOrMine || shot.FromTotem || shot.Mirage;
                     ApplyMonsterBlockedDamageLocked(Player, target, blockedPct, damage,
                         MonsterHitChaosDamage(target, mitigated, shot.Spell, at, damage, takenRules), at,
                         allyAt: owned ? RoundCell(contact.Projectile.Use.Origin) : null, bypassesShell: shot.BypassesSomaticShell,
-                        cannotKill: Cull.Of(player, shot.SkillStats, critical, shot.Spell).WithWeapon(weaponLocal).CannotKill,
+                        cannotKill: Cull.Of(player, shot.SkillStats, critical, shot.Spell, weaponHit: !shot.Spell,
+                            bowAttack: shot.WeaponAttack && shot.DirectAttackContact && shot.WeaponClass == "Bow").WithWeapon(weaponLocal).CannotKill,
                         byMinion: owned, byTotem: shot.FromTotem, skillStats: shot.SkillStats);
                 }
                 return ProjectileHitResult.Blocked;

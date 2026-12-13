@@ -2027,7 +2027,9 @@ public static partial class Game
             TryBlockedMonsterFlinchLocked(player, monsterId, m, blockedStun, now, AreaRng(player));
             if (MonsterBlockedDamagePct(m) is > 0 and var pct)
                 ApplyMonsterBlockedDamageLocked(player, m, pct, damage, MonsterHitChaosDamage(m, mitigated, true, now, damage, takenRules),
-                    now, allyAt: placement?.Device.At, skillStats: gem.Stats);
+                    now, allyAt: totem?.At ?? placement?.Device.At, byMinion: !playerHit, byTotem: totem is not null,
+                    cannotKill: Cull.Of(playerHit ? playerStats : null, gem.Stats, critical, spell: true).CannotKill,
+                    skillStats: gem.Stats);
             return;
         }
 

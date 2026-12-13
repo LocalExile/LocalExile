@@ -198,7 +198,10 @@ public static partial class Game
     // while it creates the attack action the client reads off_hand_minimum/maximum_attack_distance.
     // Each hand's local speed is already in its own duration; both receive only the character's shared speed bucket.
     public static List<(uint, int)> WeaponStats(Player player, SkillCatalog.Unarmed weapon,
-        IReadOnlyDictionary<uint, int> stats, int? defaultMainHandSpeed = null)
+        IReadOnlyDictionary<uint, int> stats) => WeaponStats(player, weapon, stats, null);
+
+    static List<(uint, int)> WeaponStats(Player player, SkillCatalog.Unarmed weapon,
+        IReadOnlyDictionary<uint, int> stats, int? defaultMainHandSpeed)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         var conversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), weapon, Get);

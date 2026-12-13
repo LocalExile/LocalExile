@@ -623,7 +623,7 @@ public static partial class Game
     static void ApplyMonsterBlockedDamageLocked(Player player, SpawnedMonster monster, int percent, int damage,
         int chaosDamage, double now, (int X, int Y)? allyAt = null, bool ignoresProximityShield = false,
         bool bypassesShell = false, bool cannotKill = false, bool byMinion = false, bool byTotem = false,
-        IReadOnlyDictionary<uint, int>? skillStats = null, bool meleeKill = false)
+        IReadOnlyDictionary<uint, int>? skillStats = null, bool meleeKill = false, bool partyScaled = false)
     {
         System.Diagnostics.Debug.Assert(percent > 0);
         if (damage <= 0 || monster is { Dead: true } or { Life: 0 } or { Invulnerable: true }
@@ -631,9 +631,13 @@ public static partial class Game
             return;
         if (!ignoresProximityShield && (MapEssences.ProximityShieldBlocksLocked(player, monster, allyAt)
             || MonsterProximityShieldBlocksLocked(player, monster, allyAt, hitContact: true))) return;
-        damage = ActorScale.Saturate((long)Math.Round(damage * (percent / 100d)));
+        // Default strikes already scale their roll before mitigation. Other hits scale at pool resolution.
+        double factor = percent / 100d;
+        if (!partyScaled && monster.Hostile) factor *= PartyOutgoingDamageFactor(player);
+        factor *= Math.Max(0, 1 + monster.Effects[Stat.BlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal] / 100d);
+        damage = ActorScale.Saturate((long)Math.Round(damage * factor));
         if (damage <= 0 || AvoidsMonsterHit(monster)) return;
-        chaosDamage = Math.Min(damage, ActorScale.Saturate((long)Math.Round(chaosDamage * (percent / 100d))));
+        chaosDamage = Math.Min(damage, ActorScale.Saturate((long)Math.Round(chaosDamage * factor)));
         int afterShell = AbsorbSomaticShell(monster, damage, ref chaosDamage, now, bypassesShell);
         int afterWard = AbsorbMonsterWardLocked(player.Area, monster, afterShell, ref chaosDamage, now);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, monster, afterWard, chaosDamage, now);
@@ -654,7 +658,8 @@ public static partial class Game
             monster.Dead = true;
             CleanupDeadMonsterLocked(player.Area, id, monster);
             CollectVaalSoulAtDeathLocked(player, monster);
-            SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
+            SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
+            EndDot(player, id, ref monster.Poisons.Buff, monster.Poisons.BuffSource);
             player.KillShares.Enqueue(_ => MonsterKilled(player, id, monster, byMinion, byHit: true, skillStats, meleeKill));
         }
         if (monster.ThresholdReached) player.KillShares.Enqueue(_ => QuestThreshold(player, id, monster));
