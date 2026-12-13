@@ -17,34 +17,39 @@ static class HeistJobs
     ];
 
     // The rogue need not be damageable. Only a real hit while working can
-    // reset progress. The original order remains active so clearing the guards
+    // cost progress. The original order remains active so clearing the guards
     // lets the same hire finish without a second request or charge.
-    // A hit stuns the rogue, which cancels the client's HeistLockPick action:
-    // its progress drops and the bar drains (0x1404cbeb0). The work starts
-    // over from zero after the recovery, because a new action always runs
-    // the full time (0x141af4920); hits during recovery extend it.
+    // The rogue keeps working when hit. The client's HeistLockPick action adds
+    // 2 s to its remaining time for each hit on the rogue, up to the full
+    // time (0x141af5d10, on the rogue's Actor hit list +0x3e8, which S→C 0x1af
+    // with hit data fires at 0x141e98098), and the bar falls with it
+    // (0x1404cbeb0). heist_interruption_resistance_% is the chance that a hit
+    // costs nothing (the same callback).
     internal sealed class Work(double duration, int avoid, Random random)
     {
-        // Estimated: the 350 ms base stun recovery (PlayerHitRecovery); the
-        // rogue's own stun duration modifiers are not modelled.
-        public const double Recovery = .35;
+        public const double Setback = 2;
+        readonly ConcurrentQueue<uint> hits = new();
         public bool Started { get; private set; }
         public double Starts { get; private set; } = double.PositiveInfinity;
-        public double Ends => Starts + duration;
-        public int Restarts { get; private set; }
+        public double Ends { get; private set; } = double.PositiveInfinity;
 
         public void Start(double now)
         {
             Starts = now;
+            Ends = now + duration;
             Started = true;
         }
 
-        public void Contact(double at)
+        // The roll is made here and a resisted hit is never shown, so the
+        // client's rogue must not carry the stat (it would roll again).
+        public void Contact(uint attacker, double at)
         {
-            if (!Started || at >= Ends || avoid > 0 && random.Next(100) < avoid) return;
-            Starts = Math.Max(Starts, at + Recovery);
-            Restarts++;
+            if (Started && at < Ends && (avoid <= 0 || random.Next(100) >= avoid)) hits.Enqueue(attacker);
         }
+
+        public bool Next(out uint attacker) => hits.TryDequeue(out attacker);
+
+        public void Lose(double now) => Ends = Math.Min(Ends + Setback, now + duration);
     }
 
     sealed class Order(Player leader, int job, int level, uint target, int x, int y, Work work, Func<Player, Task> complete)
@@ -57,8 +62,7 @@ static class HeistJobs
         public readonly Func<Player, Task> Complete = complete;
         public double BusyUntil;
         public IDisposable? Watch;
-        public bool Acting, Stunned;
-        public int Shown;
+        public bool Acting;
         public int Size, Tries;
         public (int X, int Y) Stand;
         public double Retry = double.PositiveInfinity;
@@ -223,23 +227,20 @@ static class HeistJobs
                     string? name = ClientTables.Table("HeistJobs")[order.Job].Text("Name");
                     await PlayerOf(p).Tell($"{ally.Variety?.Name} is performing {name}.");
                 }
-                // A hit stuns the rogue (TakeHit cancels the client's action and
-                // drains its bar); the action starts over when the recovery ends.
-                else if (order.Acting && order.Shown != order.Progress.Restarts)
-                {
-                    order.Shown = order.Progress.Restarts;
-                    order.Stunned = true;
-                    float left = (float)Math.Max(order.Progress.Starts - now, 0);
-                    // 0x1ac alone stops nothing but settles the client's pending-action count.
-                    await SendWorldRecord(runner, id,
-                        [.. InstanceProtocol.ActionEnded(id), .. InstanceProtocol.ActorAnimation(id, left, PlayerHitRecovery.TakeHitAnimation)],
-                        $"Heist rogue 0x{id:x} is interrupted for {left:0.00}s");
-                }
-                else if (order.Stunned && now >= order.Progress.Starts)
-                {
-                    order.Stunned = false;
-                    await Act(runner, id, ally, order, now);
-                }
+                // The hit's 0x1af is what sets the client's action back, so the
+                // timer loses the same 2 s only for a hit the client is shown:
+                // the attacker must still be an Actor there.
+                else if (order.Acting)
+                    while (order.Progress.Next(out uint attacker))
+                    {
+                        if (!runner.Area.Monsters.TryGetValue(attacker, out var source) || source.Dead) continue;
+                        order.Progress.Lose(now);
+                        var from = source.Walk.Position(now);
+                        var to = ally.Walk.Position(now);
+                        await SendWorldRecord(runner, attacker, InstanceProtocol.ActionHit(attacker, 0xffff, id,
+                            flags: MonsterHitFlags(blocked: false, critical: false), angle: HitAngle(to.X - from.X, to.Y - from.Y)),
+                            $"Heist rogue 0x{id:x} is hit: job {order.Job} ends in {order.Progress.Ends - now:0.00}s");
+                    }
                 continue;
             }
             if (!orders.TryRemove(id, out _)) continue;
@@ -258,7 +259,6 @@ static class HeistJobs
 
     static async Task<bool> Act(Player runner, uint id, SpawnedMonster ally, Order order, double now)
     {
-        order.Shown = order.Progress.Restarts;
         ushort skill = JobSkill(order.Leader, ally, order.Job);
         if (skill == 0) return false;
         var pos = ally.Walk.Position(now);
