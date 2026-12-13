@@ -51,13 +51,10 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
 - **Known:** Standard catch-up was checked live with a carried Voidstone. Check the upper tier cut-off for unique
   maps against a low-tier retail completion.
 - **Known:** the [Shaper Guardian arenas](../docs/game/maps.md#shaper-guardians) run their hazards and adds.
-- **Atlas anomalies**. Compare Cadiro's stock, prices and skip count and Ventor's Lockpick odds against
-  recorded runs. Court of Chaos troves and the Caravan encounter's convoy and reward rooms need scripts.
+- **Atlas anomalies**. Compare discovery rates, Cadiro's stock and prices, Ventor's Lockpick odds, gift
+  pools, Court of Chaos tier and quality weights, Lake reflections and safehouse invitations with recorded runs.
 - **Open:** Ruthless Unending Nightmare still needs a live check of the Mirror HUD after re-entry and module reload.
 - **Open:** Restore God's Chosen and The Hallowed Husk in the Shaper's Nexus once the Sceptre phase change works.
-- **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick odds and rewards for
-  the content anomalies. Planned Heist uses a generated Mansion wing. The Caravan Syndicate Hideout uses the
-  combat-only anomaly path. Its convoy and reward rooms still need scripts.
 - **Start:** live client verification of the remaining Act 11 Atlas endgame storylines, including Maven's corner;
   the map stash tab's layout (18 A5); unique maps' own mechanics (Grandmaster build fidelity,
   Mao Kun pirate conversion and ghost damage rewards,

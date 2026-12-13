@@ -617,8 +617,9 @@ Atlas invitations keep their recipe level and leave the investigation intact.
 
 Executing a leader can drop a Veiled Chaos Orb. At area level 78 the leader’s +2 item levels
 also meet the Medallion’s drop level of 80. Division uniques become eligible at the same threshold.
-The chances by rank are estimates in both modes. A [1,000-raid sample](https://www.reddit.com/r/pathofexile/comments/1mhtjt3/)
-predates the 3.27 Medallion increase. [3.29](https://poedb.tw/us/Version_3.29.0) removed leader Allflames.
+The chances by rank are estimates in both modes. Rank three uses 15% for a Medallion, 50% for a
+Veiled Chaos Orb and 5% for a division unique. The first two ranks scale linearly.
+[3.29](https://poedb.tw/us/Version_3.29.0) removed leader Allflames.
 MapDeviceRecipes row 65 opens the Mastermind's Lair with one Medallion.
 QuestStates 449–454 follow the two arena bosses through Catarina's escape and execution. The
 entrance and Sculpture Garden exclude random packs. The eight named Djinn in entrance.arm must

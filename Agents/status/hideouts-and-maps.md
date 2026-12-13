@@ -217,8 +217,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Nightmare, Guardian and Vaal Temple). Each rolls 5% independently. The opener can run them at level 83
   without a map item. Most consume on entry. River's End, Forgotten Shrine, Gambling District and Manor
   Foyer wait for a reward decision from the owner. Cadiro retains the same offer after closing and reopening.
-  Planned Heist generates a Mansion wing. The Caravan Syndicate Hideout retried a failed seed and both clients
-  saw it clear after all 200 monsters, including distant packs. See [maps](../docs/game/maps.md#atlas-anomalies).
+  Planned Heist generates a Mansion wing. Two clients entered all four invited safehouses guest first,
+  completed the leader encounters and collected rewards without changing the saved boards. The Caravan
+  routes survived a module reload. The Court of Chaos accepted a unique and unlocked individual troves.
+  At Lake Islet both ways of choosing an item cleared the pair and saved the selection.
+  See [maps](../docs/game/maps.md#atlas-anomalies).
 - Vaal Temple Map: 10 extra Vaal Vessels (three normal guard packs each, no side-area boss), corrupted drops. The
   corruption implicits add one Exquisite Vessel with rolled `ChestSupporterVaal` mods and corrupt unique drops.
   See [21](../docs/protocol/21-hideouts.md).
