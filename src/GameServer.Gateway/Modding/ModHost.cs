@@ -35,6 +35,43 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
     volatile TaskCompletionSource? _replacing;
     readonly AsyncLocal<TaskCompletionSource?> _loader = new();
     internal volatile bool ReplacingRules;
+    int _reloads;
+
+    // Start under _gate immediately before the first unload. Include dependent hosts,
+    // whose Reloaded handlers must run outside _gate. Batches can nest or overlap there.
+    sealed class ReloadBatch(ModHost host) : IDisposable
+    {
+        TaskCompletionSource? previous;
+        bool started;
+
+        public void Begin(IReadOnlyList<LoadedMod> before)
+        {
+            if (!started)
+            {
+                previous = host._loader.Value;
+                host._loader.Value = host._replacing ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+                host._reloads++;
+                started = true;
+            }
+            // Reloading ordinary content should not stall input to the rest of the game.
+            if (Program.GameLogicOrNull is { } rules
+                && before.Any(m => ReferenceEquals(m.Lifetime, rules.Lifetime)
+                    || m.Entries.Any(entry => ReferenceEquals(entry, rules))))
+                host.ReplacingRules = true;
+        }
+
+        public void Dispose()
+        {
+            if (!started) return;
+            host._loader.Value = previous;
+            lock (host._gate)
+            {
+                if (--host._reloads != 0) return;
+                host.ReplacingRules = false;
+                Interlocked.Exchange(ref host._replacing, null)!.SetResult();
+            }
+        }
+    }
 
     /// <summary>Wait for a module replacement, including rollback and dependent registration.
     /// No host lock is acquired and cancellation affects only this caller.</summary>
@@ -255,6 +292,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
     /// <summary>Reloads a mod (and the mods that depend on it) from its folder now; every mod when id is null.</summary>
     public void Reload(string? id = null)
     {
+        using var batch = new ReloadBatch(this);
         List<string>? reloaded = null;
         List<Action> notifications = [];
         lock (_gate)
@@ -263,7 +301,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
             {
                 foreach (string one in id is null ? [.. _loaded.Keys] : new[] { id })
                 {
-                    HotReload(one, out var affected, notifications);
+                    HotReload(one, out var affected, notifications, batch);
                     if (affected is null) continue;
                     reloaded ??= [];
                     foreach (string item in affected)
@@ -405,6 +443,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
     {
         bool busy;
         int tries;
+        using var batch = new ReloadBatch(this);
         List<string>? reloaded = null;
         List<Action> notifications = [];
         lock (_gate)
@@ -412,7 +451,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
             if (!_pending.Remove(id, out var pending)) return;
             pending.Timer.Dispose();
             tries = pending.Busy;
-            if (modules) busy = HotReload(id, out reloaded, notifications);
+            if (modules) busy = HotReload(id, out reloaded, notifications, batch);
             else if (id == StateFile) busy = !ChoicesChanged(notifications);
             else
             {
@@ -432,7 +471,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
     // with the new files (a failed compile, a half-written build, a deleted folder) leaves the running one as it is, and one
     // that throws while loading goes back to the assemblies it had. A folder that was not loaded at start waits for the next.
     // True when a file was still being written.
-    bool HotReload(string id, out List<string>? reloaded, List<Action>? notifications = null)
+    bool HotReload(string id, out List<string>? reloaded, List<Action> notifications, ReloadBatch batch)
     {
         reloaded = null;
         if (!_loaded.TryGetValue(id, out var old) || old.Context is null) return false;
@@ -458,34 +497,15 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         }
         var affected = UnloadOrder(Dependents(id));
         var before = affected.Select(a => _loaded[a]).ToList();
-        // Publish before removing any hooks. A nested reload shares the outer replacement.
-        bool owner = _replacing is null;
-        if (owner) _replacing = _loader.Value = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        try
+        batch.Begin(before);
+        foreach (string a in affected) Unload(a, notifications);
+        if (!Load(manifest, old.Folder, images, notifications: notifications))
         {
-            // Reloading ordinary content should not stall input to the rest of the game.
-            if (Program.GameLogicOrNull is { } rules
-                && before.Any(m => ReferenceEquals(m.Lifetime, rules.Lifetime)
-                    || m.Entries.Any(entry => ReferenceEquals(entry, rules))))
-                ReplacingRules = true;
-            foreach (string a in affected) Unload(a, notifications);
-            if (!Load(manifest, old.Folder, images, notifications: notifications))
-            {
-                string why = _failed.GetValueOrDefault(id, "");
-                Load(old.Manifest, old.Folder, old.Images, notifications: notifications);
-                Tell($"{Tag} {id} keeps running as it was, the new build did not load: {why}");
-            }
-            foreach (var dependent in before.Where(m => m != old).Reverse()) Load(dependent.Manifest, dependent.Folder, dependent.Images, notifications: notifications);
+            string why = _failed.GetValueOrDefault(id, "");
+            Load(old.Manifest, old.Folder, old.Images, notifications: notifications);
+            Tell($"{Tag} {id} keeps running as it was, the new build did not load: {why}");
         }
-        finally
-        {
-            if (owner)
-            {
-                ReplacingRules = false;
-                _loader.Value = null;
-                Interlocked.Exchange(ref _replacing, null)!.SetResult();
-            }
-        }
+        foreach (var dependent in before.Where(m => m != old).Reverse()) Load(dependent.Manifest, dependent.Folder, dependent.Images, notifications: notifications);
         reloaded = affected;
         return false;
     }
