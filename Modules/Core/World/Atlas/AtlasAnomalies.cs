@@ -200,6 +200,7 @@ public static partial class AtlasAnomalies
     public static void Register(string owner)
     {
         RegisterPerandus(owner);
+        RegisterAnomalyBenches(owner);
         GameEvents.AreaQuestFlags.Add(owner, TransientAnomalyFlags);
         GameEvents.MapOpening.Add(owner, OnMapOpening);
         InstanceEvents.TerrainPluginStates.Add(owner, PlanLogbookAnomalyTerrain);
@@ -239,6 +240,7 @@ public static partial class AtlasAnomalies
         IsAnomalyArea(player) && (player.Layout.Id != PerandusArea || PerandusOwner(player))
             && (!_byAreaId[player.Layout.Id].Any(Safehouse)
                 || string.Equals(MapDevice.ForInstance(player)?.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+            && (player.Layout.Id is not (ReflectingMistArea or VaalSacrificeArea) || BenchOwner(player))
             ? FlagMapOwner : FlagNone;
 
     // ---- Discovery / Unlocking on Map Completion -----------------------------------------------------------------------
@@ -556,16 +558,6 @@ public static partial class AtlasAnomalies
             case VentorsStrongboxArea:
                 await SpawnEncounterObject(player, state, VentorsStrongboxPath, ex, ey, VentorsStateMachine());
                 break;
-
-            case ReflectingMistArea:
-                await SpawnEncounterObject(player, state, ReflectingMistPath, ex, ey,
-                    new StateMachineData([0], 0, ["created"]));
-                break;
-
-            case VaalSacrificeArea:
-                await SpawnEncounterObject(player, state, VaalSacrificeDevicePath, ex, ey,
-                    new StateMachineData([0], 0, ["interacted"]));
-                break;
         }
     }
 
@@ -601,38 +593,8 @@ public static partial class AtlasAnomalies
                 await OpenVentorsBox(player, box);
             return true;
         }
-        if (!Instances.TryGetValue(instance, out var state)) return false;
-        if (state.InteractiveObjectId == 0 || use.TargetId != state.InteractiveObjectId || state.Cleared) return false;
-
-        if (!TryBeginObjectWalk(player, requestedAt, state.ObjX, state.ObjY, 4, out var walk)) return true;
-        var (action, now, _, _, arrive) = walk;
-        if (arrive > now) await AreaDelay(player, arrive - now);
-        if (!PlayerActionCurrent(player, action) || state.Cleared) return true;
-        state.Cleared = true;
-
-        if (state.ObjPath == VaalSacrificeDevicePath && QuestObjectTypes.Find(VaalSacrificeDevicePath) is { } sacInfo)
-        {
-            int smIdx = sacInfo.Components.ToList().IndexOf("StateMachine");
-            if (smIdx >= 0)
-                await global::Game.SendWorldRecord(player, state.InteractiveObjectId,
-                    InstanceEntities.StateMachineUpdate(state.InteractiveObjectId, (byte)smIdx, new StateMachineData([1], 0, ["interacted"])),
-                    $"0x02bc VaalUniqueSacrificeDevice 0x{state.InteractiveObjectId:x} interacted=1");
-            await DropAnomalyReward(player, state.ObjX, state.ObjY, corrupted: true, mirrored: false, count: 1);
-        }
-        else if (state.ObjPath == ReflectingMistPath)
-        {
-            if (QuestObjectTypes.Find(ReflectingMistPath) is { } mistInfo)
-            {
-                int smIdx = mistInfo.Components.ToList().IndexOf("StateMachine");
-                if (smIdx >= 0)
-                    await global::Game.SendWorldRecord(player, state.InteractiveObjectId,
-                        InstanceEntities.StateMachineUpdate(state.InteractiveObjectId, (byte)smIdx, new StateMachineData([1], 0, ["created"])),
-                        $"0x02bc ReflectingMist 0x{state.InteractiveObjectId:x} created=1");
-            }
-            await DropAnomalyReward(player, state.ObjX, state.ObjY, corrupted: false, mirrored: true, count: 1);
-        }
-        await ClearInstanceAnomaly(player, state);
-        return true;
+        return player.Layout.Id is ReflectingMistArea or VaalSacrificeArea
+            && await UseAnomalyBench(player, use.TargetId, requestedAt);
     }
 
     static async Task<bool> OnNpcOption(NpcOption option)
@@ -736,26 +698,5 @@ public static partial class AtlasAnomalies
         if (MapDevice.ForInstance(player)?.Owner is not { Length: > 0 } name) return null;
         return InGame.Keys.FirstOrDefault(c => !c.Closed && !c.LeavingArea
             && string.Equals(CharacterName(c), name, StringComparison.OrdinalIgnoreCase));
-    }
-
-    static async Task DropAnomalyReward(Player player, int x, int y, bool corrupted, bool mirrored, int count)
-    {
-        var rng = global::Game.AreaRng(player);
-        var catalog = ItemsFor(player);
-        string[] pool = mirrored
-            ? ["Metadata/Items/Rings/Ring5", "Metadata/Items/Amulets/Amulet4"]
-            : ["Metadata/Items/Currency/CurrencyRerollRare", "Metadata/Items/Currency/CurrencyAddModToRare", "Metadata/Items/Currency/CurrencyCorrupt"];
-        for (int i = 0; i < count; i++)
-        {
-            var type = catalog.Find(pool[rng.Next(pool.Length)])
-                ?? catalog.All.FirstOrDefault(t => t.Supported && t.Class == "StackableCurrency");
-            if (type is null) continue;
-            var item = ItemCatalog.Create(type) with { ItemLevel = 83, Corrupted = corrupted, Mirrored = mirrored };
-            if (mirrored) item = RollsFor(player).Roll(item, ItemRarity.Rare, rng) with { Mirrored = true };
-            var at = player.Layout.Near((x + i * 2, y));
-            var ground = new WorldItemObject(at.X, at.Y, item);
-            uint id = player.Instance.Ground.Add(ground, player);
-            await global::Game.SendGroundItem(player, id, ground, $"Atlas Anomaly reward ({player.Layout.Id})", justDropped: true);
-        }
     }
 }
