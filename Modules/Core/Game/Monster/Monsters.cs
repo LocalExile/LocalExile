@@ -3963,6 +3963,7 @@ public static partial class Game
                 ? range.Scale(1 + phaseRunMore / 100d) : range);
             MonsterSkills.ConsumePhaseRunMeleeLocked(player, id, m, now);
         }
+        if (!damageSuppressed) baseDamage = ApplyKalandraIncomingDamageMods(baseDamage, stats, attackHit, player);
         var hitDamage = baseDamage;
         if (KingInMists.IsBoss(m.Variety) && player.KingPortentStacks > 0 && now < player.KingPortentUntil)
             hitDamage = hitDamage.Scale(1 + 0.1 * player.KingPortentStacks);
@@ -4054,7 +4055,7 @@ public static partial class Game
         baseHit = PlayerDamageTaken.Landed(baseHit, StatOf, avoided);
         var mitigated = hitRolls.MitigateIncomingHit(taken, type =>
             new DamageModel.ResistanceValue(Resistance(player, type), MaxResistance(player, type),
-                Penetration: Math.Max(0, MonsterPenetration(m.Effects, type))), player.IncomingHitRandom);
+                Penetration: PlayerResistanceCannotBePenetrated(stats, type) ? 0 : Math.Max(0, MonsterPenetration(m.Effects, type))), player.IncomingHitRandom);
         var immune = PlayerImmunities(player, stats);
         // Uncharged attacks keep the ordinary block draw position.
         bool blocked = phaseRunBlocked ?? RollBlock();
@@ -4107,11 +4108,14 @@ public static partial class Game
         double beastFactor = fromBeast ? DamageFactor(beastFinal) : 1;
         double spellTakenFinal = spellHit && StatOf(Stat.RareMonsterModSpellDamageTakenPlusPctFinal) is int spellFinal and not 0
             ? Math.Max(0, 1.0 + spellFinal / 100.0) : 1.0;
+        int physReduction = reduction.Physical;
+        if (StatOf(Stat.AdditionalPhysicalDamageReductionPctVsAbyssalMonsters) is int abyssalPdr and not 0 && IsAbyssalMonster(m))
+            physReduction = ActorScale.Saturate((long)physReduction + abyssalPdr);
         foreach (var (type, range) in mitigated.Components)
         {
             int value = immune.Contains(type) ? 0 : (int)Math.Round(range.Min);
             value = PlayerHitMitigation.AfterResistance(player.Pools, type, value,
-                ignorePhysicalReduction ? 0 : reduction.Physical, reduction.Elemental, armour.EffectiveArmour,
+                ignorePhysicalReduction ? 0 : physReduction, reduction.Elemental, armour.EffectiveArmour,
                 ArmourPercent(type),
                 imbalancedGuard: StatOf(Stat.KeystoneSacredBastion) != 0);
             // Flat damage taken after resistance and armour, then the multipliers: the increased damage taken adds to the
@@ -4293,8 +4297,11 @@ public static partial class Game
         MonsterHitRulesLocked(player, id, m, spellHit, monsterCritical, blocked, attackHit && !a.Ranged && !projectile, now);
         if (!blocked && a.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Frenzy, now);
         if (!blocked && StatOf(Stat.CannotHaveLifeLeechedFrom) == 0)
-            LeechFromMonsterHit(m, now, damage, attackHit ? physicalDamage : 0,
-                physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage));
+        {
+            int elemental = Math.Max(0, damage - physicalDamage - chaosDamage);
+            LeechFromMonsterHit(m, now, damage, attackHit ? physicalDamage : 0, physicalDamage, elemental,
+                KalandraEnemyHitLeech(player, stats, attackHit, physicalDamage, chaosDamage, elemental, ailmentTaken));
+        }
         foreach (var received in GameEvents.HitReceived.For(player)) received(player, m, a, blocked);
         RecordIncomingHitLocked(player, stats, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
             projectile: projectile, attack: attackHit, attacker: m, fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)),
@@ -4611,7 +4618,8 @@ public static partial class Game
         // Maim on hit (attacks) and Hinder on hit (spells), from any source of those monster stats (map mods, Oshabi's vine, Betrayal upgrades): four seconds each.
         bool maim = !attack.Spell && GameServer.Core.World.RandomRolls.Chance(e[Stat.MaimOnHitPct], 100, random);
         bool hinder = attack.Spell && GameServer.Core.World.RandomRolls.Chance(e[Stat.SpellsChanceToHinderOnHitPct], 100, random);
-        bool temporalChains = GameServer.Core.World.RandomRolls.Chance(e[Stat.CurseOnHitPctTemporalChains], 100, random);
+        bool temporalChains = GameServer.Core.World.RandomRolls.Chance(e[Stat.CurseOnHitPctTemporalChains], 100, random)
+            || (playerStats?.GetValueOrDefault(Stat.EnemiesThatHitYouInflictTemporalChains) ?? 0) != 0;
         bool vulnerability = GameServer.Core.World.RandomRolls.Chance(e[Stat.CurseOnHitPctVulnerability], 100, random);
         int randomCurses = Math.Max(0, e[Stat.ApplyXRandomCursesOnHit]);
         int petrifySeconds = (playerStats?.GetValueOrDefault(Stat.ImmuneToPetrification) ?? 0) != 0

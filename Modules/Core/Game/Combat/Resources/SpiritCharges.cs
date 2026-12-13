@@ -28,25 +28,40 @@ public static partial class Game
             stats.GetValueOrDefault(Stat.MaximumSpiritChargesPerAbyssJewelEquipped),
             stats.GetValueOrDefault(Stat.NumberOfAbyssJewels));
 
-    static void ChangeSpiritCharges(Player player, SpiritChargeState state, int held, double at)
+    static void ChangeSpiritCharges(Player player, SpiritChargeState state, int held, double at, IReadOnlyDictionary<uint, int>? recovery = null)
     {
+        int prev = state.Held;
         state.Held = held;
         if (held == 0) player.Area.Buffs.Clear(player.Id, SpiritChargeBuffRow, player.Id);
         else player.Area.Buffs.Set(player.Id, new(SpiritChargeBuffRow, player.Id,
             Stacks: (ushort)held, U68: Buff.Seconds(state.Until - at)));
+        if (prev > held && recovery is not null)
+            OnSpiritChargeRemovedOrExpiredLocked(player, prev - held, recovery);
         MarkPlayerStats(player, PlayerStatStep.SpiritCharges);
+    }
+
+    internal static void ConsumeSpiritChargesOnSavageHitLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        int lose = stats.GetValueOrDefault(Stat.LoseSpiritChargesOnSavageHitTaken);
+        if (lose <= 0 || player.PlayerLife == 0) return;
+        if (!SpiritCharges.TryGetValue(player, out var state) || state.Held <= 0 || now >= state.Until) return;
+        ChangeSpiritCharges(player, state, 0, now, stats);
     }
 
     /// <summary>One more Spirit Charge, up to the character's limit, its time starting again: what the effect rules'
     /// "spirit_charge" calls on kill.</summary>
-    internal static void GainSpiritChargeLocked(Player player, double at)
+    internal static void GainSpiritChargeLocked(Player player, double at) => GainSpiritChargeLocked(player, at, 1);
+
+    static void GainSpiritChargeLocked(Player player, double at, int count)
     {
-        int cap = SpiritChargeLimit(StatSourceValues(player));
+        var stats = StatSourceValues(player);
+        int cap = SpiritChargeLimit(stats);
         if (cap == 0) return;
         var state = SpiritCharges.GetOrCreateValue(player);
-        int held = at < state.Until ? state.Held : 0;
+        if (state.Held > 0 && at >= state.Until) ChangeSpiritCharges(player, state, 0, at, stats);
+        int held = state.Held;
         state.Until = at + SpiritChargeSeconds;
-        ChangeSpiritCharges(player, state, Math.Min(cap, held + 1), at);
+        ChangeSpiritCharges(player, state, Math.Min(cap, held + count), at);
     }
 
     static void SpiritChargeOnKill(Player player, double at)
@@ -63,8 +78,9 @@ public static partial class Game
             || player.Closed || player.LeavingArea || player.PendingTransfer is not null
             || player.Paused || player.PlayerLife == 0 || InTown(player)) return;
         using var mutation = ProjectileMutation(player, advance: false);
-        int held = at < state.Until ? Math.Min(state.Held, SpiritChargeLimit(StatSourceValues(player))) : 0;
-        if (held != state.Held) ChangeSpiritCharges(player, state, held, at);
+        var stats = StatSourceValues(player);
+        int held = at < state.Until ? Math.Min(state.Held, SpiritChargeLimit(stats)) : 0;
+        if (held != state.Held) ChangeSpiritCharges(player, state, held, at, at >= state.Until ? stats : null);
         if (held == 0) return;
 
         int effect = SkillsFor(player).EffectRow(SpiritBurstEffect);
@@ -80,7 +96,7 @@ public static partial class Game
             && player.PendingTransfer is null && SameTriggerSource(gem, SupportedSkill(player, skill.Id));
         var release = PrepareTriggeredPayload(player, session, skill.Id, aim, Current);
         if (release is null || !PayMana(player, skill.Id, out uint mana, out uint life, 100, triggered: true)) return;
-        ChangeSpiritCharges(player, state, held - 1, at);
+        ChangeSpiritCharges(player, state, held - 1, at, stats);
         release();
         if (mana > 0 || life > 0) session.Enqueue(() => SendSkillCost(player, life, "Spirit Burst cost"));
     }
@@ -99,7 +115,7 @@ public static partial class Game
         if (!SpiritCharges.TryGetValue(player, out var state) || state.Held == 0) return;
         double now = AreaTime(player);
         int held = player.PlayerLife == 0 || now >= state.Until ? 0 : Math.Min(state.Held, cap);
-        if (held != state.Held) ChangeSpiritCharges(player, state, held, now);
+        if (held != state.Held) ChangeSpiritCharges(player, state, held, now, now >= state.Until ? stats : null);
         if (held == 0) return;
         StatsChangeIn(state.Until - now);
         stats[Stat.CurrentSpiritCharges] = held;

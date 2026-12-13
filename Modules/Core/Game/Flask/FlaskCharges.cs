@@ -259,10 +259,12 @@ public static partial class Game
     {
         bool marked = monster.MarkCastersAtDeath?.Contains(player.Id) == true;
         bool elementalAilment = MonsterHasElementalAilmentAtDeath(monster, ProjectileWorldTime(player));
-        if (!marked && !elementalAilment) return 0;
+        bool phantasm = monster.Variety?.Id == PenancePhantasmVariety;
+        if (!marked && !elementalAilment && !phantasm) return 0;
         var stats = PlayerStatValues(player);
         long total = (marked ? stats.GetValueOrDefault(Stat.FlaskChargesGainedFromMarkedEnemyPlusPct) : 0L)
-            + (elementalAilment ? stats.GetValueOrDefault(Stat.FlaskChargesPlusPctFromEnemiesWithStatusAilments) : 0L);
+            + (elementalAilment ? stats.GetValueOrDefault(Stat.FlaskChargesPlusPctFromEnemiesWithStatusAilments) : 0L)
+            + (phantasm ? stats.GetValueOrDefault(Stat.PenanceMarkPhantasmsGrantPctIncreasedFlaskCharges) : 0L);
         return ActorScale.Saturate(total);
     }
 

@@ -37,7 +37,7 @@ public static partial class Game
         && player.StatSourcesCache?.Key.Flags?.GetValueOrDefault("source_onslaught") == true;
 
     public static IEnumerable<UtilityFlasks.Source> ChargeOnslaughtSources(Player player, Func<uint, int> character) =>
-        ChargeOnslaughtActive(player) && ItemsFor(player).Onslaught is { } onslaught
+        (ChargeOnslaughtActive(player) || HasRadiantOnslaught(player)) && ItemsFor(player).Onslaught is { } onslaught
             ? UtilityFlasks.OnslaughtSources(onslaught, Math.Max(0, 1 + character(Stat.OnslaughtEffectPlusPct) / 100d)) : [];
 
     sealed class ChargeOnslaughtVisual { public bool Active; }

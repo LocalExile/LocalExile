@@ -46,12 +46,14 @@ public sealed class VaalSoulState
     }
 
     /// <summary>One soul per eligible kill, round-robin over sorted distinct nonfull rows, regardless of rarity.</summary>
-    public bool Gain()
+    public bool Gain() => GainEligible(null);
+
+    public bool GainEligible(IReadOnlySet<uint>? eligible)
     {
         uint? next = null, first = null;
         foreach (var (row, budget) in budgets)
         {
-            if (budget.Current >= budget.Capacity) continue;
+            if (budget.Current >= budget.Capacity || eligible is not null && !eligible.Contains(row)) continue;
             first ??= row;
             if (lastGranted is null || row > lastGranted.Value) { next = row; break; }
         }

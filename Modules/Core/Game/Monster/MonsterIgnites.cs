@@ -351,6 +351,7 @@ public static partial class Game
             player.RecentEvents.Record(StatConditions.IgnitedEnemy, now);
             if (ownIgnite)
             {
+                OnUniqueKeystoneIgniteLocked(player, playerStats ?? StatSourceValues(player), now);
                 ApplyPolaricAshOnIgniteLocked(player, target, now);
                 int leech = UtilityFlaskStat(player, Stat.LifeLeechExpectedIgniteDamagePermyriad);
                 if (leech > 0 && player.PlayerLife > 0 && target.Effects[Stat.CannotHaveLifeLeechedFrom] == 0

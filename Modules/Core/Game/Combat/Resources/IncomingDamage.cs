@@ -314,6 +314,7 @@ public static partial class Game
         }
         (physical, other, chaos) = InterceptSoulLinkHit(player, physical, other, chaos, at);
         CrabPhysicalHitLocked(player, physical, at, playerStats);
+        if (HasSacrificeOfBlood(Get)) AbsorbBloodBarrier(player, ref physical, ref other, ref chaos);
         bool divineFlesh = Get(Stat.KeystoneDivineFlesh) != 0;
         bool protectsMana = !divineFlesh
             && (Get(Stat.VirtualEnergyShieldProtectsMana) != 0 || Get(Stat.KeystoneEldritchBattery) != 0);

@@ -312,6 +312,9 @@ public static partial class Game
         Add(Stat.LifeRegenerationRatePerMinutePct, itemRegeneration.LifePerMinutePct);
         Add(Stat.ManaRegenerationRatePlusPct, itemRegeneration.ManaRatePct);
         AddAllyGuardianWarcrySpeed(player, at, auraTime, values);
+        var radiant = RadiantEffects(player, at, auraTime);
+        if (radiant.Damage > 0) values[RadiantDamage] = radiant.Damage;
+        if (radiant.Onslaught) values[Stat.CurrentlyHasOnslaught] = 1;
         return values;
     }
 }

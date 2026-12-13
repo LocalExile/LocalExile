@@ -905,7 +905,7 @@ public static partial class Game
     static readonly string[] s_monsterLeechAmountInputs = ["damage", "any_pm", "phys_atk", "phys_atk_pm", "phys", "phys_pm", "ele", "ele_pm"];
 
     static void LeechFromMonsterHit(SpawnedMonster monster, double now, long damage, long physicalAttackDamage = 0,
-        double physical = 0, double elemental = 0)
+        double physical = 0, double elemental = 0, double additional = 0)
     {
         if (damage <= 0 || Enervated(monster, now) || monster.Dead || monster.Life == 0 || monster.Life >= monster.MaxLife) return;
         var effects = monster.Effects;
@@ -920,6 +920,7 @@ public static partial class Game
         if (Quantities.HasOverrides)
             amount = Quantities.OfDouble("monster_leech_amount", amount, s_monsterLeechAmountInputs,
                 [damage, anyPm, physicalAttackDamage, physAtkPm, physical, physPm, elemental, elePm]);
+        amount += additional;
         if (amount > 0) GrantMonsterLifeLeech(monster, now, amount);
     }
 
