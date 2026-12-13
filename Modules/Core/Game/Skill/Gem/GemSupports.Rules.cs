@@ -1765,6 +1765,11 @@ public static partial class Game
         if (!attack && !secondary && Get(Stat.KeystoneBattlemage) != 0
             && WeaponIn(player, ActiveMainHand(player))?.LocalDamage is { } mainHandDamage)
             raw = raw.Add(mainHandDamage.Scale(AddedEffectiveness(player, gem.Effect, gem.Level)));
+        if (!attack && !secondary && Get(Stat.GainPctOfTwoHandWeaponPhysicalDamageAsAddedSpellDamage) is > 0 and var spellbound
+            && ActiveMainHand(player) is { } spellboundWeapon && WeaponTypeDamage.TwoHanded(spellboundWeapon.Type?.Class)
+            && WeaponIn(player, spellboundWeapon)?.LocalDamage is { } weaponDamage)
+            raw = raw.Add(DamageType.Physical,
+                weaponDamage[DamageType.Physical].Scale(spellbound * addedDamageEffectiveness / 100d));
         if (!attack && !secondary && addedChaos > 0)
             raw = raw.Add(GameServer.Core.World.DamageType.Chaos,
                 new GameServer.Core.World.DamageRange(addedChaos, addedChaos).Scale(AddedEffectiveness(player, gem.Effect, gem.Level)));
