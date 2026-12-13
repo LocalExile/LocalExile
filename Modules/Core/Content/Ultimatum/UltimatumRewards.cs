@@ -253,11 +253,20 @@ public sealed partial class UltimatumModule
             {
                 "HardModeCommonUncommon" => 0, "HardModeUncommonRare" => 1, "HardModeRareMythic" => 2, _ => -1,
             };
+            // A named exchange needs both items. PickUnique's ordinary no-drop chance
+            // can otherwise discard almost every Ruthless Mythic result (total weight < 1).
+            UniqueCatalog.Definition? PickExchange(UniqueCatalog.Definition[] pool)
+            {
+                double Weight(UniqueCatalog.Definition u) => Math.Max(0, drops.UniqueWeight(u.Name));
+                double pick = rng.NextDouble() * pool.Sum(Weight);
+                foreach (var u in pool) if ((pick -= Weight(u)) < 0) return u;
+                return null;
+            }
             var inputs = band < 0 ? uniques : uniques.Where(u => Band(u) == band).ToArray();
-            if (drops.PickUnique(inputs, rng) is not { } input) return null;
+            if (PickExchange(inputs) is not { } input) return null;
             sacrifice = catalog.NameWord(input)!.Value;
             var outputs = uniques.Where(u => catalog.NameWord(u) != sacrifice && (band < 0 || Band(u) == band + 1)).ToArray();
-            if (drops.PickUnique(outputs, rng) is not { } output) return null;
+            if (PickExchange(outputs) is not { } output) return null;
             result = catalog.NameWord(output)!.Value;
         }
         var modifiers = new List<ushort>();
