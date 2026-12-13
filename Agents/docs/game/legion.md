@@ -207,15 +207,18 @@ The ruleset `LegionRules` (Rulesets 94) is added via `0x1f` (and via `GameEvents
   (the order is not in the data); the Faridun Commander's fling binds only variety 10492 (the parent is shared with Ridan 10489 and 10490).
 - An Enshrouding Crystal (CurrencyItems action `legion_cocoon_unique`) used on an uncorrupted, non-Foulborn, non-Vestigial
   unique of its class makes the Enshrouded item of that class (`Metadata/Items/Legion/Cocooned*`); its CocoonedItem
-  component names the original unique (`LegionEnshroud`). The Variants Tested needed (100) is ESTIMATED.
+  component names the original unique (`LegionEnshroud`). Mirrored items and donors without a mapped implicit
+  are refused. The Variants Tested needed (100) is ESTIMATED.
 - The four Crystals of Permutation share the character's cocoon inventory (row 108). The Domain binds LegionRules
   before the area HUD, then opens the matching two-column slice with 0x7b kind 0x6b. The staged item is removable
   until Insert (action 8 with slot and object id). The character keeps committed items across Domain runs.
   LegionRules messages 9, 11 and 10 attach the item, refresh its progress and shatter the crystal on redemption.
-- Active army kills give each inserted item monster power scaled by the area's cocoon modifier. Each full bar adds
-  one Variant Rarity up to three. From rarity one, interacting drops a different unique of that class with an
-  implicit from the original's `unique_item_vestigial_mods` rows. The drop belongs to the character.
-  The gain per power and the rarest of one weighted roll per rarity are ESTIMATED.
+- Active army kills charge the killer's and living party members' inserted items in the same instance, scaled by
+  the area's cocoon modifier. Each full bar adds one Variant Rarity up to three. From rarity one, redemption
+  drops a private, different unique of the same class with a mapped implicit from the donor.
+  The server uses the Domain level for drop eligibility and item level. This, party credit, power conversion
+  and keeping the rarest of one weighted roll per rarity are estimates. Client Divergent mods have no spawn
+  weights, so multiple mapped implicits have equal chances.
 - Checked on 3.29.3d with two Goldrims in separate slots, a new Domain, repeated clicks and pickup. The empty
   crystal gives a hint when there is no eligible item. Native Insert or clicking the ground closes
   the panel. A direct transfer with the panel open can leave an empty client panel until a ground click.

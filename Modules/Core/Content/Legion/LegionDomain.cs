@@ -169,7 +169,7 @@ static partial class LegionDomain
 
     static int LitCrystals(double progress) => progress <= 0 ? 0 : (int)Math.Min(CrystalCount, progress / RewardsPerCrystal);
 
-    static readonly ConditionalWeakTable<object, DomainState> Domains = new();
+    static readonly ConditionalWeakTable<InstanceState, DomainState> Domains = new();
     static readonly JsonSerializerOptions Json = new() { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
     static QuestObjectTypes.Info? InitiatorInfo, CrystalInfo, PermutationInfo;
@@ -216,7 +216,15 @@ static partial class LegionDomain
     {
         string id = module.Manifest.Id;
         if (InitiatorInfo is null) LoadData();
-        module.Lifetime.Own(new Cleanup(() => Domains.Clear()));
+        module.Lifetime.Own(new Cleanup(() =>
+        {
+            // Kills can still be in the half-second batch when Legion reloads. The restored live
+            // index must not contain fighters whose power was already credited.
+            foreach (var (instance, state) in Domains)
+                lock (state)
+                    if (state.Dirty) instance.ContentState[SaveKey] = JsonSerializer.Serialize(state.Snapshot(), Json);
+            Domains.Clear();
+        }));
         GameEvents.MapOpening.Add(id, ResolveOpening);
         // The client binds the cocoon inventory when it attaches the area HUD (0x140599870).
         GameEvents.AreaRuleset.Add(id, player => IsDomainArea(player.Layout.Id) && LegionData.Current.RulesetRow is { } row

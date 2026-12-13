@@ -139,7 +139,8 @@ static partial class LegionDomain
     {
         var catalog = ItemsFor(p);
         if (item.StackSize != 1 || item.Corrupted || item.Mirrored || item.Vestigial || item.Foulborn
-            || item.Sockets.Count != 0 || item.ContentData?.GetValueOrDefault(EnshroudedItems.OriginalKey) is not { } name
+            || item.Sockets.Count != 0 || item.Stolen || item.MercenaryLocked
+            || item.ContentData?.GetValueOrDefault(EnshroudedItems.OriginalKey) is not { } name
             || LegionEnshroud.ClassOf(catalog.ByHash(item.TypeHash)?.Id) is not { } type
             || UniquesFor(p).Find(name) is not { } original || original.Name != name || Component(item) is not { } data
             || UniquesFor(p).NameWord(original) != BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(10))
@@ -190,10 +191,12 @@ static partial class LegionDomain
                 Interlocked.Add(ref CrystalSessions.GetOrCreateValue(p).Power, power);
         }
         Credit(killer);
-        if (killer.Instance.PlayersSnapshot.Length < 2) return;
-        foreach (var member in GameEvents.ResolvePartyMembers(killer))
-            if (member != killer && member.Instance == killer.Instance && killer.Instance.Player(member.Id) == member)
-                Credit(member);
+        var present = killer.Instance.PlayersSnapshot;
+        if (present.Length < 2 || killer.Character.Ssf) return;
+        var party = GameEvents.ResolvePartyMembers(killer);
+        foreach (var member in present)
+            if (member != killer && member.Instance == killer.Instance && InstancePresence.IsInGame(member)
+                && !member.Character.Ssf && party.Contains(member)) Credit(member);
     }
 
     static async Task ChargeCrystals(Player p)
@@ -217,14 +220,15 @@ static partial class LegionDomain
             .GetValueOrDefault(Stat.UberDomainMonsterPowerAddedToCocoonedItemsPlusPct));
         if (gain == 0) return;
         const uint threshold = EnshroudedItems.VariantsNeeded * 100;
-        foreach (var stored in ItemsOf(p).Items(CocoonRow))
+        var items = ItemsOf(p);
+        foreach (var stored in items.Items(CocoonRow))
         {
             if (!Inserted(stored.Item) || Component(stored.Item) is not { } data || data[1] >= MaxVariant) continue;
             long total = gain + Tested(data);
             data[1] = (byte)Math.Min(MaxVariant, data[1] + total / threshold);
             uint tested = data[1] == MaxVariant ? threshold : (uint)(total % threshold);
             BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(6), tested);
-            if (ItemsOf(p).ChangeUnsaved(CocoonRow, stored.Id, item => item with
+            if (items.ChangeUnsaved(CocoonRow, stored.Id, item => item with
                 { ContentData = new Dictionary<string, string>(item.ContentData!) {
                     [Item.CocoonedItemContentKey] = Convert.ToHexString(data) } }) is null) continue;
             updates?.Add((stored.Id, tested, data[1]));
@@ -269,7 +273,8 @@ static partial class LegionDomain
         var drops = global::Game.DropsFor(p);
         var rng = global::Game.AreaRng(p);
         var mods = EnshroudedItems.Implicits(catalog, source.Name).ToArray();
-        if (mods.Length == 0 || catalog.ById(source.BaseTypeId)?.Class is not { } type) return null;
+        if (mods.Length == 0 || rarity is 0 or > MaxVariant || level is < 1 or > 100
+            || catalog.ById(source.BaseTypeId)?.Class is not { } type) return null;
         var pool = uniques.All.Where(u => u.Name != source.Name && !u.Mirrored
             && !u.RollCorruptedImplicit && !u.Name.StartsWith("Replica ", StringComparison.Ordinal)
             && !u.Name.StartsWith("Foulborn ", StringComparison.Ordinal) && catalog.ById(u.BaseTypeId) is { } candidate
