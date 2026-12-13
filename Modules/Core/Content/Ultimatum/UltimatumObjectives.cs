@@ -45,6 +45,13 @@ public sealed partial class UltimatumModule
             return new(kind, count, (uint)life);
         }
         if (kind != UltimatumObjective.Kind.Conquer) return new(kind, count);
+        if (live.Inscription is not null && p.Layout.Level is { } level)
+        {
+            var markers = level.RoomObjects.Where(o => o.Type == "Metadata/Terrain/Leagues/Ultimatum/Objects/UltimatumArenaCaptureMarker")
+                .Select(o => p.Layout.Near((o.X, o.Y))).Distinct().Take(8).ToArray();
+            if (markers.Length > 0)
+                return new(kind, 5, circleRadius: 8, circles: [.. markers.Select(at => new UltimatumObjective.Circle(at.X, at.Y))]);
+        }
         int circles = Math.Min(4, 1 + live.Run.Completed / 3);
         var cells = new List<UltimatumObjective.Circle>();
         (int X, int Y)[] offsets = [(18, 0), (-18, 0), (0, 18), (0, -18)];
