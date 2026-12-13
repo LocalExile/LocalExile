@@ -424,7 +424,7 @@ public sealed partial class MercenaryModule
             if (companions.TryGetValue(player, out var comp))
             {
                 comp.Closed = true;
-                CollectAndClearCompanionObjects(comp);
+                RetirePlacedObjects(player, player.Area, CollectAndClearCompanionObjects(comp));
                 ClearCompanionSharedAuras(player, comp.EntityId);
                 ClearCompanionBlasphemyAurasLocked(player, comp, player.Closed ? player.Area.Time : AreaTime(player));
                 ClearCompanionTauntsLocked(player, comp.EntityId);
@@ -703,7 +703,10 @@ public sealed partial class MercenaryModule
             : baseAttack.Projectile is not null || catalog.IsProjectile(effect) || isBow || isWand;
         bool isArea = baseAttack.AreaRadius > 0 || catalog.HasType(effect, "Area") || catalog.HasType(effect, "AreaSpell")
             || catalog.HasType(effect, "Rain") || catalog.HasType(effect, "Slam");
-        bool isTrapOrMine = baseAttack.Trap is not null || catalog.HasType(effect, "Trapped") || catalog.HasType(effect, "RemoteMined");
+        // The payload no longer has a Trap child. Some builds trap an ordinary spell through native flags alone.
+        bool isTrap = baseAttack.Trap is not null || catalog.HasType(effect, "Trapped")
+            || skillStats.GetValueOrDefault(Stat.IsTrap) != 0 || skillStats.GetValueOrDefault(Stat.BaseSkillIsTrapped) != 0;
+        bool isTrapOrMine = isTrap || catalog.HasType(effect, "RemoteMined");
         bool isSlam = catalog.HasType(effect, "Slam");
 
         // 1. Base Damage (off-hand shield damage for shield attacks; weapon local damage * skill BaseMultiplier for attacks;
@@ -867,7 +870,7 @@ public sealed partial class MercenaryModule
             }
             if (isProjectile) commonInc += Get(Stat.ProjectileDamagePlusPct);
             if (isArea) commonInc += Get(Stat.AreaDamagePlusPct);
-            if (isTrapOrMine) commonInc += Get(Stat.TrapDamagePlusPct) + Get(Stat.MineDamagePlusPct);
+            if (isTrapOrMine) commonInc += Get(isTrap ? Stat.TrapDamagePlusPct : Stat.MineDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
 
             // Common More multipliers (Luminary + skill/support *_final)
             double commonMore = 1.0;
@@ -996,7 +999,7 @@ public sealed partial class MercenaryModule
         if (isTrapOrMine)
         {
             baseSec = baseAttack.Seconds;
-            speedInc = Get(Stat.TrapThrowingSpeedPlusPct) + Get(Stat.MineLayingSpeedPlusPct);
+            speedInc = Get(isTrap ? Stat.TrapThrowingSpeedPlusPct : Stat.MineLayingSpeedPlusPct);
             speedMore = Math.Max(0.2, 1.0 + Get(Stat.SupportTrapAndMineDamageTrapThrowingSpeedPlusPctFinal) / 100.0);
         }
         else if (catalog.IsWarcry(effect))
@@ -1141,7 +1144,8 @@ public sealed partial class MercenaryModule
             ProjectilesNova: projNova,
             ProjectileSpeedPct: Get(Stat.BaseProjectileSpeedPlusPct) + Get(Stat.ProjectileSpeedPlusPct),
             AreaScaleFactor: areaScale,
-            ExtraTrapsToThrow: Math.Max(0, Get(Stat.NumberOfAdditionalTrapsToThrow)),
+            ExtraTrapsToThrow: Math.Max(0, Get(Stat.NumberOfAdditionalTrapsToThrow)
+                + (isTrap && weapons.IsDualWielding ? Get(Stat.ThrowXAdditionalTrapsIfDualWielding) : 0)),
             ExtraTrapsAllowed: Math.Max(0, Get(Stat.NumberOfAdditionalTrapsAllowed)),
             ExtraTotemsAllowed: Math.Max(0, Get(Stat.BaseNumberOfTotemsAllowed)));
     }
@@ -1316,7 +1320,7 @@ public sealed partial class MercenaryModule
         if (trapDetonations is { Count: > 0 } && !player.Closed && !player.LeavingArea)
         {
             foreach (var (trapId, packet) in trapDetonations)
-                await SendWorldRecord(player, trapId, packet, null);
+                await SendWorldRecords(player, trapId, () => [packet, InstanceProtocol.ActionEnded(trapId)]);
         }
         if (removals is { Count: > 0 } && !player.Closed && !player.LeavingArea)
         {
@@ -1551,7 +1555,8 @@ public sealed partial class MercenaryModule
             {
                 (trapDetonations ??= []).Add((trap.Id, InstanceProtocol.ActionStarted(
                     trap.Id, trap.At.X, trap.At.Y, triggerAt.X, triggerAt.Y,
-                    0x4000, 0xffff, player.MonsterOrderFlags)));
+                    0x4000, 0xffff, player.MonsterOrderFlags,
+                    targetObjectId: SkillCatalog.ActionTypeId(trap.Effect) == "TrapBeartrap" ? triggerId : null)));
                 (removals ??= []).Add(trap.Id);
             }
 
@@ -2794,8 +2799,8 @@ public sealed partial class MercenaryModule
     {
         int effect = pending.Skill.Effect;
         var off = EvaluateForEffectLocked(player, comp, effect, pending.ScaledAttack, null, now, false);
-        int count = Math.Clamp(1 + off.ExtraTrapsToThrow, 1, 6);
-        int limit = Math.Max(3, 3 + off.ExtraTrapsAllowed);
+        int limit = MonsterTrapsAllowed + off.ExtraTrapsAllowed;
+        int count = Math.Min(limit, Math.Clamp(1 + off.ExtraTrapsToThrow, 1, 6));
         var aim = !pending.Target.Dead && MinionMayTarget(pending.Target) ? pending.Target.Walk.Position(now) : pending.Aim;
         var catalog = SkillsFor(player);
         var native = GolemData.TrySkill(catalog, effect, comp.Mercenary.Level, out var ns) ? ns.Item2 : new Dictionary<uint, int>();
@@ -2809,14 +2814,8 @@ public sealed partial class MercenaryModule
             if (old.HasVisual && old.Id != 0) (removals ??= []).Add(old.Id);
         }
 
-        // Clear trap/mine flags on the proxy skill so client detonation plays the payload rather than another throw.
-        var proxyStats = new Dictionary<uint, int>(native);
-        proxyStats[Stat.IsTrap] = 0;
-        proxyStats[Stat.IsRemoteMine] = 0;
-        proxyStats[Stat.BaseSkillIsTrapped] = 0;
-        proxyStats[Stat.BaseSkillIsMined] = 0;
-        var proxyStatPairs = proxyStats.Select(p => (p.Key, p.Value)).ToArray();
-
+        var trapSkill = MonsterTrapSkill(player, comp.EntityId, pending.ScaledAttack, effect, comp.Mercenary.Level, native);
+        uint trapType = InstanceEntities.ObjectTypeHash(PlacedObjectPath(false, key => native.GetValueOrDefault(key)));
         var rng = AreaRng(player);
         for (int i = 0; i < count; i++)
         {
@@ -2824,19 +2823,14 @@ public sealed partial class MercenaryModule
             int oy = count > 1 ? rng.Next(-4, 5) : 0;
             var land = (X: aim.X + ox, Y: aim.Y + oy);
             uint trapId = player.TakeObjectId();
-            bool hasVisual = false;
-            int effLvl = catalog.MaxLevelAt(effect, comp.Mercenary.Level);
-            if (catalog.FindByRow(0x4000, effect, effLvl, proxyStatPairs) is { } rawTrapSkill)
+            if (trapSkill is not null)
             {
-                var trapSkill = rawTrapSkill with { Parent = (comp.EntityId, pending.ScaledAttack.SkillId) };
-                const string trapPath = "Metadata/MiscellaneousObjects/Trap";
-                byte[] create = InstanceEntities.CreateObject(trapId, InstanceEntities.ObjectTypeHash(trapPath),
+                byte[] create = InstanceEntities.CreateObject(trapId, trapType,
                     new TrapMineObject(land.X, land.Y, false, [trapSkill], [], Team: 0).Blob());
                 byte[] wake = InstanceProtocol.EnterWakeZone(trapId);
                 (spawns ??= []).Add((trapId, create, wake));
-                hasVisual = true;
             }
-            comp.ActiveTraps.Add(new CompanionTrap(trapId, payload, effect, land, now + 0.35, now + lifetime, triggerRadius, hasVisual));
+            comp.ActiveTraps.Add(new CompanionTrap(trapId, payload, effect, land, now + 0.35, now + lifetime, triggerRadius, trapSkill is not null));
         }
     }
 
@@ -3265,7 +3259,7 @@ public sealed partial class MercenaryModule
         {
             foreach (uint objId in cleanupIds)
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(objId),
-                    $"0x02bd remove dead mercenary object 0x{objId:x}", objId, m, RemovesObject: true));
+                    $"0x02bd remove dead mercenary object 0x{objId:x}", WorldId: objId, RemovesObject: true));
             if (VoicePacket(comp.Kind, comp.Build, "Retreat") is { } retreat)
                 player.Minions.OutputQueue.Add(new(retreat, "0x01c7 mercenary Retreat line (it fell)"));
             player.Minions.OutputQueue.Add(new(InstanceMercenaries.AreaSetDead(key),
@@ -3275,7 +3269,7 @@ public sealed partial class MercenaryModule
                     [new(comp.EntityId, 0, MercenaryMinionType)], CanDetonateMines(player)),
                 $"0x02bc player minion remove mercenary 0x{comp.EntityId:x}", WorldId: player.Id) { Private = true });
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(comp.EntityId),
-                $"0x02bd remove dead mercenary 0x{comp.EntityId:x}", comp.EntityId, m, RemovesObject: true));
+                $"0x02bd remove dead mercenary 0x{comp.EntityId:x}", WorldId: comp.EntityId, RemovesObject: true));
         }
         player.Area.Monsters.Remove(comp.EntityId);
         player.Instance?.World.Area.Monsters.Remove(comp.EntityId);

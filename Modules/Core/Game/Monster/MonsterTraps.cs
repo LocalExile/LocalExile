@@ -17,12 +17,12 @@ public static partial class Game
 {
     /// <summary>Metadata/Monsters/Monster.ot: base_number_of_traps_allowed 3, every monster's.</summary>
     public const int MonsterTrapsAllowed = 3;
-    // A Jeinei trap can be thrown at one party member and triggered after that member leaves.
-    static readonly RuleTable<GameArea, MonsterPlacedObjects> CloneTraps = new();
+    // Jeinei and duel traps can outlive the party member who was targeted by the throw.
+    static readonly RuleTable<GameArea, MonsterPlacedObjects> SharedMonsterTraps = new();
 
-    internal static void RemoveCloneTrapsOnUnload()
+    internal static void RemoveSharedMonsterTrapsOnUnload()
     {
-        foreach (var (area, placed) in CloneTraps)
+        foreach (var (area, placed) in SharedMonsterTraps)
         {
             void Remove(GameArea world)
             {
@@ -40,7 +40,7 @@ public static partial class Game
 
     // The trap's skill: its own stats with the trap flags cleared, as the player's proxy is (PlaceSkill), so the object
     // plays the skill rather than another throw.
-    static GrantedSkill? MonsterTrapSkill(Player player, uint owner, MonsterAttack a, int effect, byte level,
+    public static GrantedSkill? MonsterTrapSkill(Player player, uint owner, MonsterAttack a, int effect, byte level,
         IReadOnlyDictionary<uint, int> stats)
     {
         var payload = new Dictionary<uint, int>(stats);
@@ -58,8 +58,8 @@ public static partial class Game
     {
         if (a.Effect is not int effect) return;
         var area = player.Area;
-        var placed = JeineiCloneArrows.IsTrap(m.Variety, effect)
-            ? CloneTraps.GetOrCreateValue(area) : player.MonsterPlaced;
+        var placed = JeineiCloneArrows.IsTrap(m.Variety, effect) || m.Variety?.Components?.Contains("Mercenary") == true
+            ? SharedMonsterTraps.GetOrCreateValue(area) : player.MonsterPlaced;
         var stats = GolemData.Skill(SkillsFor(player), effect, m.Level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
         int count = Math.Clamp(1 + Get(Stat.NumberOfAdditionalTrapsToThrow), 1, 20);
@@ -138,7 +138,7 @@ public static partial class Game
     static async Task MonsterTrapsTick(Player player)
     {
         if (player.MonsterPlaced.Traps.Count > 0) await TickTraps(player, player.MonsterPlaced);
-        if (CloneTraps.TryGetValue(player.Area, out var shared) && shared.Traps.Count > 0 && IsMonsterRunner(player))
+        if (SharedMonsterTraps.TryGetValue(player.Area, out var shared) && shared.Traps.Count > 0 && IsMonsterRunner(player))
             await TickTraps(player, shared);
     }
 

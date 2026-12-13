@@ -2234,6 +2234,13 @@ public static partial class Game
             player.Minions.StatRevision++;
         }
 
+        RetirePlacedObjects(player, area, retired);
+    }
+
+    /// <summary>Remove a snapshot of placed object IDs from the area and its join replay when their owner leaves.</summary>
+    public static void RetirePlacedObjects(Player player, GameArea area, IReadOnlyCollection<uint> retired)
+    {
+        if (retired.Count == 0) return;
         static byte[] RemoveBytes(uint id)
         {
             var remove = InstanceProtocol.RemoveObject(id);
