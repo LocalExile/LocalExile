@@ -12,7 +12,9 @@ public sealed partial class BetrayalEncounter
 {
     const string GardenKey = "Betrayal.Catarina.garden";
     const string Pillar = "Metadata/Monsters/LeagueBetrayal/BetrayalCatarinaPillarDaemon_";
-    const string StaffGround = "Metadata/Monsters/LeagueBetrayal/CatarinaArenaObjects/StaffObjectGroundEffect";
+    const string StaffObject = "Metadata/Monsters/LeagueBetrayal/CatarinaArenaObjects/StaffObject";
+    // SpawnObject 14/15 -> MiscObjects 250/251. The ground also has Buffs before Animated.
+    static readonly (string Type, byte Transition)[] StaffPieces = [(StaffObject, 3), (StaffObject + "GroundEffect", 4)];
     const string StaffSpark = "BetrayalCatarinaStaffSpark";
     const string PillarWave = "BetrayalCatarinaPillarWave";
 
@@ -250,18 +252,39 @@ public sealed partial class BetrayalEncounter
         return distance > 0 && along >= 0 && along <= length * distance && 2 * Math.Abs(dx * y - dy * x) <= width * distance;
     }
 
+    // Creating state 2 starts in the loop. Step from 1 so both the staff's start
+    // (1s) and the ground's fadein (3s) play. Pairing them for one strike is inferred.
+    static async Task<bool> ShowStaff(Player p, GardenFight garden)
+    {
+        foreach (var (type, transition) in StaffPieces)
+        {
+            if (QuestObjectTypes.Find(type) is not { States: 3 } info || !QuestObject.CanSerialize(info.Components)
+                || QuestObject.TransitionableIndex(info.Components) != transition) return false;
+            uint id = p.Instance.World.TakeObjectId();
+            var obj = new QuestObject(garden.X, garden.Y, info.Components);
+            if (!await SendWorldCreate(p, id, () => BetrayalWire.Create(id, type, obj.Blob()),
+                $"0x02bb Catarina staff {type} at ({garden.X}, {garden.Y})", wake: true, awaitBirth: false,
+                afterCreation: () => [InstanceEntities.TransitionableUpdate(id, transition, 2)])) return false;
+            garden.Ground.Add(id);
+        }
+        return true;
+    }
+
     // Alternate a strike under a living player with a wave from the pillar.
     // Wave direction, cadence and charge time are encounter tuning.
     static async Task AdvanceStaff(Player p, BetrayalRun run, SpawnedMonster body, GardenFight garden)
     {
         double now = AreaTime(p);
-        if (garden.RemoveWaveAt > 0 && now >= garden.RemoveWaveAt)
+        bool pulse = garden.Strike % 2 != 0;
+        bool staffPending = !pulse && garden.Ground.Count == StaffPieces.Length;
+        // A delayed frame can cross both the daemon cue and the end of the clip.
+        // Resolve the pending strike once before retiring its two objects.
+        if (garden.RemoveWaveAt > 0 && now >= garden.RemoveWaveAt && (!staffPending || body.Dead))
         {
             await EndWarning(p, garden);
             garden.Save(p);
         }
         if (now < garden.NextAttack || body.Dead) return;
-        bool pulse = garden.Strike % 2 != 0;
         var catalog = SkillsFor(p);
         int effect = catalog.EffectRow(pulse ? PillarWave : StaffSpark);
         if (effect < 0) return;
@@ -273,9 +296,9 @@ public sealed partial class BetrayalEncounter
             var targets = clients.Where(c => c.PlayerLife > 0 && !InGracePeriod(c) && Distance(c.Walk.Position(now), origin) < 150).ToList();
             if (targets.Count == 0) return;
             (garden.X, garden.Y) = targets[garden.Strike % targets.Count].Walk.Position(now);
-            uint id = p.Instance.World.TakeObjectId();
             if (pulse)
             {
+                uint id = p.Instance.World.TakeObjectId();
                 if ((garden.X, garden.Y) == origin) garden.Y--;
                 var geometry = Geometry(catalog, effect);
                 var art = ClientTables.Table("MiscAnimated")[geometry.Ints("Animation").Single()];
@@ -286,18 +309,34 @@ public sealed partial class BetrayalEncounter
                 };
                 if (!await SendWorldCreate(p, id, () => BetrayalWire.Create(id, EffectObject.TypePath, wave.Blob()),
                     $"0x02bb Catarina pillar wave from {origin} towards ({garden.X}, {garden.Y})", wake: true, awaitBirth: false)) return;
+                garden.Ground.Add(id);
                 garden.NextAttack = now + geometry.Int("__col3") / 1000d;
             }
             else
             {
-                var obj = new QuestObject(garden.X, garden.Y, ["Positioned", "BaseEvents", "Buffs", "Animated", "Transitionable"], TransitionState: 2);
-                if (!await SendWorldCreate(p, id, () => BetrayalWire.Create(id, StaffGround, obj.Blob()),
-                    $"0x02bb Catarina staff warning at ({garden.X}, {garden.Y})", wake: true, awaitBirth: false)) return;
-                garden.NextAttack = now + catalog.CastTimeMs(effect) / 1000d;
+                if (!await ShowStaff(p, garden))
+                {
+                    await EndWarning(p, garden);
+                    return;
+                }
+                garden.NextAttack = now + 3;
             }
-            garden.Ground.Add(id);
             await SetMonsterStateAsync(p, run.Member, body, "staff_empower", 0);
             await SetMonsterStateAsync(p, run.Member, body, "staff_pre_empower", 1);
+        }
+        else if (staffPending && garden.RemoveWaveAt == 0)
+        {
+            // Both end clips last 4s. BossCatarinaNew/ao/staff_summoned.ao has
+            // "daemon" at 2.568s and flash_release at 2.620s. Use that event for
+            // the StaffDaemon's Spark. The server's choice of loop duration is unknown.
+            for (int i = 0; i < StaffPieces.Length; i++)
+            {
+                uint id = garden.Ground[i];
+                await SendWorldRecord(p, id, InstanceEntities.TransitionableUpdate(id, StaffPieces[i].Transition, 3),
+                    $"0x02bc Catarina staff release 0x{id:x}");
+            }
+            garden.NextAttack = now + 2.568;
+            garden.RemoveWaveAt = now + 4;
         }
         else
         {
@@ -308,7 +347,8 @@ public sealed partial class BetrayalEncounter
             if (!pulse)
             {
                 LaunchStaffSpark(catalog, clients, run.Member, body, hit, effect, target);
-                await EndWarning(p, garden);
+                // A pre-reload, ground-only strike has no end animation pending.
+                if (garden.RemoveWaveAt <= now) await EndWarning(p, garden);
             }
             else
             {
