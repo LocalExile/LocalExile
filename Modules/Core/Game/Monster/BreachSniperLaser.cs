@@ -15,9 +15,7 @@ public static partial class Game
         if (move is not { } row || row.Int("__col0") != 103
             || sniper.Variety is not { } variety
             || !await WaitMonsterActionTime(player, id, sniper, action, started + seconds * (1.12732 / 3.733))) return;
-        var raw = BossKits.AttackFor(player, variety, sniper.Level, BreachSniperLaserHit, 0);
-        var hit = raw with { Effect = BreachSniperLaserHit,
-            Damage = sniper.Effects.Hit(raw.Damage, sniper.Level, raw.SkillPhysicalToCold) };
+        var hit = BossKits.TriggeredHit(player, sniper, variety, BreachSniperLaserHit, 0);
         var heading = Math.Atan2(aim.Y - origin.Y, aim.X - origin.X);
         await NapuatziSoulWaves.Launch(player, id, sniper, origin, heading, row, trail: (hit, 1208));
     }

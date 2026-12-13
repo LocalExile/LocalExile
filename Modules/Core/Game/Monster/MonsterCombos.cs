@@ -797,12 +797,11 @@ public static class MonsterCombos
         if (dispatch == MonsterComboDispatch.Projectile)
         {
             if (variety.Row == 6534 && BestiaryIguanaSpikes.Contains(childEffect))
-                     return BossKits.ArtShot(catalog, childEffect, level) is { } spike
-                         ? BossKits.ApplyNativeConversion(raw) with { Projectile = spike with { Variation = 0 }, ReleaseEffect = childEffect,
-                             SkillPhysicalToCold = 0, SkillPhysicalToFire = 0 }
-                         : null;
+                return BossKits.ArtShot(catalog, childEffect, level) is { } spike
+                    ? raw with { Projectile = spike with { Variation = 0 }, ReleaseEffect = childEffect }
+                    : null;
 
-                 // Projectile steps draw on the server. Most use variation 0. The Vivid volley keeps its native
+            // Projectile steps draw on the server. Most use variation 0. The Vivid volley keeps its native
             // straight-mortar targeting and publishes the projectile without starting the child on the client.
             var shaped = BossKits.Shaped(player, variety, level, childEffect, raw);
             var projectileAttack = shaped is { Projectile: not null } ? shaped : raw;

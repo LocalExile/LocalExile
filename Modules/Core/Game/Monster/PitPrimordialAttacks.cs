@@ -42,8 +42,7 @@ public static partial class Game
             bat.Walk.Slide(end.X, end.Y, Math.Max(.01, At(.70355) - AreaTime(player)), AreaTime(player));
         }
         if (!await WaitMonsterActionTime(player, id, bat, action, At(.705839))) return;
-        var raw = BossKits.AttackFor(player, variety, bat.Level, slashEffect, opener.SkillId);
-        var hit = raw with { Effect = slashEffect, Damage = bat.Effects.Hit(raw.Damage, bat.Level, raw.SkillPhysicalToCold) };
+        var hit = BossKits.TriggeredHit(player, bat, variety, slashEffect, opener.SkillId);
         var dir = GroundSlamWave.Direction(origin, end);
         double length = slash.Int("__col6") * bat.Effects.AreaScaleFactor;
         double width = slash.Int("__col7") * bat.Effects.AreaScaleFactor / 2;
@@ -91,9 +90,7 @@ public static partial class Game
             foreach (var at in points)
                 await SpawnTimedEffect(player, graphics, at, crystal, impact, rotation: (float)facing);
             if (!await WaitMonsterActionTime(player, id, bat, action, impact)) return;
-            var raw = BossKits.AttackFor(player, variety, bat.Level, PitCrystalExplosion, attack.SkillId);
-            var payload = raw with { Effect = PitCrystalExplosion,
-                Damage = bat.Effects.Hit(raw.Damage, bat.Level, raw.SkillPhysicalToCold) };
+            var payload = BossKits.TriggeredHit(player, bat, variety, PitCrystalExplosion, attack.SkillId);
             var artIndex = shape.Ints("Animation").FirstOrDefault();
             var art = ClientTables.TableOrNull("MiscAnimated")?.Row(artIndex)?.TextOrNull("AOFile");
             foreach (var at in points)

@@ -24,11 +24,9 @@ public static partial class Game
     {
         var catalog = SkillsFor(player);
         if (spiker.Variety is not { } variety || catalog.MonsterProjectile(BreachSpikerProjectile) is not { } shot) return;
-        var raw = BossKits.AttackFor(player, variety, spiker.Level, BreachSpikerProjectile, parent.SkillId);
-        var payload = raw with
+        var payload = BossKits.TriggeredHit(player, spiker, variety, BreachSpikerProjectile, parent.SkillId) with
         {
-            Effect = BreachSpikerProjectile, ReleaseEffect = BreachSpikerProjectile, Range = parent.Range,
-            Damage = spiker.Effects.Hit(raw.Damage, spiker.Level, raw.SkillPhysicalToCold),
+            ReleaseEffect = BreachSpikerProjectile, Range = parent.Range, Projectile = shot,
         };
         var dir = GroundSlamWave.Direction(origin, aim);
         var single = shot with { Count = 1, Variation = 0, Lobbed = false };

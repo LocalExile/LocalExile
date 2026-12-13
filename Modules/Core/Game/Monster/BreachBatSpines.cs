@@ -47,8 +47,7 @@ public static partial class Game
         int effect = midAir ? 12780 : 12779;
         int geometryRow = midAir ? 1210 : 1209;
         if (ClientTables.TableOrNull("GeometryAttack")?.Row(geometryRow) is not { } geometry) return;
-        var raw = BossKits.AttackFor(player, variety, monster.Level, effect, shot.Attack.SkillId);
-        var hit = raw with { Effect = effect, Damage = monster.Effects.Hit(raw.Damage, monster.Level, raw.SkillPhysicalToCold) };
+        var hit = BossKits.TriggeredHit(player, monster, variety, effect, shot.Attack.SkillId);
         bool Current() => ReferenceEquals(player.Area, area) && MonsterPresent(player, shot.MonsterId, monster);
         foreach (var target in player.Instance.Presence.PlayersExcept(player.Id).Prepend(player))
             if (ReferenceEquals(target.Area, area))

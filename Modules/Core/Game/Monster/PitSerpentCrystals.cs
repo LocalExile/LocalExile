@@ -33,10 +33,9 @@ public static partial class Game
             const string art = "Metadata/Effects/Spells/monsters_effects/League_AbyssTwo/SerpentClanCaster/abyss_crystal.ao";
             const string impact = "Metadata/Effects/Spells/monsters_effects/League_AbyssTwo/SerpentClanCaster/abyss_crystal_explosion.ao";
             var crystal = new MonsterDelayedStrike(double.PositiveInfinity, art, impact, .5, false);
-            var hit = BossKits.AttackFor(player, variety, owner.Level, PitSerpentBlast, cast.SkillId);
-            var payload = hit with
+            var payload = BossKits.TriggeredHit(player, owner, variety, PitSerpentBlast, cast.SkillId) with
             {
-                Effect = PitSerpentCrystal, Damage = owner.Effects.Hit(hit.Damage, owner.Level, hit.SkillPhysicalToCold),
+                Effect = PitSerpentCrystal,
                 AreaRadius = blastGeometry.Int("__col6") * owner.Effects.AreaScaleFactor,
             };
             var centre = ArenaHazards.Landing(player, owner, origin, aim);

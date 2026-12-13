@@ -1078,9 +1078,9 @@ public static class BossKits
 
     // A scripted secondary hit bypasses kit construction. Apply permanent modifiers once here.
     // MonsterTemporaryHit adds the current auras and encounter bonuses at contact.
-    internal static MonsterAttack TriggeredHit(Player player, SpawnedMonster source, MonsterCatalog.Variety variety, int effect)
+    internal static MonsterAttack TriggeredHit(Player player, SpawnedMonster source, MonsterCatalog.Variety variety, int effect, ushort skillId = 0)
     {
-        var raw = AttackFor(player, variety, source.Level, effect, 0);
+        var raw = AttackFor(player, variety, source.Level, effect, skillId);
         return raw with
         {
             Effect = effect,

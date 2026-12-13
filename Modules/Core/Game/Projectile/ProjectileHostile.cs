@@ -435,8 +435,7 @@ public static partial class Game
         if (m.Variety is { Row: 10658 } walker && a.Effect == PitWalkerDeathMortar
             && ClientTables.TableOrNull("GeometryAttack")?.Row(1319) is { } walkerGeometry)
         {
-            var hit = BossKits.AttackFor(player, walker, m.Level, PitWalkerDeathImpact, a.SkillId);
-            walkerImpact = hit with { Effect = PitWalkerDeathImpact, Damage = m.Effects.Hit(hit.Damage, m.Level, hit.SkillPhysicalToCold) };
+            walkerImpact = BossKits.TriggeredHit(player, m, walker, PitWalkerDeathImpact, a.SkillId);
             profile = profile with
             {
                 Count = 1, EndArea = new("Abyssal Walker death impact", walkerGeometry.Int("__col6") * effects.AreaScaleFactor),

@@ -28,8 +28,7 @@ public static partial class Game
         bool Current() => ReferenceEquals(player.Instance, instance) && MonsterActionCurrent(player, id, owner, action);
         MonsterAttack HitFor(int effect)
         {
-            var native = BossKits.AttackFor(player, variety, owner.Level, effect, cast.SkillId);
-            return native with { Effect = effect, Damage = owner.Effects.Hit(native.Damage, owner.Level, native.SkillPhysicalToCold) };
+            return BossKits.TriggeredHit(player, owner, variety, effect, cast.SkillId);
         }
         var forward = GroundSlamWave.Direction(origin, aim);
         if (cast.Effect == PitStriderStab)
@@ -38,9 +37,8 @@ public static partial class Game
             var bladeHit = HitFor(PitStriderBladeHit);
             double halfWidth = stab.Int("__col8") * owner.Effects.AreaScaleFactor / 2;
             double radius = blast.Int("__col6") * owner.Effects.AreaScaleFactor;
-            var explosion = BossKits.AttackFor(player, variety, owner.Level, PitStriderExplosion, cast.SkillId)
+            var explosion = HitFor(PitStriderExplosion)
                 with { Effect = PitStriderBlade, AreaRadius = radius };
-            explosion = explosion with { Damage = owner.Effects.Hit(explosion.Damage, owner.Level, explosion.SkillPhysicalToCold) };
             var blade = new MonsterDelayedStrike(double.PositiveInfinity, PitStriderBladeArt, PitStriderBlastArt, .6, false);
             foreach (var beat in PitStriderStabs)
             {

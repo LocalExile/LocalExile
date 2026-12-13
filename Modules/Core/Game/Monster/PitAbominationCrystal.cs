@@ -20,10 +20,8 @@ public static partial class Game
         const string crystal = "Metadata/Effects/Spells/monsters_effects/League_AbyssTwo/Cocoon/abyss_crystal.ao";
         const string zap = "Metadata/Effects/Spells/monsters_effects/League_AbyssTwo/Cocoon/abyssal_beam_hit.ao";
         const double charge = .7101233;
-        var hit = BossKits.AttackFor(player, variety, monster.Level, PitAbominationZap, cast.SkillId);
-        var payload = hit with
+        var payload = BossKits.TriggeredHit(player, monster, variety, PitAbominationZap, cast.SkillId) with
         {
-            Effect = PitAbominationZap, Damage = monster.Effects.Hit(hit.Damage, monster.Level, hit.SkillPhysicalToCold),
             AreaRadius = geometry.Int("__col6") * monster.Effects.AreaScaleFactor,
         };
         var at = ArenaHazards.Landing(player, monster, origin, aim);

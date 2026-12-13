@@ -71,9 +71,7 @@ public static partial class Game
 
         async Task Hit(int effect, Func<(int X, int Y), bool> covered)
         {
-            var raw = BossKits.AttackFor(player, variety, monster.Level, effect, dash.Attack.SkillId);
-            var attack = raw with { Effect = effect,
-                Damage = monster.Effects.Hit(raw.Damage, monster.Level, raw.SkillPhysicalToCold) };
+            var attack = BossKits.TriggeredHit(player, monster, variety, effect, dash.Attack.SkillId);
             var instance = player.Instance;
             foreach (var target in instance.Presence.PlayersExcept(player.Id).Prepend(player))
                 if (ReferenceEquals(target.Instance, instance))
