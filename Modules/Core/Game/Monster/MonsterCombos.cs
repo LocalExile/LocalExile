@@ -1075,6 +1075,34 @@ public static class MonsterCombos
         var child = step.ChildAttack;
         (int X, int Y)? customOrigin = eventOrigin != monsterPos ? eventOrigin : null;
 
+        if (parentEffect == 8038 && m.Variety?.Row == 7686 && step.ChildEffect is >= 9246 and <= 9248
+            && ClientTables.TableOrNull("GeometryAttack")?.Row(216 + step.ChildEffect - 9246) is { } attackShape)
+        {
+            double radius = attackShape.Int("__col6") * m.Effects.AreaScaleFactor;
+            int angle = attackShape.Int("__col23");
+            if (angle == 0)
+            {
+                await MonsterAreaHit(player, id, m, child with { AreaHitsAllPlayers = true }, action, eventOrigin, radius, seq);
+                return;
+            }
+            double facing = Math.Atan2(stepAim.Y - monsterPos.Y, stepAim.X - monsterPos.X)
+                + (step.ChildEffect == 9246 ? Math.PI / 4 : -Math.PI / 4);
+            double cos = Math.Cos(facing), sin = Math.Sin(facing);
+            double edge = Math.Cos(angle * Math.PI / 360);
+            bool InCleave((int X, int Y) at)
+            {
+                double x = at.X - eventOrigin.X, y = at.Y - eventOrigin.Y;
+                double distance = Math.Sqrt(x * x + y * y);
+                return distance <= radius && x * cos + y * sin >= distance * edge;
+            }
+            var instance = player.Instance;
+            bool Current() => MonsterActionCurrent(player, id, m, action);
+            foreach (var target in instance.Presence.PlayersExcept(player.Id).Prepend(player))
+                if (ReferenceEquals(target.Instance, instance))
+                    await ArenaHazards.Hit(target, id, m, child, InCleave, Current);
+            return;
+        }
+
         switch (step.Dispatch)
         {
             case MonsterComboDispatch.TriggeredAction:
