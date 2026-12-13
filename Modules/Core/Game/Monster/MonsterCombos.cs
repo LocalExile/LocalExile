@@ -1335,6 +1335,32 @@ public static class MonsterCombos
                     await MonsterAreaHit(player, id, m, child, action, stepAim,
                         child.AreaRadius * m.Effects.AreaScaleFactor, seq, pathFrom: eventOrigin);
                 }
+                else if (parentEffect == 8043 && m.Variety?.Row == 7720
+                    && step.ChildEffect is >= 9191 and <= 9197
+                    && ClientTables.TableOrNull("GeometryAttack")?.Row(248 + (step.ChildEffect - 9191) / 2) is { } spear)
+                {
+                    double scale = m.Effects.AreaScaleFactor;
+                    double reach = spear.Int("__col6") * scale;
+                    double halfWidth = spear.Int("__col7") * scale / 2;
+                    int degrees = spear.Int("__col23");
+                    var direction = GroundSlamWave.Direction(monsterPos, eventOrigin);
+                    if (direction == default) direction = GroundSlamWave.Direction(monsterPos, stepAim);
+                    double edge = Math.Cos(degrees * Math.PI / 360);
+                    bool Inside((int X, int Y) at)
+                    {
+                        double dx = at.X - eventOrigin.X, dy = at.Y - eventOrigin.Y;
+                        double forward = dx * direction.X + dy * direction.Y;
+                        if (degrees == 0)
+                            return forward >= 0 && forward <= reach && Math.Abs(dx * direction.Y - dy * direction.X) <= halfWidth;
+                        double distance = Math.Sqrt(dx * dx + dy * dy);
+                        return distance <= reach && forward >= edge * distance;
+                    }
+                    var instance = player.Instance;
+                    bool Current() => ReferenceEquals(player.Instance, instance) && MonsterActionCurrent(player, id, m, action);
+                    foreach (var target in instance.Presence.PlayersExcept(player.Id).Prepend(player))
+                        if (ReferenceEquals(target.Instance, instance))
+                            await ArenaHazards.Hit(target, id, m, child, Inside, Current);
+                }
                 else if (child.AreaRadius > 0)
                     await MonsterAreaHit(player, id, m, child, action, hitCenter, child.AreaRadius * m.Effects.AreaScaleFactor, seq);
                 else if (child.Projectile is { } trigProj)
