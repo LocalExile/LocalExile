@@ -52,6 +52,30 @@ public sealed class HeistContractDrops
         return [.. result];
     }
 
+    static readonly Lazy<int[]> Targets = new(() => [.. ClientTables.TableOrEmpty("HeistObjectives")
+        .Where(o => o.Index <= byte.MaxValue && o.Real("ValueMulti") > 0 && !string.IsNullOrEmpty(o.TextOrNull("Client")))
+        .Select(o => o.Index)]);
+
+    /// <summary>A fresh unsigned regular contract for a bare base (<c>GameEvents.NewItemContent</c>, e.g. a dev command),
+    /// at the base's drop level: a job of its area that has a tier at that level, one of the job's tiers there, and a
+    /// target with a client and value. The client tables give no weights, so each is equally likely.</summary>
+    public static IReadOnlyDictionary<string, string>? Fresh(ItemCatalog.BaseType type, Random random)
+    {
+        if (type.ContractArea is not int areaRow) return null;
+        byte level = (byte)Math.Clamp(type.DropLevel, 1, 83);
+        var tiers = HeistJobTiers.At(level);
+        int[] jobs = [.. ClientTables.Table("HeistAreas")[areaRow].Ints("HeistJobsKeys")
+            .Where(j => j is >= 0 and <= byte.MaxValue && tiers.ContainsKey(j))];
+        int[] targets = Targets.Value;
+        if (jobs.Length == 0 || targets.Length == 0) return null;
+        int job = jobs[random.Next(jobs.Length)];
+        int tier = tiers[job][random.Next(tiers[job].Length)];
+        uint seed = (uint)random.NextInt64(1, 1L << 32);
+        var bytes = new BlobWriter().U32(seed).U8(level).U8((byte)targets[random.Next(targets.Length)])
+            .U8(1).U8(0).U8((byte)job).U8((byte)tier);
+        return new Dictionary<string, string> { [Item.HeistContractContentKey] = Convert.ToHexString(bytes.ToArray()) };
+    }
+
     Contract Pick(Random rng)
     {
         // Retain the seeded cache sequence for equal weights.

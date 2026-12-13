@@ -1195,32 +1195,14 @@ public sealed class ItemCatalog
     }
 
     // A contract is nothing without its HeistContract data (Item.Payload refuses one without it), like a cluster jewel
-    // without its enchantments: a quest base gets its fixed contract, a regular base a fresh one.
-    static Item WithContract(Item item, BaseType t, Random random) =>
-        t.QuestContract is not null ? WithQuestContract(t, item, random)
-        : t.ContractArea is int area && RegularContract(t, area, random) is { } data
-            ? item with { ContentData = new Dictionary<string, string>(item.ContentData ?? new Dictionary<string, string>())
-                { [Item.HeistContractContentKey] = data } }
-            : item;
-
-    /// <summary>A fresh unsigned regular contract for the base (hex HeistContract data), at the base's drop level: a job of
-    /// its area that has a tier at that level, one of the job's tiers there, and a target with a client and value. The
-    /// client tables give no weights, so each is equally likely (the HeistCache module's drops apply the Atlas's).</summary>
-    static string? RegularContract(BaseType t, int areaRow, Random random)
+    // without its enchantments: a quest base gets its fixed contract, a regular base what GameEvents.NewItemContent rolls.
+    static Item WithContract(Item item, BaseType t, Random random)
     {
-        byte level = (byte)Math.Clamp(t.DropLevel, 1, 83);
-        var tiers = ClientTables.TableOrEmpty("HeistJobsExperiencePerLevel")
-            .Where(r => r.Int("MinLevel") <= level && r.Int("Tier") is > 0 and <= byte.MaxValue)
-            .GroupBy(r => r.Int("HeistJobsKey")).ToDictionary(g => g.Key, g => g.Select(r => r.Int("Tier")).ToArray());
-        int[] jobs = [.. ClientTables.Table("HeistAreas")[areaRow].Ints("HeistJobsKeys").Where(j => j is >= 0 and <= byte.MaxValue && tiers.ContainsKey(j))];
-        int[] targets = [.. ClientTables.TableOrEmpty("HeistObjectives").Where(o => o.Index <= byte.MaxValue && o.Real("ValueMulti") > 0
-            && !string.IsNullOrEmpty(o.TextOrNull("Client"))).Select(o => o.Index)];
-        if (jobs.Length == 0 || targets.Length == 0) return null;
-        int job = jobs[random.Next(jobs.Length)];
-        int tier = tiers[job][random.Next(tiers[job].Length)];
-        var w = new BlobWriter().U32((uint)random.NextInt64(1, 1L << 32)).U8(level).U8((byte)targets[random.Next(targets.Length)])
-            .U8(1).U8(0).U8((byte)job).U8((byte)tier);
-        return Convert.ToHexString(w.ToArray());
+        if (t.QuestContract is not null) return WithQuestContract(t, item, random);
+        if (t.ContractArea is null || GameEvents.ContentOfNewItem(t, random) is not { } content) return item;
+        var data = new Dictionary<string, string>(item.ContentData ?? new Dictionary<string, string>());
+        foreach (var (key, value) in content) data[key] = value;
+        return item with { ContentData = data };
     }
 
     /// <summary>A quest contract's fixed HeistContract data: its HeistContracts AreaLevel (0: the item level), and its
