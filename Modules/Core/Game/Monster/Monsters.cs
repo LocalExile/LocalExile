@@ -2890,6 +2890,11 @@ public static partial class Game
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (UsesPitSerpentCrystals(m.Variety, a.Effect))
+        {
+            await RunPitSerpentCrystals(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
+            return false;
+        }
         if (UsesPitStriderToss(m.Variety, a.Effect))
         {
             LaunchPitStriderSpears(player, id, m, action, seq, startedAt, seconds, beamAim);

@@ -2315,6 +2315,8 @@ public static class BossKits
         !MonsterCandidateCues.IsPayloadOnly(monster.Variety, attack.Effect) && (player is not null
             ? (!UsesPitStriderBlades(monster.Variety, attack.Effect)
                     || (attack.Effect == PitStriderDetonate) == PitStriderHasBlades(player, monster))
+                    && (!UsesPitSerpentCrystals(monster.Variety, attack.Effect)
+                        || PitSerpentCanUse(player, monster, attack.Effect, now))
                 && MonsterSkills.Usable(player, monsterId, monster, attack, now, cachedAreaLists)
             : MonsterSkills.BramblebackSkillReady(monster, attack.Effect, now)
                 && (!LioneyeRetractArrows.Handles(monster.Variety, attack.Effect) || LioneyeRetractArrows.HasArrows(monster, now))

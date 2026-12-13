@@ -43,7 +43,7 @@ public static partial class Game
 
     internal static async Task PlaceMonsterMarker(Player player, uint id, SpawnedMonster m, MonsterAttack a,
         MonsterDelayedStrike strike, (int X, int Y) aim, int? action = null,
-        ushort? sequence = null, HashSet<uint>? hitOnce = null)
+        ushort? sequence = null, HashSet<uint>? hitOnce = null, double readyAfter = 0)
     {
         if (a.Effect is not int effect) return;
         uint placed = 0;
@@ -62,6 +62,7 @@ public static partial class Game
             }
             markers.Markers[marker] = new(new(marker, id, m, effect, payload, strike, aim, now + strike.Seconds)
             {
+                ReadyAt = now + readyAfter,
                 NextPulseAt = now + strike.PulseSeconds,
             }, sequence, hitOnce);
             placed = marker;
