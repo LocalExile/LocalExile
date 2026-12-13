@@ -2021,6 +2021,8 @@ public static class BossKits
             int more = Raw(Stat.ActiveSkillDamagePlusPctFinal);
             damage = DamagePacket.Of(DamageType.Physical, min, max).Scale(native.Multiplier * Math.Max(0, 1 + more / 100d));
         }
+        if (effect is 1949 or 1950 && Raw(Stat.SkillPhysicalDamagePctToConvertToLightning) is > 0 and var physicalToLightning)
+            damage = damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning, physicalToLightning));
         if (Raw(Stat.SkillLightningDamagePctToConvertToChaos) is > 0 and var lightningToChaos)
             damage = damage.Convert(new DamageConversion().AddSkill(DamageType.Lightning, DamageType.Chaos, lightningToChaos));
         if (Raw(Stat.DaressoAttackComboPhysicalDamagePctToAddAsCold) is > 0 and var comboCold)

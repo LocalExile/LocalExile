@@ -709,6 +709,7 @@ public static partial class Game
             bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster,
                 HostileContactAttack(shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
                 Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond), area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true);
+            if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(player));
             return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
         }
@@ -718,6 +719,7 @@ public static partial class Game
                 HostileContactAttack(shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
                 Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond),
                 area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true);
+            if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(player));
             return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
         }
@@ -726,6 +728,7 @@ public static partial class Game
             double now = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             bool landed = DarkEffigyEnemyHitLocked(effigy, shot.MonsterId, shot.Monster,
                 shot.Attack with { Damage = shot.Attack.Damage.Scale(contact.Multiplier) }, now);
+            if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(effigy.Owner));
             return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
         }
@@ -739,17 +742,21 @@ public static partial class Game
                 if (totems[i].Id == contact.Target.Id)
                 {
                     double now = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
-                    return TotemTakeHitLocked(player, totems[i], shot.MonsterId, shot.Monster,
-                        HostileContactAttack(shot, contact, 1), now, shot.ContactMultiplier(contact))
-                        ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
+                    bool landed = TotemTakeHitLocked(player, totems[i], shot.MonsterId, shot.Monster,
+                        HostileContactAttack(shot, contact, 1), now, shot.ContactMultiplier(contact));
+                    if (landed) HostileLightningArrowContact(session, contact, shot);
+                    return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
                 }
             return ProjectileHitResult.Miss;
         }
         if (player.PlayerLife == 0 || InGracePeriod(player)) return ProjectileHitResult.Miss;
         var outcome = CommitHostilePlayerHitLocked(session, contact, shot);
         if (outcome is null) return ProjectileHitResult.Miss;
-        if (!outcome.Blocked && player.PlayerLife > 0)
-            LioneyeRetractArrows.Attach(player, shot, contact);
+        if (!outcome.Blocked)
+        {
+            HostileLightningArrowContact(session, contact, shot);
+            if (player.PlayerLife > 0) LioneyeRetractArrows.Attach(player, shot, contact);
+        }
         session.World(shot.MonsterId, outcome.HitPacket, $"0x01af monster 0x{shot.MonsterId:x} projectile hit on the player ({shot.Label})");
         session.Enqueue(() => PresentMonsterHit(player, shot.MonsterId, outcome));
         return outcome.Blocked ? ProjectileHitResult.Blocked : ProjectileHitResult.Hit;
