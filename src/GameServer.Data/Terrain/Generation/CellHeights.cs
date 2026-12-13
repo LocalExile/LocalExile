@@ -4,8 +4,8 @@ namespace GameServer.Data.Terrain.Generation;
 /// (× 7.8125 for world units; <c>0x141d88270</c> interpolates between the four cells around a point).
 /// <c>0x141d880a0</c>: the highest of the map's height rectangles (+0x130) that holds the cell, else
 /// <c>0x141d88190</c>: the entry's sub-tile height (<see cref="SubTileWalk.HeightAt"/>) at the cell turned back into the
-/// tile's frame (<c>0x141d80790</c>) plus map +0x104 × the entry's height (+0x30). Ported without height rectangles
-/// and with +0x104 = 1 (the port's heights already carry StoreyHeight); the recorder logs both per load. An empty
+/// tile's frame (<c>0x141d80790</c>) plus map +0x104 × the entry's height (+0x30). The port's offsets already carry
+/// StoreyHeight (+0x104 = 1). The doodad stage adds the rectangles after building the natural grid. An empty
 /// entry, or one without walkability data, is 0.</summary>
 public static class CellHeights
 {
@@ -33,6 +33,21 @@ public static class CellHeights
                     }
             }
         return heights;
+    }
+
+    /// <summary>Resolve all +0x130 rectangles before replacing the natural grid. A rectangle can also lower terrain.</summary>
+    public static void Apply(short[] heights, int width, IEnumerable<HeightRectangle> rectangles)
+    {
+        int height = heights.Length / width;
+        var covered = new HashSet<int>();
+        foreach (var r in rectangles)
+            for (int y = Math.Max(0, r.Y); y < Math.Min(height, r.Y + r.Height); y++)
+                for (int x = Math.Max(0, r.X); x < Math.Min(width, r.X + r.Width); x++)
+                {
+                    if (r.At(x, y) is not int steps) continue;
+                    int i = y * width + x;
+                    if (covered.Add(i) || steps > heights[i]) heights[i] = checked((short)steps);
+                }
     }
 
     // The entry's sub-tile, as for the walkability grids: the one the orientation puts at the entry's offset.

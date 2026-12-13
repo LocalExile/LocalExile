@@ -157,7 +157,7 @@ public static class AreaObjects
 
     // 0x14211f200 + 0x142053420: the room's scaled base height offset (room +0x18 * StoreyHeight), matching the last
     // non-plain placed slot's final tile HeightOffset less its authored slot Height scaled by StoreyHeight.
-    static short RoomHeight(TileGrid grid, IReadOnlyList<DoodadRecord> records, DoodadRecord record, PlacedRoom room)
+    internal static short RoomHeight(TileGrid grid, IReadOnlyList<DoodadRecord> records, DoodadRecord record, PlacedRoom room)
     {
         int w = room.Room.Width, h = room.Room.Height;
         if (w <= 0 || h <= 0) return 0;

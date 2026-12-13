@@ -1046,14 +1046,7 @@ public static partial class Game
         public TerrainContact? TraceTerrain(ProjectileVector from, ProjectileVector to) =>
             ProjectileGeometry.TraceGrid(from, to, gridWall);
 
-        // The area's cells and heights, looked up once for the session (a connection plays one area): by the area's name
-        // it was a string and two dictionary lookups for every cell every flight crossed at every step. Kept only once
-        // found, and the heights asked for again after a capture was forgotten (TerrainHeights.Forget).
         ProjectileGrid.Area? blocking;
-        TerrainHeights.Area? heights;
-        int heightsAsOf = -1;
-        string? heightsAreaId;
-        uint heightsSeed;
         readonly string? projectileHeightOverride = Environment.GetEnvironmentVariable("Game_PROJECTILE_HEIGHT");
         readonly int? projectileHeightOverrideSteps = int.TryParse(Environment.GetEnvironmentVariable("Game_PROJECTILE_HEIGHT"), out int up) ? up : null;
 
@@ -1064,13 +1057,7 @@ public static partial class Game
             || (blocking ??= ProjectileGrid.Of(Player.Layout.Id, Player.Seed))?.Blocks(x, y, clearance) == true
             || Player.ProjectileWalls.Contains((x, y)) || Player.SightBarrier.Contains((x, y));
 
-        int? Height(int x, int y)
-        {
-            int asOf = TerrainHeights.Forgotten;
-            if (heightsAsOf != asOf || heightsAreaId != Player.Layout.Id || heightsSeed != Player.Seed)
-                (heights, heightsAsOf, heightsAreaId, heightsSeed) = (TerrainHeights.AreaOf(Player.Layout.Id, Player.Seed), asOf, Player.Layout.Id, Player.Seed);
-            return heights?.At(x, y);
-        }
+        int? Height(int x, int y) => Player.SurfaceSteps(x, y);
 
         // Ground-crawling skills bind projectile vtable +0x548 to return 0 in 3.29.3c: they sample terrain height each
         // frame (0x7fffffff) and never block on explicit 3D terrain height.

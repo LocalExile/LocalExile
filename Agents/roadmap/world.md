@@ -39,6 +39,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 ### Server-side level generation
 
 - **Known:** [status/world.md](../status/world.md) tracks the seed-1 traces and logged loads the generator matches.
+  Missing height data includes animated hulls and the Lush Hideout waypoint. Both need resolved Z samples.
   The [extra room pool](../docs/re/011-level-generation.md#3b-extra-terrain-features-extraterrainfeaturescs)
   tracks Vaal entrances across floors, including rooms injected into mission tiles.
   `/tour <file>` with `live.ps1 -Walkmaps` records new (area, seed) loads; `levelgen tourlist` writes the lists.

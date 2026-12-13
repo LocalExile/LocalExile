@@ -95,7 +95,7 @@ static partial class HideoutEditingFeature
                 member.BenchOpen = false;
                 (benches ??= []).Add(member);
             }
-            lock (member.HideoutDoodads) member.HideoutDoodads.Remove(id);
+            member.SetHideoutDoodad(id, null);
         }
         if (benches is not null)
             foreach (var viewer in benches) await RefreshBenchBalance(viewer, clear: true);
