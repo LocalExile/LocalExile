@@ -221,6 +221,16 @@ public static partial class Game
         return null;
     }
 
+    // These arenas have a WorldAreas level of 84 even on Uber runs. Only the matching MapDeviceRecipes
+    // run raises it to 85, including Uber Uber Elder in the regular Uber Elder arena.
+    static bool IsUberBossDrop(string bossId, MapDevice.Run? run, DropDataProvider.Snapshot data, string areaId, int areaLevel)
+    {
+        if (bossId is AtlasBosses.MavenBrain or AtlasBosses.SearingExarch or AtlasBosses.EaterOfWorlds or AtlasBosses.ElderUber)
+            return run is { Area.Level: >= 85 } && run.Area.Id == areaId
+                && data.Bosses.TryGetValue(bossId, out var boss) && boss.AreaId == areaId;
+        return areaLevel >= 85 || areaId == "MapAtziri2";
+    }
+
     /// <summary>Unified monster loot roll across Combat, Projectiles, and Minions: wires area-scoped campaign Divination
     /// Cards, overlevel currency/card penalty, curved IIR/IIQ gold scaling, Twilight Strand Hillock starter drops,
     /// first-kill Act/Quest boss bonuses, King in the Mists / Encounter Jewels / Party Currency / Map drops,
@@ -264,6 +274,7 @@ public static partial class Game
 
         if (modded is not { Cancel: true })
         {
+            var map = MapRunOf(player);
             bool sirusClaimed = Sirus.ClaimRewards(player, m);
             if (m.Rarity == MonsterRarity.Unique && m.Variety is { } boss)
             {
@@ -278,7 +289,6 @@ public static partial class Game
                 if (!hasDedicatedDrops)
                 {
                     // Uber pinnacles run at area level 85+; Uber Atziri is Alluring Abyss (MapAtziri2, area level 80).
-                    // Regular Uber Elder (MapWorldsElderArenaUber, area level 84) is distinct from Uber Uber Elder (level 85).
                     // T17 Nightmare map bosses scale their Uber Boss Fragment drops with Area IIQ (map_is_uber_map).
                     // A gauntlet's Incarnation drops its own Incarnation's pool.
                     string dropBossId = AtlasBosses.IsFear(boss)
@@ -286,10 +296,11 @@ public static partial class Game
                         : AtlasBosses.IsDread(boss)
                             ? (AtlasBosses.IsDreadUber(boss) ? AtlasBosses.DreadBossUber : AtlasBosses.DreadBoss)
                             : boss.Id;
-                    bool isUber = areaLevel >= 85 || player.Layout.Id == "MapAtziri2";
+                    var data = DropDataProvider.Default.Current;
+                    bool isUber = IsUberBossDrop(dropBossId, map, data, player.Layout.Id, areaLevel);
                     double bossFragIiq = (mapMods?.Get(Stat.MapIsUberMap) ?? 0) > 0 ? loot.AreaQuantityFactor : 1.0;
                     drops.AddRange(DropsFor(player).BossDrops(dropBossId, m.Level, rng, isUber: isUber,
-                        snapshot: DropDataProvider.Default.Current, fragmentQuantityFactor: bossFragIiq));
+                        snapshot: data, fragmentQuantityFactor: bossFragIiq));
                 }
                 if (IsTwilightStrandHillock(player.Layout.Id, boss.Id))
                 {
@@ -305,7 +316,6 @@ public static partial class Game
                 }
             }
 
-            var map = MapRunOf(player);
             int mapTier = map?.Area.Tier ?? 0;
             string cardArea = AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, mapMods, rng);
             double dropPenalty = loot.CurrencyAndCardPenalty;

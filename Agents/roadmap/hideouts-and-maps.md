@@ -38,6 +38,7 @@ bench.
 - **Known:** Standard catch-up was checked live with a carried Voidstone. Check the upper tier cut-off for unique
   maps against a low-tier retail completion.
 - **Known:** the [Shaper Guardian arenas](../docs/game/maps.md#shaper-guardians) run their hazards and adds.
+- **Open:** Verify Betrayal choice and failure flags after a party handoff during a convoy or ambush.
 - **Open:** Ruthless Unending Nightmare still needs a live check of the Mirror HUD after re-entry and module reload.
 - **Open:** Restore God's Chosen and The Hallowed Husk in the Shaper's Nexus once the Sceptre phase change works.
 - **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick odds, rewards for the
