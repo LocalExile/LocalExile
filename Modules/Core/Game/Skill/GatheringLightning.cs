@@ -118,6 +118,8 @@ static partial class Game
             }
         }
 
+        // Only the initial swing of a paid attack grants Gathering Lightning, even if several targets are hit.
+        if (repeat != 0) return;
         int cap = Own(Stat.StaticStrikeMaximumGatheringLightningStacks);
         int gained = Own(Stat.StaticStrikeNumberGatheringLightningToGainOnHit);
         int duration = Own(Stat.BaseSkillEffectDuration);
