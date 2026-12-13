@@ -683,6 +683,9 @@ public static partial class Game
         double Movement(double pct) => m.Variety is { } variety
             ? MonsterSpeedRoll.Factor(m.SpeedRoll) * Math.Max(1, variety.MovementSpeed * (100 + pct) / 100.0)
             : Math.Max(.01, 1 + pct / 100.0);
+        int run = MonsterSkills.BramblebackRunningPct(m, now);
+        if (run != 0)
+            totalPct = ActorScale.Saturate((100L + totalPct) * (100 + run) / 100 - 100);
         double before = Movement(m.Mods.Effects.MovementPct);
         double after = Movement(totalPct);
         return (after / before, totalPct);
@@ -1437,7 +1440,8 @@ public static partial class Game
         int tarSlow = BlockTarSlowPct(player.Area, m, now);
         bool elementalIdle = a.Idle && now >= m.ReceivedActionUntil;
         bool lowLifeMove = MonsterOnLowLife(m) && m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] != 0;
-        bool temporaryMove = m.Effects.MovementPct != m.Mods.Effects.MovementPct;
+        bool temporaryMove = m.Effects.MovementPct != m.Mods.Effects.MovementPct
+            || MonsterSkills.BramblebackRunningPct(m, now) != 0;
         bool onslaught = m.TemporaryStats.ContainsKey(EnemyOnslaughtKey);
         if (elementalIdle && groundHinder == 0 && tarSlow == 0 && !onslaught && !TimedWalkDebuff(now, m) && SpiderHinder(m, now) == 0
             && vines == 1 && grasping == 1 && trap == 1 && snare == 1

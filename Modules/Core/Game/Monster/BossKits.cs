@@ -2054,7 +2054,7 @@ public static class BossKits
         Func<MonsterAttack, bool>? usable, bool cachedAreaLists) =>
         !MonsterCandidateCues.IsPayloadOnly(monster.Variety, attack.Effect) && (player is not null
             ? MonsterSkills.Usable(player, monsterId, monster, attack, now, cachedAreaLists)
-            : usable is null || usable(attack));
+            : MonsterSkills.BramblebackSkillReady(monster, attack.Effect, now) && (usable is null || usable(attack)));
 
     // Per-monster kit state: walk-up/fight timers (NaN when unset), default-attack burst count, and pending teleport opener.
     sealed class KitState

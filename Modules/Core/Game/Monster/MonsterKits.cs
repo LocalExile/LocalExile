@@ -68,6 +68,7 @@ public static class MonsterKits
             return true;
         if (MonsterCandidateCues.IsInternalPayload(variety, effect)) return true;
         if (variety.Row == 8552 && effect == 955) return true;
+        if (effect == MonsterSkills.BramblebackEnrage) return variety.Row != MonsterSkills.Brambleback;
         if (comboParent && MonsterCandidateCues.IsDisgustVomit(variety, effect)) return false;
         if (effect == BossKits.GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || effect != EyeSpawnerFleshCall && BossKits.IsDamageTakenTrigger(catalog, effect)
             || catalog.IsAura(effect) && !MonsterSkills.TemporaryExileAura(effect)
@@ -271,6 +272,7 @@ public static class MonsterKits
         {
             if (!seen.Add(effect)) continue;
             string? id = catalog.EffectId(effect);
+            bool comboParent = effect != MonsterSkills.BramblebackEnrage && MonsterCombos.HasCombo(catalog, variety, effect);
             if (HarvestChieftainStrike.Handles(variety, effect))
             {
                 if (HarvestChieftainStrike.Build(player, variety, level, effect) is { } strike)
@@ -350,7 +352,8 @@ public static class MonsterKits
                         built = built with { AreaRadius = areaR };
                     else if (id is not null && id.Contains("LeapSlam", StringComparison.Ordinal))
                         built = built with { AreaRadius = 15 };
-                    cooldown = Math.Max(cooldown, 5.0);
+                    if (effect != MonsterSkills.BramblebackEnragedLeap || variety.Row != MonsterSkills.Brambleback)
+                        cooldown = Math.Max(cooldown, 5.0);
                 }
                 else if (use.Shape == MonsterSkillShape.Corpse)
                 {
