@@ -58,6 +58,63 @@ public static class HeistPlanning
         return null;
     }
 
+    // ---- C→S 0x00fa: Ctrl + click with Adiyah's contract screen open ------------------------------------------------
+
+    /// <summary>C→S 0x00fa: Ctrl + click moves an unsigned contract from MainInventory / ExpandedInventory into
+    /// Adiyah's contract slot (row 44), or the slot's item back into the inventory. The client sends it only while
+    /// the HeistMission screen is open.</summary>
+    public static async Task<bool> HandleMissionMove(IModuleContext module, Player player, byte[] packet)
+    {
+        if (packet.Length < InstanceHeist.LockerMoveLength) return false;
+        if (!Current(player) || player.PlayerLife == 0 || !HeistTables.IsRogueHarbour(player.Layout.Id)) return true;
+        var move = InstanceHeist.ReadLockerMove(packet);
+        var items = ItemsOf(player);
+        const byte slot = HeistTables.ContractMissionRow;
+        byte from = !move.Into ? slot
+            : move.FromExpanded ? PlayerInventories.ExpandedInventory : PlayerInventories.MainInventory;
+        byte to = slot;
+        (byte X, byte Y) cell = (0, 0);
+        var it = items.Items(from).FirstOrDefault(i => i.Id == move.ItemId);
+        string? why = it is null ? $"not in row {from}" : null;
+        if (why is null && move.Into)
+            // ESTIMATED: a full slot refuses the move; retail's answer to Ctrl + click on a second contract is unknown.
+            why = Refusal(player, slot, it!.Item) ?? (items.Items(slot).Any() ? "the contract slot is occupied" : null);
+        else if (why is null)
+        {
+            var shape = ShapeOf(it!.Item) ?? new(1, 1, "");
+            to = PlayerInventories.MainInventory;
+            var free = items.FreeCell(to, shape.Width, shape.Height, ShapeOf);
+            if (free is null && ExpandedInventoryGranted(player))
+            {
+                to = PlayerInventories.ExpandedInventory;
+                free = items.FreeCell(to, shape.Width, shape.Height, ShapeOf);
+            }
+            if (free is { } found) cell = found;
+            else why = "no room";
+        }
+        InventoryItem? placed = null;
+        if (why is null)
+            Saves.Atomically(() =>
+            {
+                if (items.IsOffered(move.ItemId) || move.Into && items.Items(slot).Any()) return;
+                if (items.Remove(from, move.ItemId) is { } taken)
+                    placed = items.Put(to, taken with { X = cell.X, Y = cell.Y });
+            });
+        string what = $"0x00fa Ctrl + click item {move.ItemId} {(move.Into ? "into" : "out of")} Adiyah's contract slot";
+        var modPlayer = PlayerOf(player);
+        if (placed is null)
+        {
+            module.Log($"{modPlayer.Character} <= {what}: refused ({why ?? "the item changed"})");
+            return true;
+        }
+        await modPlayer.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(from), items.NextRevision(from),
+            [placed.Id], []), $"0x00bf inventory {PlayerInventories.InventoryId(from)}: remove item {placed.Id}");
+        await modPlayer.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(to), items.NextRevision(to), [], [placed]),
+            $"0x00bf inventory {PlayerInventories.InventoryId(to)}: add item {placed.Id} at ({placed.X}, {placed.Y})");
+        module.Log($"{modPlayer.Character} <= {what}: moved");
+        return true;
+    }
+
     // ---- C→S 0x027d: Reveal Blueprint Details ------------------------------------------------------------------------
 
     public static async Task<bool> HandleRevealBlueprint(IModuleContext module, Player player, byte[] packet)

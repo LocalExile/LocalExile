@@ -17,6 +17,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class InstanceHeist
 {
+    public const ushort MissionMoveId = 0x00fa;
     public const ushort LockerMoveId = 0x00fc;
     public const ushort AlertLevelId = 0x0164;
     public const ushort RevealResultId = 0x023b;
@@ -95,7 +96,8 @@ public static class InstanceHeist
     public readonly record struct SetBlueprintCrewRequest(byte WingIndex, byte[] Crew);
 
     /// <summary>Parses C→S <c>0x00fc</c> (Ctrl + click into or out of the Heist Locker, 8 bytes):
-    /// <c>u32 BE itemId</c> (+2), <c>u8 fromExpanded</c> (+6), <c>u8 intoLocker</c> (+7).</summary>
+    /// <c>u32 BE itemId</c> (+2), <c>u8 fromExpanded</c> (+6), <c>u8 intoLocker</c> (+7). C→S <c>0x00fa</c>, Ctrl + click
+    /// with the HeistMission screen open (the contract slot, row 44), has the same layout (live 2026-12-13).</summary>
     public static InstanceItems.LeagueWindowMove ReadLockerMove(ReadOnlySpan<byte> payload) =>
         new(BinaryPrimitives.ReadUInt32BigEndian(payload[2..]), payload[6] != 0, payload[7] != 0);
 

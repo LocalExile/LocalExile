@@ -238,7 +238,7 @@ static partial class HeistQuest
         GameEvents.InventoryChanged.Add(id, (p, row) => row is Bag or HeistTables.ContractMissionRow
             ? SyncContracts(p) : Task.CompletedTask);
         GameEvents.MessagesHandled.Add(id, (p, ids) => ids.Contains(InstanceHeist.LockerMoveId)
-            || ids.Contains(InstanceItems.MissionSlotMoveId) ? SyncContracts(p) : Task.CompletedTask);
+            || ids.Contains(InstanceHeist.MissionMoveId) ? SyncContracts(p) : Task.CompletedTask);
         GameEvents.PlayerEntered.Add(id, SyncContracts);
         GameEvents.AreaQuestFlags.Add(id, p => p.Instance is { } instance && Active(instance) is { } tracker
             && HeistTrip.IsOwner(p) ? tracker.Flags : []);

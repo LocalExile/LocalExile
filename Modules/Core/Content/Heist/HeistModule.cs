@@ -285,7 +285,7 @@ public sealed partial class HeistModule : IModule
         {
             if (!HeistTables.IsRogueHarbour(player.Layout.Id)) return;
             if (ids.Contains(InstanceItems.PlaceItemId) || ids.Contains(InstanceItems.PickUpItemId)
-                || ids.Contains(InstanceItems.MissionSlotMoveId) || ids.Contains(InstanceHeist.LockerMoveId))
+                || ids.Contains(InstanceHeist.MissionMoveId) || ids.Contains(InstanceHeist.LockerMoveId))
                 await HeistProgress.SendState(player, reason: "inventory updated in Rogue Harbour");
         });
 
@@ -328,6 +328,8 @@ public sealed partial class HeistModule : IModule
 
         GameEvents.Packet(InstanceHeist.LockerMoveId).Add(id, (player, bytes) =>
             HeistLocker.HandleLockerMove(module, player, bytes));
+        GameEvents.Packet(InstanceHeist.MissionMoveId).Add(id, (player, bytes) =>
+            HeistPlanning.HandleMissionMove(module, player, bytes));
         GameEvents.Packet(InstanceHeist.SignContractId).Add(id, (player, bytes) =>
             HeistPlanning.HandleSignContract(module, player, bytes));
         GameEvents.Packet(InstanceHeist.RevealBlueprintId).Add(id, (player, bytes) =>
