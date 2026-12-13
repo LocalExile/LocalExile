@@ -400,7 +400,9 @@ This happens once, before saving the finished rooms or making a Chronicle.
 
 After 12 incursions Alva offers Enter Temple and Take Temple Chronicle.
 The first option opens six portals at a free map device in the player's hideout or the Karui Shores.
-Use a hideout to share these portals with a party. Each player sees only their own portals in Karui Shores.
+Hideout portals appear for the whole party. In Karui Shores they are personal by default.
+An eligible guest with no active town portals can select the owner’s party travel button to see the remaining
+portals at the device. Each entrance spends a portal from the same run.
 Elsewhere and when another map has portals left, Alva takes the player straight in once.
 At the map device, select the Temple of Atzoatl node next to Cage to open a Chronicle.
 The single-item recipe uses Atlas node `0x329b` and grants six portals.
@@ -445,12 +447,15 @@ Storm Call chains at 80 ms or 125 ms. The impact radius inferred from the art, t
 index for marker placement and the Flameblast radius per stage are estimates.
 
 At half life the Omnitect stops attacking while Energised Phantasms approach.
-Killing a phantasm prevents its share of the shield refill.
+Each phantasm that arrives begins a 1.5 second sacrifice (7940). Its 1,048 ms contact triggers
+the explosion (6915, GeometryAttack 35, radius 20). A kill before contact prevents both the explosion
+and that share of the shield refill. The wave keeps its original timeout and shield progress across reloads.
 The eight starting positions come from the boss room's movement markers.
 Wave size, shield increments and the timeout for blocked phantasms are estimates.
 The Forge and Lightning rooms activate attacks at the Omnitect's turret and wall positions.
-Each lightning initiator starts five pairs of wall turrets. Tier III adds the perpendicular bank.
-The client scripts give the 1.5 second charge and 250 ms contact delay.
+Each lightning initiator starts five pairs of wall turrets. Tier III starts both banks together
+(IncursionRoomBossFightEvents 8). Each turret charges for 1.5 seconds, then fires 250 ms into
+the 533 ms cast. The turret resets at the end of that cast.
 Forge sweeps cast for six seconds and cool down in eight. The sweep can hit from 1.497 to
 4.503 seconds into the cast, the spray events in `VaalSaucerTurret9.ao`. The Hatchery activates nine spider
 spawners, adds two golems at tier II and switches to Augmented Hatchlings at tier III.
@@ -611,6 +616,8 @@ per minute) within 200 cells of the pillar. Targeting every eligible entrant is 
 in the active rune's named graveyard gain Ritual of Undeath (1260) and charge it at one shared rate.
 The server uses the graveyard1–4 rectangles from boss_arena.arm, including their edges. These nearly
 coincide with the bbq_zone rectangles. The exact boundary is inferred. Partial charge survives a module reload.
+The staff and its ground effect enter their end clips together. The daemon event in staff_summoned.ao
+releases Spark at 2.568 seconds. Both objects retire at four seconds, or immediately on defeat.
 The Garden groups ground and tomb spawners by nearest rune. TableMonsterSpawners 198–201 supply the waves.
 GeometryAttack IDs 165 and 167 give the volatile radius (20) and pillar delay (850 ms).
 The pillar uses MiscAnimated 2724 and treats the rectangle's 50 cells as full width over 110 cells of travel.

@@ -141,6 +141,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   stays gone); a click on a run whose instance has expired (six minutes after its last player left) closes the run and
   its remaining portals and says so in chat, instead of spending a portal on a transfer that cannot arrive (2026-11-18);
   guests share that portal pool, map rules and return destination, and see the owner's saved furniture.
+  In Karui Shores a guest can select the owner's personal portals through party travel. Two clients verified
+  simultaneous entry, access revocation on leaving the party and guest arrival after the instance expired.
   Visiting another hideout preserves the visitor's own home; only the owner activates its device or edits its furniture.
   A visitor sees the HUD's own Leave Hideout button (0x1d B20 = 11), which sends `/hideout`.
   Code: `AreaInstance.UnownedHideoutKind`, Gateway (`UnownedHideout`), `AccountHideout.cs`, `Rules.HideoutClaim.cs`,
@@ -389,7 +391,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   four tier 16 maps, including a guest opening a passage, owner disconnect and retry, and a Timelines Chronicle.
   A shared level 83 temple verified guest caches, explosives, owner-only corruption and re-entry after logout.
   Live checks also covered both corruption altars, a vial upgrade, the Omnitect’s shield and lightning walls,
-  six portals and re-entry after death.
+  six portals and re-entry after death. After an owner left mid-wave, a guest killed one phantasm
+  and the other seven each exploded once and restored shield.
   Tier III rooms also produced two Legion generals, Tempests, parasite eggs, linked traps and
   Atziri’s spell circles and spear volleys. Local probes covered 1,000 saved 12-room cycles
   and 528 empowerment layouts. A failed return packet still left one saved outcome and one payout
@@ -409,7 +412,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Fifteen Standard and ten Ruthless rewards use timed crafting supplies.
   Riker's Fortification stash lets the owner take one item.
   Timers, opened caches and Catarina rune progress survive module reloads. Death or departure ends a started timer.
-  The four graveyards use the arena's named bounds. Jun offers her Catarina dialogue after execution.
+  The four graveyards use the arena's named bounds. Catarina’s staff keeps its release timing across reloads.
+  Jun offers her Catarina dialogue after execution.
   Trapped caches cast eight kinds of spells or summon guards. Members use all 49 equipment upgrades.
   Party members share takedown XP and record ranked victories. The owner keeps Atlas upgrades and directs the board.
   In a two-client run the guest entered first, both players charged Catarina's four runes and only the owner
@@ -445,8 +449,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   rewards (symbols, rolled drops, splinters, Ruthless scaling), the scarabs and the Atlas passives. The Domain of Timeless Conflict
   follows 3.29: ghosts, revival waves in the control zone, the 100-crystal tracker, the generals' lines and recipe portals. The army
   fills the arena; Aukuna fights mounted and dismounts on the mount's death; Hyrri is her Fish with the rider and water clones;
-  Generals and Sergeants use the S6 combo hooks. Scarab inputs, repeated breakouts and reward drops have native verification;
-  the rest is not checked in the client, and retail reward weights and difficulty need calibration.
+  Generals and Sergeants use combo hooks. Live checks cover scarab inputs, repeated breakouts, reward drops
+  and Karui rain, snipe and fire arrow sequences. Other fights, difficulty and reward weights need comparison.
   3.29: Timeless Splinters only from Legion, no Incubators, no Abyss reward icon (not checked in the client).
   3.29: each General can drop its Exceptional gem (3% ESTIMATED); Enshrouding Crystals only from Generals in maps.
   An Enshrouding Crystal makes a unique of its class Enshrouded (checked in the client; Permutation not built).
