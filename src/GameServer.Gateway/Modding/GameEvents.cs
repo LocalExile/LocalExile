@@ -339,6 +339,9 @@ public static class GameEvents
     /// <summary>Evaluates a vendor sale quote for a list of offered items (implemented by the Vendors module).</summary>
     public static readonly GameEvent<Func<Player, IReadOnlyList<InventoryItem>, VendorQuoteResult?>> VendorQuote = new();
 
+    /// <summary>Reveals placeholder rewards (e.g. random Scarab/Catalyst/Tattoo) into concrete items (implemented by the Vendors module).</summary>
+    public static readonly GameEvent<Func<Player, IReadOnlyList<Item>, IReadOnlyList<Item>?>> VendorReveal = new();
+
     /// <summary>Evaluates custom vendor recipes on items offered in an NPC sell window before built-in recipes and
     /// basic sale pricing run.</summary>
     public static readonly GameEvent<Action<VendorRecipeContext>> VendorRecipe = new();
@@ -1171,6 +1174,18 @@ public static class GameEvents
     public static readonly GameEvent<Action<CompanionRuleCheck>> CompanionRules = new();
     /// <summary>Allows modules or mods to inspect, waive unique checks for, or refuse a companion item equip.</summary>
     public static readonly GameEvent<Action<CompanionEquipCheck>> CompanionEquip = new();
+    /// <summary>Inspects the active mercenary encounter in <c>player</c>'s current instance (implemented by the Mercenary module).</summary>
+    public static readonly GameEvent<Func<Player, MercenaryEncounterInfo?>> MercenaryEncounterInspect = new();
+    /// <summary>Requests a mercenary encounter duel choice (e.g. Hire or Custom such as Exile) with an authoritative typed result.</summary>
+    public static readonly GameEvent<Func<MercenaryEncounterRequest, Task<MercenaryEncounterActionResult?>>> MercenaryEncounterAction = new();
+    /// <summary>Fired when a mercenary encounter is placed in an instance.</summary>
+    public static readonly GameEvent<Func<Player, MercenaryEncounterInfo, Task>> MercenaryEncounterSpawned = new();
+    /// <summary>Fired when a mercenary encounter duel resolves (victory or defeat/forfeit).</summary>
+    public static readonly GameEvent<Func<MercenaryDuelOutcome, Task>> MercenaryDuelResolved = new();
+    /// <summary>Reads the character's persisted exiled mercenary attribute pairs (implemented by the Mercenary module).</summary>
+    public static readonly GameEvent<Func<Player, IReadOnlyList<MercenaryExiledAttribute>?>> MercenaryExiledAttributesRead = new();
+    /// <summary>Replaces the character's persisted exiled mercenary attribute pairs and syncs <c>0xa2</c> to the client.</summary>
+    public static readonly GameEvent<Func<Player, IReadOnlyList<MercenaryExiledAttribute>, Task<bool>>> MercenaryExiledAttributesWrite = new();
     /// <summary>How one of the player's inventories is registered with the client on entering an area (S→C 0xc0): the
     /// Inventories row's own slot, or another kind or flags for it. The client's panels bind to the first registration
     /// of a row, so this is where a row's kind is chosen. The first answer wins; null for no opinion. The size the
@@ -1628,6 +1643,68 @@ public static class GameEvents
         foreach (var (owner, run) in CompanionEquip.Subscribers(player))
             GameEventOwners.Guard(owner, nameof(CompanionEquip), () => run(check));
         return check;
+    }
+
+    public static MercenaryEncounterInfo? InspectMercenaryEncounter(Player player)
+    {
+        if (!MercenaryEncounterInspect.Any) return null;
+        foreach (var (owner, run) in MercenaryEncounterInspect.Subscribers(player))
+        {
+            MercenaryEncounterInfo? result = null;
+            if (GameEventOwners.Guard(owner, nameof(MercenaryEncounterInspect), () => result = run(player)) && result is not null)
+                return result;
+        }
+        return null;
+    }
+
+    public static async Task<MercenaryEncounterActionResult> RequestMercenaryEncounterAction(MercenaryEncounterRequest request)
+    {
+        if (!MercenaryEncounterAction.Any) return MercenaryEncounterActionResult.Unavailable;
+        foreach (var (owner, run) in MercenaryEncounterAction.Subscribers(request.Player))
+        {
+            MercenaryEncounterActionResult? result = null;
+            if (await GameEventOwners.Guard(owner, nameof(MercenaryEncounterAction), async () => result = await run(request)) && result is { } decided)
+                return decided;
+        }
+        return MercenaryEncounterActionResult.Unavailable;
+    }
+
+    public static async Task RunMercenaryEncounterSpawned(Player player, MercenaryEncounterInfo encounter)
+    {
+        if (!MercenaryEncounterSpawned.Any) return;
+        foreach (var (owner, run) in MercenaryEncounterSpawned.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(MercenaryEncounterSpawned), () => run(player, encounter));
+    }
+
+    public static async Task RunMercenaryDuelResolved(MercenaryDuelOutcome outcome)
+    {
+        if (!MercenaryDuelResolved.Any) return;
+        foreach (var (owner, run) in MercenaryDuelResolved.Subscribers(outcome.Player))
+            await GameEventOwners.Guard(owner, nameof(MercenaryDuelResolved), () => run(outcome));
+    }
+
+    public static IReadOnlyList<MercenaryExiledAttribute> GetMercenaryExiledAttributes(Player player)
+    {
+        if (!MercenaryExiledAttributesRead.Any) return [];
+        foreach (var (owner, run) in MercenaryExiledAttributesRead.Subscribers(player))
+        {
+            IReadOnlyList<MercenaryExiledAttribute>? result = null;
+            if (GameEventOwners.Guard(owner, nameof(MercenaryExiledAttributesRead), () => result = run(player)) && result is not null)
+                return result;
+        }
+        return [];
+    }
+
+    public static async Task<bool> SetMercenaryExiledAttributes(Player player, IReadOnlyList<MercenaryExiledAttribute> exiled)
+    {
+        if (!MercenaryExiledAttributesWrite.Any) return false;
+        foreach (var (owner, run) in MercenaryExiledAttributesWrite.Subscribers(player))
+        {
+            bool saved = false;
+            if (await GameEventOwners.Guard(owner, nameof(MercenaryExiledAttributesWrite), async () => saved = await run(player, exiled)) && saved)
+                return true;
+        }
+        return false;
     }
 
     public static InstanceInventories.Slot ResolveInventorySlot(Player player, InstanceInventories.Slot slot)
@@ -2138,6 +2215,28 @@ public static class GameEvents
                 return result;
         }
         return null;
+    }
+
+    /// <summary>Reveals placeholder rewards (e.g. random Scarab/Catalyst/Tattoo) into concrete items. Throws <see cref="InvalidOperationException"/>
+    /// if a placeholder cannot be revealed cleanly; returns <paramref name="rewards"/> unchanged if no revealer is registered.</summary>
+    public static IReadOnlyList<Item> RevealVendorRewards(Player player, IReadOnlyList<Item> rewards)
+    {
+        if (!VendorReveal.Any || rewards.Count == 0) return rewards;
+        foreach (var (owner, run) in VendorReveal.Subscribers(player))
+        {
+            IReadOnlyList<Item>? revealed = null;
+            InvalidOperationException? refusal = null;
+            if (GameEventOwners.Guard(owner, nameof(VendorReveal), () =>
+            {
+                try { revealed = run(player, rewards); }
+                catch (InvalidOperationException ex) { refusal = ex; }
+            }))
+            {
+                if (refusal is not null) throw refusal;
+                if (revealed is not null) return revealed;
+            }
+        }
+        return rewards;
     }
 
     public static async Task RunVendorSaleCompleted(Player player, IReadOnlyList<InventoryItem> offered, IReadOnlyList<Item> rewards)

@@ -194,5 +194,9 @@ public sealed class VendorsModule : IModule
                 return new VendorQuoteResult([], [], ex.Message);
             }
         });
+        GameEvents.VendorReveal.Add(module.Manifest.Id, (player, rewards) =>
+            VendorsRules.VendorSales.Reveal(rewards, global::Game.AreaRng(player), player));
+        GameEvents.VendorSaleCompleted.Add(module.Manifest.Id, (player, _, paid) =>
+            CheckVendorRecipeAchievements(player, paid));
     }
 }

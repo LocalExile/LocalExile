@@ -36,6 +36,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
     readonly AsyncLocal<TaskCompletionSource?> _loader = new();
     internal volatile bool ReplacingRules;
     int _reloads;
+    static long _reloadGeneration;
 
     // Start under _gate immediately before the first unload. Include dependent hosts,
     // whose Reloaded handlers must run outside _gate. Batches can nest or overlap there.
@@ -48,6 +49,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         {
             if (!started)
             {
+                Interlocked.Increment(ref _reloadGeneration);
                 previous = host._loader.Value;
                 host._loader.Value = host._replacing ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
                 host._reloads++;
@@ -68,6 +70,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
             {
                 if (--host._reloads != 0) return;
                 host.ReplacingRules = false;
+                Interlocked.Increment(ref _reloadGeneration);
                 Interlocked.Exchange(ref host._replacing, null)!.SetResult();
             }
         }
@@ -80,6 +83,49 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         // Load or Dispose can re-enter synchronously or dispatch its own work.
         while (_replacing is { } done && _loader.Value != done)
             await done.Task.WaitAsync(cancellation).ConfigureAwait(false);
+    }
+
+    /// <summary>Whether this host is currently executing a hot reload batch (as opposed to an explicit disable).</summary>
+    public bool IsReloading => _replacing is not null;
+
+    /// <summary>Monotonic counter incremented whenever any reload batch starts or completes, for race-free stability checks.</summary>
+    public static long ReloadGeneration => Volatile.Read(ref _reloadGeneration);
+
+    /// <summary>Whether any active mod, league, or module host is currently executing a hot reload batch.</summary>
+    public static bool AnyReloading
+    {
+        get
+        {
+            foreach (var host in _hosts)
+                if (host.IsReloading) return true;
+            return false;
+        }
+    }
+
+    /// <summary>Waits until every currently active reload batch across all hosts completes.</summary>
+    public static async Task WaitForAllReloadsAsync(CancellationToken cancellation = default)
+    {
+        while (true)
+        {
+            bool waited = false;
+            foreach (var host in _hosts)
+            {
+                if (host._replacing is { } done)
+                {
+                    if (host._loader.Value == done)
+                    {
+                        await Task.Yield();
+                        if (host._replacing == done) return;
+                    }
+                    else
+                    {
+                        await done.Task.WaitAsync(cancellation).ConfigureAwait(false);
+                    }
+                    waited = true;
+                }
+            }
+            if (!waited) return;
+        }
     }
 
     readonly Dictionary<string, LoadedMod> _loaded = new(StringComparer.Ordinal);
@@ -310,6 +356,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
             }
             else
             {
+                batch.Begin([.. _loaded.Values]);
                 if (id is null) foreach (string all in UnloadOrder([.. _loaded.Keys])) Unload(all, notifications);
                 else foreach (string affected in UnloadOrder(Dependents(id))) Unload(affected, notifications);
                 if (id is null) _failed.Clear(); else _failed.Remove(id);
@@ -455,6 +502,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
             else if (id == StateFile) busy = !ChoicesChanged(notifications);
             else
             {
+                batch.Begin([.. _loaded.Values]);
                 foreach (string affected in UnloadOrder(Dependents(id))) Unload(affected, notifications);
                 _failed.Remove(id);
                 LoadMissing(notifications: notifications);

@@ -10,6 +10,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 - Compare architect hazard contact widths, Expedition scatter and Legion projectile slowdown with encounter footage.
 
+- Compare Chimeral spike order and Spiker channel duration with encounter recordings.
 - **Known:** spawning, levels, rarity, names, team, life, StateMachine / Transitionable types, walking, chasing and
   melee attacks all work ([10](../docs/protocol/10-chat-and-commands.md) §5, [11](../docs/protocol/11-skills.md) §6);
   areas are populated with their MonsterPacks and unique boss ([14](../docs/protocol/14-monster-packs.md));
@@ -23,6 +24,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Act 10 has three heart intervals and the allied finale; calibrate HP thresholds, AI weights and hazard geometry.
   Check Malachai’s two Act 4 cleanses, estimated heart thresholds and recovery against a reference fight.
   Act 5 Kitava has the body/heart and rescue sequence; calibrate phase thresholds and AI weights against a reference.
+  Verify Maligaro's life bar in live co-op on late entry, after both Sanctum intermissions and after a reload.
   Arakaali has the Silk/stance transition and linked turret rails; corner travel and laser/HP calibration remain.
   Yugul still needs calibration of Fearful magnitudes, orb escalation and aura radii.
   Solaris/Lunaris have celestial fire/cold hazards; calibrate original handoff timing, target distribution and radii.

@@ -135,6 +135,28 @@ public sealed partial class MercenaryModule
             $"0x02c9 ruleset 0xa2 sub 6 (invited={invited?.ToString() ?? "none"})");
     }
 
+    IReadOnlyList<MercenaryExiledAttribute>? ReadExiledAttributes(Player player)
+    {
+        var roster = LoadRoster(player);
+        if (roster.ExiledPairs.Count == 0) return [];
+        return [.. roster.ExiledPairs
+            .Where(p => p.Length >= 2 && p[1] > 0)
+            .Select(p => new MercenaryExiledAttribute(p[0], p[1]))];
+    }
+
+    async Task<bool> WriteExiledAttributes(Player player, IReadOnlyList<MercenaryExiledAttribute> exiled)
+    {
+        var updated = MutateRoster(player, r =>
+        {
+            r.ExiledPairs = [.. exiled
+                .Where(e => e.RemainingEncounters > 0)
+                .Select(e => new[] { e.AttributeMask, e.RemainingEncounters })];
+        });
+        if (!player.Closed && !player.LeavingArea)
+            await SendAreaRosterSnapshot(player, updated);
+        return true;
+    }
+
     /// <summary>Called on every <see cref="GameEvents.PlayerEntered"/>: syncs <c>0xa2</c> roster, handles temporary
     /// mercenary area expiration, spawns reserved NPCs in Town/Hideout, or spawns active companion in combat areas.</summary>
     async Task EnterRoster(Player player)
@@ -860,7 +882,19 @@ public sealed partial class MercenaryModule
         lock (refreshingPlayer)
             if (refreshingPlayer.TryGetValue(player, out _)) return;
 
-        var current = CurrentPlayerSnapshot(player);
+        PlayerMercenarySnapshot current;
+        for (int attempt = 0; ; attempt++)
+        {
+            long genBefore = ModHost.ReloadGeneration;
+            bool reloadingBefore = ModHost.AnyReloading;
+            current = CurrentPlayerSnapshot(player);
+            if (current.CanHaveFollower) break;
+            if (!reloadingBefore && !ModHost.AnyReloading && ModHost.ReloadGeneration == genBefore) break;
+            if (attempt >= 8) return; // Defer destructive revocation until a stable post-reload sample is observed.
+            try { await ModHost.WaitForAllReloadsAsync(); }
+            catch (OperationCanceledException) { return; }
+            if (player.Closed || player.LeavingArea) return;
+        }
         if (lastPlayerSnapshot.TryGetValue(player, out var previous) && previous == current)
             return;
         lastPlayerSnapshot.AddOrUpdate(player, current);

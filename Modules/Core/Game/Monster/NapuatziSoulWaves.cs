@@ -59,6 +59,7 @@ static class NapuatziSoulWaves
         if (daemon == 0 || !area.Monsters.TryGetValue(daemon, out var body)) return;
 
         var wave = StagedAttack.Body(player, daemon, body);
+        wave.ExpireAfter(player, Math.Max(lifetime, explosion?.Delay ?? 0) + .5);
         double now = AreaTime(player);
         var from = body.Walk.Position(now);
         body.Walk.Slide(finish.X, finish.Y, lifetime, now);
