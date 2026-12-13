@@ -393,6 +393,7 @@ public static partial class Game
         }
         player.ChannelMovement = default;
         EndShieldChargeIfInterrupted(player);
+        RetireNotableEffects(player);
         ChargesOnDeath(player);
         ClearOwnerAttacks(player);
         ClearBloodChargesOnDeath(player);
@@ -770,6 +771,8 @@ public static partial class Game
         if (es > 0 && GameServer.Core.Diagnostics.ServerTrace.Skills
             && playerStats.GetValueOrDefault(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0)
             Console.WriteLine($"[gateway] {CharacterName(player)}: skill 0x{skillId:x4} cost paid as Energy Shield (Whispers): es={es} left={player.EnergyShield.Current}");
+        if (upfront && useSpell && lifeCost > 0)
+            RecordBloodPhylacterySpellLifeSpent(player, (int)Math.Min(int.MaxValue, lifeCost), playerStats);
         if (useSpell) lifeCost += SacrificeItemLifeLocked(player, supported.Effect, playerStats);
         if (lifeCost > 0)
         {
@@ -2058,9 +2061,11 @@ public static partial class Game
                         && !LifeRecovery.NonLeechBlocked(RecoveryStat)
                         && RecoveryStat(Stat.RecoverXLifeWhenFortificationExpiresPerFortificationLost) is int perLost and > 0
                         ? ComputeFortifyExpireLifeRecovery(perLost, expiredFortification) : 0;
-                    double nonFlaskLife = (suppressLifeRegen ? 0 : lifeRecovery + periodicLife + itemLifeRegen + defenceRegenLife
-                        + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor)
-                        + leeched.Life + recoupLife + lifeRecharge + fortificationExpiryLife + corpseRecovery + masteryRecovery;
+                    double regeneration = suppressLifeRegen ? 0 : lifeRecovery + periodicLife + itemLifeRegen + defenceRegenLife
+                        + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor;
+                    if (regeneration > 0 && !vaalPact && !zealotsOath)
+                        RegenerateBloodBarrier(player, regeneration, RecoveryStat);
+                    double nonFlaskLife = regeneration + leeched.Life + recoupLife + lifeRecharge + fortificationExpiryLife + corpseRecovery + masteryRecovery;
                     // Vaal Pact: "Cannot Recover Life other than from Leech" — only leech recovers life here; the
                     // regeneration, flask, recoup and other non-leech shares are blocked. Their Energy Shield
                     // conversions under Zealot's Oath above still apply (the stats are not removed).

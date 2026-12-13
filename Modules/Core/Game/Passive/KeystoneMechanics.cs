@@ -103,6 +103,7 @@ public static partial class Game
         public bool ShownVeteransPenalty;
 
         public int LastWarcrySpeed;
+        public (int Damage, bool Onslaught) Radiant, EmittedRadiant;
         public Func<double>? AreaTimeClock;
 
         public bool HasAnyActiveState =>
@@ -115,7 +116,7 @@ public static partial class Game
             || ShownGraspingVineStacks > 0
             || WasNonVaalGuardActive
             || ShownVeteransPenalty
-            || LastWarcrySpeed > 0;
+            || LastWarcrySpeed > 0 || Radiant != default;
 
         public void ResetAll()
         {
@@ -133,6 +134,7 @@ public static partial class Game
             WasNonVaalGuardActive = false;
             ShownVeteransPenalty = false;
             LastWarcrySpeed = 0;
+            Radiant = EmittedRadiant = default;
         }
     }
 
@@ -183,6 +185,7 @@ public static partial class Game
     static void ForgetKeystoneMechanics(Player player)
     {
         TrackGuardianWarcryBearer(player, false);
+        TrackRadiantBearer(player, null);
         if (!KeystoneStates.TryGetValue(player, out var state)) return;
         if (state.ShownGraspingVineStacks > 0)
             player.Area.Buffs.Clear(player.Id, GraspingVinesBuffRow, player.Id);
@@ -444,6 +447,7 @@ public static partial class Game
         bool kitava = sources.GetValueOrDefault(Stat.KeystoneDiscipleOfKitava) != 0;
         bool natures = sources.GetValueOrDefault(Stat.KeystoneNaturesPresence) != 0;
         bool veterans = sources.GetValueOrDefault(Stat.KeystoneVeteransAwareness) != 0;
+        TrackRadiantBearer(player, sources);
         TrackGuardianWarcryBearer(player,
             sources.GetValueOrDefault(Stat.GuardianWarcryGrantAttackCastAndMovementSpeedToYouAndNearbyAlliesPlusPct) > 0);
         int warcrySpeed = GuardianWarcrySpeedForPlayer(player, sources, now, out double warcryExpiry);
@@ -544,6 +548,7 @@ public static partial class Game
     internal static bool NeedsKeystoneTick(Player player)
     {
         if (KeystoneStates.TryGetValue(player, out var state) && state.HasAnyActiveState) return true;
+        if (RadiantBearers(player).Length != 0) return true;
         var cached = player.StatSourcesCache?.Sources;
         if (cached is not null)
         {
@@ -694,13 +699,21 @@ public static partial class Game
             speedDirty = true;
         }
 
+        state.EmittedRadiant = RadiantEmission(player, cached, now);
+        var radiant = player.PlayerLife > 0 ? RadiantEffects(player, player.Walk.Position(now), now) : default;
+        if (state.Radiant != radiant)
+        {
+            state.Radiant = radiant;
+            statsDirty = poolsDirty = speedDirty = true;
+        }
+
         if (poolsDirty)
             player.Pools = PoolsFor(player, player.Pools.Level);
         if (statsDirty)
             MarkPlayerStats(player, PlayerStatStep.Sources);
         if (speedDirty)
             player.ApplyMovementSpeedAt(now);
-        if (!state.HasAnyActiveState && !hasKitava && !hasNatures && !hasVeterans && !warcryActive)
+        if (!state.HasAnyActiveState && !hasKitava && !hasNatures && !hasVeterans && !warcryActive && RadiantBearers(player).Length == 0)
             KeystoneStates.Remove(player);
     }
 

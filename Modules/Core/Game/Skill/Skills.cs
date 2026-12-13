@@ -1562,7 +1562,8 @@ public static partial class Game
     // The value the client's requirement checks compare (virtual_*_for_requirements, 13-items.md §2d): what /set_stat set,
     // else the character's attribute, overridable via GameEvents.RequirementAttribute.
     public static int RequirementAttribute(Player player, uint attribute, int value) =>
-        GameEvents.ResolveRequirementAttribute(player, attribute, value);
+        GameEvents.ResolveRequirementAttribute(player, attribute, Math.Max(value,
+            player.StatSourcesCache?.Sources.GetValueOrDefault(Stat.OmniscienceForAttributeRequirements) ?? 0));
 
     // Actor restrictions use the actual caster's current sources, never a skill overlay (which may replace a key).
     // CharacterPlayerStats does not build PlayerSkills or call GemDisabled, so this cannot recurse through admission.
