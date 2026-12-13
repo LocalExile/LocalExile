@@ -490,7 +490,8 @@ public static partial class Game
             + m.Ailments.ChillDamageTakenPct(now)) / 100d);
         double nonChaosTotal = 0, chaosTotal = 0;
         var mitigated = DamagePacket.Empty;
-        foreach (var (type, range) in rolled.Components)
+        var shifted = PlayerDamageTaken.Shift(rolled, stat => effects[stat]);
+        foreach (var (type, range) in shifted.Components)
         {
             if (m.Effects.IsImmuneTo(type)) continue;
             var resistance = MonsterHitResistance(m, type, default, now);
