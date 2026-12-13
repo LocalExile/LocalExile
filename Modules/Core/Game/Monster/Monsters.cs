@@ -4421,8 +4421,11 @@ public static partial class Game
         // The player's passive enemy auras with a conversion: the hit and its ailment base convert alike, so ignite
         // sees the converted damage. Converting does not remove stun, so the hit recovery below reads a.Damage.
         var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now) * IntimidateOutgoingFactor(m, now));
-        if (EnemyAuraConversionLocked(player, m, here, now, StatOf) is { } auraConversion)
-            (rolled, baseHit) = (rolled.Convert(auraConversion), baseHit.Convert(auraConversion));
+        var outgoingConversion = EnemyAuraConversionLocked(player, m, here, now, StatOf);
+        if (PoisonedPhysicalToChaosPct(m, now) is > 0 and var poisonConversion)
+            (outgoingConversion ??= new()).AddGlobal(DamageType.Physical, DamageType.Chaos, poisonConversion);
+        if (outgoingConversion is not null)
+            (rolled, baseHit) = (rolled.Convert(outgoingConversion), baseHit.Convert(outgoingConversion));
         // Glacial Wave, Sap and Frigid Wake: less/reduced damage dealt scales both the hit and its ailment base.
         double lessened = m.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(m, now)
             * SigilEnemyDamageFactor(player, m, now)
