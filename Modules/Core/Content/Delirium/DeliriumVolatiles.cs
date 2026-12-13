@@ -190,7 +190,9 @@ public static class DeliriumVolatiles
             ? to
             : ((int)Math.Round(from.X + (to.X - from.X) * stepDist / d),
                (int)Math.Round(from.Y + (to.Y - from.Y) * stepDist / d));
-        return layout.WalkableFor(raw.Item1, raw.Item2, 0) ? raw : layout.Near(raw);
+        if (layout.WalkableFor(raw.Item1, raw.Item2, 0)) return raw;
+        var near = layout.Near(raw);
+        return layout.WalkableFor(near.X, near.Y, 0) ? near : from;
     }
 
     /// <summary>Builds the level-scaled <c>AfflictionVolatileSuicideExplosion</c> attack (50% physical converted to fire).</summary>
@@ -264,7 +266,10 @@ public static class DeliriumVolatiles
     static Task<uint> SpawnDoodadMonster(Player player, DeliriumMirrorEncounter.MirrorState state, string path,
         int x, int y, byte level, GrantedSkill[]? ownedSkills, Action<uint, SpawnedMonster> onSpawn)
     {
-        if (!Current(player) || Monsters.Find(path) is not { Supported: true } rawVariety) return Task.FromResult(0u);
+        // Established placement bypasses the monster placement solver. Near returns the
+        // probe unchanged when no floor exists around it, even outside the map.
+        if (!Current(player) || !player.Layout.WalkableFor(x, y, 1) || player.Barrier.Contains((x, y))
+            || Monsters.Find(path) is not { Supported: true } rawVariety) return Task.FromResult(0u);
         var variety = rawVariety with { StateMachine = PodStates(rawVariety.StateMachine) };
         // friendly: true + instanceOwned: true marks scenery Hostile=false (excluded from /remaining)
         // while keeping IsMinion=false and recording origins on Instance.World.MonsterOrigins for re-entry replay.
@@ -372,7 +377,7 @@ public static class DeliriumVolatiles
             int radius = 18 + rng.Next(26);
             var center = player.Layout.Near((anchor.X + (int)Math.Round(Math.Cos(angle) * radius),
                 anchor.Y + (int)Math.Round(Math.Sin(angle) * radius)));
-            if (!state.IsCellInFog(center.X, center.Y)) continue;
+            if (!player.Layout.WalkableFor(center.X, center.Y, 1) || !state.IsCellInFog(center.X, center.Y)) continue;
 
             for (int p = 0; p < podsPerCluster; p++)
             {
@@ -426,7 +431,8 @@ public static class DeliriumVolatiles
     public static async Task<uint> SpawnVolatileCoreAt(Player player, DeliriumMirrorEncounter.MirrorState state,
         int x, int y, byte level, double now)
     {
-        if (!Current(player) || Monsters.Find(VolatilePath) is not { Supported: true } rawVariety) return 0;
+        if (!Current(player) || !player.Layout.WalkableFor(x, y, 0)
+            || Monsters.Find(VolatilePath) is not { Supported: true } rawVariety) return 0;
         var states = rawVariety.StateMachine;
         if (states is not null && states.IndexOf("invisible") >= 0) states = states.Set("invisible", 0);
         var variety = rawVariety with { StateMachine = states, AggroRange = Math.Max(135, rawVariety.AggroRange) };
@@ -662,6 +668,7 @@ public static class DeliriumVolatiles
             int ox = spawnCount == 1 ? 0 : (i == 0 ? -2 : 2);
             (int X, int Y) raw = (pod.X + ox, pod.Y);
             var spot = player.Layout.WalkableFor(raw.X, raw.Y, 0) ? raw : player.Layout.Near(raw);
+            if (!player.Layout.WalkableFor(spot.X, spot.Y, 0)) spot = (pod.X, pod.Y);
             await SpawnVolatileCoreAt(player, state, spot.X, spot.Y, level, now);
         }
     }

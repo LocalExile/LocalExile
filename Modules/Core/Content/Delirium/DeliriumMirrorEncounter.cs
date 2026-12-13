@@ -1292,6 +1292,7 @@ public sealed class DeliriumMirrorEncounter
         {
             double a = i * 2.399963229728653, r = 2 + Math.Sqrt(i) * 1.4;
             var at = player.Layout.Near((spot.X + (int)Math.Round(Math.Cos(a) * r), spot.Y + (int)Math.Round(Math.Sin(a) * r)));
+            if (!player.Layout.WalkableFor(at.X, at.Y, 1)) at = spot;
             var ground = new WorldItemObject(at.X, at.Y, loot[i]);
             uint id = player.Instance.Ground.Add(ground, player);
             await SendGroundItem(player, id, ground, null, justDropped: true);
@@ -1547,6 +1548,7 @@ public sealed class DeliriumMirrorEncounter
             int radius = isPod ? Math.Max(2, (int)Math.Round((6 + rng.Next(10)) * podRadiusScale)) : 26 + rng.Next(24);
             var at = player.Layout.Near((centre.X + (int)Math.Round(Math.Cos(a) * radius),
                 centre.Y + (int)Math.Round(Math.Sin(a) * radius)));
+            if (!player.Layout.WalkableFor(at.X, at.Y, 1)) at = centre;
             await SpawnMonster(player, variety, level, rarity, at.X, at.Y,
                 mods: rolledMods, extraMods: extra, unrisen: false, log: GameServer.Core.Diagnostics.ServerTrace.Packets,
                 ownedCurrent: () => _context.Lifetime.IsActive && Current(player) && IsActive(state),
