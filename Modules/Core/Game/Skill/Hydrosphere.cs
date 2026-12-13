@@ -131,6 +131,7 @@ public static partial class Game
                 }, wake: true);
                 Drench(sphere, destination, destination);
                 PulseHydrosphere(sphere);
+                sphere.NextPulse = Runtime.Now + sphere.PulseEvery;
                 Runtime.Schedule(Runtime.Now + HydroDrenchTick, () => StepHydrosphere(sphere));
                 return;
             }
@@ -207,8 +208,12 @@ public static partial class Game
                 sphere.LightningVisual = lightning;
                 PresentHydroState(sphere);
             }
-            bool pulsing = !sphere.Moving && (cold || lightning);
-            if (pulsing && now >= sphere.NextPulse) PulseHydrosphere(sphere);
+            bool pulsing = cold || lightning;
+            if (pulsing && now >= sphere.NextPulse)
+            {
+                PulseHydrosphere(sphere);
+                sphere.NextPulse = now + sphere.PulseEvery;
+            }
             long next = Math.Min(sphere.Until, now + HydroDrenchTick);
             if (pulsing) next = Math.Min(next, sphere.NextPulse);
             Runtime.Schedule(next, () => StepHydrosphere(sphere));
@@ -228,7 +233,6 @@ public static partial class Game
                 Console.WriteLine($"[hydrosphere] actor={sphere.Id:x} caster={sphere.Caster:x} at={seconds:F3} centre={at.X},{at.Y} wet={sphere.Drenched.Count} cold={cold} lightning={lightning}");
             sphere.Hit(at, sphere.PulseRadius, (id, _) => Player.Area.Monsters.GetValueOrDefault(id) is { } target
                 && sphere.Drenched.GetValueOrDefault(target) > seconds, lightning ? cold ? 50 : 0 : 100, lightning ? cold ? 50 : 100 : 0);
-            sphere.NextPulse = now + sphere.PulseEvery;
         }
 
         void RemoveHydrosphere(WaterSphere sphere, bool retire)
