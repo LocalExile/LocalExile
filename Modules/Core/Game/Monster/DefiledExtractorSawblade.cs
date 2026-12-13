@@ -135,14 +135,17 @@ public static partial class Game
             var contacts = new List<Stationary>();
             await SendWorldBatch(player, [], admission =>
             {
-                if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !ReferenceEquals(player.Area, area)) return null;
+                if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused
+                    || player.PendingTransfer is not null || player.RageRetired || !ReferenceEquals(player.Area, area)) return null;
                 double now = AreaTime(player);
                 var bytes = new WorldRecordBuilder(player, admission);
                 lock (blades)
                 {
                     foreach (var (id, blade) in blades.ToArray())
                     {
-                        if (now >= blade.Started + Duration + .4 || !MonsterPresent(player, blade.SourceId, blade.Source))
+                        // A runner can begin transferring while another player still sees the blade.
+                        if (now >= blade.Started + Duration + .4 || blade.Source.Dead || blade.Source.Life == 0
+                            || !ReferenceEquals(area.Monsters.GetValueOrDefault(blade.SourceId), blade.Source))
                         {
                             blades.Remove(id);
                             bytes.Remove(id);
