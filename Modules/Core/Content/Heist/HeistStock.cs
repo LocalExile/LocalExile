@@ -9,6 +9,10 @@ static class HeistStock
     public const string Whakano = "Metadata/NPC/League/Heist/Barber";
     public const string Adiyah = "Metadata/NPC/League/Heist/Driver";
     const int SlotCount = 6;
+    // Retail 3.29 (poewiki, Whakano before 3.30): "He sells 10 heist contracts at a time", refreshed on a level
+    // change, and "the level of heist contracts he sells maxes out at level 67". His blueprints are this server's
+    // own addition and keep the first six slots, so saved stock stays valid.
+    const int WhakanoContracts = 10, WhakanoContractLevel = 67;
 
     static readonly string[] BlueprintRewardImplicits =
     [
@@ -23,7 +27,10 @@ static class HeistStock
             (ctx.Character, ctx.League, ctx.Npc, ctx.Level, ctx.Items, ctx.Rules, ctx.HardMode, ctx.Notes, ctx.NextId, ctx.Random);
         string key = VendorStock.Key(npc, league);
         bool contracts = npc == Adiyah;
+        int slots = contracts ? SlotCount : SlotCount + WhakanoContracts;
+        bool ContractSlot(int slot) => contracts || slot >= SlotCount;
         byte stockLevel = (byte)Math.Clamp(level, contracts ? 48 : 50, 83);
+        byte contractLevel = contracts ? stockLevel : (byte)Math.Clamp(level, 48, WhakanoContractLevel);
         ItemCatalog.BaseType? currency = hardMode
             ? items.Find(stockLevel >= 61 ? "Orb of Chance" : "Orb of Transmutation") ?? items.Find(NpcShops.Currency)
             : items.Find(stockLevel >= 61 ? "Orb of Alchemy" : "Orb of Chance") ?? items.Find(NpcShops.Currency);
@@ -33,11 +40,11 @@ static class HeistStock
         Item? GenerateContract()
         {
             if (fallbackPrice.Count == 0 || rules.ShopExcludedClasses.Contains("HeistContract")) return null;
-            pool ??= new HeistContractDrops(items, stockLevel, atlas: null);
+            pool ??= new HeistContractDrops(items, contractLevel, atlas: null);
             return pool.Roll(random) is { } drop ? drop.Item with { Price = fallbackPrice } : null;
         }
 
-        bool Valid(Item item) => contracts
+        bool Valid(Item item, int slot) => ContractSlot(slot)
             ? items.ByHash(item.TypeHash) is { Class: "HeistContract" } type && HeistContractPlan.CanSign(item, type.Row)
             : item.HeistBlueprint is { Wings.Count: > 0 };
 
@@ -113,15 +120,17 @@ static class HeistStock
             var old = json is null ? null : JsonSerializer.Deserialize<VendorStock.State>(json);
             var entries = old is null ? new List<VendorStock.Entry>() : new List<VendorStock.Entry>(old.Entries);
             bool changed = old is null;
-            int refreshLevels = contracts ? 1 : SystemSettings.Default.VendorRefreshLevels;
-            for (int i = 0; i < SlotCount; i++)
+            for (int i = 0; i < slots; i++)
             {
+                int refreshLevels = ContractSlot(i) ? 1 : SystemSettings.Default.VendorRefreshLevels;
                 bool validSaved = i < entries.Count && entries[i].RefreshAt > level
-                    && Valid(CharacterSaves.FromSaved(entries[i].Item, items));
+                    && Valid(CharacterSaves.FromSaved(entries[i].Item, items), i);
                 if (validSaved) continue;
-                if ((contracts ? GenerateContract() : GenerateBlueprint(i)) is not { } offer)
+                if ((ContractSlot(i) ? GenerateContract() : GenerateBlueprint(i)) is not { } offer)
                 {
                     notes.Add($"No offer generated for {npc} slot {i}");
+                    // Keep slot positions: a later slot must not slide into an earlier slot's kind.
+                    if (i >= entries.Count) break;
                     continue;
                 }
                 int next = refreshLevels <= 1
@@ -143,10 +152,12 @@ static class HeistStock
         var page = new List<InventoryItem>();
         var finite = new Dictionary<uint, Guid>();
         byte x = 0, y = 0;
-        foreach (var entry in state.Entries.Where(e => !e.Sold))
+        for (int slot = 0; slot < state.Entries.Count; slot++)
         {
+            var entry = state.Entries[slot];
+            if (entry.Sold) continue;
             var item = CharacterSaves.FromSaved(entry.Item, items);
-            if (!Valid(item)) continue;
+            if (!Valid(item, slot)) continue;
             IReadOnlyList<(uint TypeHash, uint Amount)> itemPrice = entry.Price is { Count: > 0 }
                 ? [.. entry.Price.Select(p => (p.Currency, p.Amount))]
                 : fallbackPrice;
@@ -160,6 +171,6 @@ static class HeistStock
             finite[id] = entry.Token;
             x += type.Width;
         }
-        return new([new(contracts ? "Contracts" : "Blueprints", page)], key, finite, Labelled: true);
+        return new([new("Contracts", page)], key, finite, Labelled: true);
     }
 }
