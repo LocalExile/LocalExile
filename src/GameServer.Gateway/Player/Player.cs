@@ -223,6 +223,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public int FrenzyAttackSpeedPerCharge { get; init; }
     public bool AlwaysStuns { get; init; }
     public bool CannotBeStunnedDuringAction { get; init; }
+    public bool CannotBeKnockedBackDuringAction { get; init; }
+    public bool CannotStun { get; init; }
     public bool CannotBeBlockedDodgedOrSuppressed { get; init; }
     /// <summary>Elemental Hit's chosen element for this action, including after temporary added damage.</summary>
     public DamageType? OnlyDamageType { get; init; }
@@ -702,6 +704,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int? SharedActionGeneration;
     public double SwingOrderedAt;
     public int? StunImmuneSwing;
+    public int? KnockbackImmuneSwing;
     public DamageType? LastWildStrikeElement;
     public DamageType? LastElementalHitElement;
     // A known ordinary melee clip's contact and recovery, measured before action speed. The generation prevents

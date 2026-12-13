@@ -165,8 +165,9 @@ public static partial class Game
                 void Hit(uint target)
                 {
                     struck.Add(target);
-                    if (!area.Monsters.TryGetValue(target, out var monster) || !KnockbackAllowed(monster)) return;
-                    PushFromFrostWall(Player, monster, point, normal, ProjectileWorldTime(Player));
+                    double now = ProjectileWorldTime(Player);
+                    if (!area.Monsters.TryGetValue(target, out var monster) || !KnockbackAllowed(monster, now)) return;
+                    PushFromFrostWall(Player, monster, point, normal, now);
                 }
             }
         }

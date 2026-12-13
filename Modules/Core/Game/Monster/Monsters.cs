@@ -2476,6 +2476,7 @@ public static partial class Game
         m.SwingGeneration = action;
         m.SwingOrderedAt = startedAt;
         m.StunImmuneSwing = a.CannotBeStunnedDuringAction ? action : null;
+        m.KnockbackImmuneSwing = a.CannotBeKnockedBackDuringAction ? action : null;
         // An in-place action does not touch a lockstep client's walker: a walk under way goes on under it. The Actor
         // stops that walk when it ends the action, with the stop that waits for the tick, so the walk ends with the
         // next frame's steps. The action's own frame counts toward its time here (unlike a hit's recovery): a 0.99 s
@@ -4593,7 +4594,7 @@ public static partial class Game
         bool meleeHit = attackHit && !a.Ranged && !projectile;
         int stunDamage = blocked ? unblockedDamage : damage;
         int stunPhysical = blocked ? unblockedPhysical : physicalDamage;
-        if (player.PlayerLife > 0 && (stunDamage > 0 || alwaysStun))
+        if (!a.CannotStun && player.PlayerLife > 0 && (stunDamage > 0 || alwaysStun))
         {
             double physShare = stunDamage > 0 ? Math.Clamp((double)stunPhysical / stunDamage, 0.0, 1.0) : 0.0;
             bool onlyPhysical = stunDamage > 0 && stunPhysical >= stunDamage;

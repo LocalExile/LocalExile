@@ -366,6 +366,7 @@ public static class BossKits
             if ((IsUsable(catalog, variety, effect, auraAttacks: includeCompanionExtras)
                     || effect == MonsterDirectedAttacks.ArchitectSawblades
                     || effect == IncursionWaterVortex
+                    || effect == MonsterDirectedAttacks.ArchitectBloodBeam
                     || (allowCombos && MonsterCombos.HasCombo(catalog, variety, effect)))
                 && !effects.Contains(effect))
                 effects.Add(effect);
@@ -1490,6 +1491,17 @@ public static class BossKits
                 Damage = attack.Damage.Convert(conversion),
                 AreaRadius = SkillArea.Radius(12, Get, spell: true),
                 ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, vortexShot),
+            };
+        }
+        if (effect == MonsterDirectedAttacks.ArchitectBloodBeam)
+        {
+            return attack with
+            {
+                Seconds = MonsterDirectedAttacks.ArchitectBloodBeamWindup + Get(Stat.BaseSkillEffectDuration) / 1000d,
+                Range = 55, AreaRadius = 55, Spell = true, Ranged = true, StationaryAttack = true, Projectile = null,
+                CannotBeStunnedDuringAction = Get(Stat.SkillCannotBeStunned) != 0,
+                CannotBeKnockedBackDuringAction = Get(Stat.SkillCannotBeKnockedBack) != 0,
+                CannotStun = Get(Stat.CannotStun) != 0,
             };
         }
         if (effect == MonsterDirectedAttacks.ArchitectSawblades)

@@ -1,17 +1,25 @@
+using GameServer.Core.World;
 using GameServer.Core;
 using static Game;
 
 internal static class MonsterDirectedAttacks
 {
     internal const int ArchitectSawblades = 8603;
+    internal const double ArchitectBloodBeamWindup = .5205;
+    internal const int ArchitectBloodBeam = 9591;
     internal const int BeastCleave = 7307;
     internal const int DjinnWaterBeam = 11694;
 
-    internal static bool Handles(int effect) => effect is BeastCleave or ArchitectSawblades or DjinnWaterBeam;
+    internal static bool Handles(int effect) => effect is BeastCleave or ArchitectSawblades or ArchitectBloodBeam or DjinnWaterBeam;
 
     internal static async Task Run(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, int action,
         double startsAt, double duration, (int X, int Y) origin, (int X, int Y) aim)
     {
+        if (attack.Effect == ArchitectBloodBeam)
+        {
+            await BloodBeam(player, id, monster, attack, action, startsAt, duration, origin, aim);
+            return;
+        }
         if (attack.Effect == ArchitectSawblades)
         {
             await ReleaseArchitectSawblades(player, id, monster, attack, action, startsAt, duration, origin, aim);
@@ -32,6 +40,51 @@ internal static class MonsterDirectedAttacks
             return beam ? along <= 85 * scale && Math.Abs(x * dy - y * dx) <= 5 * scale
                 : x * x + y * y <= 15 * scale * (15 * scale);
         }
+
+    static async Task BloodBeam(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, int action,
+        double startsAt, double duration, (int X, int Y) origin, (int X, int Y) aim)
+    {
+        var direction = GroundSlamWave.Direction(origin, aim);
+        if (direction == default) return;
+        var stats = GolemData.Skill(SkillsFor(player), ArchitectBloodBeam, monster.Level).Stats;
+        double seconds = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+        double release = startsAt + duration * ArchitectBloodBeamWindup / (ArchitectBloodBeamWindup + seconds);
+        double ends = release + seconds;
+        monster.BusyUntil = Math.Max(monster.BusyUntil, ends + player.LockstepActionTail);
+        var instance = player.Instance;
+        double length = attack.AreaRadius * monster.Effects.AreaScaleFactor, halfWidth = 4 * monster.Effects.AreaScaleFactor;
+        bool Current() => MonsterActionCurrent(player, id, monster, action);
+        bool Inside((int X, int Y) point)
+        {
+            double x = point.X - origin.X, y = point.Y - origin.Y;
+            double projection = direction.X * x + direction.Y * y;
+            return projection >= 0 && projection <= length && Math.Abs(direction.X * y - direction.Y * x) <= halfWidth;
+        }
+
+        double perSecond = stats.GetValueOrDefault(Stat.BasePhysicalDamageToDealPerMinute) / 60d;
+        var dot = DamagePacket.Of(DamageType.Physical, perSecond, perSecond);
+        var exposures = new Dictionary<uint, ArenaHazards.Exposure>();
+        var contacts = new Dictionary<uint, double>();
+        for (double tick = release; tick < ends; tick += .05)
+        {
+            if (!await WaitMonsterActionTime(player, id, monster, action, tick) || AreaTime(player) >= ends) return;
+            foreach (var peer in player.Frames.Players())
+            {
+                if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Instance, instance)) continue;
+                if (!exposures.TryGetValue(peer.Id, out var exposure))
+                    exposures[peer.Id] = exposure = new() { Last = release };
+                await ArenaHazards.Ground(peer, exposure, AreaTime(peer),
+                    (position, _) => Inside(position) ? dot : DamagePacket.Empty, Current);
+                double now = AreaTime(peer);
+                await ArenaHazards.Hit(peer, id, monster, attack, Inside, Current, minionFactor: 1, actorSource: true, affectsMinions: true, contact: target =>
+                {
+                    if (now < contacts.GetValueOrDefault(target)) return false;
+                    contacts[target] = now + .33;
+                    return true;
+                });
+            }
+        }
+    }
 
     static async Task ReleaseArchitectSawblades(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         int action, double startsAt, double duration, (int X, int Y) origin, (int X, int Y) aim)
