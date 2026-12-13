@@ -10,7 +10,10 @@ public sealed class MonsterPoisons
         ChanceInputs = ["chance", "chaos_chance"],
         EffectiveSecondsInputs = ["base_seconds", "faster", "duration_mult", "active_skill_final"],
         BaseSecondsInputs = ["base_seconds", "base_inc", "poison_inc", "all_inc", "extra_inc"],
-        FasterInputs = ["faster_poison", "faster_ailments"];
+        FasterInputs = ["faster_poison", "faster_ailments"],
+        EffectiveUntilInputs = ["now", "seconds", "expiry_rate"],
+        SegmentMitigatedInputs = ["sum_dps", "factor"],
+        RemainingDamageInputs = ["dps", "until", "at", "expiry_rate"];
 
     double expiryRate = 1;
     public void SetExpiryRate(double now, double rate)
@@ -293,9 +296,12 @@ public sealed class MonsterPoisons
         bool preventsLifeRegeneration, bool sourceIsPlayer)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
+        double until = now + seconds / expiryRate;
+        if (Quantities.HasOverrides)
+            until = Quantities.OfDouble("poison_effective_until", until, EffectiveUntilInputs, [now, seconds, expiryRate]);
+        if (!double.IsFinite(until) || until <= now) return false;
         cleared = advancedDeath = null; DiedPoisoned = false;
         if (active.Count == 0) { last = now; carry = 0; }
-        double until = now + seconds / expiryRate;
         active.Add(new(now, until, perSecond, loot, owner, sourceIsPlayer));
         if (preventsLifeRegeneration)
             (lifeRegenerationBlocks ??= []).Add((now, until));
@@ -349,7 +355,11 @@ public sealed class MonsterPoisons
             double mid = (cuts[k - 1] + cuts[k]) / 2;
             double sumDps = active.Where(p => p.From <= mid && mid < p.Until).Sum(p => p.DamagePerSecond);
             double seconds = cuts[k] - cuts[k - 1];
-            double mitigated = sumDps * Math.Max(0, factorAt?.Invoke(mid) ?? factor);
+            double segFactor = Math.Max(0, factorAt?.Invoke(mid) ?? factor);
+            double mitigated = sumDps * segFactor;
+            if (Quantities.HasOverrides && sumDps > 0)
+                mitigated = Math.Max(0, Quantities.OfDouble("poison_segment_mitigated", mitigated, SegmentMitigatedInputs,
+                    [sumDps, segFactor]));
             if (mitigated > 0 && seconds > 0) lastDamageAt = cuts[k];
 
             double stepDamage = mitigated * seconds;
@@ -425,7 +435,12 @@ public sealed class MonsterPoisons
         foreach (var poison in active)
         {
             if (poison.From <= at && at < poison.Until)
-                remaining += poison.DamagePerSecond * (poison.Until - at) * expiryRate;
+            {
+                double rem = poison.DamagePerSecond * (poison.Until - at) * expiryRate;
+                if (Quantities.HasOverrides)
+                    rem = Quantities.OfDouble("poison_remaining_damage", rem, RemainingDamageInputs, [poison.DamagePerSecond, poison.Until, at, expiryRate]);
+                remaining += Math.Max(0, rem);
+            }
             if (!(poison.From <= sample && sample < poison.Until)) continue;
             if (first is null || poison.From < first.Value.From) first = poison;
             count++;

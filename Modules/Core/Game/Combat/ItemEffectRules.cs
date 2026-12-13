@@ -14,7 +14,7 @@ sealed partial class ItemEffectRules
     internal sealed record ConditionalKillRule(uint Stat, RecoveryPoolKind Pool, KillCondition Condition, bool Percent);
     internal sealed record LossOnKillRule(uint Stat, RecoveryPoolKind Pool);
 
-    internal enum BlockRecoveryKind : byte { LifePct, ManaPct, EnergyShieldPct, EnergyShieldPctOfArmour, StartEsRecharge, RestoreWard }
+    internal enum BlockRecoveryKind : byte { LifePct, ManaPct, EnergyShieldPct, EnergyShieldPctOfArmour, EnergyShieldPctOfEvasion, StartEsRecharge, RestoreWard }
     internal sealed record BlockRecoveryRule(uint Stat, BlockRecoveryKind Kind, bool? RequiresAttack, bool RequiresStaff, bool ChanceRoll);
     internal enum BlockBuffKind : byte { UnholyMight, Elusive }
     internal sealed record BlockBuffRule(uint Stat, BlockBuffKind Buff, bool ChanceRoll, double Seconds, uint? DurationStat, bool RequiresDualWield);

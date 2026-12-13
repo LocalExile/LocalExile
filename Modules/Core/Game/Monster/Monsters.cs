@@ -195,6 +195,9 @@ public static partial class Game
         if (attack.Projectile is { Variation: > 0 } mortar)
             own = [.. own, (Stat.SkillBehaviourVariation, mortar.Variation), (Stat.TotalNumberOfProjectilesToFire, mortar.Count),
                 (Stat.VirtualTotalNumberOfProjectiles, mortar.Count), (Stat.VirtualTotalNumberOfArrows, mortar.Count)];
+        // A spell-form mortar's action draws its shot too, from the same stat (row 0, MortarMolten, without it).
+        else if (attack.Projectile is { SpellMortarRow: > 0 } spellMortar)
+            own = [.. own, (Stat.SkillBehaviourVariation, spellMortar.SpellMortarRow)];
         var taken = own.Select(s => s.Item1).ToHashSet();
         foreach (uint key in MonsterSkillStatsNotSent) taken.Add(key);
         return [.. SkillsFor(player).EffectStats(effect, level).Where(s => !taken.Contains(s.Item1)), .. own];
@@ -744,6 +747,19 @@ public static partial class Game
             if (!HasAppliedSource(mods.AppliedSources, "MapMods"))
             {
                 var mapEffects = mods.Effects;
+                // A workshop applies its explicit boss bonus to the area's own Omnitect.
+                // Temple runs don't qualify for the separate Atlas map-tier multipliers below.
+                if (rarity == MonsterRarity.Unique && mapMods.Get(Stat.MapPacksAreMechanicalTotems) > 0
+                    && !MapDevices.IsMapArea(player.Layout.Hash) && Packs.For(player.Layout.Id)?.Bosses.Contains(variety.Row) == true)
+                    mapEffects = mapEffects.Combine(MapBossEffects(mapMods));
+                int regen = rarity switch
+                {
+                    MonsterRarity.Normal => mapMods.Get(Stat.MapNormalMonsterLifeRegenerationRatePerMinutePct),
+                    MonsterRarity.Magic => mapMods.Get(Stat.MapMagicMonsterLifeRegenerationRatePerMinutePct),
+                    MonsterRarity.Rare => mapMods.Get(Stat.MapRareMonsterLifeRegenerationRatePerMinutePct),
+                    _ => 0,
+                };
+                if (regen != 0) mapEffects = mapEffects.Plus(Stat.LifeRegenerationRatePerMinutePct, regen);
                 if (MapMonsterEffects(mapMods, mapLeague) is { Count: > 0 } mapStats)
                     mapEffects = mapEffects.Combine(mapStats);
                 // "Monsters are Immune to a random Status Ailment or Stun" (Maelstrom of Chaos): one each, picked at its spawn.
@@ -1064,8 +1080,10 @@ public static partial class Game
         bool isAlliedMinion = friendly && !instanceOwned && !scripted && owned is not null;
         if (GameEvents.MonsterName.Any) name = GameEvents.NameMonster(player, variety.Id, rarity, level, friendly, name);
         bool asleep = (owned is null || bulk) && FarFromPlayers(player, (x, y));
-        var monster = new MonsterObject(x, y, wireLife, variety.ComponentsOrBase, ao, rarity, name, states, BossKits.StartState(variety, SolarisLunaris.StartState(player, variety, MonsterEmerge.CreateState(variety, emerge, waits))), team,
-            skills, stats)
+        bool caerBlaiddPack = !friendly && rarity == MonsterRarity.Unique && CaerBlaidd.IsFinalPack(player, variety);
+        byte transitionState = BossKits.StartState(variety, SolarisLunaris.StartState(player, variety, MonsterEmerge.CreateState(variety, emerge, waits)));
+        var monster = new MonsterObject(x, y, wireLife, variety.ComponentsOrBase, ao, rarity, name, states,
+            CaerBlaidd.StartState(player, caerBlaiddPack, transitionState), team, skills, stats)
         {
             // Awake on creation (0x02) inside any player's 15×15-tile wake zone; asleep (0x00) outside so far monsters
             // stream in cleanly in the outer 21×21-tile ring and wake via StepAreaWake without 1-frame wake lag.
@@ -1135,7 +1153,7 @@ public static partial class Game
             ushort glow = MonsterRarityBuffs.Row(rarity) ?? 0;
             if (!await SendWorldCreate(player, id, () => create, createLog,
                 wake: !asleep && (monster.ObjectFlags & 0x02) == 0, awaitBirth: !bulk)) return 0;
-            // A magic or rare monster's glow is a buff of its own (MonsterRarityBuffs.cs), cancelled by the client at death.
+            // A magic or rare monster's glow is a buff of its own (MonsterRarityBuffs.cs), ended at death (ClearCorpseRarityLook).
             if (glow != 0) player.Area.Buffs.Set(id, new(glow));
             if (asleep && log) Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} {variety} created asleep: far from the player");
         }
@@ -1146,7 +1164,7 @@ public static partial class Game
             await SendWorldRecord(player, id, stance, !log ? null : $"0x02bc monster 0x{id:x} equipment (its stance)");
             EquipmentStancesShown(player).Add(id);
         }
-        // A magic or rare monster's glow is a buff of its own (MonsterRarityBuffs.cs), cancelled by the client at death.
+        // A magic or rare monster's glow is a buff of its own (MonsterRarityBuffs.cs), ended at death (ClearCorpseRarityLook).
         // An area's population sends it with the create, above.
         if (admitAtCreate && MonsterRarityBuffs.Row(rarity) is ushort ownedGlow) player.Area.Buffs.Set(id, new(ownedGlow));
         if (mods.ShrineBuffRows is { } shrineRows)
@@ -1210,6 +1228,7 @@ public static partial class Game
                 {
                     if (maximumEnergyShieldValue > 0) InitMonsterEnergyShield(player.Area, added, maximumEnergyShieldValue);
                     RegisterMonsterAuraCarrier(player.Area, added);
+                    if (caerBlaiddPack) CaerBlaidd.Register(player, id, added);
                     if (MapLabyrinthTotems.IsTotem(variety.Row))
                         MapLabyrinthTotems.Register(player.Area, id, added, variety, MapLabyrinthTotems.BaseRow(variety.Row) == MapLabyrinthTotems.EndlessHazard
                             ? NativeMonsterSkillStats(SkillsFor(player), MapLabyrinthTotems.MovementEffect, level) : null);
@@ -2493,10 +2512,16 @@ public static partial class Game
             // own GrantedEffects.Animation row (e.g. 23 SpellBuff on SSMExpeditionVolatileZombie) over SummonAnimation (22).
             if (a.Summon is { KeepsAttack: false })
             {
-                byte anim = a.Effect == BossSummons.DwellerSummonEffect ? DwellerSummonAnimation
-                    : a.Effect is int summonEffect && SkillCatalog.EffectAnimationRow(summonEffect) is >= 0 and <= byte.MaxValue and int animRow
-                        ? (byte)animRow
-                        : SummonAnimation;
+                byte anim = a.Effect switch
+                {
+                    BossSummons.DwellerSummonEffect => DwellerSummonAnimation,
+                    // Atziri.act (monster_contacts profile 602) has no SpellAreaOfEffect.
+                    // Her two summon actions have no GrantedEffects.Animation of their own.
+                    3401 or 3402 => 23, // SpellBuff: mirror_image
+                    3386 => 73,         // Cyclone: beckoning_channel
+                    int effect when SkillCatalog.EffectAnimationRow(effect) is >= 0 and <= byte.MaxValue and int row => (byte)row,
+                    _ => SummonAnimation,
+                };
                 return InstanceProtocol.ActorAnimation(id, (float)seconds, anim);
             }
             var aim = a.AreaAtSelf ? from : playerAt;
@@ -2620,6 +2645,11 @@ public static partial class Game
             return false;
         }
         ushort? actionType = a.Effect is int activeEff ? SkillsFor(player).ActionHash(activeEff) : null;
+        if (m.Variety?.Row == TempleQueen.Row && a.Effect is 3387 or 3389 or 3392 or 3395 or 3398)
+        {
+            await TempleQueen.Cast(player, id, m, a, action, seq, beamOrigin, beamAim, startedAt, seconds);
+            return false;
+        }
         if (actionType == ChargedBlastAction && a.Effect is int chargedEffect
             && a.Summon is null && a.Trap is null && a.AreaRadius > 0)
         {

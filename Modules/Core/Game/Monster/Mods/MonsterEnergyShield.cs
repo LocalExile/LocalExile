@@ -168,7 +168,9 @@ public static partial class Game
             foreach (var curse in m.Curses.All.Values)
                 if (curse.PreventsEnergyShieldRecharge && curse.Applied < now && curse.Until > rechargeStart)
                     rechargeStart = Math.Min(curse.Until, now);
-        double rechargeSeconds = rechargeStart < now ? now - rechargeStart - EnervationOverlap(m, rechargeStart, now) : 0;
+        // ElderNoEnergyShieldRecharge (including the Omnitect) leaves deliberate refills and regeneration intact.
+        double rechargeSeconds = rechargeStart < now && effects[Stat.CannotRechargeEnergyShield] == 0
+            ? now - rechargeStart - EnervationOverlap(m, rechargeStart, now) : 0;
         double rechargeRate = state.Max * MonsterEsBaseRechargeRatePerSecond
             * Math.Max(0, 1 + effects[Stat.EnergyShieldRechargeRatePlusPct] / 100.0);
         double recharge = state.RechargeCarry + rechargeRate * rechargeSeconds;

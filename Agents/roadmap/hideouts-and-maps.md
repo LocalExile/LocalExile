@@ -38,6 +38,7 @@ bench.
 - **Known:** Standard catch-up was checked live with a carried Voidstone. Check the upper tier cut-off for unique
   maps against a low-tier retail completion.
 - **Known:** the [Shaper Guardian arenas](../docs/game/maps.md#shaper-guardians) run their hazards and adds.
+- **Open:** Verify Betrayal choice and failure flags after a party handoff during a convoy or ambush.
 - **Open:** Ruthless Unending Nightmare still needs a live check of the Mirror HUD after re-entry and module reload.
 - **Open:** Restore God's Chosen and The Hallowed Husk in the Shaper's Nexus once the Sceptre phase change works.
 - **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick odds, rewards for the
@@ -75,6 +76,7 @@ bench.
   Its decoration (`data/hideouts.json`) lists every doodad with its type and model.
   Moving/rotating installed furniture and NPCs now saves per character/template through C→S 0x5b.
   The map device, Nessa and stash were checked live, including restored positions after reconnect.
+  Live checks remain for guests using moved station skins and for waypoint and bench resets during a visit.
   Live checks remain for a guest arriving after map expiry and two players using the Karui Shores device.
   Kingsmarch boundaries, queued configuration changes and unchanged-state publication have regression coverage (#1754).
   Other installed objects use the same handler; their individual editor interactions need manual verification.
@@ -90,7 +92,8 @@ bench.
   music box (`0x255`), Item Display Case (`0x67`/`0x68`) and Horticrafting `0xf9`, plus default non-station doodads;
   maps: retail calibration of Resplendent Tempest placement/decay and Wildwood Wisp selection/scaling;
   retail calibration for Ultimatum density, hazard placement, remaining boss contacts and reward weights;
-  retail temple door-bit mapping and the existing temple/board engines,
+  retail calibration of Alva’s one-entry fallback, cache and Vial odds, normal Sadist’s Den possession count and boss attack timing and radii,
+  Betrayal board calibration,
   and retail calibration of Essence enhancement scaling (#505);
   Bestiary follow-up: the recipes' two unlock groups (BestiaryRecipes `Achievements`), exact red-beast weights and
   party capture rules;

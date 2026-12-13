@@ -223,11 +223,22 @@ public static partial class Game
             if (GetIn(stats, Stat.EssenceDisplayElementalDamageTakenWhileNotMovingPlusPct) is int stationaryElemental and not 0
                 && !player.Walk.Moving(now))
                 AddTo(stats, Stat.ElementalDamageTakenPlusPct, stationaryElemental);
-            int kalisaArea = GetIn(stats, Stat.GainAreaOfEffectPlusPctFor2SecondsWhenYouSpend800Mana);
-            if (ReplicaKalisaRemaining(player, kalisaArea) is > 0 and var remainingKalisa)
+            if (player.ResourceEffectsState is ResourceEffectsState state
+                && (state.Kalisa.Started || state.ReplicaKalisa.Started)
+                && ResourceEffectsCurrent(player, state))
             {
-                AddTo(stats, SkillArea.BaseIncreased, kalisaArea);
-                StatsChangeAt(ResourceEffectsTime(player) + remainingKalisa, () => ResourceEffectsTime(player));
+                int crit = GetIn(stats, Stat.GainCriticalStrikeChancePctFor2SecondsWhenYouSpend800Mana);
+                int area = GetIn(stats, Stat.GainAreaOfEffectPlusPctFor2SecondsWhenYouSpend800Mana);
+                if (KalisaRemaining(player, ref state.Kalisa, crit) > 0)
+                {
+                    AddTo(stats, Stat.AdditionalBaseCriticalStrikeChance, crit);
+                    StatsChangeAt(state.Kalisa.Until, () => ResourceEffectsTime(player));
+                }
+                if (KalisaRemaining(player, ref state.ReplicaKalisa, area) > 0)
+                {
+                    AddTo(stats, SkillArea.BaseIncreased, area);
+                    StatsChangeAt(state.ReplicaKalisa.Until, () => ResourceEffectsTime(player));
+                }
             }
             if (GetIn(stats, Stat.AreaOfEffectPlusPctForYouAndMinionsIfConsumedCorpseRecently) is int corpseArea and not 0
                 && player.RecentEvents.Happened(StatConditions.ConsumedCorpse, now))
@@ -501,6 +512,8 @@ public static partial class Game
             if (attributeCritical != 0)
                 AddTo(stats, Stat.CriticalStrikeChancePlusPct, attributeCritical);
             DynamicScalingStats.ApplyAttributeAndPoolStats(stats);
+            if (GetIn(stats, Stat.PhysicalDamageTakenPlusPerLevel) is int takenPerLevel and not 0)
+                AddTo(stats, Stat.PhysicalDamageTakenPlus, (long)takenPerLevel * player.Pools.Level);
         });
         // The overcapped lightning resistance's increased crit (PoolsFor derived it once into Pools): the spell consumers read
         // the raw increased stats here (SpellCriticalStrike), while the attack and panel chances already fold the same value

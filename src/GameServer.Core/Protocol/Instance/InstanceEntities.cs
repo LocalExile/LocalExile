@@ -383,6 +383,15 @@ public static class InstanceEntities
         return ComponentUpdate(entityId, componentIndex, w.ToArray());
     }
 
+    /// <summary>S→C 0x2bc to an Item Display Case's ItemDisplayCase component: its update reader is its creation reader,
+    /// so the update carries the creation layout (<see cref="ItemDisplayCaseData.Write"/>), and the case shows the item.</summary>
+    public static byte[] ItemDisplayCaseUpdate(uint entityId, byte componentIndex, ItemDisplayCaseData display)
+    {
+        var w = new BlobWriter();
+        display.Write(w);
+        return ComponentUpdate(entityId, componentIndex, w.ToArray());
+    }
+
     /// <summary>S→C 0x2bc to a Pointer component: slot 17 (0x1415daf60) jumps to slot 20 (0x141e2fa00), so updates
     /// carry the creation layout (<see cref="PointerData.Write"/>).</summary>
     public static byte[] PointerUpdate(uint entityId, byte componentIndex, PointerData pointer)
@@ -971,7 +980,7 @@ public static partial class InstanceInventories
         if (subTabKey is ulong key) w.RawU64(key);
         if (blockedRect is var (left, top, right, bottom)) w.U32(left).U32(top).U32(right).U32(bottom);
         InstanceProtocol.CompactUInt(w, (uint)(items?.Count ?? 0));
-        foreach (var it in items ?? []) w.U32(it.Id).U8(it.X).U8(it.Y).Bytes(it.Item.Wire());
+        foreach (var it in items ?? []) w.U32(it.Id).U8(it.X).U8(it.Y).Bytes(InstanceItems.InInventory(it.Item, inventoryId, manager).Wire());
         return w.U8(0).U8(0).ToArray();
     }
 

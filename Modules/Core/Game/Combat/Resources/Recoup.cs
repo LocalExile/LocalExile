@@ -2,6 +2,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    static readonly string[] PhysHitEsInputs = ["max_es", "pct"];
+
     static readonly Store<Player, RecoupRecovery> ShieldRecoup = new();
 
     // Life Recoup (poedb Recoup: modifiers "that recover some of the damage taken from hits as energy shield, life, or
@@ -91,8 +93,12 @@ public static partial class Game
     {
         int pct = get(Stat.RecoverPctEnergyShieldOver1SecondWhenYouTakePhysicalDamageFromEnemyHits);
         if (pct <= 0 || player.EnergyShield.Maximum == 0 || ShieldRecoupBlocked(get)) return;
+        double shieldBase = player.EnergyShield.Maximum * (pct / 100d);
+        if (Quantities.HasOverrides)
+            shieldBase = Math.Max(0, Quantities.OfDouble("wave12_phys_hit_es_recovery", shieldBase, PhysHitEsInputs,
+                [player.EnergyShield.Maximum, pct], LeagueFor(player)));
         ShieldRecoup.GetValue(player, static _ => new())
-            .Add(now, player.EnergyShield.Maximum * (pct / 100d) * RecoupRate(get, shield: true), 1);
+            .Add(now, shieldBase * RecoupRate(get, shield: true), 1);
     }
 
     static void AdvanceShieldRecoupLocked(Player player, double now, Func<uint, int> get, double mapRecovery, uint esCeiling)

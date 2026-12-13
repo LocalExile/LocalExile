@@ -6,6 +6,8 @@ using GameServer.Modding;
 // (ProjectileReactions.cs), minions/accepted hits (MinionOutcomes.cs), and party kill shares (SharedKills.cs).
 public static partial class Game
 {
+    static readonly string[] StunAdrenalineInputs = ["stun_seconds", "ms_per_100"];
+
     /// <summary>Whether a monster gives no experience, loot, or gold (either instance-flagged
     /// <see cref="SpawnedMonster.NoRewards"/> or species mod <see cref="BossMods.NoRewards"/>).</summary>
     public static bool MonsterGivesNoRewards(SpawnedMonster m) =>
@@ -49,6 +51,12 @@ public static partial class Game
     {
         if (msPer100 <= 0 || stunSeconds <= 0 || player.PlayerLife == 0 || player.RageRetired) return;
         double rawMs = (double)msPer100 * stunSeconds * 10.0;
+        if (Quantities.HasOverrides)
+        {
+            double seconds = Quantities.OfDouble("wave12_stun_adrenaline_seconds", rawMs / 1000, StunAdrenalineInputs,
+                [stunSeconds, msPer100], LeagueFor(player));
+            if (seconds != rawMs / 1000) rawMs = seconds * 1000;
+        }
         if (!(rawMs > 0)) return;
         int ms = rawMs >= int.MaxValue ? int.MaxValue : (int)Math.Round(rawMs, MidpointRounding.AwayFromZero);
         if (ms <= 0 || !player.WardBreak.GrantAdrenaline(now, ms, Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou)) return;
@@ -213,6 +221,16 @@ public static partial class Game
         return null;
     }
 
+    // These arenas have a WorldAreas level of 84 even on Uber runs. Only the matching MapDeviceRecipes
+    // run raises it to 85, including Uber Uber Elder in the regular Uber Elder arena.
+    static bool IsUberBossDrop(string bossId, MapDevice.Run? run, DropDataProvider.Snapshot data, string areaId, int areaLevel)
+    {
+        if (bossId is AtlasBosses.MavenBrain or AtlasBosses.SearingExarch or AtlasBosses.EaterOfWorlds or AtlasBosses.ElderUber)
+            return run is { Area.Level: >= 85 } && run.Area.Id == areaId
+                && data.Bosses.TryGetValue(bossId, out var boss) && boss.AreaId == areaId;
+        return areaLevel >= 85 || areaId == "MapAtziri2";
+    }
+
     /// <summary>Unified monster loot roll across Combat, Projectiles, and Minions: wires area-scoped campaign Divination
     /// Cards, overlevel currency/card penalty, curved IIR/IIQ gold scaling, Twilight Strand Hillock starter drops,
     /// first-kill Act/Quest boss bonuses, King in the Mists / Encounter Jewels / Party Currency / Map drops,
@@ -256,6 +274,7 @@ public static partial class Game
 
         if (modded is not { Cancel: true })
         {
+            var map = MapRunOf(player);
             bool sirusClaimed = Sirus.ClaimRewards(player, m);
             if (m.Rarity == MonsterRarity.Unique && m.Variety is { } boss)
             {
@@ -270,7 +289,6 @@ public static partial class Game
                 if (!hasDedicatedDrops)
                 {
                     // Uber pinnacles run at area level 85+; Uber Atziri is Alluring Abyss (MapAtziri2, area level 80).
-                    // Regular Uber Elder (MapWorldsElderArenaUber, area level 84) is distinct from Uber Uber Elder (level 85).
                     // T17 Nightmare map bosses scale their Uber Boss Fragment drops with Area IIQ (map_is_uber_map).
                     // A gauntlet's Incarnation drops its own Incarnation's pool.
                     string dropBossId = AtlasBosses.IsFear(boss)
@@ -278,10 +296,11 @@ public static partial class Game
                         : AtlasBosses.IsDread(boss)
                             ? (AtlasBosses.IsDreadUber(boss) ? AtlasBosses.DreadBossUber : AtlasBosses.DreadBoss)
                             : boss.Id;
-                    bool isUber = areaLevel >= 85 || player.Layout.Id == "MapAtziri2";
+                    var data = DropDataProvider.Default.Current;
+                    bool isUber = IsUberBossDrop(dropBossId, map, data, player.Layout.Id, areaLevel);
                     double bossFragIiq = (mapMods?.Get(Stat.MapIsUberMap) ?? 0) > 0 ? loot.AreaQuantityFactor : 1.0;
                     drops.AddRange(DropsFor(player).BossDrops(dropBossId, m.Level, rng, isUber: isUber,
-                        snapshot: DropDataProvider.Default.Current, fragmentQuantityFactor: bossFragIiq));
+                        snapshot: data, fragmentQuantityFactor: bossFragIiq));
                 }
                 if (IsTwilightStrandHillock(player.Layout.Id, boss.Id))
                 {
@@ -297,7 +316,6 @@ public static partial class Game
                 }
             }
 
-            var map = MapRunOf(player);
             int mapTier = map?.Area.Tier ?? 0;
             string cardArea = AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, mapMods, rng);
             double dropPenalty = loot.CurrencyAndCardPenalty;
@@ -313,6 +331,7 @@ public static partial class Game
                 characterLevel: player.Pools.Level,
                 areaLevel: areaLevel, weights: modded?.Weights, context: killContext,
                 equipmentLevelBonus: Math.Max(0, m.Mods.Effects[Stat.MonsterDropHigherLevelGear] - ItemDrops.ItemLevelBonus(m.Rarity))
+                    + Math.Max(0, mapMods?.Get(Stat.MapMonsterDropHigherLevelGear) ?? 0)
                     // "Final Boss drops higher Level Items" (Olmec's Sanctum: +4 item level).
                     + (mapMods?.Get(Stat.DisplayMapFinalBossDropsHigherLevelGear) is > 0 and var higher && IsMapBoss(player, m) ? higher : 0),
                 secondaryCardArea: map?.Area.SecondaryDivinationCardArea, categoryMultipliers: catMults,
@@ -377,7 +396,8 @@ public static partial class Game
         if (MapBeyond.CorruptsDrops(player, m.Variety?.Id)) CorruptDrops(player, drops, 100, rng);
         else
         {
-            int corruptionChance = Math.Max(0, m.Effects[Stat.MonsterAllDroppedItemsAreCorruptedPct]);
+            int corruptionChance = m.Effects[Stat.DroppedItemsAreCorrupted] > 0 || lootStats.GetValueOrDefault(Stat.PlayerFoundItemsAreCorrupted) > 0
+                ? 100 : Math.Max(0, m.Effects[Stat.MonsterAllDroppedItemsAreCorruptedPct]);
             if (mapMods is not null)
             {
                 int mapCorruption = m.Rarity switch

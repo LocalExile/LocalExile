@@ -3,15 +3,15 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Program;
 
-static class HideoutEditingFeature
+static partial class HideoutEditingFeature
 {
     const string DecorationKeyPrefix = "deco:";
     const int MaxUncapturedCoordinate = 2048;
-    static readonly ConditionalWeakTable<GameArea, Dictionary<uint, HideoutCatalog.Doodad>> AreaDecorations = new();
     static readonly ConditionalWeakTable<GameArea, SemaphoreSlim> ImportGates = new();
 
     static Dictionary<uint, HideoutCatalog.Doodad> DecorationsOf(Player player) =>
-        AreaDecorations.GetValue(player.Area, _ => []);
+        player.Area.Store<Dictionary<uint, HideoutCatalog.Doodad>>("hideout.decorations")
+            .GetOrAdd(default, static _ => []);
 
     static IEnumerable<Player> AreaPlayers(Player player) =>
         player.Frames.Players().Where(p => !p.Closed && !p.LeavingArea).Append(player).Distinct();
@@ -77,12 +77,18 @@ static class HideoutEditingFeature
         // Old layouts can contain a device as ordinary furniture. Preserve serializable models, but never spawn a Puzzle Cube.
         if (HideoutCatalog.IsMapDevice(type) && !global::Game.ServableMapDevice(type)) return null;
         if (HideoutCatalog.TypeOf(type) is not var (components, states) || !HideoutObject.CanSerialize(components)) return null;
+        byte variation = StationVariation(saved.Hash, saved.Variation);
+        if (variation != saved.Variation) saved = saved with { Variation = variation };
         string? model = models is { Length: > 0 } ? models[Math.Clamp(saved.Variation, 0, models.Length - 1)] : null;
         uint id = player.TakeObjectId();
         byte flags = (byte)(saved.Mirrored ? 1 : 0);
         var obj = new HideoutObject(saved.X, saved.Y, saved.Rotation, components,
             new HideoutDoodad(saved.Hash, saved.Variation, flags),
-            [.. states.Select(_ => 0)], model) { SharedTimers = HideoutCatalog.SharedTimers(type) };
+            [.. states.Select(_ => 0)], model)
+        {
+            SharedTimers = HideoutCatalog.SharedTimers(type),
+            DisplayCase = type == HideoutCatalog.ItemDisplayCaseType ? DisplayCaseData(player, saved.Key) : null
+        };
         if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(type), obj.Blob()),
             $"0x02bb {label} 0x{id:x} ({type}) at ({saved.X}, {saved.Y})")) return null;
@@ -147,18 +153,21 @@ static class HideoutEditingFeature
     internal static async Task SyncAreaDecorations(Player player)
     {
         var inUseHashes = new List<uint>();
-        if (AreaDecorations.TryGetValue(player.Area, out var areaDecorations))
+        if (HideoutCatalog.ByArea(player.Layout.Hash) is null) return;
+        // Keep only Gateway data with the area's objects, so a module reload cannot lose the id-to-save-key map.
+        var areaDecorations = DecorationsOf(player);
+        KeyValuePair<uint, HideoutCatalog.Doodad>[] snapshot;
+        lock (areaDecorations) snapshot = [.. areaDecorations];
+        foreach (var (id, doodad) in snapshot)
         {
-            KeyValuePair<uint, HideoutCatalog.Doodad>[] snapshot;
-            lock (areaDecorations) snapshot = [.. areaDecorations];
-            lock (player.HideoutDoodads)
-                foreach (var (id, doodad) in snapshot)
-                    if (player.Area.Objects.Has(id))
-                    {
-                        player.HideoutDoodads[id] = doodad;
-                        inUseHashes.Add(doodad.Hash);
-                    }
+            if (!player.Area.Objects.Has(id)) continue;
+            lock (player.HideoutDoodads) player.HideoutDoodads[id] = doodad;
+            inUseHashes.Add(doodad.Hash);
+            if (doodad.Type is { } type && !player.HideoutEditor.TryGet(id, out _))
+                await global::Game.RegisterPlayerCollision(player, id, type, doodad.X, doodad.Y, doodad.Rotation,
+                    doodad.Name, doodad.Model);
         }
+        await SyncStations(player, entering: true);
         if (OwnHideout(player))
         {
             if (global::Game.AccountMapDevice(player) is { Hash: not 0 } device)
@@ -175,6 +184,7 @@ static class HideoutEditingFeature
         var savedList = global::Game.AccountHideoutDecorations(player);
         foreach (var saved in savedList)
             await SpawnDecorationObject(player, saved, "saved hideout decoration");
+        if (savedList.Count != 0) await SyncStations(player);
     }
 
     /// <summary>C→S 0x59 / 0x5a: places a hideout decoration at the requested grid cell, saves it and updates collision.</summary>
@@ -223,7 +233,8 @@ static class HideoutEditingFeature
             return;
         }
         string key = DecorationKeyPrefix + Guid.NewGuid().ToString("N")[..12];
-        var saved = new global::Game.SavedHideoutDecoration(key, hash, place.X, place.Y, place.Rotation, place.Variation, place.Mirrored);
+        var saved = new global::Game.SavedHideoutDecoration(key, hash, place.X, place.Y, place.Rotation,
+            StationVariation(hash, place.Variation), place.Mirrored);
         if (!global::Game.AddAccountHideoutDecoration(player, player.Layout.Id, saved))
         {
             int limit = global::Game.MaxHideoutDecorations;
@@ -238,6 +249,7 @@ static class HideoutEditingFeature
             return;
         }
         await SendInUseDecorations(player, inUse: true, [hash]);
+        await SyncStations(player);
         await BroadcastRebuildCollision(player, $"rebuild hideout collision after placing {key} (0x{id:x})");
         await PushOutOfCollision(player);
     }
@@ -279,16 +291,12 @@ static class HideoutEditingFeature
             areaDecorations.Remove(objectId);
             hashStillInUse = removedHash is uint h && areaDecorations.Values.Any(d => d.Hash == h);
         }
-        foreach (var member in AreaPlayers(player))
-        {
-            member.HideoutEditor.Unregister(objectId);
-            member.RemoveBlocker(objectId);
-            lock (member.HideoutDoodads) member.HideoutDoodads.Remove(objectId);
-        }
+        await ForgetDecoration(player, objectId);
         await global::Game.SendWorldRemoval(player, objectId,
             $"0x02bd reclaim hideout decoration {entry.Key} (0x{objectId:x})");
         if (removedHash is uint cleared && !hashStillInUse)
             await SendInUseDecorations(player, inUse: false, [cleared]);
+        await SyncStations(player);
         await BroadcastRebuildCollision(player, "rebuild hideout collision after decoration reclaim");
     }
 
@@ -361,12 +369,7 @@ static class HideoutEditingFeature
                 if (areaDecorations.TryGetValue(id, out var d)) clearedHashes.Add(d.Hash);
                 areaDecorations.Remove(id);
             }
-            foreach (var member in AreaPlayers(player))
-            {
-                member.HideoutEditor.Unregister(id);
-                member.RemoveBlocker(id);
-                lock (member.HideoutDoodads) member.HideoutDoodads.Remove(id);
-            }
+            await ForgetDecoration(player, id);
             await global::Game.SendWorldRemoval(player, id,
                 $"0x02bd reclaim hideout decoration {entry.Key} (0x{id:x})");
         }
@@ -374,6 +377,7 @@ static class HideoutEditingFeature
             clearedHashes.Remove(keptDevice);
         player.Furniture = null;
         if (clearedHashes.Count > 0) await SendInUseDecorations(player, inUse: false, clearedHashes);
+        await SyncStations(player);
         await BroadcastRebuildCollision(player, $"rebuild hideout collision after 0x5e mode {mode}");
         if (player.Commands is { } commands)
             await commands.Reply(resetPlacements
@@ -395,6 +399,34 @@ static class HideoutEditingFeature
         return Task.CompletedTask;
     }
 
+    /// <summary>What a case at <paramref name="key"/> shows: its item (any league's, <see cref="global::Game.DisplayCaseContents"/>).
+    /// A saved item that no longer loads shows an empty case rather than failing the hideout.</summary>
+    static ItemDisplayCaseData DisplayCaseData(Player player, string key)
+    {
+        try
+        {
+            if (global::Game.DisplayCaseContents(player, player.Layout.Id, key) is not var (saved, otherLeague))
+                return ItemDisplayCaseData.Empty;
+            return new ItemDisplayCaseData(CharacterSaves.FromSaved(saved, ItemsFor(player)), otherLeague);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} Item Display Case {key}: stored item not shown: {e.Message}");
+            return ItemDisplayCaseData.Empty;
+        }
+    }
+
+    /// <summary>S→C 0x2bc: the case shows what it now holds.</summary>
+    static async Task RefreshDisplayCase(Player player, uint objectId, string key)
+    {
+        if (HideoutCatalog.TypeOf(HideoutCatalog.ItemDisplayCaseType) is not var (components, _)) return;
+        int index = components.ToList().IndexOf("ItemDisplayCase");
+        if (index < 0) return;
+        var data = DisplayCaseData(player, key);
+        await global::Game.SendWorldRecord(player, objectId, InstanceEntities.ItemDisplayCaseUpdate(objectId, (byte)index, data),
+            $"0x02bc Item Display Case 0x{objectId:x} shows {(data.Item is null ? "nothing" : $"item 0x{data.Item.TypeHash:x8}")}");
+    }
+
     /// <summary>Object click on a placed Item Display Case: walks up and opens S→C 0x7b kind 0x49.</summary>
     internal static async Task<bool> UseDisplayCase(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
@@ -405,26 +437,51 @@ static class HideoutEditingFeature
             return true;
         var (action, now, _, stop, arrive) = walk;
         if (arrive > now) await AreaDelay(player, arrive - now);
-        if (player.Closed || !PlayerActionCurrent(player, action)
-            || !PlayerWalk.InWalkUpRange(stop, (doodad.X, doodad.Y), player.StationaryInteractionSize(use.TargetId)))
-            return true;
+        bool Current()
+        {
+            if (player.Closed || player.LeavingArea || !PlayerActionCurrent(player, action)
+                || !PlayerWalk.InWalkUpRange(stop, (doodad.X, doodad.Y), player.StationaryInteractionSize(use.TargetId)))
+                return false;
+            lock (player.HideoutDoodads) return player.HideoutDoodads.GetValueOrDefault(use.TargetId) == doodad;
+        }
+        if (!Current()) return true;
         await Send(player, InstanceWaypoints.OpenUi(InstanceHideoutEditing.DisplayCaseUi, use.TargetId),
             $"0x007b open Item Display Case 0x{use.TargetId:x} (kind 0x{InstanceHideoutEditing.DisplayCaseUi:x2})",
-            still: () => PlayerActionCurrent(player, action));
+            still: Current);
+        if (Current())
+        {
+            string window = DisplayCaseWindow(use.TargetId);
+            player.ModuleWindow = window;
+            player.ModuleWindowAnchor = (window, doodad.X, doodad.Y);
+        }
         return true;
     }
+
+    static string DisplayCaseWindow(uint id) => $"hideout.display-case:{id}";
+
+    // All three mutations require the same open, unmoved case, including the destructive cross-league operation.
+    static bool EditableCase(Player player, uint id, out HideoutEditing.Entry entry)
+    {
+        entry = null!;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Character.Account is null
+            || player.ModuleWindow != DisplayCaseWindow(id) || player.ModuleWindowAnchor is not { } anchor
+            || anchor.Owner != player.ModuleWindow || !CanEditHere(player) || !player.HideoutEditor.TryGet(id, out entry))
+            return false;
+        lock (player.HideoutDoodads)
+            return player.HideoutDoodads.GetValueOrDefault(id) is { Type: HideoutCatalog.ItemDisplayCaseType } doodad
+                && doodad.Name == entry.Key && (doodad.X, doodad.Y) == (anchor.X, anchor.Y)
+                && PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (doodad.X, doodad.Y),
+                    player.StationaryInteractionSize(id));
+    }
+
+    static bool CaseStillPlaced(Player player, string key) =>
+        !key.StartsWith(DecorationKeyPrefix, StringComparison.Ordinal)
+        || global::Game.AccountHideoutDecorations(player).Any(d => d.Key == key);
 
     /// <summary>C→S 0x67: places or swaps the cursor item into an Item Display Case, persisting per league across hideout visits.</summary>
     internal static async Task PlaceDisplayCaseItem(Player player, InstanceHideoutEditing.DisplayCasePlace place)
     {
-        if (!CanEditHere(player) || player.Character.Account is null) return;
-        HideoutCatalog.Doodad? doodad;
-        lock (player.HideoutDoodads) doodad = player.HideoutDoodads.GetValueOrDefault(place.ObjectId);
-        if (doodad?.Type != HideoutCatalog.ItemDisplayCaseType || !player.HideoutEditor.TryGet(place.ObjectId, out var entry))
-        {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0067 display case 0x{place.ObjectId:x}: not a placed Item Display Case");
-            return;
-        }
+        if (!EditableCase(player, place.ObjectId, out var entry)) return;
         var items = ItemsOf(player);
         if (PlayerInventories.Row(place.InventoryId) is not byte row || row != PlayerInventories.Cursor)
         {
@@ -435,11 +492,12 @@ static class HideoutEditingFeature
         InventoryItem? removed = null, restored = null;
         bool ok = Saves.Atomically(() =>
         {
-            if (entry.Key.StartsWith(DecorationKeyPrefix, StringComparison.Ordinal)
-                && !global::Game.AccountHideoutDecorations(player).Any(d => d.Key == entry.Key)) return false;
+            if (!CaseStillPlaced(player, entry.Key) || items.IsOffered(place.ItemId)) return false;
             var held = items.Items(PlayerInventories.Cursor).FirstOrDefault(i => i.Id == place.ItemId);
             if (held is null) return false;
             if (held.Item.Components.Contains("Quest") || catalog.Stash.IsQuestItem(held.Item.TypeHash)) return false;
+            // One item per case: another league's item stays until it is destroyed there or here.
+            if (global::Game.DisplayCaseContents(player, player.Layout.Id, entry.Key) is (_, true)) return false;
             var existing = global::Game.AccountDisplayCaseItem(player, player.Layout.Id, entry.Key);
             removed = items.Remove(PlayerInventories.Cursor, place.ItemId);
             if (removed is null) return false;
@@ -461,19 +519,13 @@ static class HideoutEditingFeature
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
             items.NextRevision(PlayerInventories.Cursor), [removed.Id], restored is null ? [] : [restored]),
             $"0x00bf cursor: placed item {removed.Id} into Item Display Case 0x{place.ObjectId:x}");
+        await RefreshDisplayCase(player, place.ObjectId, entry.Key);
     }
 
     /// <summary>C→S 0x68: toggles an Item Display Case; when turning off with a stored item, returns it to cursor or inventory.</summary>
     internal static async Task ToggleDisplayCase(Player player, InstanceHideoutEditing.DisplayCaseToggle toggle)
     {
-        if (!CanEditHere(player) || player.Character.Account is null) return;
-        HideoutCatalog.Doodad? doodad;
-        lock (player.HideoutDoodads) doodad = player.HideoutDoodads.GetValueOrDefault(toggle.ObjectId);
-        if (doodad?.Type != HideoutCatalog.ItemDisplayCaseType || !player.HideoutEditor.TryGet(toggle.ObjectId, out var entry))
-        {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0068 display case 0x{toggle.ObjectId:x}: not a placed Item Display Case");
-            return;
-        }
+        if (!EditableCase(player, toggle.ObjectId, out var entry)) return;
         if (toggle.Flag)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0068 display case 0x{toggle.ObjectId:x} toggle on");
@@ -484,6 +536,7 @@ static class HideoutEditingFeature
         InventoryItem? returned = null;
         bool ok = Saves.Atomically(() =>
         {
+            if (!CaseStillPlaced(player, entry.Key)) return false;
             var existing = global::Game.AccountDisplayCaseItem(player, player.Layout.Id, entry.Key);
             if (existing is null) return false;
             var item = CharacterSaves.FromSaved(existing, ItemsFor(player));
@@ -510,6 +563,19 @@ static class HideoutEditingFeature
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(targetRow),
             items.NextRevision(targetRow), [], [returned]),
             $"0x00bf row {targetRow}: reclaimed item {returned.Id} from Item Display Case 0x{toggle.ObjectId:x}");
+        await RefreshDisplayCase(player, toggle.ObjectId, entry.Key);
+    }
+
+    /// <summary>C→S 0x69: the case's "Destroy Item", offered for an item placed in another league (it cannot be taken
+    /// here). The current league's item is never destroyed: it is taken back with "Take Item".</summary>
+    internal static async Task DestroyDisplayCaseItem(Player player, uint objectId)
+    {
+        if (!EditableCase(player, objectId, out var entry)) return;
+        bool destroyed = Saves.Atomically(() => CaseStillPlaced(player, entry.Key)
+            && global::Game.DestroyOtherLeagueDisplayCaseItem(player, player.Layout.Id, entry.Key));
+        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0069 display case 0x{objectId:x} destroy: "
+            + (destroyed ? "another league's item destroyed" : "no other league's item"));
+        if (destroyed) await RefreshDisplayCase(player, objectId, entry.Key);
     }
 
     /// <summary>Creates the Monster Statue decorations saved for this account's hideout.</summary>
@@ -584,6 +650,8 @@ static class HideoutEditingFeature
         var areaDecorations = DecorationsOf(player);
         HideoutCatalog.Doodad? previous;
         lock (areaDecorations) previous = areaDecorations.GetValueOrDefault(move.ObjectId);
+        if (previous is not null && StationVariation(previous.Hash, move.Variation) != move.Variation)
+            move = move with { Flags = (byte)(move.Flags & 1) };
         if (previous is not null && current.Key.StartsWith(DecorationKeyPrefix, StringComparison.Ordinal)
             && HideoutCatalog.DoodadByHash(previous.Hash) is not null
             && (previous.Variation != move.Variation || previous.Mirrored != move.Mirrored))
@@ -604,14 +672,10 @@ static class HideoutEditingFeature
             if (await SpawnDecorationObject(player, replacement, "hideout decoration appearance", SaveReplacement) is null)
                 return;
             lock (areaDecorations) areaDecorations.Remove(move.ObjectId);
-            foreach (var member in AreaPlayers(player))
-            {
-                member.HideoutEditor.Unregister(move.ObjectId);
-                member.RemoveBlocker(move.ObjectId);
-                lock (member.HideoutDoodads) member.HideoutDoodads.Remove(move.ObjectId);
-            }
+            await ForgetDecoration(player, move.ObjectId);
             await global::Game.SendWorldRemoval(player, move.ObjectId, "replace previous hideout decoration appearance");
             player.Furniture = null;
+            await SyncStations(player);
             await BroadcastRebuildCollision(player, "rebuild collision after hideout decoration appearance");
             await PushOutOfCollision(player);
             return;
@@ -644,6 +708,12 @@ static class HideoutEditingFeature
             if (move.ObjectId == WaypointCatalog.ObjectId && member.Layout.Waypoint is { } waypoint)
                 member.MoveWaypoint(waypoint with { GridX = p.X, GridY = p.Y, Rotation = p.Rotation });
             member.Furniture = null;
+        }
+        if (previous?.Type is { } movedType && global::Game.HideoutStationSkin(movedType) is not null)
+        {
+            await RegisterStationaryCollision(player, move.ObjectId, movedType, p.X, p.Y, p.Rotation,
+                entry.Key, previous.Model);
+            await SyncStations(player);
         }
         HideoutCatalog.Doodad? device;
         lock (player.HideoutDoodads)
@@ -708,7 +778,7 @@ static class HideoutEditingFeature
         var functionalByHash = new Dictionary<uint, string>();
         void MapFunctional(uint hash, string key) { if (hash != 0) functionalByHash.TryAdd(hash, key); }
         if (hideout.First(WaypointObject.MetadataPath) is { } wp) MapFunctional(wp.Hash, "waypoint");
-        if (player.CurrentHideoutScene is { } scene)
+        if (global::Game.HideoutFurniture(player) is { } scene)
         {
             MapFunctional(scene.Stash.Hash, "stash");
             if (hideout.First(StashObject.GuildMetadataPath) is { } gs) MapFunctional(gs.Hash, "guild-stash");
@@ -723,6 +793,7 @@ static class HideoutEditingFeature
         var importedDecorations = new List<global::Game.SavedHideoutDecoration>();
         global::Game.SavedHideoutDecoration? importedDevice = null;
         int skipped = 0;
+        var owned = GameEvents.OwnedCosmetics.Any ? global::Game.OwnedCosmeticHashes(player) : null;
         foreach (var d in layout.Doodads)
         {
             if (!PlacementInBounds(player.Layout, d.X, d.Y)) { skipped++; continue; }
@@ -741,13 +812,15 @@ static class HideoutEditingFeature
                 continue;
             }
             if (importedDecorations.Count >= global::Game.MaxHideoutDecorations) { skipped++; continue; }
-            if (!CanPlaceDecoration(d.Hash))
+            if (!CanPlaceDecoration(d.Hash) || owned is not null && global::Game.Mtx.ByHash(d.Hash) is not null
+                && !owned.Contains(d.Hash))
             {
                 skipped++;
                 continue;
             }
             string decoKey = DecorationKeyPrefix + Guid.NewGuid().ToString("N")[..12];
-            importedDecorations.Add(new(decoKey, d.Hash, d.X, d.Y, rot, d.Variation, d.Mirrored));
+            importedDecorations.Add(new(decoKey, d.Hash, d.X, d.Y, rot,
+                StationVariation(d.Hash, d.Variation), d.Mirrored));
         }
         ushort? musicRow = HideoutCatalog.HideoutMusicRowByHash16(layout.MusicHash);
 
@@ -770,12 +843,7 @@ static class HideoutEditingFeature
                 if (areaDecorations.TryGetValue(oldId, out var prev)) removedHashes.Add(prev.Hash);
                 areaDecorations.Remove(oldId);
             }
-            foreach (var member in AreaPlayers(player))
-            {
-                member.HideoutEditor.Unregister(oldId);
-                member.RemoveBlocker(oldId);
-                lock (member.HideoutDoodads) member.HideoutDoodads.Remove(oldId);
-            }
+            await ForgetDecoration(player, oldId);
             await global::Game.SendWorldRemoval(player, oldId,
                 $"0x02bd remove replaced hideout decoration {oldEntry.Key} (0x{oldId:x})");
         }
@@ -830,6 +898,7 @@ static class HideoutEditingFeature
         if (spawnedHashes.Count > 0) await SendInUseDecorations(player, inUse: true, spawnedHashes);
 
         player.Furniture = null;
+        await SyncStations(player);
         await BroadcastRebuildCollision(player, $"rebuild hideout collision after 0x0213 import ({spawned} decoration(s))");
         await PushOutOfCollision(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0213 hideout import {hideout.Name}: {spawned} decoration(s), {importedPlacements.Count} station(s), {skipped} skipped");

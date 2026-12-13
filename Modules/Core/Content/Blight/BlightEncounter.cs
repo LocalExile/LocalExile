@@ -183,6 +183,17 @@ public sealed class SavedRun
 /// </summary>
 public sealed class BlightEncounter
 {
+    static readonly string[] BlightTowerCostInputs = ["base_cost", "cost_pct", "doubled"];
+
+    static long ComputeBlightTowerCost(int baseCost, int costPct, int doubled)
+    {
+        long code = (long)baseCost * Math.Max(0L, 100L + costPct) / 100 * (doubled != 0 ? 2 : 1);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.Of("wave18_blight_tower_cost_live", code, BlightTowerCostInputs,
+            [baseCost, costPct, doubled]);
+        return (long)Math.Clamp(value, 0, long.MaxValue);
+    }
+
     public const string Content = "Blight";
 
     /// <summary>Environments row 1190 (<c>BlightEncounter</c>) applied while any Blight defence is active in the instance.</summary>
@@ -1627,8 +1638,9 @@ public sealed class BlightEncounter
         if (wanted.MinLevel > d.Level && stats.GetValueOrDefault(Stat.MapCanHaveUnderlevelledBlight) <= 0)
             return true;
 
-        int percent = 100 + stats.GetValueOrDefault(Stat.MapBlightTowerCostPlusPct);
-        long cost = (long)wanted.Cost * Math.Max(0, percent) / 100 * (stats.GetValueOrDefault(Stat.MapBlightTowerCostDoubled) > 0 ? 2 : 1);
+        long cost = ComputeBlightTowerCost(
+            wanted.Cost, stats.GetValueOrDefault(Stat.MapBlightTowerCostPlusPct),
+            stats.GetValueOrDefault(Stat.MapBlightTowerCostDoubled) > 0 ? 1 : 0);
         uint counterStat = BlightTowers.CounterOverrideStat(wanted.Id);
         bool counterOverride = counterStat != 0 && global::Game.CharacterPlayerStats(player).GetValueOrDefault(counterStat) > 0;
         uint oldId;

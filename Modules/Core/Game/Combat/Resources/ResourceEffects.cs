@@ -18,14 +18,26 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     internal int TawhanukuPaidSpells;
     public readonly Dictionary<uint, (SpawnedMonster Target, TimedBlind Blind)> Targets = [];
     readonly HashSet<(uint Actor, ushort Buff)> retired = [];
-    internal uint ReplicaKalisaMana;
-    internal double ReplicaKalisaUntil;
+    internal struct KalisaState
+    {
+        internal uint Mana;
+        internal double Until;
+        internal readonly bool Started => Mana != 0 || Until > 0;
+        internal readonly (uint Mana, double Remaining) Capture(double at) => (Mana, Math.Max(0, Until - at));
+        internal void Restore((uint Mana, double Remaining) value, double at)
+        {
+            Mana = value.Mana;
+            Until = value.Remaining > 0 ? at + value.Remaining : 0;
+        }
+    }
+    internal KalisaState Kalisa, ReplicaKalisa;
     public sealed record Snapshot(ManaRecoupState.Carried Mana, (double Seconds, int Less)[] Blind,
         PhysicalAegisState.Carried? Aegis, Game.CarriedSiphoning? Siphoning, Game.CarriedAvatar? Avatar = null,
         Game.CarriedHerEmbrace? HerEmbrace = null, Game.CarriedElusive? Elusive = null,
         Game.CarriedChargeDegeneration? ChargeDegeneration = null,
         Game.CarriedRecentHitLifeLoss? RecentHitLifeLoss = null, ReservationState.PausedCatCycle? Cat = null)
     {
+        internal (uint Mana, double Remaining) Kalisa { get; init; }
         internal (uint Mana, double Remaining) ReplicaKalisa { get; init; }
         public (uint Amount, double Remaining)[] DelayedHitLifeLoss { get; init; } = [];
         internal VaalTemptationState.Snapshot? Temptation { get; init; }
@@ -52,7 +64,8 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     {
         DelayedHitLifeLoss = [.. DelayedHitLifeLoss.UnorderedItems.Select(loss =>
             (loss.Element, Math.Max(0, loss.Priority - at)))],
-        ReplicaKalisa = (ReplicaKalisaMana, Math.Max(0, ReplicaKalisaUntil - at)),
+        Kalisa = Kalisa.Capture(at),
+        ReplicaKalisa = ReplicaKalisa.Capture(at),
         Temptation = Temptation?.Capture(at),
         TawhanukuPaidSpells = TawhanukuPaidSpells,
     };
@@ -90,6 +103,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         {
             TawhanukuPaidSpells = snapshot.TawhanukuPaidSpells;
             RestoreDelayedHitLifeLoss(snapshot, at);
+            RestoreKalisa(snapshot, at);
         }
         RestoreTemptation(TransferCheckpoint?.Temptation, at);
         Mana.Take(at); Mana.DiscardRecoveryFraction(); PlayerBlind.Read(at); TransferCheckpoint = null;
@@ -107,15 +121,14 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         if (player is not null) Game.RestoreRecentHitLifeLoss(player, value.RecentHitLifeLoss, at);
         if (player is not null) Game.RestoreCatCycle(player, value.Cat);
         RestoreDelayedHitLifeLoss(value, at);
-        RestoreReplicaKalisa(value, at);
+        RestoreKalisa(value, at);
         RestoreTemptation(value.Temptation, at);
     }
 
-    void RestoreReplicaKalisa(Snapshot value, double at)
+    void RestoreKalisa(Snapshot value, double at)
     {
-        (uint mana, double remaining) = value.ReplicaKalisa;
-        ReplicaKalisaMana = mana;
-        ReplicaKalisaUntil = remaining > 0 ? at + remaining : 0;
+        Kalisa.Restore(value.Kalisa, at);
+        ReplicaKalisa.Restore(value.ReplicaKalisa, at);
     }
 
     void RestoreDelayedHitLifeLoss(Snapshot value, double at)
@@ -135,12 +148,13 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         MinionLifeLossCarry = MinionShieldLossCarry = 0;
         TawhanukuPaidSpells = 0;
         VaalTailwindUses = null;
-        ReplicaKalisaMana = 0;
-        if (ReplicaKalisaUntil > 0 && player is not null)
-            player.Area.Buffs.Clear(player.Id, Game.ReplicaKalisaBuffRow, player.Id);
-        ReplicaKalisaUntil = 0;
+        Kalisa = ReplicaKalisa = default;
         if (player is not null)
         {
+            if (player.Frames.Area?.Buffs.Has(player.Id, Game.KalisaBuffRow, player.Id) == true)
+                player.Area.Buffs.Clear(player.Id, Game.KalisaBuffRow, player.Id);
+            if (player.Frames.Area?.Buffs.Has(player.Id, Game.ReplicaKalisaBuffRow, player.Id) == true)
+                player.Area.Buffs.Clear(player.Id, Game.ReplicaKalisaBuffRow, player.Id);
             Temptation?.Clear(player);
             Temptation = null;
             Game.RetireAvatarOfFire(player);
@@ -174,6 +188,15 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
 
 public static partial class Game
 {
+    static readonly string[] ChaosSelfLossInputs = ["pool", "pct"];
+
+    static long ComputeChaosSkillSelfLoss(uint pool, int pct)
+    {
+        long code = (long)pool * Math.Min(pct, 100) / 100;
+        return !Quantities.HasOverrides ? code
+            : (long)Math.Clamp(Quantities.Of("wave12_chaos_skill_self_loss", code, ChaosSelfLossInputs, [pool, pct]), 0, pool);
+    }
+
     static readonly ResourceEffectsState RetiredResourceEffects = new(null, null);
     public static ResourceEffectsState ResourceEffectsOf(Player player)
     {
@@ -228,7 +251,8 @@ public static partial class Game
         var state = ResourceEffectsOf(player);
         if (!ResourceEffectsCurrent(player, state)) return;
         int Get(uint key) => playerStats.GetValueOrDefault(key);
-        RecordReplicaKalisaMana(player, state, amount, Get(Stat.GainAreaOfEffectPlusPctFor2SecondsWhenYouSpend800Mana));
+        RecordKalisaMana(player, ref state.Kalisa, amount, Get(Stat.GainCriticalStrikeChancePctFor2SecondsWhenYouSpend800Mana), KalisaBuffRow);
+        RecordKalisaMana(player, ref state.ReplicaKalisa, amount, Get(Stat.GainAreaOfEffectPlusPctFor2SecondsWhenYouSpend800Mana), ReplicaKalisaBuffRow);
         long gain = state.Mana.Spent(amount, Get(ManaRecoveryRules.RagePer200));
         if (gain > 0) player.Rage.Gain(gain, ResourceEffectsTime(player), RageStats.Inputs(player, Get), Get(Stat.HasSoulGainPrevention) != 0);
         var (frenzy, power) = state.Mana.SpentForCharges(amount, Get(Stat.GainXFrenzyChargesAfterSpending200Mana),
@@ -236,50 +260,65 @@ public static partial class Game
         if (frenzy > 0) ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, frenzy, "mana spent"));
         if (power > 0) ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Power, power, "mana spent"));
     }
-    internal const ushort ReplicaKalisaBuffRow = 1625;
+    internal const ushort KalisaBuffRow = 975, ReplicaKalisaBuffRow = 1625;
 
-    static void RecordReplicaKalisaMana(Player player, ResourceEffectsState state, uint amount, int areaPct)
+    static void RecordKalisaMana(Player player, ref ResourceEffectsState.KalisaState counter, uint amount, int bonus, ushort row)
     {
-        if (areaPct <= 0) return;
-        ulong spent = (ulong)state.ReplicaKalisaMana + amount;
-        state.ReplicaKalisaMana = (uint)(spent % 800);
+        if (bonus <= 0)
+        {
+            if (counter.Until > 0) player.Area.Buffs.Clear(player.Id, row, player.Id);
+            counter = default;
+            return;
+        }
+        ulong spent = (ulong)counter.Mana + amount;
+        counter.Mana = (uint)(spent % 800);
         if (spent < 800) return;
-        state.ReplicaKalisaUntil = ResourceEffectsTime(player) + 2;
-        player.Area.Buffs.Set(player.Id, new(ReplicaKalisaBuffRow, player.Id, Values: [(uint)areaPct], U68: Buff.Seconds(2)));
+        counter.Until = ResourceEffectsTime(player) + 2;
+        player.Area.Buffs.Set(player.Id, new(row, player.Id, Values: [(uint)bonus], U68: Buff.Seconds(2)));
         InvalidatePlayerStatSources(player);
     }
 
-    static double ReplicaKalisaRemaining(Player player, int areaPct)
+    static double KalisaRemaining(Player player, ref ResourceEffectsState.KalisaState counter, int bonus)
     {
-        if (player.ResourceEffectsState is not ResourceEffectsState state
-            || state.ReplicaKalisaUntil == 0 && state.ReplicaKalisaMana == 0 || !ResourceEffectsCurrent(player, state))
-            return 0;
-        if (areaPct <= 0 || player.PlayerLife == 0)
+        if (bonus <= 0 || player.PlayerLife == 0)
         {
-            state.ReplicaKalisaMana = 0;
-            state.ReplicaKalisaUntil = 0;
+            counter = default;
             return 0;
         }
-        double remaining = state.ReplicaKalisaUntil - ResourceEffectsTime(player);
+        double remaining = counter.Until - ResourceEffectsTime(player);
         if (remaining > 0) return remaining;
-        state.ReplicaKalisaUntil = 0;
+        counter.Until = 0;
         return 0;
     }
 
-    static void PresentReplicaKalisa(Player player)
+    static void PresentKalisa(Player player)
     {
-        if (player.ResourceEffectsState is ResourceEffectsState { ReplicaKalisaUntil: > 0 })
+        var state = player.ResourceEffectsState as ResourceEffectsState;
+        if (state is not null && (state.Kalisa.Until > 0 || state.ReplicaKalisa.Until > 0) && ResourceEffectsCurrent(player, state))
         {
-            int areaPct = StatSourceValues(player).GetValueOrDefault(Stat.GainAreaOfEffectPlusPctFor2SecondsWhenYouSpend800Mana);
-            double remaining = ReplicaKalisaRemaining(player, areaPct);
-            if (remaining > 0)
-            {
-                player.Area.Buffs.Keep(player.Id, new(ReplicaKalisaBuffRow, player.Id, Values: [(uint)areaPct], U68: Buff.Seconds(remaining)));
-                return;
-            }
+            var stats = StatSourceValues(player);
+            Present(ref state.Kalisa, KalisaBuffRow, stats.GetValueOrDefault(Stat.GainCriticalStrikeChancePctFor2SecondsWhenYouSpend800Mana));
+            Present(ref state.ReplicaKalisa, ReplicaKalisaBuffRow, stats.GetValueOrDefault(Stat.GainAreaOfEffectPlusPctFor2SecondsWhenYouSpend800Mana));
         }
-        if (player.Area.Buffs.Has(player.Id, ReplicaKalisaBuffRow, player.Id))
-            player.Area.Buffs.Clear(player.Id, ReplicaKalisaBuffRow, player.Id);
+        else
+        {
+            Clear(KalisaBuffRow);
+            Clear(ReplicaKalisaBuffRow);
+        }
+
+        void Present(ref ResourceEffectsState.KalisaState counter, ushort row, int bonus)
+        {
+            double remaining = KalisaRemaining(player, ref counter, bonus);
+            if (remaining > 0)
+                player.Area.Buffs.Keep(player.Id, new(row, player.Id, Values: [(uint)bonus], U68: Buff.Seconds(remaining)));
+            else Clear(row);
+        }
+
+        void Clear(ushort row)
+        {
+            if (player.Area.Buffs.Has(player.Id, row, player.Id))
+                player.Area.Buffs.Clear(player.Id, row, player.Id);
+        }
     }
 
     public static void SettleFullManaLocked(Player player, double at)
@@ -363,10 +402,10 @@ public static partial class Game
             && raw.GetValueOrDefault(Stat.LosePctOfLifeAndEnergyShieldWhenYouUseAChaosSkill) is > 0 and var lifeShieldPct
             && player.PlayerLife > 0 && SkillsFor(player).HasType(effect, "Chaos"))
         {
-            long lifeLoss = (long)player.PlayerMaxLife * Math.Min(lifeShieldPct, 100) / 100;
+            long lifeLoss = ComputeChaosSkillSelfLoss(player.PlayerMaxLife, lifeShieldPct);
             player.PlayerLife -= (uint)Math.Min(player.PlayerLife - 1L, lifeLoss);
             double shieldCarry = 0;
-            player.EnergyShield.Lose(player.EnergyShield.Maximum * (long)Math.Min(lifeShieldPct, 100) / 100, ref shieldCarry);
+            player.EnergyShield.Lose(ComputeChaosSkillSelfLoss(player.EnergyShield.Maximum, lifeShieldPct), ref shieldCarry);
             player.Frames.Area?.Life.Resend(player);
         }
         long loss = activated ? Math.Max(0, raw.GetValueOrDefault(Stat.LoseXManaWhenYouUseSkill)) : 0;
