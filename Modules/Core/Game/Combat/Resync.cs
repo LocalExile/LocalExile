@@ -360,11 +360,14 @@ public static partial class Game
         if (blink && player.Instance?.PlayersSnapshot.Length > 1) return;
         if (blink && player.Walk.Speed > 0) CheckBlinkExit(player, epoch);
         if (player.Connection.LockstepClient) return;
+        var walk = player.Walk;
+        int teleports = walk.TeleportCount;
         if (!blink) player.LandingUntil = Math.Max(player.LandingUntil, AreaTime(player) + delay);
         SendAfter(player, delay, () => Send(player, [], $"Landing blockers ({why})", atGate: () =>
         {
             double now = AreaTime(player);
-            if (!player.ProjectileActive(epoch) || player.Connection.LockstepClient
+            if (!CurrentGameWork || !player.ProjectileActive(epoch) || player.PlayerLife == 0 || player.Connection.LockstepClient
+                || player.Walk != walk || walk.TeleportCount != teleports || walk.Slides || walk.ChargesThrough
                 || now < Math.BitDecrement(player.LandingUntil)) return null;
             // Never restart shared walks for one observer. Preserve the ordinary charge resync.
             if (player.Instance?.PlayersSnapshot.Length > 1) return blink ? null : ResyncPacketLocked(player, now);
@@ -387,14 +390,14 @@ public static partial class Game
         Task Check(bool waitForWalk) =>
             Send(player, [], "0x01b7 blocked Frostblink exit", atGate: () =>
             {
-                if (!player.ProjectileActive(epoch) || player.Connection.LockstepClient != lockstep || player.PlayerLife == 0
+                if (!CurrentGameWork || !player.ProjectileActive(epoch) || player.Connection.LockstepClient != lockstep || player.PlayerLife == 0
                     || player.Instance?.PlayersSnapshot.Length > 1 || player.ActionInterruptionGeneration != interruption
                     || player.Walk != walk || walk.TeleportCount != teleports || walk.Slides || walk.ChargesThrough) return null;
                 double now = AreaTime(player);
                 if (now < player.LandingUntil) return null;
                 // Held input can replace the current order before ArrivesAt. Allow one
                 // more crossing interval for the final order, then leave active walks alone.
-                if (walk.Moving(now))
+                if (walk.ArrivesAt > now || !walk.Reached)
                 {
                     if (waitForWalk) SendAfter(player, crossing, () => Check(waitForWalk: false));
                     return null;

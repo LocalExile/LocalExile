@@ -196,21 +196,26 @@ public static partial class Game
         var buffers = WalkBuffersByPlayer.GetValue(player, static _ => new());
         var walks = buffers.Walks;
         walks.Clear();
-        // A lockstep client's killed monster walks until its death reaches the client (Player.Corpse). A monster the
-        // grid has not listed yet joins it before this pass's steps (ClientEntityGrid: in the order the server added its
-        // monsters, where it stands).
-        foreach (var (id, m) in player.Area.Monsters)
+        // A Predictive visitor can advance its own walk-up between AI passes. Only the
+        // runner may replay the shared monsters' and totems' steps against the area's bodies.
+        if (frame is not null || IsMonsterRunner(player))
         {
-            if (!ClientEntityGrid.Lists(player, id)) ClientEntityGrid.Stepped(player, id, m.Walk.Position(from));
-            // Stationary bodies still block via the frame. Only unfinished searches and
-            // walks with unchecked steps need a turn in the time-ordered pass.
-            if (frame is null && m.Walk.Reached && m.Walk.ArrivesAt <= from) continue;
-            if (LivingCollision.StepsWithBodies(m) || player.CorpseWalks(id, m)) walks[id] = m.Walk;
+            // A lockstep client's killed monster walks until its death reaches the client (Player.Corpse). A monster the
+            // grid has not listed yet joins it before this pass's steps (ClientEntityGrid: in the order the server added its
+            // monsters, where it stands).
+            foreach (var (id, m) in player.Area.Monsters)
+            {
+                if (!ClientEntityGrid.Lists(player, id)) ClientEntityGrid.Stepped(player, id, m.Walk.Position(from));
+                // Stationary bodies still block via the frame. Only unfinished searches and
+                // walks with unchecked steps need a turn in the time-ordered pass.
+                if (frame is null && m.Walk.Reached && m.Walk.ArrivesAt <= from) continue;
+                if (LivingCollision.StepsWithBodies(m) || player.CorpseWalks(id, m)) walks[id] = m.Walk;
+            }
+            AddMovingTotems(player);
+            foreach (var peer in player.Instance?.PlayersExcept(player.Id) ?? [])
+                AddMovingTotems(peer);
         }
         if (player.Connection.PlayerSent && player.PlayerLife > 0) walks[player.Id] = player.Walk;
-        AddMovingTotems(player);
-        foreach (var peer in player.Instance?.PlayersExcept(player.Id) ?? [])
-            AddMovingTotems(peer);
 
         void AddMovingTotems(Player owner)
         {

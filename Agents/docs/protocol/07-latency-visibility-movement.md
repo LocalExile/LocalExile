@@ -535,7 +535,10 @@ Shared instances and Lockstep skip this adjustment.
 After a solo Frostblink in either mode, the Gateway allows time to cross the landing region and finish the current
 walk. A stopped walk short of its goal near a hostile blocker can get one player-only 0x1b7 outside
 attacks and channels. In dense packs, 0x128 left 8–14 cell gaps for several seconds because of its 20-cell
-threshold. Lockstep ignores 0x128 altogether. This local recovery can visibly correct once. Its timing is not verified against retail.
+threshold. Lockstep ignores 0x128 altogether. The timing of this visible correction is unverified against retail.
+
+For a Predictive Shield Charge that walks into range, the server sends the action start and end together.
+A new aim during bash recovery waits for the attack timer. An intervening action or stun cancels that aim.
 
 The reviewed retail behavior does not establish a periodic 0x128 policy. A distance above the threshold alone does not
 imply that a correction is sent; the threshold governs what the client does when a snapshot arrives.
