@@ -1946,14 +1946,22 @@ public static class GameEvents
         return false;
     }
 
-    public static EquipmentHandRules ResolveEquipmentHandRules() =>
-        EquipmentHandRules.Any ? ApplyEquipmentHandRules() : default;
+    public static EquipmentHandRules ResolveEquipmentHandRules() => ResolveEquipmentHandRules(null);
 
-    static EquipmentHandRules ApplyEquipmentHandRules()
+    public static EquipmentHandRules ResolveEquipmentHandRules(Player? player)
     {
+        if (!EquipmentHandRules.Any) return default;
+        player ??= Program.ViewOf.Value ?? Program.ActingPlayer.Value;
+        var league = player is null ? GameArea.Current?.League : Program.LeagueFor(player);
         var rules = new EquipmentHandRules();
         foreach (var sub in EquipmentHandRules.Snapshot)
-            GameEventOwners.Guard(sub.Owner, nameof(EquipmentHandRules), () => rules = sub.Run(rules));
+        {
+            if (league is not null ? !sub.AppliesTo(league, player)
+                : sub.Rank is GameEventOwners.LeagueRank or GameEventOwners.LeagueModRank)
+                continue;
+            try { rules = sub.Run(rules); }
+            catch (Exception ex) { GameEventOwners.Failed(sub.Owner, nameof(EquipmentHandRules), ex); }
+        }
         return rules;
     }
 

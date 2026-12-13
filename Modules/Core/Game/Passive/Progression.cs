@@ -1251,9 +1251,10 @@ public static partial class Game
         uint invalidOffHand = 0;
         var mainHand = equipment.FirstOrDefault(e => e.Row == PlayerInventories.Weapon1).Item;
         var offHand = equipment.FirstOrDefault(e => e.Row == PlayerInventories.Offhand1).Item;
-        var handRules = GameEvents.ResolveEquipmentHandRules();
+        var handRules = GameEvents.ResolveEquipmentHandRules(player);
         if (offHand is not null
-            && ((!handRules.TwoHandedInOffHand && UsesBothHandSlots(offHand.Item, catalog.Mods))
+            && ((!handRules.TwoHandedInOffHand && (UsesBothHandSlots(offHand.Item, catalog.Mods)
+                    || PlayerInventories.IsTwoHandedClass(catalog.ByHash(offHand.Item.TypeHash)?.Class)))
                 || (!handRules.IgnoreHandConflict && mainHand is not null && UsesBothHandSlots(mainHand.Item, catalog.Mods))))
             invalidOffHand = offHand.Id;
         uint invalidHelmet = HelmetSlotDisabled(passives)
