@@ -194,6 +194,10 @@ public static partial class Game
             await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenStashUi, use.TargetId, StashSelectAffinity),
                 $"0x007b open the stash on tab {stash.LastTab} \"{stash.NameOf(stash.LastTab)}\" (affinity {StashSelectAffinity})",
                 still: Current);
+            // Clear the temporary selection affinity once the first open has selected the account's last tab.
+            var tabs = stash.Records(null, SnapshotTabsSent(player, stash), ItemsFor(player));
+            await Send(player, InstanceStash.TabList(tabs, stash.StashKind),
+                "0x0136 stash tab list without the last tab's select bit", still: Current);
         }
         else
         {
