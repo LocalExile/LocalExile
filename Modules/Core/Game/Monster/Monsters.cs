@@ -2891,6 +2891,11 @@ public static partial class Game
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (m.Variety?.Row == 6688 && a.Effect == SiloGasMortar && a.Projectile is { } gas)
+        {
+            await RunSiloGasMortar(player, id, m, a, gas, action, seq, startedAt, seconds, beamOrigin, beamAim);
+            return false;
+        }
         if (IsHarvestChimeralSpikes(m.Variety, a.Effect))
         {
             await RunHarvestChimeralSpikes(player, id, m, action, startedAt, seconds, beamAim, seq);
