@@ -2597,6 +2597,8 @@ public static partial class Game
         (int X, int Y) areaAim = default;
         (int X, int Y)? summonAim = null;
         (int X, int Y) beamOrigin = default, beamAim = default;
+        bool sharedContact = (m.Variety?.Row, a.Effect) is (6869, IncursionSummonPipe)
+            or (>= 6962 and <= 6964, IncursionPipeSpark) or (6588, 1688) or (7969, 1856) or (10665, FungoidArtillery);
         bool viperSnakes = a.Effect == BossSummons.ViperSnakes && m.Variety?.Row == 7816;
         bool hillockSlam = a.Effect == MonsterNativeCombatCues.HillockSlam && MonsterNativeCombatCues.IsHillock(m.Variety);
         bool wheelAttack = MonsterNativeCombatCues.UsesBoulder(m.Variety, a.Effect);
@@ -2617,7 +2619,7 @@ public static partial class Game
             summonAim = parasiteTree ?? playerAt;
             // The client-drawn straight mortar and ordinary ranged attacks retain the action order's aim throughout
             // windup (141ba7c30 -> 141b6c630). Reacquiring here at release would turn a dodged shot toward the player.
-            if (RetainsMonsterProjectileAim(SkillsFor(player), a))
+            if (sharedContact || RetainsMonsterProjectileAim(SkillsFor(player), a))
                 projectileAim = playerAt;
             // A storm is aimed where the player stood when the cast began; its falls scatter around that cell.
             if (a.Storm is not null) stormAim = a.AreaAtSelf ? from : playerAt;
@@ -3058,7 +3060,7 @@ public static partial class Game
                 return false;
             }
             contactDelay = MonsterLaunchDelay(a, contact, seconds);
-            if (a.AreaHitsAllPlayers || viperSnakes)
+            if (a.AreaHitsAllPlayers || viperSnakes || sharedContact)
             {
                 var next = await WaitSharedMonsterAction(player, id, m, action, startedAt + contactDelay);
                 if (!ContinueMonsterAction(ref player, next)) return false;

@@ -29,7 +29,7 @@ public static partial class Game
                 double delay = seconds * time / BreachDemonFireballClip;
                 double due = player.Connection.LockstepClient ? LockstepShotAt(started, delay) : started + delay;
                 var release = new MonsterRelease("staff_beam_01", time / BreachDemonFireballClip, point, false);
-                LaunchMonsterProjectile(player, id, demon, attack with { Release = release },
+                ScheduleStagedShot(player, id, demon, attack with { Release = release },
                     shot, action, aim, due, sequence, releasedFrom: (x, y));
             }
     }

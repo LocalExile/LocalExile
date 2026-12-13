@@ -18,7 +18,7 @@ public static partial class Game
             {
                 double offset = seconds * contact / PitStriderTossSeconds;
                 double due = player.Connection.LockstepClient ? LockstepShotAt(start, offset) : start + offset;
-                LaunchMonsterProjectile(player, id, owner, spear, shot, action, aim, due, sequence);
+                ScheduleStagedShot(player, id, owner, spear, shot, action, aim, due, sequence);
             }
     }
 

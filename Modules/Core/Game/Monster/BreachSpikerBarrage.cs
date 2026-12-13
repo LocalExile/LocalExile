@@ -39,7 +39,7 @@ public static partial class Game
                     var from = (origin.X + (int)Math.Round(dir.X * point.ForwardCells + dir.Y * point.X / WorldUnits.PerCell),
                         origin.Y + (int)Math.Round(dir.Y * point.ForwardCells - dir.X * point.X / WorldUnits.PerCell));
                     var release = new MonsterRelease("barrage_01", time / BreachSpikerLoop, point, false);
-                    LaunchMonsterProjectile(player, id, spiker, payload with { Release = release },
+                    ScheduleStagedShot(player, id, spiker, payload with { Release = release },
                         single, action, aim, due, sequence, releasedFrom: from);
                 }
     }

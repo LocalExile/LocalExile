@@ -33,7 +33,7 @@ public static partial class Game
                 var release = new MonsterRelease("attack_02", contact.Fraction, contact.Point, false);
                 var due = player.Connection.LockstepClient
                     ? LockstepShotAt(started, seconds * contact.Fraction) : started + seconds * contact.Fraction;
-                LaunchMonsterProjectile(player, id, monster, attack with { Release = release },
+                ScheduleStagedShot(player, id, monster, attack with { Release = release },
                     shot with { Count = 1, SpreadRadians = 0 }, action, landing, due, sequence);
             }
     }

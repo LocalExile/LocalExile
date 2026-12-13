@@ -713,6 +713,30 @@ public static partial class Game
         }
     }
 
+    // Keep solo releases on the projectile clock. In a party the target's session may retire between
+    // contacts. Bind each release to a live view of the original area, preserving aim and sequence.
+    static void ScheduleStagedShot(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        SkillCatalog.MonsterProjectileInfo shot, int action, (int X, int Y) aim, double due, ushort sequence,
+        (int X, int Y)? releasedFrom = null)
+    {
+        if (player.Instance is not { } instance || instance.PlayersSnapshot.Length < 2)
+        {
+            LaunchMonsterProjectile(player, id, monster, attack, shot, action, aim, due, sequence, releasedFrom: releasedFrom);
+            return;
+        }
+        var area = player.Area;
+        monster.SharedActionGeneration = action;
+        StagedAttack.After(player, Math.Max(0, due - AreaTime(player)), () =>
+        {
+            bool CanRelease(Player peer) => StagedAttack.Eligible(peer, instance) && ReferenceEquals(peer.Area, area)
+                && MonsterActionCurrent(peer, id, monster, action);
+            var viewer = CanRelease(player) ? player : Array.Find(instance.PlayersSnapshot, CanRelease);
+            if (viewer is not null)
+                LaunchMonsterProjectile(viewer, id, monster, attack, shot, action, aim, due, sequence, releasedFrom: releasedFrom);
+            return Task.CompletedTask;
+        });
+    }
+
     public static void LaunchMonsterProjectile(Player player,
         uint id, SpawnedMonster m, MonsterAttack a, SkillCatalog.MonsterProjectileInfo projectile, int action,
         (int X, int Y)? orderedAim = null, double? releaseAt = null, ushort sequence = MonsterActionSequence,
