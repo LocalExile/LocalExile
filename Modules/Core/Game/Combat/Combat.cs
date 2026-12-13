@@ -2251,6 +2251,8 @@ public static partial class Game
                 await UseInstantSkill(player, skillId, player.Id, player.Walk.Position(AreaTime(player)));
             return;
         }
+        // This instant request moves the player. A trap, mine or totem owns its own cast instead.
+        if (!PlayerCastsFrostblink(SupportedSkill(player, skillId))) return;
         var own = SkillsFor(player).EffectStats(gem.Effect, gem.Level, gem.Quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
         int epoch;
         (int X, int Y) from, to;
@@ -2350,6 +2352,10 @@ public static partial class Game
             await SendNativeCooldownRefresh(player);
         }
     }
+
+    static bool PlayerCastsFrostblink(SupportedGem gem) =>
+        gem.Stats.GetValueOrDefault(Stat.IsTotem) == 0
+        && !gem.Supports.Any(s => s.Effect.Added.Any(type => type is 25 or 32 or 35));
 
     // Input can contain a new Move press after the blink, or a release before the action pass.
     // Only the Move actually emitted after IceDash in this frame can interrupt its cooldown sweep.
