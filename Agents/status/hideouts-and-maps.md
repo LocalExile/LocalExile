@@ -321,8 +321,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Menagerie's Blood Altar crafts every 3.29 recipe of the game mode from the stored beasts (4 per recipe; extra
   results drop beside the altar), supports manual beast selection (`0x021f`) and Ctrl+click item take/place (`0x00ef`);
   the challenges panel's Bestiary book lists, names, releases and itemises them.
-  Both cave exits in Craiceann's Cove notify local gate listeners, including cosmetic pets. The second
-  exit still shares the first exit's destination pending the boss phase script.
+  In Craiceann's Cove the boss burrows between path markers, emerges, roars and summons up to six
+  rewardless minions. The encounter shares one cycle across players. Both cave exits notify local gate
+  listeners, including cosmetic pets, and share the arena destination pending water barrier calibration.
   Selection weights, party capture chance, full-store replacement and Fumes placement retain local approximations
   ([encounter boundaries](../docs/game/league-encounters.md#bestiary-and-sulphite-scarab-boundaries)).
   Essence supports Vaal corruption, Adaptation transfers, low-life enrage, Decay, Toughness (damage-taken, not life),

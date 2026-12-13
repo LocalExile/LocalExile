@@ -118,6 +118,7 @@ public sealed class BestiaryModule : IModule
         GameEvents.PlayerEntered.Add(id, BestiaryAltar.Entered);
         GameEvents.ObjectUse.Add(id, BestiaryAltar.Use);
         GameEvents.ObjectUse.Add(id, BestiaryCove.Use);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(BestiaryCove.AreaId, Craiceann.Tick));
         GameEvents.Kill.Add(id, BestiaryAltar.Killed);
         GameEvents.PlayerLeaving.Add(id, (player, _) => BestiaryAltar.Leaving(player));
         GameEvents.CurrencyUse.Add(id, BestiaryAltar.UseImprint);
