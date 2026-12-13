@@ -3070,6 +3070,11 @@ public static partial class Game
             await SolarCannon(player, id, m, a, action, startedAt, seconds, beamAim, seq);
             return false;
         }
+        if (a.Effect is 4308 or 4316)
+        {
+            await ScreechWave(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim, seq);
+            return false;
+        }
         if (a.Effect is int directed && MonsterDirectedAttacks.Handles(directed))
         {
             await MonsterDirectedAttacks.Run(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
