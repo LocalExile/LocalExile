@@ -31,6 +31,11 @@ static class Omnitect
     }
     static readonly ConditionalWeakTable<GameArea, Fight> Fights = new();
 
+    // Ticks and party arrivals can precede monster placement. Caching a missing
+    // boss then would skip the half-life phase and turrets for the entire instance.
+    static Fight? FightFor(Player player) =>
+        player.Instance.World.Populated ? Fights.GetValue(player.Area, Find) : null;
+
     static Fight Find(GameArea area)
     {
         foreach (var (id, monster) in area.Monsters.Concat(area.DormantMonsters))
@@ -50,7 +55,7 @@ static class Omnitect
     public static async Task Entered(Player player)
     {
         if (!TempleRun.IsTemple(player) || player.Layout.Level is not { } level || MapRunOf(player) is not { } run) return;
-        Fights.GetValue(player.Area, Find);
+        FightFor(player);
         foreach (var spot in level.RoomObjects)
         {
             if (spot.Type == Arena && QuestObjectTypes.Find(Arena) is { } marker && QuestObject.CanSerialize(marker.Components))
@@ -85,7 +90,7 @@ static class Omnitect
     {
         if (!TempleRun.IsTemple(player) || player.Paused || player.Closed || player.LeavingArea || !IsMonsterRunner(player))
             return Task.CompletedTask;
-        var fight = Fights.GetValue(player.Area, Find);
+        if (FightFor(player) is not { } fight) return Task.CompletedTask;
         if (!player.Area.Monsters.TryGetValue(fight.BossId, out var boss))
             return player.Area.DormantMonsters.ContainsKey(fight.BossId) ? Task.CompletedTask : fight.Turrets.Stop(player);
         var turrets = fight.Turrets.Tick(player, fight.BossId, boss);
