@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 
 namespace GameServer.Modules.Heist;
 
@@ -45,6 +46,9 @@ static class HeistJobs
         public IDisposable? Watch;
         public bool Acting;
         public int Shown;
+        public int Size, Tries;
+        public (int X, int Y) Stand;
+        public double Retry = double.PositiveInfinity;
     }
 
     // Each job's skills on the rogues' monster varieties, by GrantedEffects Id
@@ -120,24 +124,34 @@ static class HeistJobs
             {
                 if (p.Instance != instance || p.LeavingArea || p.Closed || p.PlayerLife == 0 || ally.Dead) return null;
                 double now = AreaTime(p);
-                var at = p.Walk.Position(now);
-                var from = ally.Walk.Position(now);
                 ally.LastTarget = null;
                 ally.Aggro = false;
-                // The rogue walks up to the job's object and the timer starts on
-                // arrival. It jumps only when it has no path there: to the player,
-                // who stands in reach of what they clicked.
-                int size = p.StationaryInteractionSize(target);
-                var (_, to, arrives) = ally.Walk.WalkUpTo(x, y, size, now);
-                bool jump = Math.Abs(to.X - x) > size + 20 || Math.Abs(to.Y - y) > size + 20;
-                order.Progress.Start(jump ? now : Math.Max(now, arrives));
-                ally.BusyUntil = order.BusyUntil = order.Progress.Ends;
-                if (!jump) return InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, 0x2909, 0xffff, p.MonsterOrderFlags);
-                ally.Walk.Teleport(at.X, at.Y, now);
-                return InstanceProtocol.Teleport(id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+                order.Size = p.StationaryInteractionSize(target);
+                order.Stand = p.Walk.Position(now);
+                return Approach(p, id, ally, order, now);
             }, $"Heist rogue {hired} takes job {job} at ({x}, {y}) for {seconds:0.###}s");
         }
         finally { if (!sent) orders.TryRemove(id, out _); }
+    }
+
+    // The rogue walks up to the job's object and the timer starts on arrival.
+    // When the object's own body leaves no cell in its reach, it stands where
+    // the player used the object from. A search cut short walks part of the
+    // way and the next tick paths again from there; the rogue never jumps.
+    static byte[] Approach(Player p, uint id, SpawnedMonster ally, Order order, double now)
+    {
+        var from = ally.Walk.Position(now);
+        var (_, to, arrives) = ally.Walk.WalkUpTo(order.X, order.Y, order.Size, now);
+        bool there = PlayerWalk.InReach(to, (order.X, order.Y), order.Size, ally.Walk.Floor);
+        if (!there)
+        {
+            (_, to, arrives) = ally.Walk.Approach(order.Stand.X, order.Stand.Y, 2, now);
+            there = Math.Abs(to.X - order.Stand.X) <= 4 && Math.Abs(to.Y - order.Stand.Y) <= 4;
+        }
+        if (there) order.Progress.Start(Math.Max(now, arrives));
+        else order.Retry = Math.Max(arrives, now + 0.5);
+        ally.BusyUntil = order.BusyUntil = there ? order.Progress.Ends : double.PositiveInfinity;
+        return InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, 0x2909, 0xffff, p.MonsterOrderFlags);
     }
 
     // The player can fight or move while the rogue works. Never hold a packet
@@ -148,12 +162,24 @@ static class HeistJobs
         double now = AreaTime(runner);
         foreach (var (id, order) in orders)
         {
-            if (now < order.Progress.Starts) continue;
             var p = order.Leader;
+            bool stuck = false;
+            if (now < order.Progress.Starts)
+            {
+                if (now < order.Retry) continue;
+                stuck = ++order.Tries > 8 || p.Instance != runner.Instance || p.Closed || p.LeavingArea || p.PlayerLife == 0;
+                if (!stuck && runner.Area.Monsters.TryGetValue(id, out var walker) && !walker.Dead)
+                {
+                    order.Retry = now + 0.5;
+                    await SendWorldRecord(runner, id, () => Approach(p, id, walker, order, AreaTime(runner)),
+                        $"Heist rogue 0x{id:x} walks on to job {order.Job}");
+                    continue;
+                }
+            }
             // The rogue keeps working while the player fights or walks elsewhere in the
             // instance, as long as the player stays in the run (Estimated: retail rogues
             // finish a job without the player beside them).
-            bool live = p.Instance == runner.Instance && !p.Closed && !p.LeavingArea && p.PlayerLife != 0
+            bool live = !stuck && p.Instance == runner.Instance && !p.Closed && !p.LeavingArea && p.PlayerLife != 0
                 && p.Area.Objects.Has(order.Target);
             if (!runner.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead)
             {
