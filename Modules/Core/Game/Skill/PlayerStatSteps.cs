@@ -303,7 +303,7 @@ public static partial class Game
                 int daggers = 0;
                 foreach (var (row, equipped) in EquipmentForStats(player))
                     if (row is PlayerInventories.Weapon1 or PlayerInventories.Offhand1
-                        && catalog.ByHash(equipped.Item.TypeHash)?.Class is "Dagger" or "Rune Dagger")
+                        && !IsInactive(player, equipped.Id) && catalog.ByHash(equipped.Item.TypeHash)?.Class is "Dagger" or "Rune Dagger")
                         daggers++;
                 if (daggers > 0) AddTo(stats, Stat.BaseSpellSuppressionChancePct, (long)daggers * daggerSupp);
             }

@@ -157,6 +157,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
                 player.Area.Buffs.Clear(player.Id, Game.ReplicaKalisaBuffRow, player.Id);
             Temptation?.Clear(player);
             Temptation = null;
+            Game.RetireNotableEffects(player);
             Game.RetireAvatarOfFire(player);
             Game.RetireHerEmbrace(player);
             Game.RetireFlameTouched(player, this);
@@ -415,7 +416,7 @@ public static partial class Game
             loss += (long)player.Pools.Mana * Math.Min(percent, 100) / 100;
         if (activated && raw.GetValueOrDefault(Stat.Lose10PctOfMaximumManaOnSkillUsePctChance) is > 0 and var lose10Chance
             && RandomRolls.Chance(lose10Chance, 100, AreaRng(player)))
-            loss += ComputeLose10PctMaxMana(player.Pools.Mana);
+            loss += ComputeLose10PctMaxMana(player.Pools.Mana, LeagueFor(player));
         if (loss > 0 && player.PlayerMana != 0)
         {
             uint before = player.PlayerMana, maximum = player.Pools.Mana;

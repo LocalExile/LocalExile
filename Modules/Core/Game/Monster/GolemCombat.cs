@@ -969,6 +969,9 @@ public static partial class Game
                 prismatic: element).Single(ability => ability.Effect == a.Effect);
         }
         if (MinionHitProfiles.TryGetValue(current, out var baseProfile)
+            && baseProfile.AgainstAbyssal is { } againstAbyssal && IsAbyssalMonster(target))
+            current = againstAbyssal;
+        if (MinionHitProfiles.TryGetValue(current, out baseProfile)
             && baseProfile.AgainstIgnited is { } againstIgnited && target.Ignites.IgnitedAt(now))
             current = againstIgnited;
         a = CurrentMinionHit(a, current);
@@ -993,12 +996,6 @@ public static partial class Game
         int recentIgnites = controlledBlaze ? RecentMinionSkillIgnites(g, a.Effect, now) : 0;
         ailmentFactor *= ControlledBlazeDamageFactor(supported.Stats, recentIgnites);
         double factor = ailmentFactor * SappedDamageFactor(g.Monster, now);
-        if (IsAbyssalMonster(target) && GolemStat(currentPlayer, Stat.MinionDamagePlusPctVsAbyssalMonsters) is int abyssMinionPct and not 0)
-        {
-            double abyssScale = Math.Max(0, 1 + abyssMinionPct / 100d);
-            factor *= abyssScale;
-            ailmentFactor *= abyssScale;
-        }
         if (supported.Stats.ContainsKey(Stat.SupportDamageWhileOnFullLifePlusPctFinal)
             || supported.Stats.ContainsKey(Stat.SupportDebilitateHitDamagePlusPctFinalPerPoisonStack)
             || supported.Stats.ContainsKey(Stat.SupportPowerChargeOnCritDamagePlusPctFinalPerPowerCharge)

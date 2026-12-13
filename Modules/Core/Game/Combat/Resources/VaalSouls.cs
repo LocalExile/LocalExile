@@ -173,6 +173,10 @@ public static partial class Game
                 $"{(held ? "Vaal Immortal Call" : "soul gain prevention")} (t={VaalResourceTime(player):0.000})");
             return false;
         }
+        // Penance Mark phantasms have their own chance, consumed once by the death funnel.
+        if (monster.Variety?.Id == PenancePhantasmVariety)
+            return GameServer.Core.World.RandomRolls.Chance(stats.GetValueOrDefault(Stat.PenanceMarkPhantasmsChanceToGrantVaalSoulOnDeathPct),
+                100, AreaRng(player)) && player.VaalSouls.Gain();
         if (!player.VaalSouls.Gain()) return false;
         // These are two separate sources of additional souls on an eligible kill.
         if (stats.GetValueOrDefault(Stat.ChanceToGainVaalSoulOnKillPct) is int chance and > 0

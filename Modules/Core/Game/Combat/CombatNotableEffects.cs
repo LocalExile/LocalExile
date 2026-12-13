@@ -11,25 +11,34 @@ public static partial class Game
     }
 
     static readonly Store<Player, CombatNotablePlayerState> CombatNotableStates = new();
-    static CombatNotablePlayerState CombatNotableStateOf(Player player) => CombatNotableStates.GetValue(player, static _ => new());
+    static CombatNotablePlayerState CombatNotableStateOf(Player player) =>
+        CombatNotableStates.TryGetValue(player, out var state) ? state : CombatNotableStates.GetOrCreateValue(player);
+
+    internal static void RetireNotableEffects(Player player)
+    {
+        CombatNotableStates.Remove(player);
+        HierophantManaSpendStates.Remove(player);
+        KalandraDegenStates.Remove(player);
+        UniqueKeystoneStates.Remove(player);
+    }
 
     static readonly string[] BloodPhylMaxInputs = ["max_life", "max_pct"],
         BloodPhylGainInputs = ["life_spent", "per_20"];
 
     /// <summary>Bound Flesh: maximum Blood Phylactery pool from max life and percentage stat.</summary>
-    public static int ComputeBloodPhylacteryMax(uint maxLife, int maxPct)
+    public static int ComputeBloodPhylacteryMax(uint maxLife, int maxPct, LeagueRuntime? league = null)
     {
         int code = (int)Math.Clamp((long)maxLife * Math.Max(0, maxPct) / 100L, 0, int.MaxValue);
         return !Quantities.HasOverrides ? code
-            : (int)Math.Clamp(Quantities.Of("blood_phylactery_max", code, BloodPhylMaxInputs, [maxLife, maxPct]), 0, int.MaxValue);
+            : (int)Math.Clamp(Quantities.Of("blood_phylactery_max", code, BloodPhylMaxInputs, [maxLife, maxPct], league), 0, int.MaxValue);
     }
 
     /// <summary>Bound Flesh: Blood Phylactery gained per 20 life spent on upfront spell cost.</summary>
-    public static int ComputeBloodPhylacteryGain(int lifeSpent, int per20)
+    public static int ComputeBloodPhylacteryGain(int lifeSpent, int per20, LeagueRuntime? league = null)
     {
         int code = (int)Math.Clamp((long)(Math.Max(0, lifeSpent) / 20) * Math.Max(0, per20), 0, int.MaxValue);
         return !Quantities.HasOverrides ? code
-            : (int)Math.Clamp(Quantities.Of("blood_phylactery_gain", code, BloodPhylGainInputs, [lifeSpent, per20]), 0, int.MaxValue);
+            : (int)Math.Clamp(Quantities.Of("blood_phylactery_gain", code, BloodPhylGainInputs, [lifeSpent, per20], league), 0, int.MaxValue);
     }
 
     /// <summary>Bound Flesh: stores Blood Phylactery when spending life on upfront spell costs.</summary>
@@ -38,50 +47,45 @@ public static partial class Game
         int maxPct = stats.GetValueOrDefault(Stat.MaximumBloodPhylacteryPctOfLife);
         int per20 = stats.GetValueOrDefault(Stat.GainXBloodPhylacteryPer20LifeSpentOnUpfrontCostOfSpells);
         if (maxPct <= 0 || per20 <= 0 || lifeSpent <= 0) return;
-        int cap = ComputeBloodPhylacteryMax(player.PlayerMaxLife, maxPct);
-        int gain = ComputeBloodPhylacteryGain(lifeSpent, per20);
+        int cap = ComputeBloodPhylacteryMax(player.PlayerMaxLife, maxPct, LeagueFor(player));
+        int gain = ComputeBloodPhylacteryGain(lifeSpent, per20, LeagueFor(player));
         if (cap <= 0 || gain <= 0) return;
         var st = CombatNotableStateOf(player);
-        st.BloodPhylactery = Math.Min(cap, st.BloodPhylactery + gain);
+        st.BloodPhylactery = (int)Math.Min(cap, (long)st.BloodPhylactery + gain);
     }
 
     /// <summary>Bound Flesh: recover stored Blood Phylactery on taking a Savage Hit (&gt;= 15% of maximum life).</summary>
-    internal static void RecoverBloodPhylacteryOnSavageHitLocked(Player player, int damage, IReadOnlyDictionary<uint, int> stats)
+    internal static void RecoverBloodPhylacteryOnSavageHitLocked(Player player, IReadOnlyDictionary<uint, int> stats)
     {
         if (player.PlayerLife == 0 || player.PlayerMaxLife == 0) return;
         if (stats.GetValueOrDefault(Stat.RecoverFromBloodPhylacteryOnSavageHitTaken) == 0) return;
-        if ((long)damage * 100 < (long)player.PlayerMaxLife * 15) return;
         if (LifeRecovery.NonLeechBlocked(stats.GetValueOrDefault)) return;
         if (!CombatNotableStates.TryGetValue(player, out var st) || st.BloodPhylactery <= 0) return;
-        int heal = st.BloodPhylactery;
-        st.BloodPhylactery = 0;
+        int cap = ComputeBloodPhylacteryMax(player.PlayerMaxLife, stats.GetValueOrDefault(Stat.MaximumBloodPhylacteryPctOfLife), LeagueFor(player));
+        int heal = (int)Math.Min(Math.Min(st.BloodPhylactery, cap), Math.Max(0L, (long)player.PlayerMaxLife - player.PlayerLife));
+        st.BloodPhylactery = Math.Min(st.BloodPhylactery, cap) - heal;
+        if (heal == 0) return;
         double carry = 0;
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, heal, ref carry, minimum: 1);
     }
 
-    /// <summary>Thrill of the Kill (4s recovery rate on killing degen-affected enemy) &amp; Foul Pact (Penance Mark phantasm Vaal soul).</summary>
-    internal static void OnCombatNotableKillLocked(Player player, SpawnedMonster slain, double now)
+    /// <summary>Thrill of the Kill (4s recovery rate on killing degen-affected enemy).</summary>
+    internal static void OnCombatNotableKillLocked(Player player, SpawnedMonster slain, double now, IReadOnlyDictionary<uint, int> stats)
     {
         if (!slain.Hostile) return;
-        var stats = PlayerStatValues(player);
 
         int thrillPct = stats.GetValueOrDefault(Stat.LifeEsAndManaRecoveryPlusPctFor4SecondsOnKillingEnemiesAffectedByYourDegen);
-        bool hasDegen = slain.Ignites.Burning || slain.Ignites.DiedBurning
-            || slain.Poisons.Stacks(now) > 0
-            || slain.Bleeds.Burning || slain.Bleeds.DiedBurning;
-        if (thrillPct > 0 && hasDegen)
+        if (thrillPct <= 0) return;
+        bool Mine(AilmentType type) => slain.SourceMarked(player.Id, InflictedKeys[(int)type], now);
+        if (((slain.Ignites.Burning || slain.Ignites.DiedBurning) && Mine(AilmentType.Ignite))
+            || ((slain.Poisons.DiedPoisoned || slain.Poisons.Stacks(now) > 0) && Mine(AilmentType.Poison))
+            || slain.BleedSourcesAtDeath?.Contains(player.Id) == true
+            || ((slain.Bleeds.Burning || slain.Bleeds.DiedBurning) && Mine(AilmentType.Bleed)))
         {
             var st = CombatNotableStateOf(player);
             st.ThrillOfTheKillPct = thrillPct;
             st.ThrillOfTheKillUntil = now + 4.0;
             MarkPlayerStats(player, PlayerStatStep.Sources);
-        }
-
-        if (slain.Variety?.Id == PenancePhantasmVariety
-            && stats.GetValueOrDefault(Stat.PenanceMarkPhantasmsChanceToGrantVaalSoulOnDeathPct) is int soulChance and > 0
-            && RandomRolls.Chance(soulChance, 100, AreaRng(player)))
-        {
-            CollectVaalSoulAtDeathLocked(player, slain);
         }
     }
 
@@ -104,13 +108,15 @@ public static partial class Game
         }
 
         bool checkShepherd = Get(stats, Stat.KeystoneShepherdOfSoulsIfAtLeast4CorruptedItemsEquipped) != 0;
+        bool checkEverlasting = Get(stats, Stat.KeystoneEverlastingSacrificeIfAtLeast6CorruptedItemsEquipped) != 0;
         bool checkSacrifice = Get(stats, Stat.KeystoneSacrificeOfBloodIfAtLeast8CorruptedItemsEquipped) != 0;
-        if (checkShepherd || checkSacrifice)
+        if (checkShepherd || checkEverlasting || checkSacrifice)
         {
             int corrupted = 0;
             foreach (var (_, entry) in EquipmentForStats(player))
-                if (entry.Item.Corrupted) corrupted++;
+                if (entry.Item.Corrupted && !IsInactive(player, entry.Id)) corrupted++;
             if (checkShepherd && corrupted >= 4) stats[Stat.KeystoneShepherdOfSouls] = 1;
+            if (checkEverlasting && corrupted >= 6) stats[Stat.KeystoneEverlastingSacrifice] = 1;
             if (checkSacrifice && corrupted >= 8) stats[Stat.KeystoneSacrificeOfBlood] = 1;
         }
 

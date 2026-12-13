@@ -3831,7 +3831,7 @@ public static partial class Game
                 ? range.Scale(1 + phaseRunMore / 100d) : range);
             MonsterSkills.ConsumePhaseRunMeleeLocked(player, id, m, now);
         }
-        var hitDamage = ApplyKalandraIncomingDamageMods(baseDamage, stats, attackHit);
+        var hitDamage = ApplyKalandraIncomingDamageMods(baseDamage, stats, attackHit, player);
         if (KingInMists.IsBoss(m.Variety) && player.KingPortentStacks > 0 && now < player.KingPortentUntil)
             hitDamage = hitDamage.Scale(1 + 0.1 * player.KingPortentStacks);
         var suppression = spellHit && !a.CannotBeBlockedDodgedOrSuppressed && (map?.Get(Stat.MapPlayerCannotSuppressSpellDamage) ?? 0) == 0
@@ -3975,8 +3975,9 @@ public static partial class Game
         double beastFactor = fromBeast ? DamageFactor(beastFinal) : 1;
         double spellTakenFinal = spellHit && StatOf(Stat.RareMonsterModSpellDamageTakenPlusPctFinal) is int spellFinal and not 0
             ? Math.Max(0, 1.0 + spellFinal / 100.0) : 1.0;
-        int abyssalPdr = IsAbyssalMonster(m) ? Math.Max(0, StatOf(Stat.AdditionalPhysicalDamageReductionPctVsAbyssalMonsters)) : 0;
-        int physReduction = Math.Clamp(reduction.Physical + abyssalPdr, 0, 90);
+        int physReduction = reduction.Physical;
+        if (StatOf(Stat.AdditionalPhysicalDamageReductionPctVsAbyssalMonsters) is int abyssalPdr and not 0 && IsAbyssalMonster(m))
+            physReduction = ActorScale.Saturate((long)physReduction + abyssalPdr);
         foreach (var (type, range) in mitigated.Components)
         {
             int value = immune.Contains(type) ? 0 : (int)Math.Round(range.Min);
@@ -4162,18 +4163,14 @@ public static partial class Game
         if (!blocked && a.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Frenzy, now);
         if (!blocked && StatOf(Stat.CannotHaveLifeLeechedFrom) == 0)
         {
-            LeechFromMonsterHit(m, now, damage, attackHit ? physicalDamage : 0,
-                physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage));
-            double kalandraLeech = KalandraEnemyHitLeech(stats, physicalDamage,
-                ailmentTaken[DamageType.Fire].Min, ailmentTaken[DamageType.Cold].Min, ailmentTaken[DamageType.Lightning].Min, chaosDamage);
-            if (kalandraLeech > 0) GrantMonsterLifeLeech(m, now, kalandraLeech);
+            int elemental = Math.Max(0, damage - physicalDamage - chaosDamage);
+            LeechFromMonsterHit(m, now, damage, attackHit ? physicalDamage : 0, physicalDamage, elemental,
+                KalandraEnemyHitLeech(player, stats, attackHit, physicalDamage, chaosDamage, elemental, ailmentTaken));
         }
         foreach (var received in GameEvents.HitReceived.For(player)) received(player, m, a, blocked);
         RecordIncomingHitLocked(player, stats, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
             projectile: projectile, attack: attackHit, attacker: m, fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)),
             physicalDamage: Math.Max(0, physicalDamage));
-        RecoverBloodPhylacteryOnSavageHitLocked(player, lifeDamage, stats);
-        ConsumeSpiritChargesOnSavageHitLocked(player, lifeDamage, stats, now);
         BarkskinOnEnemyHitLocked(player, attackHit, spellHit, now, stats);
         if (!ItemEffectRules.Enabled)
         {

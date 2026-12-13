@@ -429,8 +429,9 @@ public static partial class Game
             int fireOnHit = corpse.HitFireExplosionPercent;
             corpse.HitFireExplosionPercent = 0;
             int toadChance = Get(Stat.ExplodingToadTriggerPctChanceFromUnique);
-            bool toadProc = toadChance > 0 && rng.Next(100) < toadChance;
-            totalFirePercent += (fireTen ? 10L : 0L) + (burningFireProc ? 10L : 0L) + (toadProc ? 10L : 0L) + fireOnHit;
+            // ActiveSkills[1923] Explosive Toad deals 40% of the slain enemy's life as chaos.
+            if (toadChance > 0 && rng.Next(100) < toadChance) chaosPercent += 40;
+            totalFirePercent += (fireTen ? 10L : 0L) + (burningFireProc ? 10L : 0L) + fireOnHit;
         }
         if (percent <= 0 && chaosPercent <= 0 && inpulsaPercent <= 0 && element is null
             && annihilationElement is null && totalFirePercent <= 0)

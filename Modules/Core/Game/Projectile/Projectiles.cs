@@ -1204,7 +1204,7 @@ public static partial class Game
                     AilmentIncrease = conditional.AilmentIncrease + remainingIncrease,
                     AddedPhysical = addedPhysical,
                     AddedFire = FlameWallAddedFire(contact.Projectile)
-                        .Add(shot.WeaponAttack ? XophPierceAddedFireRange(spider.Stats, contact.Projectile.EnemiesPierced) : default),
+                        .Add(shot.WeaponAttack && shot.WeaponClass == "Bow" ? XophPierceAddedFireRange(spider.Stats, contact.Projectile.EnemiesPierced) : default),
                 };
             }
             int targetWebs = target.SpiderWebs.Count(at);

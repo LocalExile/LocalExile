@@ -51,9 +51,10 @@ public readonly record struct TargetStateSnapshot(
     bool OnConsecratedGround,
     bool Nearby,
     int PresenceSeconds,
-    int CurseCount = 0,
-    bool Abyssal = false)
+    int CurseCount = 0)
 {
+    internal bool Abyssal { get; init; }
+    internal LeagueRuntime? League { get; init; }
     public int ImpaleStacks { get; init; }
     internal int MaimCriticalChanceMorePct { get; init; }
     public bool Poisoned => PoisonStacks > 0;
@@ -132,9 +133,9 @@ public readonly record struct TargetStateSnapshot(
             OnConsecratedGround: onConsecratedGround,
             Nearby: nearby,
             PresenceSeconds: presence,
-            CurseCount: curseCount,
-            Abyssal: Game.IsAbyssalMonster(target))
+            CurseCount: curseCount)
         {
+            Abyssal = Game.IsAbyssalMonster(target),
             ImpaleStacks = target.Impale.Stacks,
             MaimCriticalChanceMorePct = Game.MaimCriticalChanceMore(target, now),
         };
@@ -459,7 +460,7 @@ public static class TargetStateModifiers
         int curses = state.CurseCount > 0 ? state.CurseCount : (state.Cursed ? 1 : 0);
         if (curses > 0 && Sum(Stat.DamageVsCursedEnemiesPerEnemyCursePlusPct) is int perCurse and not 0)
         {
-            int bonus = Game.ComputeDamageVsCursedPerCurse(perCurse, curses);
+            int bonus = Game.ComputeDamageVsCursedPerCurse(perCurse, curses, state.League);
             hitIncreased += bonus;
             ailmentIncreased += bonus;
         }
