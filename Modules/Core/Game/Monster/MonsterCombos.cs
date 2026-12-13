@@ -1290,22 +1290,28 @@ public static class MonsterCombos
 
         switch (step.Dispatch)
         {
+            case MonsterComboDispatch.ParentArea:
+                await MonsterAreaHit(player, id, m, child, action, eventOrigin,
+                    child.AreaRadius * m.Effects.AreaScaleFactor, seq);
+                break;
+
             case MonsterComboDispatch.TriggeredAction:
             {
                 // S->C 0x1ce (flags |= 0x80, optional 0x2000 origin): runs child ExecuteTriggered (+0x268) on client
                 // WITHOUT interrupting the playing parent EmptyAction* on Actor+0x1b0!
                 bool selfStorm = child.Storm is { SelfTargeted: true };
-                var target = selfStorm ? monsterPos : stepAim;
+                bool quakeAftershock = parentEffect == Game.ExpeditionIceQuake && step.ChildEffect == Game.ExpeditionIceQuakeAftershock;
+                var wireAim = selfStorm ? monsterPos : quakeAftershock ? eventOrigin : stepAim;
                 if (!await SendMonsterAction(player, id, m, action, () =>
-                    InstanceProtocol.InstantAction(id, child.SkillId, target.X, target.Y, selfStorm ? null : customOrigin,
-                        targetObjectId: selfStorm ? id : player.Id, sequence: seq, triggered: true),
+                    InstanceProtocol.InstantAction(id, child.SkillId, wireAim.X, wireAim.Y, selfStorm ? null : customOrigin,
+                        targetObjectId: selfStorm ? id : quakeAftershock ? null : player.Id, sequence: seq, triggered: true),
                     ServerTrace.Combat || ServerTrace.Ai
                         ? $"0x01ce monster 0x{id:x} ({m.Label}) combo event '{step.EventName}' -> child 0x{child.SkillId:x4}"
                         : null)) return;
 
                 if (child.Storm is { } storm)
                 {
-                    MonsterFirestormStorm(player, id, m, child, action, storm, AreaTime(player), target, seq);
+                    MonsterFirestormStorm(player, id, m, child, action, storm, AreaTime(player), wireAim, seq);
                     break;
                 }
 

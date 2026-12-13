@@ -49,6 +49,8 @@ public enum MonsterComboDispatch
     Projectile,
     /// <summary>Spawn server summon/object/ground via S→C 0x2bb without 0x1ce.</summary>
     ServerSpawn,
+    /// <summary>Resolve a hit at a clip contact whose presentation comes from the parent action.</summary>
+    ParentArea,
 }
 
 /// <summary>One scheduled child trigger bound to a named animation clip event on an <c>EmptyAction*</c> combo parent.</summary>

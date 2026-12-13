@@ -326,6 +326,13 @@ public static class MonsterKits
                 continue;
             }
             if (IsHayoxiGrenadeContinuation(variety, effect)) continue;
+            if (variety.Row == 9262 && effect == ExpeditionIceQuake)
+            {
+                var attack = BuildExpeditionIceQuake(player, variety, level, 0x4000);
+                primaries.Add((2, new MonsterKitSkill(effect, attack,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                continue;
+            }
             if (effect == HayoxiGrenade)
             {
                 var grenade = BossKits.AttackFor(player, variety, level, effect, 0x4000);
@@ -569,7 +576,9 @@ public static class MonsterKits
         HashSet<int>? bound = null;
         foreach (var (_, skill) in primaries)
             if (skill.Attack.ComboSteps is { } steps)
-                foreach (var step in steps) (bound ??= []).Add(step.ChildEffect);
+                foreach (var step in steps)
+                    if (step.Dispatch != MonsterComboDispatch.ParentArea)
+                        (bound ??= []).Add(step.ChildEffect);
         if (bound is not null)
         {
             primaries.RemoveAll(p => bound.Contains(p.Skill.Effect));

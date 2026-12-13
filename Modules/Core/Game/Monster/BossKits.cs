@@ -364,11 +364,13 @@ public static class BossKits
         {
             if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect))) continue;
             if (IsHayoxiGrenadeContinuation(variety, effect)) continue;
+            if (variety.Row == 9262 && effect == ExpeditionIceQuakeAftershock) continue;
             if ((IsUsable(catalog, variety, effect, auraAttacks: includeCompanionExtras)
                     || effect == MonsterDirectedAttacks.ArchitectSawblades
                     || effect == IncursionWaterVortex
                     || effect == MonsterDirectedAttacks.ArchitectBloodBeam
                     || effect == HayoxiGrenade
+                    || variety.Row == 9262 && effect == ExpeditionIceQuake
                     || (allowCombos && MonsterCombos.HasCombo(catalog, variety, effect)))
                 && !effects.Contains(effect))
                 effects.Add(effect);
@@ -890,6 +892,14 @@ public static class BossKits
                 continue;
             }
 
+            if (variety.Row == 9262 && effect == ExpeditionIceQuake)
+            {
+                var quake = BuildExpeditionIceQuake(player, variety, level, id);
+                var scaledQuake = MonsterCombos.ScaleComboAttack(quake, modifiers ?? MonsterModEffects.None,
+                    c => modifiers is null ? ApplyNativeConversion(c) : ScaleAttack(c));
+                kit.Add(new(effect, scaledQuake, Math.Max(cooldown, scaledQuake.Seconds)));
+                continue;
+            }
             if (unique && !MonsterSkills.IsFleshrendRaise(effect) && (SkillCatalog.IsEmptyAction(effect) || MonsterCandidateCues.IsDirectCombo(variety, effect))
                 && MonsterCombos.HasCombo(catalog, variety, effect))
             {
