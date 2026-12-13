@@ -1,5 +1,6 @@
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Modding;
 using System.Runtime.CompilerServices;
 
 namespace GameServer.Modules.Ultimatum;
@@ -45,17 +46,65 @@ public sealed partial class UltimatumModule
 
     void TrialDrops(DropRoll drop)
     {
-        if (Of(drop.Player) is not { } live || !live.Members.ContainsKey(drop.Monster.ObjectId)) return;
+        var p = drop.Player;
+        var live = Of(p);
+        bool member = live?.Members.ContainsKey(drop.Monster.ObjectId) == true;
         if (drop.Monster.VarietyId != UltimatumTables.Boss)
         {
+            if (!member) return;
             drop.Cancel = true;
             drop.Gold = 0;
             return;
         }
-        if (Stats(drop.Player).GetValueOrDefault(Stat.MapTrialmasterDropsStackOfCatalysts) > 0
-            && PickBase(drop.Player, live.Level, "catalyst", Random.Shared) is { } catalyst)
+        if (!member && p.Layout.Id != StandaloneTrialmasterArea) return;
+
+        // The Tower uses the same variety, without any of the trial's map bonuses.
+        int duplicate = member ? S(p, "map_ultimatum_reward_duplicated_chance_%") : 0;
+        drop.AddTransform(items => FinishBossUnique(p, items, duplicate, Random.Shared));
+        if (!member || live is null) return;
+        if (MapRunOf(p) is { Atlas: true } run && run.Mods.ContentFlags.Contains(MapInfluence.OriginatorVoidstoneRewards)
+            && TrialmasterSupport(ItemsFor(p), LeagueFor(p).Rules, live.Level, Random.Shared) is { } gem)
+            drop.Made.Add(gem);
+        if (Stats(p).GetValueOrDefault(Stat.MapTrialmasterDropsStackOfCatalysts) > 0
+            && PickBase(p, live.Level, "catalyst", Random.Shared) is { } catalyst)
             drop.Stacks.Add((catalyst.Id, 10));
     }
+
+    // Prove Yourself Worthy also applies to the Trialmaster's primary unique. Copy the finished item,
+    // including Ixchel's catalyst roll, once per kill. Independent drops and banked previews roll separately.
+    static void FinishBossUnique(Player p, List<ItemDrops.Drop> items, int duplicate, Random rng)
+    {
+        if (!DropDataProvider.Default.Current.BossPoolsOrEmpty.TryGetValue(UltimatumTables.Boss, out var pool)) return;
+        for (int i = 0; i < items.Count; i++)
+        {
+            var drop = items[i];
+            if (drop.Item.Rarity != ItemRarity.Unique || UniquesFor(p).NameOf(drop.Item) is not { } name
+                || !pool.Any(r => r.Enabled && r.PoolGroup == "guaranteed_unique" && r.ItemId == name)) continue;
+            // Use the trial's catalyst pool. AlternateQualityTypes also contains two Mirage-only types.
+            if (name == "Ixchel's Temptation" && drop.Item.Quality == 0
+                && PickBase(p, drop.Item.ItemLevel, "catalyst", rng) is { } catalyst
+                && ItemsFor(p).AlternateQualityOf(catalyst) is byte quality
+                && CurrencyEffects.RandomJewelleryQuality(drop.Item, drop.Type, [quality], rng, ItemsFor(p).Mods) is { } ring)
+                items[i] = drop with { Item = ring };
+            if (duplicate > 0 && rng.Next(100) < duplicate) items.Add(items[i]);
+            return;
+        }
+    }
+
+    // The two exceptional supports require the Originator Voidstone. Estimate the combined chance
+    // as for the Atlas voidstone reward (50 per 10,000). The server split isn't published.
+    static Item? TrialmasterSupport(ItemCatalog items, LeagueRules rules, byte level, Random rng)
+    {
+        if (rng.Next(10000) >= 50) return null;
+        var choices = TrialmasterSupports.Where(rules.AllowsGemBase).Select(items.ById).OfType<ItemCatalog.BaseType>()
+            .Where(t => t.Supported && t.DropLevel <= level && items.Gem(t) is { Variants: [{ Creatable: true, Effect: var effect }, ..] }
+                && ClientTables.TableOrEmpty("GrantedEffects").Row(effect)?.TextOrNull("Id") is { } id && rules.AllowsGemEffect(id))
+            .ToArray();
+        return choices.Length == 0 ? null : ItemCatalog.Create(choices[rng.Next(choices.Length)], random: rng);
+    }
+
+    static readonly string[] TrialmasterSupports =
+        ["Metadata/Items/Gems/SupportGemVaalTemptation", "Metadata/Items/Gems/SupportGemMachinations"];
 
     // Within a category use the same enabled bases and relative weights as the drop catalog.
     // The client exposes category modifiers but no Ultimatum-specific item weight overrides.
@@ -152,11 +201,18 @@ public sealed partial class UltimatumModule
         if (category == "inscribed_ultimatums") return CreateInscribedReward(p, level, rng);
         if (category == "unique_items")
         {
-            var uniques = UniquesFor(p).All.Where(u => !u.EncounterOnly && DropsFor(p).IsDropEligibleUnique(u, level)
-                && ItemsFor(p).Find(u.BaseTypeId) is { Supported: true }).ToArray();
-            var selected = DropsFor(p).PickUnique(uniques, rng);
-            return selected is not null && UniquesFor(p).Create(selected, rng) is { } unique
-                ? unique with { ItemLevel = level, Corrupted = true } : null;
+            // Three encounter-only uniques join the ordinary round pool, retaining level and league weights.
+            var drops = DropsFor(p);
+            var catalog = ItemsFor(p);
+            var uniques = UniquesFor(p).All.Where(u =>
+                (!u.EncounterOnly || u.Name is "Temptation Step" or "Gamblesprint" or "Relic of the Pact")
+                && drops.IsDropEligibleUnique(u.EncounterOnly ? u with { EncounterOnly = false } : u, level)
+                && catalog.Find(u.BaseTypeId) is { Supported: true }).ToArray();
+            if (drops.PickUnique(uniques, rng) is not { } selected
+                || UniquesFor(p).Create(selected with { ItemLevel = level }, rng) is not { } unique
+                || catalog.ByHash(unique.TypeHash) is not { } uniqueType) return null;
+            return UniqueCatalog.WithUniqueSockets(unique, uniqueType, catalog, rng, naturalDropSockets: true)
+                with { Corrupted = true };
         }
         var weighted = category == "currency_items" ? DropsFor(p).CurrencyDrop(level, rng, excludeScrolls: true)
             : category == "divination_cards" ? DropsFor(p).Card(rng, level, areaId: null, mapTier: 0) : null;
@@ -182,6 +238,11 @@ public sealed partial class UltimatumModule
         }
         var item = (weighted?.Item ?? ItemCatalog.Create(type)) with { ItemLevel = level,
             StackSize = (ushort)Math.Clamp(stackCount, 1, Math.Max(1, (int)type.MaxStack)) };
+        if (category == "corrupted_rares")
+        {
+            var (sockets, links) = ItemsFor(p).DropSockets(type, level, rng);
+            item = item with { Sockets = sockets, Links = links };
+        }
         if (category is "jewellery" or "abyss" or "corrupted_rares" or "maps")
         {
             if (RollsFor(p).Alchemy(item, rng) is not { } rare) return null;

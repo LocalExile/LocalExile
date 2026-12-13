@@ -133,7 +133,7 @@ public static class HeistTables
             if (weight <= 0 || r.Index >= 128) continue;
             rewardRooms.Add(new(r.Index, r.IntOrNull("MinLevel") ?? 0, r.IntOrNull("MaxLevel") ?? 100,
                 weight, r.Ints("HeistJobsKey").ToHashSet(),
-                rid.StartsWith("HardMode", StringComparison.OrdinalIgnoreCase)));
+                r.Int("__col11") == 2));
         }
         EscapeRoomRow = escape;
         BlueprintRewardRooms = [.. rewardRooms];

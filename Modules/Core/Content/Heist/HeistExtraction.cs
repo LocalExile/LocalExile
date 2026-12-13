@@ -34,9 +34,18 @@ static class HeistExtraction
         root.Wings.Any(w => instance.HasState(Secured(w))
             && !instance.HasState(Paid(w)) && !instance.HasState(Lost(w)));
 
-    public static async Task<bool> Take(Player p, HeistContractPlan plan, int index, bool again = false)
+    // Once the inventory save commits the wing must consume the display and
+    // charge lockdown even if the owner misses the inventory update.
+    internal readonly record struct Acquisition(InventoryItem? Carried)
     {
-        if (!HeistTrip.IsOwner(p) || p.Closed || p.LeavingArea || p.PlayerLife == 0 || Taken(p, plan)) return false;
+        public Task Present(Player p, HeistContractPlan plan) => Carried is null ? Task.CompletedTask
+            : PlayerOf(p).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(Bag), ItemsOf(p).NextRevision(Bag),
+                [], [Carried]), $"Heist wing {plan.WingIndex} target carried");
+    }
+
+    public static async Task<Acquisition?> Take(Player p, HeistContractPlan plan, int index, bool again = false)
+    {
+        if (!HeistTrip.IsOwner(p) || p.Closed || p.LeavingArea || p.PlayerLife == 0 || Taken(p, plan)) return null;
         var instance = p.Instance;
         var items = ItemsOf(p);
         Item? target = null;
@@ -44,14 +53,14 @@ static class HeistExtraction
         if (HeistQuest.GrantsItem(plan))
         {
             target = Reward(p, plan, index);
-            if (target is null || ShapeOf(target) is not { } shape) return false;
+            if (target is null || ShapeOf(target) is not { } shape) return null;
             cell = items.FreeCell(Bag, shape.Width, shape.Height, ShapeOf);
             if (cell is null)
             {
                 // Some quest objectives are proximity triggers checked every frame.
                 if (index >= 0 || instance.SetState($"Heist.full.{plan.WingIndex}"))
                     await PlayerOf(p).Tell("Make room in your inventory before taking the Heist target.");
-                return false;
+                return null;
             }
         }
         // Only a numeric choice (older instances) may materialise an item on exit.
@@ -73,15 +82,12 @@ static class HeistExtraction
             if (target is not null && cell is { } at)
                 carried = items.Add(Bag, at.X, at.Y, target.WithStolen(true, claim));
             return true;
-        })) return false;
+        })) return null;
         foreach (var peer in p.Frames.Players())
             if (peer.PlayerLife > 0 && !peer.LeavingArea && !peer.Closed && HeistTrip.WingAt(peer)?.WingIndex == plan.WingIndex)
                 instance.SetState(Member(plan, peer));
         instance.SetState(Member(plan, p));
-        if (carried is not null)
-            await PlayerOf(p).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(Bag), items.NextRevision(Bag),
-                [], [carried]), $"Heist wing {plan.WingIndex} target carried");
-        return true;
+        return new(carried);
     }
 
     public static void Forfeit(Player p)
@@ -230,10 +236,17 @@ static class HeistExtraction
                 progress = HeistProgress.Update(p, data => Grant(p, plan, data));
             });
             if (progress is null) continue;
-            if (change is not null)
-                await PlayerOf(p).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(Bag), items.NextRevision(Bag),
-                    change.RemovedIds, change.AddedItems), $"Heist extracted wing {plan.WingIndex}: {string.Join(", ", names)}");
-            if (owner && plan.Quest is not null) await HeistQuest.Complete(p, plan);
+            try
+            {
+                if (change is not null)
+                    await PlayerOf(p).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(Bag), items.NextRevision(Bag),
+                        change.RemovedIds, change.AddedItems), $"Heist extracted wing {plan.WingIndex}: {string.Join(", ", names)}");
+            }
+            finally
+            {
+                // Paid is durable. A failed inventory update cannot postpone the quest to a retry.
+                if (owner && plan.Quest is not null) await HeistQuest.Complete(p, plan);
+            }
             await HeistProgress.SendState(p, progress, "Heist wing complete");
         }
         return complete;

@@ -101,7 +101,12 @@ public sealed partial class BetrayalEncounter
         player.Frames.AfterFirstFrame(player, () =>
         {
             if (Current(player) && ReferenceEquals(player.Instance, instance) && !instance.ContentState.ContainsKey(FailedKey))
-                MoveCarts(player, live, AreaTime(player), join: true);
+            {
+                double now = AreaTime(player);
+                if (live.Caravans != null)
+                    foreach (var lane in live.Caravans) ShowCaravan(player, lane, now);
+                else MoveCarts(player, live, now, join: true);
+            }
         });
     }
 

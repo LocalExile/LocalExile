@@ -541,6 +541,10 @@ public sealed class MapDevice
         /// module starts with its own mods (only those mods' stats apply).</summary>
         public bool Atlas { get; init; } = true;
 
+        /// <summary>A single direct admission with no device portals. Use ReturnTo for the exit and
+        /// checkpoint, and do not admit additional players through party travel.</summary>
+        public bool DirectEntry { get; init; }
+
         /// <summary>The recipe's portal variation (<see cref="Opening.PortalVariation"/>); 0 draws the owner's cosmetic.</summary>
         public ushort PortalVariation { get; init; }
 

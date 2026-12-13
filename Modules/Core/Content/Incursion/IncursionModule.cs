@@ -79,11 +79,13 @@ public sealed class IncursionModule : IModule
             // "View Temple" (ViewIncursionTemple) opens the character's temple plan; its script is a ruleset event, not a chat end.
             if (talk.Category is "ViewIncursionTemple" or "OpenIncursionTemple" or "ItemiseIncursionTemple")
             {
-                lock (talk.Player.Npcs)
-                    if (!talk.Player.Npcs.TryGetValue(talk.Player.TalkingTo, out var npc)
-                        || !npc.Npc.Id.StartsWith(AlvaNpc, StringComparison.Ordinal)) return false;
+                uint id = talk.Player.TalkingTo;
+                SpawnedNpc? npc;
+                lock (talk.Player.Npcs) npc = talk.Player.Npcs.GetValueOrDefault(id);
+                if (npc is null || !npc.Npc.Id.StartsWith(AlvaNpc, StringComparison.Ordinal)) return false;
                 if (talk.Category == "ViewIncursionTemple") return await encounter.ViewTemple(talk.Player);
-                await TempleRun.Redeem(talk.Player, talk.Category == "ItemiseIncursionTemple");
+                await TempleRun.Redeem(talk.Player, talk.Category == "ItemiseIncursionTemple",
+                    () => encounter.PlayTempleOpening(talk.Player, id, npc.Npc));
                 return true;
             }
             if (talk.Category != "OpenIncursionPortal") return false;

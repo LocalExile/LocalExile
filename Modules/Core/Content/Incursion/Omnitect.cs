@@ -25,10 +25,16 @@ static class Omnitect
         public readonly OmnitectTurrets Turrets = new();
         public double Deadline;
         public int Joined;
+        public uint Runner;
         public bool Running;
         public bool Finished;
     }
     static readonly ConditionalWeakTable<GameArea, Fight> Fights = new();
+
+    // Ticks and party arrivals can precede monster placement. Caching a missing
+    // boss then would skip the half-life phase and turrets for the entire instance.
+    static Fight? FightFor(Player player) =>
+        player.Instance.World.Populated ? Fights.GetValue(player.Area, Find) : null;
 
     static Fight Find(GameArea area)
     {
@@ -49,7 +55,7 @@ static class Omnitect
     public static async Task Entered(Player player)
     {
         if (!TempleRun.IsTemple(player) || player.Layout.Level is not { } level || MapRunOf(player) is not { } run) return;
-        Fights.GetValue(player.Area, Find);
+        FightFor(player);
         foreach (var spot in level.RoomObjects)
         {
             if (spot.Type == Arena && QuestObjectTypes.Find(Arena) is { } marker && QuestObject.CanSerialize(marker.Components))
@@ -84,7 +90,7 @@ static class Omnitect
     {
         if (!TempleRun.IsTemple(player) || player.Paused || player.Closed || player.LeavingArea || !IsMonsterRunner(player))
             return Task.CompletedTask;
-        var fight = Fights.GetValue(player.Area, Find);
+        if (FightFor(player) is not { } fight) return Task.CompletedTask;
         if (!player.Area.Monsters.TryGetValue(fight.BossId, out var boss))
             return player.Area.DormantMonsters.ContainsKey(fight.BossId) ? Task.CompletedTask : fight.Turrets.Stop(player);
         var turrets = fight.Turrets.Tick(player, fight.BossId, boss);
@@ -111,17 +117,29 @@ static class Omnitect
         try
         {
             double now = AreaTime(player);
+            const string wave = "Incursion.phantasm.wave";
+            bool newRunner = fight.Runner != player.Id;
+            fight.Runner = player.Id;
             if (fight.Deadline == 0)
             {
                 // [ESTIMATE] One wave from the eight native ring markers. A blocked add times out without
                 // contributing shield. The normal recharge restriction applies again after the phase.
-                fight.Deadline = now + 12;
-                bool resume = boss.ScriptHeld;
+                // The actor survives a module reload. Keep the original timeout and the
+                // number of phantasms already absorbed on it.
+                double cutoff = boss.SourceMarks(wave).FirstOrDefault(mark => mark.Source == fight.BossId).Until;
+                bool resume = cutoff > 0 || boss.ScriptHeld || fight.Adds.Count > 0;
+                fight.Deadline = cutoff > 0 ? cutoff : now + 12;
+                boss.MarkSource(fight.BossId, wave, fight.Deadline);
+                fight.Joined = boss.SourceValues(wave).FirstOrDefault(value => value.Source == fight.BossId).Value;
                 boss.ScriptHeld = true;
                 boss.BusyUntil = double.PositiveInfinity;
                 boss.ActionGeneration++;
                 boss.Walk.Cancel(now);
-                if (!resume) await SpawnWave(player, fight, boss);
+                if (!resume)
+                {
+                    await SpawnWave(player, fight, boss);
+                    if (fight.Adds.Count > 0) return;
+                }
             }
             var target = boss.Walk.Position(now);
             int reach = (boss.Variety?.ObjectSize ?? 1) + 3;
@@ -135,17 +153,27 @@ static class Omnitect
                 }
                 var at = add.Walk.Position(now);
                 bool arrived = double.Hypot(at.X - target.X, at.Y - target.Y) <= reach;
-                if (!arrived && now < fight.Deadline && !boss.Dead) continue;
+                if (!arrived && now < fight.Deadline && !boss.Dead)
+                {
+                    // StepForViewLocked rebuilds walks for the new runner's collision grid.
+                    // A normal monster can also exhaust its search budget partway through a leg.
+                    if ((newRunner || !add.Walk.Reached) && !add.Walk.Moving(now))
+                        await Approach(player, boss, id, add, now);
+                    continue;
+                }
+                if (arrived && !boss.Dead && await Sacrificing(player, fight.BossId, boss, id, add, now)) continue;
                 fight.Adds.RemoveAt(i);
                 if (!IncursionEncounter.DetachRoomMonster(player, id)) continue;
                 if (arrived && !boss.Dead)
                 {
-                    // [ESTIMATE] One eighth of maximum ES per arrival. Alternate rounding to avoid losing 4%.
-                    RestoreMonsterEnergyShieldLocked(player.Area, fight.BossId, boss, ++fight.Joined % 2 == 0 ? 13 : 12);
+                    // [ESTIMATE] One eighth of maximum ES per arrival.
+                    boss.SetSourceValue(fight.BossId, wave, ++fight.Joined);
+                    RestoreMonsterEnergyShieldLocked(player.Area, fight.BossId, boss, fight.Joined - 1, fight.Joined, 8);
                 }
                 await SendWorldRemoval(player, id, arrived ? "Energised Phantasm reaches the Omnitect" : "Energised Phantasm expires");
             }
             if (fight.Adds.Count != 0) return;
+            boss.SetSourceValue(fight.BossId, wave, 0);
             boss.ScriptHeld = false;
             boss.BusyUntil = now;
             gate.Finish();
@@ -155,23 +183,76 @@ static class Omnitect
         finally { fight.Running = false; }
     }
 
+    // The actor already owns EmptyActionPhantasmSacrifice and its GeometrySpell child.
+    // Keep the contact on the phantasm so a new runner or module can finish the same cast.
+    static async Task<bool> Sacrificing(Player player, uint bossId, SpawnedMonster boss, uint id, SpawnedMonster add, double now)
+    {
+        const string key = "Incursion.sacrifice";
+        if (add.Kit.FirstOrDefault(k => k.Effect == 7940)?.Attack is not { ComboSteps: [{ ChildEffect: 6915 } step] } cast)
+            return false;
+        double contact = add.SourceMarks(key).FirstOrDefault(m => m.Source == bossId).Until;
+        if (now < contact) return true;
+        if (contact == 0)
+        {
+            await SendWorldRecord(player, id, () =>
+            {
+                if (boss.Dead || !MonsterPresent(player, id, add)) return null;
+                var from = add.Walk.Cancel(now);
+                var to = boss.Walk.Position(now);
+                add.ActionGeneration++;
+                add.MarkSource(bossId, key, now + cast.Seconds * step.Fraction);
+                return InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, cast.SkillId,
+                    add.NextSequence(), player.MonsterOrderFlags);
+            }, "Energised Phantasm sacrifice");
+            return true;
+        }
+
+        // 6915 -> GeometryAttack 35, IncursionNovasoulMinionExplode. A kill before contact
+        // prevents both the blast and the shield gain. Never replay a committed hit.
+        if (add.HasSourceValue(bossId, key)) return false;
+        var at = add.Walk.Position(now);
+        var child = step.ChildAttack with { AreaHitsAllPlayers = true };
+        ushort sequence = add.Sequence;
+        if (!await SendWorldRecord(player, id, () =>
+        {
+            if (boss.Dead || !MonsterPresent(player, id, add)) return null;
+            add.SetSourceValue(bossId, key, 1);
+            return InstanceProtocol.InstantAction(id, child.SkillId, at.X, at.Y, sequence: sequence, triggered: true);
+        }, "Energised Phantasm explosion")) return false;
+        int geometry = SkillsFor(player).BehaviourVariation(step.ChildEffect);
+        double radius = ClientTables.TableOrNull("GeometryAttack")?.Row(geometry)?.Int("__col6") ?? child.AreaRadius;
+        // MonsterAreaHit requires a living acting player before it fans the hit out to the party.
+        var witness = player.PlayerLife > 0 ? player : player.Instance.PlayersExcept(player.Id)
+            .FirstOrDefault(peer => peer.Area == player.Area && peer.PlayerLife > 0);
+        if (witness is not null)
+            await MonsterAreaHit(witness, id, add, child, add.ActionGeneration, at, radius * add.Effects.AreaScaleFactor, sequence);
+        return false;
+    }
+
     static async Task SpawnWave(Player player, Fight fight, SpawnedMonster boss)
     {
         if (Monsters.Find(Phantasm) is not { Supported: true } variety || player.Layout.Level is not { } level) return;
         foreach (var spot in level.RoomObjects.Where(o => o.Type == Marker))
         {
             uint id = await SpawnMonster(player, variety, boss.Level, MonsterRarity.Normal,
-                spot.X, spot.Y, alone: false, unrisen: false, nonBlocking: true);
+                spot.X, spot.Y, alone: false, unrisen: false, nonBlocking: true,
+                movement: new MonsterMovement { ThroughBodies = true }); // SummonedPhantasmSaucer.ot
             if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var add)) continue;
             fight.Adds.Add(id);
-            double now = AreaTime(player);
-            var from = add.Walk.Position(now);
-            var to = boss.Walk.Position(now);
-            add.BusyUntil = double.PositiveInfinity;
-            add.ActionGeneration++;
-            add.Walk.Order(to.X, to.Y, now);
-            await SendWorldRecord(player, id, InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y,
-                0x2909, 0xffff, player.MonsterOrderFlags), "Energised Phantasm approaches the Omnitect");
+            await Approach(player, boss, id, add, AreaTime(player));
         }
+    }
+
+    static Task Approach(Player player, SpawnedMonster boss, uint id, SpawnedMonster add, double now)
+    {
+        var from = add.Walk.Position(now);
+        var to = boss.Walk.Position(now);
+        // Retargeting clears infinite attack windups. Keep the add available to
+        // player skills and minions, but leave its kit under this wave's control.
+        add.BusyUntil = double.MaxValue;
+        add.ActionGeneration++;
+        add.Walk.Order(to.X, to.Y, now);
+        return SendWorldRecord(player, id, InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y,
+            0x2909, 0xffff, player.MonsterOrderFlags), "Energised Phantasm approaches the Omnitect");
     }
 }

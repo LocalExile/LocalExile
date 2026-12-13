@@ -50,6 +50,8 @@ internal static class MonsterNativeCombatCues
                 StationaryAttack = true,
                 Release = new("hillock_groundslam_sword_unarmed_01", 767.0 / 1500.0, null, false),
             };
+        if (effect == MonsterCandidateCues.LyciaSlamImpact && MonsterCandidateCues.IsLycia(variety))
+            return attack with { AreaHitsAllPlayers = true, AreaRadius = 28 }; // GeometryAttack 974
         if (IsHillockLeapPayload(variety, effect))
             return attack with { AreaHitsAllPlayers = true };
         if (effect == HillockLeap && IsHillock(variety) && attack.AreaRadius <= 0)
@@ -68,7 +70,7 @@ internal static class MonsterNativeCombatCues
         [.. InstanceProtocol.Orientation(id, MathF.Atan2(target.X - from.X, from.Y - target.Y)),
             .. InstanceProtocol.AnimationUpdate(id, 0, clip, speed)];
 
-    internal static Task<bool> TriggerHillockGeometry(Player player, uint id, SpawnedMonster monster, int action,
+    internal static Task<bool> TriggerGeometry(Player player, uint id, SpawnedMonster monster, int action,
         MonsterAttack attack, (int X, int Y) target, ushort sequence) =>
         Game.SendMonsterAction(player, id, monster, action,
             () => InstanceProtocol.InstantAction(id, attack.SkillId, target.X, target.Y,

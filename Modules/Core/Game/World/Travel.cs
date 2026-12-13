@@ -1626,9 +1626,12 @@ public static partial class Game
         Program.PreparedArea prepared;
         try
         {
-            prepared = await Task.Run(() => PrepareTransferArea(
-                r.Instance, r.Created, soloOwner, r.Ticket, r.Area, r.Seed,
-                characterName, league, leagueForm)).ConfigureAwait(false);
+            prepared = await Task.Run(async () =>
+            {
+                await ServerModules.WaitForReloadAsync().ConfigureAwait(false);
+                return PrepareTransferArea(r.Instance, r.Created, soloOwner, r.Ticket, r.Area, r.Seed,
+                    characterName, league, leagueForm);
+            }).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

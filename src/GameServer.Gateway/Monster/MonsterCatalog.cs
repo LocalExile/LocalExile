@@ -935,7 +935,8 @@ public sealed class MonsterCatalog
                 // (Metadata/Monsters/KitavaBoss/KitavaFinal.ot, whose base column names Kitava1), else the base type. With
                 // Kitava1's list, KitavaFinal got a Transitionable byte its own type does not read, which the client took
                 // for the task count: "Buffer Underflow" (live 2026-10-30). 17 varieties serialise differently that way.
-                string type = components.ContainsKey(id) ? id : baseType;
+                bool directType = components.ContainsKey(id);
+                string type = directType ? id : baseType;
                 string? ao = r.Texts("AOFiles").FirstOrDefault();
                 // The add-on types (AddonMonsterTypeIndex) join the client's type after the base: their shared states and
                 // timers follow the base's in the StateMachine data. Without them a Coconut Crab (add-on
@@ -949,7 +950,9 @@ public sealed class MonsterCatalog
                 var meta = stateMetas.GetValueOrDefault(type);
                 Dictionary<string, ObjectTypes.StateFlagMeta>? mergedMeta = null;
                 var chain = chains.GetValueOrDefault(type) ?? [];
-                foreach (string addon in r.Texts("AddonMonsterTypeIndex"))
+                // A direct .ot already defines the full type. Add-ons belong to the base-type fallback only.
+                // Applying them again to MercurialArmourCasterStandalone sends four states instead of two.
+                foreach (string addon in directType ? [] : r.Texts("AddonMonsterTypeIndex"))
                 {
                     if (addon == type || chain.Contains(addon)) continue;
                     bool addonHasSm = components.GetValueOrDefault(addon)?.Contains("StateMachine") == true;

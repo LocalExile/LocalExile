@@ -975,9 +975,12 @@ public static partial class Game
             ApplyProjectilePanelStats(effect, stats);
             // These native actions read the derived fall speed directly from the network skill record.
             var summon = SummonData.Find(effectId);
-            if (IsRainOfArrowsVariant(effectId) || effectId is TrarthusBlastRain or ConflagrationEffect
+            bool directBlastRain = DirectBlastRain(player, effectId, supported);
+            if (directBlastRain || IsRainOfArrowsVariant(effectId) || effectId is TrarthusBlastRain or ConflagrationEffect
                 || IsStormRain(effectId) || summon is { Family: "Clone" })
                 stats[Stat.ArrowRainFallSpeedPlusPct] = RainOfArrowsFallSpeed(player, id, characterInputs, supported.Stats);
+            if (directBlastRain)
+                stats[Stat.TotalNumberOfArrowsToFire] = GroundArrow.Parameters.Resolve(stats.GetValueOrDefault, 1, true).Count;
             if (effectId == ConflagrationEffect)
                 stats[Stat.TotalNumberOfArrowsToFire] = ConflagrationArrowCount(stats.GetValueOrDefault);
             if (IsStormRain(effectId))

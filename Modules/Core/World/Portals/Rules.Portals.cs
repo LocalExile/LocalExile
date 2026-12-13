@@ -4,9 +4,18 @@ using GameServer.Core.Protocol.Login;
 
 static partial class PortalsRules
 {
-    internal static bool CanViewRun(Player player, MapDevice.OpenMap run) =>
-        (!player.Character.Ssf && (run.Entrance ?? run.ReturnTo)?.Personal != true)
-        || string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+    internal static bool CanViewRun(Player player, MapDevice.OpenMap run, bool visiting = false, uint party = 0)
+    {
+        if (string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)) return true;
+        if (player.Character.Ssf) return false;
+        if ((run.Entrance ?? run.ReturnTo)?.Personal != true) return true;
+        // Personal devices never broadcast on activation. Only an explicit party visit may borrow this view.
+        return visiting && player.Layout.Id == MapDevice.EndgameTownArea
+            && run.Entrance is { } at && at.Area == player.Layout.Hash && at.Instance == player.InstanceNumber
+            && MapDevice.OpenOf(CharacterName(player)) is not { PortalsLeft: > 0, Entrance.Personal: true }
+            && GameEvents.ResolvePartyMembers(player).Any(m => !m.Character.Ssf && (party == 0 || m.PartyId == party)
+                && string.Equals(CharacterName(m), run.Owner, StringComparison.OrdinalIgnoreCase));
+    }
 
     // A personal device can replace its owner's shared run while guests are still at the old device.
     internal static async Task ShowActivatedMap(Player player, MapDevice.OpenMap open)
@@ -120,7 +129,7 @@ static partial class PortalsRules
         int generation;
         lock (player.MapPortals)
         {
-            if (player.Closed || player.LeavingArea || !CanViewRun(player, open)
+            if (player.Closed || player.LeavingArea || !CanViewRun(player, open, visiting: standing)
                 || MapDevice.OpenOf(open.Owner) is not { PortalsLeft: > 0 } live || live.Run != open.Run
                 || (live.Entrance ?? live.ReturnTo) is not { } at
                 || at.Area != player.Layout.Hash || at.Instance != player.InstanceNumber
@@ -132,6 +141,7 @@ static partial class PortalsRules
         bool Current(int? index = null) => !player.Closed && !player.LeavingArea && player.MapPortalGeneration == generation
             && MapDevice.OpenOf(open.Owner) is { } live && live.Run == open.Run
             && (live.Entrance ?? live.ReturnTo) == (open.Entrance ?? open.ReturnTo)
+            && CanViewRun(player, live, visiting: standing)
             && (index is null || live.Left.Contains(index.Value));
         uint type = InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath);
         HideoutCatalog.Doodad? hideoutDevice = null;

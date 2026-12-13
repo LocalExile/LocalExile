@@ -75,13 +75,19 @@ public static class BetrayalWire
 
     /// <summary>A Transportation cart (BetrayalEscortCart2), 32 bytes: no property, Positioned, Cart (u8 0x10, f32 1.0), Animated,
     /// its StateMachine (movement, cart_finished) and the tasks [capture: 3 carts, 7 creates].</summary>
-    public static byte[] CartBody((int X, int Y) cell, double rotation)
+    public static byte[] CartBody((int X, int Y) cell, double rotation) => CartBody(cell, rotation, false);
+
+    internal static readonly StateMachineData SafehouseCartStates = new([0], 0, ["movement"]);
+    internal static byte[] SafehouseCartBody((int X, int Y) cell, double rotation) => CartBody(cell, rotation, true);
+
+    static byte[] CartBody((int X, int Y) cell, double rotation, bool safehouse)
     {
         var body = new List<byte> { 0, 0 };
         Positioned(body, cell, rotation);
         body.AddRange([0x10, 0x00, 0x00, 0x80, 0x3f, 0x01]);
-        States(body, CartStates);
-        body.AddRange([0, 0]);
+        States(body, safehouse ? SafehouseCartStates : CartStates);
+        if (!safehouse) body.Add(0); // MinimapIcon
+        body.Add(0); // tasks
         return [.. body];
     }
 

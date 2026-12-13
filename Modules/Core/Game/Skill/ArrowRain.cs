@@ -16,6 +16,9 @@ public static partial class Game
     static bool IsRainOfArrows(string? id) => id is "RainOfArrows" or "RainOfArrowsRoyale"
         or RainOfArrowsTriggeredEffect or TriggeredStarfallEffect;
     static bool IsBlastRain(string? id) => id is "BlastRain" or "BlastRainRoyale";
+    static bool DirectBlastRain(Player player, string? id, SupportedGem gem) => id == "BlastRain"
+        && gem.Stats.GetValueOrDefault(Stat.IsTotem) == 0 && PlacedKind(gem) == (false, false)
+        && TriggerOnlyReason(player, gem) is null;
     static bool IsToxicRain(string? id) => id is "ToxicRain" or "ToxicRainAltX" or "ToxicRainAltY" or "ToxicRainRoyale" or ToxicRainTriggeredEffect;
 
     static bool IsArtilleryBallista(string? id) =>
@@ -240,8 +243,28 @@ public static partial class Game
             + (mirage ? Get(Stat.MirageArcherNumberOfAdditionalProjectiles) : 0);
         int count = Math.Clamp(GatewayProjectileDefaults.Resolve(GroundArrow.Metadata, Get, 1000, true,
             id != TriggeredStarfallEffect).Count + extraRain, 1, 256);
-        bool variant = IsRainOfArrowsVariant(id);
         long now = session.Runtime.Now;
+        // Direct Blast Rain plays its own falling arrows and explosions from the actor record.
+        // 3.29.3d 0x141b592b0 starts the volley on contact. Slot 171 (0x141b5faf0)
+        // resolves each impact at 24 cells scaled by the skill's final radius percentage.
+        if (actionStart.HasValue && from is null && totem is null && !mirage && DirectBlastRain(player, id, supported))
+        {
+            var area = SkillAreaStats(player, own, gem.Effect, playerStats);
+            int scale = 100 + SkillArea.RadiusPercent(area.GetValueOrDefault, spell: false);
+            var timing = ArrowRainTiming(player, skill, playerStats, own);
+            double first = BlastRainFirstImpact(timing.FallSpeed, timing.AttackSeconds);
+            double interval = BlastRainInterval(Get(Stat.BlastRainArrowDelayMs));
+            int radiusBase = ActionClasses.OfEffect(gem.Effect)?.BaseRadius ?? 24;
+            var hit = new ProjectileAreaRecipe(id, radiusBase * scale / 100);
+            foreach (var (cell, index) in BlastRainCells(player, aim, count, scale / 100d, sequence, player.Id))
+                session.Runtime.Schedule(now + ProjectileRuntime.Time(first + index * interval), () =>
+                {
+                    if (session.Active && player.PlayerLife > 0)
+                        session.RainImpact(use, ProjectileSession.Vector(cell), hit);
+                });
+            return;
+        }
+        bool variant = IsRainOfArrowsVariant(id);
         double releasedAt = now / (double)ProjectileRuntime.QuantaPerSecond;
         double radiusScale = 1;
         int radius;

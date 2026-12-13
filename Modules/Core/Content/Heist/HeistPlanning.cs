@@ -307,7 +307,7 @@ public static class HeistPlanning
             return true;
         }
         var plan = grand ? HeistBlueprintPlan.Build(entry.Item, type.Row)
-            : HeistContractPlan.Build(entry.Item, type.Row, rogues);
+            : HeistContractPlan.Build(entry.Item, type.Row, rogues, LeagueFor(player).HardMode);
         if (plan is null)
         {
             await PlayerOf(player).Tell(grand ? "Confirm the blueprint at the planning table first."

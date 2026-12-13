@@ -322,11 +322,11 @@ static partial class HeistQuest
         Clear(p.Instance);
         if (q.IntOrNull("HaveObjective") != null)
         {
-            await SetQuestFlags(p, [Flag(q, "HaveObjective")]);
             // QuestStates 1441, 1452, 1471 and 1482 track safe delivery to
             // Whakano or Faustus separately from handing them the item.
             int delivered = q.Index switch { 24 => 890, 25 => 891, 27 => 893, 28 => 894, _ => 0 };
-            if (delivered > 0) await SetLeagueQuestFlags(p, [delivered]);
+            try { await SetQuestFlags(p, [Flag(q, "HaveObjective")]); }
+            finally { if (delivered > 0) await SetLeagueQuestFlags(p, [delivered]); }
         }
         else await SetLeagueQuestFlags(p, [q.Int("__col4")]);
         await SendPlayerQuestFlags(p, "Heist mission completed");

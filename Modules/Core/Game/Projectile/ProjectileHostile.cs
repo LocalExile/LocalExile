@@ -98,7 +98,8 @@ public static partial class Game
         // monster toward the aim (maintain_projectile_direction_when_using_contact_position). Native straight mortar
         // attacks also rotate the lateral contact offset below.
         var release = a.Release;
-        double ahead = releasedFrom is not null ? 0
+        bool causticSpark = nativeEffect == MonsterCandidateCues.ViperCausticSpark && m.Variety?.Row == 7817;
+        double ahead = releasedFrom is not null || causticSpark ? 0
             : release?.Point is { } point ? point.ForwardCells * (release.FacesAway ? -1 : 1) : OrdinaryRangedAttack.ReleaseAheadCells;
         bool fireSpray = BestiaryFireSpray.Handles(m.Variety, grantedEffect);
         if (!fireSpray) ahead = Math.Min(ahead, distance / 2);
@@ -136,6 +137,20 @@ public static partial class Game
                 .ToArray();
         }
         var profile = MonsterProjectileProfile(projectile, speed, landing, Math.Max(distance, a.Range) * 1.5 + 5);
+        if (nativeEffect == ArchitectProjectiles.Nova && SkillStat(Stat.ProjectilesNova) != 0)
+            profile = profile with { SpreadRadians = Math.Tau, Range = 150 };
+        else if (ArchitectProjectiles.Child(m.Variety, nativeEffect))
+            profile = ArchitectProjectiles.Glaive(profile, id, sequence, a, SkillStat);
+        else if (causticSpark)
+        {
+            // Spark variant 9 is IncursionPipeSpark (no mesh). Its expiry leaves the visible ground.
+            double life = SkillStat(Stat.BaseSkillEffectDuration) / 1000d;
+            profile = profile with
+            {
+                DirectDamage = false, HideVisual = true,
+                Legs = i => new SparkLegs(sequence, i, id, life, 0, speed),
+            };
+        }
         if (MonsterCandidateCues.IsVividComboMortar(m.Variety, a, projectile))
             profile = profile with { HideVisual = false };
         if (MonsterCandidateCues.IsDisgustMortar(m.Variety, a.Effect))
@@ -333,11 +348,14 @@ public static partial class Game
         if (ballLightning)
         {
             profile = BallLightningPulses("BallLightning", profile, SkillStat);
+            int radius = SkillStat(Stat.ActiveSkillBaseAreaOfEffectRadius);
+            if (nativeEffect == 2489) // IncaBossBallLightning has its own duration and +22% radius, no base.
+            {
+                if (radius == 0) radius = 20; // [ESTIMATE] BallLightning, GrantedEffectStatSets 2469.
+                profile = profile with { Range = speed * SkillStat(Stat.BaseSkillEffectDuration) / 1000d };
+            }
             if (profile.Pulse is { } pulse)
-                profile = profile with
-                {
-                    Pulse = pulse with { Radius = SkillArea.Radius(SkillStat(Stat.ActiveSkillBaseAreaOfEffectRadius), SkillStat, spell: true) },
-                };
+                profile = profile with { Pulse = pulse with { Radius = SkillArea.Radius(radius, SkillStat, spell: true) } };
         }
         if (toruulThrow)
         {
@@ -585,6 +603,12 @@ public static partial class Game
         (int X, int Y)? orderedAim = null, double? releaseAt = null, ushort sequence = MonsterActionSequence,
         bool turn = false, (int X, int Y)? releasedFrom = null, bool hideVisual = false)
     {
+        if (a.Effect == ArchitectProjectiles.Nova && releaseAt is null && !hideVisual)
+        {
+            ArchitectProjectiles.Launch(player, id, m, a, projectile, action,
+                orderedAim ?? player.Walk.Position(AreaTime(player)), sequence, releasedFrom);
+            return;
+        }
         var session = ProjectilesFor(player);
         session.Advance();
         session.Schedule(releaseAt is { } at ? ProjectileRuntime.Time(at) : session.Runtime.Now,

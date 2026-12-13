@@ -17,7 +17,7 @@ public static partial class VaalSideAreas
             ? new(ItemCatalog.Create(type, random: rng) with { ItemLevel = (byte)level }, type) : null;
 
         Add(Stat.MapVaalVesselDropXVaalOrbs, () => Base(CurrencyEffects.VaalOrb));
-        Add(Stat.MapVaalVesselDropXTrialmasterFragments, () => Base("Metadata/Items/UniqueFragments/FragmentUniqueMap26_" + rng.Next(1, 5)));
+        Add(Stat.MapVaalVesselDropXTrialmasterFragments, () => Game.VaalAspectDrop(items, uniques, level, rng));
         Add(Stat.MapVaalVesselDropXVaalTempleMaps, () => Base("Metadata/Items/Maps/MapKeyVaalTemple") is { } temple
             ? temple with { Item = temple.Item with { Corrupted = true } } : null);
         Add(Stat.MapVaalVesselDropXMapsWithVaalImplicits, () =>

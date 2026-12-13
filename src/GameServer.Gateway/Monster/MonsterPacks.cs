@@ -540,6 +540,7 @@ public static class AreaPopulation
     /// TolmanBossSpawner, Tolman in the stocks beside Clarissa, who breaks out (its "spawning" states 1 … 7).</summary>
     public static readonly IReadOnlyDictionary<string, string> BossSpawners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
+        ["Metadata/Monsters/IncaShadowBoss/IncaBossSpawnerAtziri"] = "Metadata/Monsters/IncaShadowBoss/BossIncaShadowAtziri",
         ["Metadata/Monsters/Zombies/Tolman/TolmanBossSpawner"] = "Metadata/Monsters/Zombies/ZombieBossTolman_",
         ["Metadata/Monsters/Statue/MaleLarge/Spawner_StoneStatueLargeMaleMapBoss"] = "Metadata/Monsters/Statue/StoneStatueLargeBossMale",
         ["Metadata/Monsters/Statue/MaleLarge/Spawner_StoneStatueLargeMaleBoss"] = "Metadata/Monsters/Statue/StoneStatueLargeBossMale",
@@ -559,10 +560,20 @@ public static class AreaPopulation
     /// Marceus statue spawner).</summary>
     public static IEnumerable<RoomPoint> SpawnerPoints(PackCatalog.AreaPacks area, IEnumerable<GameServer.Data.Terrain.Generation.PlacedTileObject> objects, Func<int, string?> varietyId)
     {
+        // A variety can occupy several WorldAreas slots. Each distinct tile placement
+        // takes one, even if several records describe the same spawner.
+        var assigned = new Dictionary<int, (string Boss, int X, int Y)>();
         foreach (var o in objects)
-            if (BossSpawners.TryGetValue(o.Type, out var boss)
-                && Enumerable.Range(0, area.Bosses.Count).FirstOrDefault(i => varietyId(area.Bosses[i]) == boss, -1) is int row and >= 0)
+        {
+            if (!BossSpawners.TryGetValue(o.Type, out var boss) || assigned.ContainsValue((boss, o.X, o.Y))) continue;
+            for (int row = 0; row < area.Bosses.Count; row++)
+            {
+                if (assigned.ContainsKey(row) || varietyId(area.Bosses[row]) != boss) continue;
+                assigned.Add(row, (boss, o.X, o.Y));
                 yield return new RoomPoint($"mapboss{row + 1}", o.X, o.Y, o.Rotation);
+                break;
+            }
+        }
     }
 
     /// <summary>Monster points (mapboss*, %area%-*) and pre-placed Metadata/Monsters/* points directly from a generated
