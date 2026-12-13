@@ -695,6 +695,7 @@ public static partial class Game
                 * Math.Max(0, 1 + Own(Stat.SupportMinionDamagePlusPctFinal) / 100.0)
                 // minion_damage_+%_final is not a Stats row, so the factor was always 1; the chain already carries
                 // the active-skill, support, necromancer and non-Reaper finals.
+                * (1 + GolemStat(golem.Auras, RadiantDamage) / 100d)
                 * MindlessAggressionDamage(playerStats)
                 * MinionNecromancerCorpseDamage(mods)
                 * Math.Max(0, 1 + Raw(Stat.ActiveSkillDamagePlusPctFinal) / 100.0)

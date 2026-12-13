@@ -94,23 +94,59 @@ public static partial class Game
         }
     }
 
+    // PassiveSkills[4888] is the Royale notable. The five-ally condition also exists on a charm.
+    internal static readonly uint RadiantDamage = Stat.Of("server_radiant_crusade_damage_+%_final");
+    static readonly RuleTable<InstanceState, GuardianWarcryTracker> RadiantInstances = new();
+
+    static uint[] RadiantBearers(Player player) =>
+        player.Instance is { } instance && RadiantInstances.TryGetValue(instance, out var tracker)
+            ? Volatile.Read(ref tracker.Bearers) : [];
+
+    static void TrackRadiantBearer(Player player, IReadOnlyDictionary<uint, int>? sources)
+    {
+        if (player.Instance is not { } instance) return;
+        if (sources is not null && (sources.GetValueOrDefault(Stat.GuardianWithNearbyAllyDamagePlusPctFinalForYouAndAllies) != 0
+            || sources.GetValueOrDefault(Stat.GuardianWith5NearbyAlliesYouAndAlliesHaveOnslaught) != 0))
+            RadiantInstances.GetOrCreateValue(instance).SetBearer(player.Id, true);
+        else if (RadiantInstances.TryGetValue(instance, out var tracker))
+            tracker.SetBearer(player.Id, false);
+    }
+
+    // Count once per bearer on the area tick. Receivers only check range and the strongest active effect.
+    static (int Damage, bool Onslaught) RadiantEmission(Player player, IReadOnlyDictionary<uint, int>? stats, double now)
+    {
+        if (player.PlayerLife == 0 || stats is null || !RadiantBearers(player).AsSpan().Contains(player.Id))
+            return default;
+        int allies = RallyingCryNearbyAlliesLocked(player, player.Walk.Position(now), Slayer.NearbyRadius, now);
+        return (allies > 0 ? stats.GetValueOrDefault(Stat.GuardianWithNearbyAllyDamagePlusPctFinalForYouAndAllies) : 0,
+            allies >= 5 && stats.GetValueOrDefault(Stat.GuardianWith5NearbyAlliesYouAndAlliesHaveOnslaught) != 0);
+    }
+
+    static (int Damage, bool Onslaught) RadiantEffects(Player player, (int X, int Y) at, double now)
+    {
+        int damage = 0;
+        bool onslaught = false;
+        foreach (uint id in RadiantBearers(player))
+        {
+            if (player.Instance?.Player(id) is not { PlayerLife: > 0, Closed: false, LeavingArea: false } source
+                || source.Area != player.Area || !KeystoneStates.TryGetValue(source, out var state)
+                || Dist(source.Walk.Position(now), at) > Slayer.NearbyRadius) continue;
+            damage = Math.Max(damage, state.EmittedRadiant.Damage);
+            onslaught |= state.EmittedRadiant.Onslaught;
+        }
+        return (damage, onslaught);
+    }
+
+    static bool HasRadiantOnslaught(Player player) => player.PlayerLife > 0
+        && KeystoneStates.TryGetValue(player, out var state) && state.Radiant.Onslaught;
+
     /// <summary>Applies combat notable derived stats (Radiant Crusade, Corruption's Embrace, Thrill of the Kill) in PlayerStatStep.Sources.</summary>
     internal static void ApplyCombatNotablePlayerStats(Player player, StatMap stats, double now)
     {
         static int Get(StatMap s, uint k) => s.GetValueOrDefault(k);
 
-        int rcDmg = Get(stats, Stat.GuardianWithNearbyAllyDamagePlusPctFinalForYouAndAllies);
-        int rcOns = Get(stats, Stat.GuardianWith5NearbyAlliesYouAndAlliesHaveOnslaught);
-        if (rcDmg != 0 || rcOns != 0)
-        {
-            int allies = 0;
-            foreach (var g in player.Golems.All.Values)
-                if (!g.Monster.Dead && g.Monster.Life > 0) allies++;
-            foreach (var t in player.Totems.All)
-                if (t.Alive(now)) allies++;
-            if (allies >= 1 && rcDmg != 0) AddTo(stats, Stat.ActiveSkillDamagePlusPctFinal, rcDmg);
-            if (allies >= 5 && rcOns != 0) stats[Stat.BaseShouldHaveOnslaughtFromStat] = 1;
-        }
+        if (KeystoneStates.TryGetValue(player, out var state) && state.Radiant.Damage != 0)
+            stats[RadiantDamage] = state.Radiant.Damage;
 
         bool checkShepherd = Get(stats, Stat.KeystoneShepherdOfSoulsIfAtLeast4CorruptedItemsEquipped) != 0;
         bool checkEverlasting = Get(stats, Stat.KeystoneEverlastingSacrificeIfAtLeast6CorruptedItemsEquipped) != 0;

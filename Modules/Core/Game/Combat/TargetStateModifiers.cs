@@ -289,6 +289,7 @@ public static class TargetStateModifiers
         || get(Stat.MeleePhysicalDamagePlusPctVsIgnitedEnemies) != 0
         || get(Stat.HitAndAilmentDamagePlusPctVsChilledEnemies) != 0
         || get(Stat.HitAndAilmentDamagePlusPctVsUniqueEnemies) != 0
+        || get(Game.RadiantDamage) != 0
         || get(Stat.DamageVsEnemiesOnFullLifePlusPct) != 0
         || get(Stat.FlameSurgeDamagePlusPctVsBurningEnemies) != 0
         || get(Stat.ArrowDamagePlus50PctVsPiercedTargets) != 0
@@ -352,7 +353,7 @@ public static class TargetStateModifiers
         long ailmentIncreased = 0;
         int physicalIncreased = 0;
         int elementalIncreased = 0;
-        int generalMorePct = 0;
+        int generalMorePct = Sum(Game.RadiantDamage);
 
         // The Taming: elemental_damage_+%_per_different_enemy_elemental_ailment
         int perElementalAilment = Sum(Stat.ElementalDamagePlusPctPerDifferentEnemyElementalAilment);
