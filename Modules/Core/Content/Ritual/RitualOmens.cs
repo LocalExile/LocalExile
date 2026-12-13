@@ -181,11 +181,13 @@ public static class RitualOmens
             if (!blockedByAbyssOnly && maxSockets > 0 && target.Sockets.Count < Math.Min(maxSockets, capacity)
                 && target.Sockets.All(s => s.Gem is null))
             {
-                var req = catalog.Requirements(targetType);
+                // As with a Jeweller's Orb, kept sockets keep their colours and the added ones are white.
+                var ordinary = target.Sockets.Where(s => s.Colour != SocketColour.Abyss).ToArray();
                 int ordinaryCount = Math.Max(0, maxSockets - abyss.Length);
                 var sockets = new ItemSocket[maxSockets];
                 for (int i = 0; i < ordinaryCount; i++)
-                    sockets[i] = new ItemSocket(CurrencyEffects.AllowedColour(target, catalog.Mods, req, random));
+                    sockets[i] = i < ordinary.Length ? ordinary[i]
+                        : new ItemSocket(CurrencyEffects.NewSocketColour(target, catalog, targetType, random));
                 for (int i = 0; i < abyss.Length && ordinaryCount + i < maxSockets; i++)
                     sockets[ordinaryCount + i] = abyss[i];
                 // A Heist "All Sockets Linked" enchant keeps the ordinary sockets in one group, as a Jeweller's Orb does.
@@ -222,7 +224,8 @@ public static class RitualOmens
                     .Where(c => !CurrencyEffects.ColourBanned(target, catalog.Mods, c)).ToArray();
                 for (int i = 0; i < ordinary.Length; i++)
                 {
-                    var colour = i < required.Length ? required[i] : CurrencyEffects.AllowedColour(target, catalog.Mods, req, random);
+                    // The sockets past the guaranteed three roll as a Chromatic Orb's do, white included.
+                    var colour = i < required.Length ? required[i] : CurrencyEffects.RollAllowed(target, catalog.Mods, req, random);
                     int index = ordinary[i];
                     sockets[index] = sockets[index] with { Colour = colour };
                 }
