@@ -120,12 +120,6 @@ public static partial class Game
                             $"0x01b1 player cost {state.Player.PlayerMana} mana, {state.Player.PlayerLife} life (-{cost} mana, -{lifeCost} life for {state.Gem.Name}) (t={AreaTime(state.Player):0.000})");
                 }
             }
-            // Manastorm: a spell the player casts itself sacrifices the rest of its Mana for added maximum Lightning
-            // Damage. A trigger, trap, mine or totem cast pays its cost and nothing more.
-            if (ManastormCountsAsSpellCast(state.Player, state.Spell, context.TriggeredCurrent is not null,
-                    state.PlacedAdmission is not null, state.SkillId)
-                && SacrificeManaForManastormLocked(state.Player))
-                await SendPlayerMana(state.Player, $"0x01b1 player mana {state.Player.PlayerMana} (Manastorm sacrifice)");
             var activated = await ActivatePaidGemCastAsync(state);
             if (activated is bool activationOutcome) return activationOutcome;
 

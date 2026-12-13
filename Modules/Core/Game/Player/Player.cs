@@ -359,7 +359,6 @@ public static partial class Game
         player.RecentEvents.Forget(StatConditions.SpentMana);
         ClearRageOnDeath(player);
         EndTimedUnholyMightLocked(player);
-        ClearManastormOnDeath(player);
         ClearGhorrHunger(player);
         ClearPactConditionsOnDeath(player);
         using (ProjectileMutation(player, advance: false))
