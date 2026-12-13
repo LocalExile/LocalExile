@@ -2544,6 +2544,7 @@ public static partial class Game
             }
             nativeClock = BeginMonsterMeleeClockLocked(player, m, action, begunSeq, begun, begun);
             if (ServerTrace.Ai) Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) swings at the player from its walk-up, begun {AreaTime(player) - begun:0.000} s ago, attack time {begunSeconds:0.00} s");
+            var strikeAim = a.Effect == ExileLightningStrikeEffect ? player.Walk.Position(begun) : ((int X, int Y)?)null;
             // A weapon-stanced monster's swing lands on its stance clip's contact, ahead of the native melee clock.
             double? begunStance = StanceContact(player, m, a, begunSeq, "Melee");
             ushort? begunType = a.Effect is int begunEffect ? SkillsFor(player).ActionHash(begunEffect) : null;
@@ -2554,7 +2555,7 @@ public static partial class Game
                 bool useClock = nativeClock && begunStance is null;
                 double contactAt = useClock ? 0 : begun + begunSeconds * (begunStance
                     ?? (m.Variety is { } v ? SkillsFor(player).MonsterContact(v.Id, "Melee", begunSeq)?.ContactFraction : null) ?? 0.5);
-                QueueMonsterMeleeContact(player, cadence, id, m, action, begunSeq, a, useClock, contactAt);
+                QueueMonsterMeleeContact(player, cadence, id, m, action, begunSeq, a, useClock, contactAt, strikeAim);
                 return true;
             }
             if (nativeClock && begunStance is null)
@@ -2570,7 +2571,7 @@ public static partial class Game
             if (areaContact)
                 await MonsterSlamOrHammerContact(player, id, m, a, action, begunType, aimAtStart, begunSeq);
             else
-                await MonsterContact(player, id, m, action, begunSeq, a);
+                await MonsterContact(player, id, m, action, begunSeq, a, hammerAim: null, strikeAim: strikeAim);
             return false;
         }
         // Its attack time now: a chill slows it by its action speed, Soul of Gruthkul's upgrade by the player's attacker slow.
@@ -3165,7 +3166,7 @@ public static partial class Game
             bool useClock = meleeClock && stanceContact is null;
             double contactAt = useClock ? 0 : startedAt + seconds * (a.Release?.Fraction ?? stanceContact ?? (walkUp && m.Variety is { } variety
                 ? SkillsFor(player).MonsterContact(variety.Id, "Melee", seq)?.ContactFraction : null) ?? 0.5);
-            QueueMonsterMeleeContact(player, cadence, id, m, action, seq, a, useClock, contactAt);
+            QueueMonsterMeleeContact(player, cadence, id, m, action, seq, a, useClock, contactAt, beamAim);
             return true;
         }
         if (meleeClock && stanceContact is null)
@@ -3469,7 +3470,7 @@ public static partial class Game
             return false;
         }
         if (area) { await MonsterAreaContact(player, id, m, a, action, areaRadius, seq); return false; }
-        await MonsterContact(player, id, m, action, seq, a);
+        await MonsterContact(player, id, m, action, seq, a, hammerAim: null, strikeAim: beamAim);
         if (a.Summon is { KeepsAttack: true } attackSummon && MonsterActionCurrent(player, id, m, action))
             await MonsterSummon(player, id, m, attackSummon, summonAim);
         // A multi-strike skill's later hits land on the clip's later contact frames, within the same action.
@@ -3477,7 +3478,7 @@ public static partial class Game
             for (int hit = 1; hit < a.Hits && clip.ContactFractionAt(hit) is double at; hit++)
             {
                 if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * at)) return false;
-                await MonsterContact(player, id, m, action, seq, a);
+                await MonsterContact(player, id, m, action, seq, a, hammerAim: null, strikeAim: beamAim);
             }
         return false;
     }
@@ -4397,7 +4398,7 @@ public static partial class Game
         MonsterContact(player, id, m, action, sequence, use, hammerAim: null);
 
     static async Task MonsterContact(Player player, uint id, SpawnedMonster m, int action, ushort sequence,
-        MonsterAttack? use, (int X, int Y)? hammerAim, uint? arcMinion = null)
+        MonsterAttack? use, (int X, int Y)? hammerAim, uint? arcMinion = null, (int X, int Y)? strikeAim = null)
     {
         if ((use ?? m.Attack) is not { } a) return;
         MonsterHitOutcome? outcome = null;
@@ -4432,7 +4433,9 @@ public static partial class Game
                 from = minion.Walk.Position(now);
                 if (Dist(here, from) > a.ArcMinionChainRange) return null;
             }
-            outcome = CommitMonsterHitLocked(player, id, m, a, now, here, from, checkRange: arcMinion is null, sequence: sequence);
+            outcome = arcMinion is null
+                ? CommitMonsterMeleeContact(player, id, m, a, now, contact, strikeAim, sequence)
+                : CommitMonsterHitLocked(player, id, m, a, now, here, from, checkRange: false, sequence: sequence);
             return outcome?.HitPacket;
         }, ServerTrace.Combat ? $"0x01af monster 0x{id:x} hit on the player (kind 3, sequence 0x{sequence:x4})" : null)) return;
         if (outcome is null) return;

@@ -11,7 +11,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     sealed class PendingMonsterContact(Player player, MonsterAiCadence? cadence, uint id, SpawnedMonster monster,
-        int action, ushort sequence, MonsterAttack attack, bool useMeleeClock, double contactAt)
+        int action, ushort sequence, MonsterAttack attack, bool useMeleeClock, double contactAt, (int X, int Y)? aim)
     {
         public readonly Player Player = player;
         public readonly MonsterAiCadence? Cadence = cadence;
@@ -22,6 +22,7 @@ public static partial class Game
         public readonly MonsterAttack Attack = attack;
         public readonly bool UseMeleeClock = useMeleeClock;
         public readonly double ContactAt = contactAt;
+        public readonly (int X, int Y)? Aim = aim;
     }
 
     sealed class AreaContactQueue
@@ -33,10 +34,10 @@ public static partial class Game
     static readonly ConditionalWeakTable<GameArea, AreaContactQueue> AreaContacts = new();
 
     static void QueueMonsterMeleeContact(Player player, MonsterAiCadence? cadence, uint id, SpawnedMonster m,
-        int action, ushort sequence, MonsterAttack a, bool useMeleeClock, double contactAt)
+        int action, ushort sequence, MonsterAttack a, bool useMeleeClock, double contactAt, (int X, int Y)? aim)
     {
         var queue = AreaContacts.GetValue(player.Area, _ => new());
-        queue.Pending.Add(new(player, cadence, id, m, action, sequence, a, useMeleeClock, contactAt));
+        queue.Pending.Add(new(player, cadence, id, m, action, sequence, a, useMeleeClock, contactAt, aim));
     }
 
     internal static void StartMonsterContacts(GameArea area, Player player, object source)
@@ -135,8 +136,7 @@ public static partial class Game
                                     Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{c.Id:x} ({c.Monster.Label}) frozen: its swing is cancelled");
                                 continue;
                             }
-                            var outcome = CommitMonsterHitLocked(player, c.Id, c.Monster, c.Attack, now, here,
-                                c.Monster.Walk.Position(now), checkRange: true, sequence: c.Sequence);
+                            var outcome = CommitMonsterMeleeContact(player, c.Id, c.Monster, c.Attack, now, here, c.Aim, c.Sequence);
                             if (outcome is null) continue;
                             (outcomes ??= []).Add((c.Id, outcome));
                             string? log = ServerTrace.Combat

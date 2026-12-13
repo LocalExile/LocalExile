@@ -1257,6 +1257,13 @@ public static class BossKits
         if (BestiaryFireSpray.Handles(variety, effect) && ArtShot(catalog, effect, level) is { } fireSpray)
             return attack with { Projectile = fireSpray, Ranged = true, ReleaseEffect = null, Release = BestiaryFireSpray.Contact };
         var kind = ActionClasses.OfEffect(effect);
+        if (effect == ExileLightningStrikeEffect)
+            return attack with
+            {
+                Ranged = false, Projectile = null, Range = variety.AttackRange,
+                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning,
+                    Get(Stat.SkillPhysicalDamagePctToConvertToLightning))),
+            };
         if (effect == ExileFrostWallEffect)
             return attack with { Damage = DamagePacket.Empty, Projectile = null, Use = null, Ranged = true,
                 Range = ActionClasses.SpellActionDistance(effect, Get) };
