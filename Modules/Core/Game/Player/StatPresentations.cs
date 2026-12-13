@@ -151,7 +151,7 @@ public static partial class Game
         else if (player.BladefallTrarthus is { PaysLife: false } bladefall)
         {
             bool freeMana = NoManaCostFor(player, CharacterPlayerStats(player).GetValueOrDefault(Stat.NoManaCost));
-            if (!freeMana && player.PlayerMana == 0)
+            if (!freeMana && bladefall.OutOfMana)
                 await EndBladefallTrarthus(player, "out of mana");
             else
                 await SendBladefallCost(player, life: false, freeMana ? 0 : bladefall.CostPerMinute);

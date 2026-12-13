@@ -357,6 +357,7 @@ public static partial class Game
         LeechOf(player).Clear(AreaTime(player));
         ClearRageOnDeath(player);
         EndTimedUnholyMightLocked(player);
+        ClearManastormOnDeath(player);
         ClearGhorrHunger(player);
         ClearPactConditionsOnDeath(player);
         using (ProjectileMutation(player, advance: false))
@@ -2116,7 +2117,8 @@ public static partial class Game
                     double earnedMana = mana + manaRecovery + leeched.Mana;
                     if (RecoveryStat(Stat.NoManaRecovery) != 0) earnedMana = Math.Min(0, earnedMana);
                     double manaLossPerSecond = PanelStats.ManaLossPerMinute(RecoveryStat, player.Pools.Mana) / 60;
-                    double manaSpent = BladefallManaSpent(player, seconds, waivedManaSeconds) + tinctureManaDrain + manaLossPerSecond * seconds;
+                    double bladefallMana = BladefallManaSpent(player, seconds, waivedManaSeconds);
+                    double manaSpent = bladefallMana + tinctureManaDrain + manaLossPerSecond * seconds;
                     double availableManaRecovery = SiphonBlocksManaRecovery(player) || RecoveryStat(Stat.NoManaRecovery) != 0
                         ? 0 : Math.Max(0, earnedMana - manaSpent);
                     var (agnosticSacrifice, agnosticLife) = AgnosticStep(lifeBefore, player.PlayerMaxLife, lifeCap,
@@ -2223,6 +2225,12 @@ public static partial class Game
                         manaIntegratedBySource: true, lifeRecoveryCover: ailmentCover);
                     manaRestrictions.ForgetManaRestrictionsThrough(now);
                     lifeAfter = player.PlayerLife;
+                    // Bladefall of Trarthus ends when its mana is gone and the mana coming in does not cover its cost
+                    // for this step. Its own press frame is not judged: Manastorm empties the pool inside that cast, and
+                    // the press was already checked against the mana it had (ActivateBladefallTrarthus).
+                    if (player.BladefallTrarthus is { PaysLife: false, Ended: false } blading
+                        && player.Area.Frame > blading.BuffsSetFrame)
+                        blading.OutOfMana = player.PlayerMana == 0 && earnedMana + 1e-9 < bladefallMana;
                     if (survived) CheckTinctureResourceDeactivationLocked(player, now, recoveryStats, ref deactivatedTinctures);
                     // The once-per-transition Loyalty triggers: Energy Shield Recharge started, Low Life reached.
                     LoyaltyResourceStateLocked(player, recoveryStats, now);

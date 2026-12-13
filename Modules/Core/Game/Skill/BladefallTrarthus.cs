@@ -27,9 +27,12 @@ public static partial class Game
         var stats = CharacterPlayerStats(player);
         bool paysLife = Lifetap.ConvertsCostToLife(gem.Stats, stats);
         bool freeMana = NoManaCostFor(player, ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.NoManaCost) + Own(Stat.NoManaCost)));
-        if (paysLife ? player.PlayerLife <= 1 : !freeMana && player.PlayerMana == 0) return false;
+        // Its cost is over time, so an empty pool does not refuse the activation: it runs until a step cannot pay that
+        // cost (Manastorm's sacrifice empties the pool inside this same cast).
+        if (paysLife && player.PlayerLife <= 1) return false;
         int percent = Own(Stat.BaseManaCostPctPerMinute);
         int rate = TrarthusCostPerMinute(stats, gem.Stats, percent, paysLife ? player.Pools.Life : player.Pools.Mana);
+
         state = new(player.NextBuff++, player.NextBuff++, skillId)
         {
             PaysLife = paysLife, CostPerMinute = rate, ManaCostPctPerMinute = paysLife ? null : percent,
@@ -38,6 +41,19 @@ public static partial class Game
         };
         player.BladefallTrarthus = state;
         player.LingeringBladeSources.Add(state);
+        state.BuffsSetFrame = player.Area.Frame;
+        // The press passes only if the skill pays one whole drain step of its own, decided by the same step and the same
+        // numbers as every step after it (Player.cs): a press can never pass and then end on the next frame. With no
+        // mana to cover it, nothing is sent and nothing of the skill is drawn.
+        await AreaDelay(player, LoopSeconds);
+        if (state.Ended || state.OutOfMana || !ReferenceEquals(player.BladefallTrarthus, state)
+            || player.Closed || player.LeavingArea)
+        {
+            player.BladefallTrarthus = null;
+            state.Ended = true;
+            player.LingeringBladeSources.Remove(state);
+            return false;
+        }
         player.Area.Buffs.Set(player.Id, new(costRow, player.Id, skillId, ActiveSkill: icon, List: [0]));
         await SendBladefallCost(player, state.PaysLife, !paysLife && freeMana ? 0 : rate);
         player.Area.Buffs.Set(player.Id, new(bladesRow, player.Id, skillId, ActiveSkill: icon));
@@ -73,32 +89,33 @@ public static partial class Game
     {
         public readonly Dictionary<uint, double> Falling = [];
         public readonly Queue<uint> Lingering = new();
-        public readonly HashSet<uint> Impacts = [];
         public int Most = int.MaxValue;
     }
 
     /// <summary>A blade's burst where it struck (<see cref="ImpactArt"/>), removed once it has played. Called inside
     /// <see cref="ProjectileSession.ScheduleContact"/> while <see cref="ProjectileMutation"/> holds the runtime.</summary>
-    static void PresentTrarthusImpact(Player player, ProjectileSession session, GroundBlades ground, (int X, int Y) at)
+    static void PresentTrarthusImpact(Player player, ProjectileSession session, BladefallTrarthusState state, (int X, int Y) at)
     {
         if (!session.Active || player.LeavingArea) return;
         uint id = player.TakeObjectId();
         var effect = new EffectObject(at.X, at.Y, ImpactArt) { AnimatedFlags = 9, Flags0 = EffectObject.FixedRotation };
         bool created = false, ended = false;
         player.TrackProjectileObject(id);
-        ground.Impacts.Add(id);
+        state.Impacts.Add(id);
         // Hundreds a second: not logged, and the queue does not wait for each one to be written (nothing after it
         // depends on it), which had held the blades' hits back by up to a frame per burst.
         session.Create(id, () =>
         {
             if (Volatile.Read(ref ended)) return null;
             created = true;
+            state.CreatedImpacts.Add(id);
             return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
         }, wake: true);
         session.Runtime.Schedule(session.Runtime.Now + ProjectileRuntime.Time(ImpactArtSeconds), () =>
         {
             Volatile.Write(ref ended, true);
-            ground.Impacts.Remove(id);
+            state.Impacts.Remove(id);
+            state.CreatedImpacts.Remove(id);
             session.WorldRecords(id, () =>
             {
                 player.UntrackProjectileObject(id);
@@ -166,9 +183,31 @@ public static partial class Game
         player.BladefallTrarthus = null;
         if (state is not null) state.Ended = true;
         if (state is null) return;
+        // The client starts the toggle's own effect from its press. An end in the frame that set the buffs would leave the
+        // frame's buff map holding the add and the removal together, so it would send neither and the client would keep
+        // showing the skill as active with nothing behind it. Let the add go out first; the removal follows next frame.
+        if (state.BuffsSetFrame == player.Area.Frame && !player.Closed && !player.LeavingArea)
+            await AreaDelay(player, FrameSeconds);
+        if (player.Closed || player.LeavingArea) return;
         foreach (string buff in (string[])[BladefallVolleys.CostBuff, BladefallVolleys.BladesBuff])
             if (BladefallVolleys.BuffRow(buff) is ushort row) player.Area.Buffs.Clear(player.Id, row, player.Id);
-        Note($"Bladefall of Trarthus ends ({why})");
+        // Its bursts and its blades go with the skill: anything of it that outlives the skill reads as the skill still
+        // running. A burst the client was not given yet is left to the removal it already has scheduled: that one runs
+        // behind its own creation, while one sent here would reach the client before the object it names.
+        var given = new List<uint>();
+        foreach (uint impact in state.Impacts)
+            if (state.CreatedImpacts.Remove(impact)) given.Add(impact);
+        foreach (uint impact in given)
+        {
+            state.Impacts.Remove(impact);
+            if (player.UntrackProjectileObject(impact)) await Send(player, InstanceProtocol.RemoveObject(impact), null);
+        }
+        foreach (var blade in state.Blades)
+            if (player.UntrackProjectileObject(blade.Id)) await Send(player, InstanceProtocol.RemoveObject(blade.Id), null);
+        state.Blades.Clear();
+        Note($"Bladefall of Trarthus ends ({why}); buffs after the clear: cost " +
+            $"{(player.Area.Buffs.HasActiveRow(player.Id, state.CostBuff) ? "on" : "off")}, blades " +
+            $"{(player.Area.Buffs.HasActiveRow(player.Id, state.BladesBuff) ? "on" : "off")}");
         await SendBladefallCost(player, state.PaysLife, 0);
     }
 
@@ -294,9 +333,21 @@ public static partial class Game
                     await EndBladefallTrarthus(player, "module reload");
                 foreach (var blade in state.Blades) player.RetiredCombatObjects.Add(blade.Id);
                 state.Blades.Clear();
-                foreach (uint id in ground.Impacts)
+                foreach (uint id in state.Impacts)
                     if (player.UntrackProjectileObject(id)) player.RetiredCombatObjects.Add(id);
-                ground.Impacts.Clear();
+                state.Impacts.Clear();
+            }
+            // The bursts still playing when the volleys end (a skill that ended out of mana leaves the last ones): its
+            // effect objects go with it, so nothing of the skill is drawn after it stopped.
+            if (!player.Closed && !player.LeavingArea && state.Impacts.Count > 0)
+            {
+                foreach (uint id in state.Impacts)
+                {
+                    if (!player.UntrackProjectileObject(id)) continue;
+                    await Send(player, InstanceProtocol.RemoveObject(id), null);
+                }
+                state.Impacts.Clear();
+                state.CreatedImpacts.Clear();
             }
             player.LingeringBladeSources.Remove(state);
         }
@@ -352,7 +403,9 @@ public static partial class Game
         double strikesAt = now + ImpactSeconds;
         session.ScheduleContact(ProjectileRuntime.Time(strikesAt), Current, () =>
         {
-            foreach (var cell in points) PresentTrarthusImpact(player, session, ground, cell);
+            // A blade that lands after the skill ended still hits (it was in the air at the end), but it no longer plays
+            // its burst: the skill is off, and a burst without it reads as the skill still running.
+            if (!state.Ended) foreach (var cell in points) PresentTrarthusImpact(player, session, state, cell);
             double impactAt = ProjectileWorldTime(player);
             var targets = new HashSet<uint>();
             foreach (var cell in points)

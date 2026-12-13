@@ -1072,10 +1072,16 @@ public sealed record BladefallTrarthusState(ushort CostBuff, ushort BladesBuff, 
     public int CostPerMinute;
     public int? ManaCostPctPerMinute;
     public int ShownManaCostPerMinute;
-    public bool PaysLife, OutOfLife;
+    public bool PaysLife, OutOfLife, OutOfMana;
+    // The area frame its two buffs were set in, so an end in that same frame can let the add go out first.
+    public long BuffsSetFrame;
     public double LifeCostCarry;
     public bool Ended;
     public readonly List<(uint Id, (int X, int Y) At, double Landed, double Gone)> Blades = [];
+    // Its impact bursts still drawn (the trarthan impact effect objects), removed with the skill.
+    public readonly List<uint> Impacts = [];
+    // Those of them the client has actually been given: a burst whose object was never written has nothing to remove.
+    public readonly HashSet<uint> CreatedImpacts = [];
 }
 
 // The last instance list shown (0xae); 0xaf picks a row of it.

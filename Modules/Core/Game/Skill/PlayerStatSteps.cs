@@ -15,6 +15,7 @@ public enum PlayerStatStep : byte
     AvianCrab, Subscribers, ClassAttributes, OvercapCrit, BlockDamage, AttackSpeed, UtilityFlasks, SelfVulnerability,
     Onslaught, VaalPrevention, VaalAura, SpiritLeadership, TotemAura, Rage, Blind, UsingFlask, SoulEater, MaximumPoolItems,
     ActorScale, Recovery, TimedRecovery, Ward, TailPanels, Rampage, TailOffence, TailCritical, LeechingDefences, AuraRestriction, AlwaysHit, RecentHits, Resonance,
+    Manastorm,
 }
 
 /// <summary>
@@ -794,6 +795,14 @@ public static partial class Game
         {
             AddResonanceStats(player, stats);
             RefreshPlayerActiveEffectRules(player, stats);
+        });
+        // Manastorm's running effects: the strongest one adds its maximum Lightning Damage. It is not a buff, so no
+        // buff effect scales it; the step runs again when the first of them ends.
+        Step(PlayerStatStep.Manastorm, (player, stats, _) =>
+        {
+            double now = AreaTime(player);
+            if (ManastormAddedMaximumLightningLocked(player, now) is long maximum and not 0)
+                AddTo(stats, Stat.GlobalMaximumAddedLightningDamage, maximum);
         });
         for (int i = 0; i < steps.Length; i++)
             if (steps[i] is null) throw new InvalidOperationException($"player stat step {(PlayerStatStep)i} has no code");
