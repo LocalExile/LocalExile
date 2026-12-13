@@ -114,6 +114,7 @@ public sealed record MonsterDelayedStrike(double Seconds, string? MarkerArt, str
     public double PulseSeconds { get; init; }
     public double PulseRadius { get; init; }
     public double TargetRadius { get; init; }
+    public bool StationaryPulses { get; init; }
 }
 
 /// <summary>Objects a monster's skill leaves in the area: its thrown traps (Game.MonsterTraps).</summary>

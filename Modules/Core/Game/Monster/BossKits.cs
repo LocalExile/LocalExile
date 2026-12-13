@@ -1585,6 +1585,17 @@ public static class BossKits
         bool nativeTrap = Get(Stat.IsTrap) != 0;
         string? effectId = catalog.EffectId(effect);
         var groundSpec = ActionGround(effectId, kind);
+        if (variety.Row == 2018 && effect == 6404 && Get(Stat.BaseSkillEffectDuration) is > 0 and var orbMs)
+        {
+            const string orbArt = "Metadata/Effects/Spells/monsters_effects/Breach/Lightning/ball_lightning/rig.ao";
+            const double orbRadius = 3; // Positioned.object_size in breach_lightning_orb.ot.
+            return attack with
+            {
+                Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = null, AreaAtSelf = false,
+                Strike = new(orbMs / 1000d, orbArt, null, 0, false)
+                    { PulseSeconds = .5, PulseRadius = orbRadius, StationaryPulses = true },
+            };
+        }
         if (variety.Row == 1572 && effect == 2297
             && catalog.Projectile("Metadata/Projectiles/FlameBreathFlying") is { } croakerShot)
         {
