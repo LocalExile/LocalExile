@@ -83,7 +83,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Party rows carry each member's area; campaign travel and quest-gate refusal were checked through the native client.
   Native map travel arrives outside the owner's device, spends its shared portals on entry and returns to that source ([28](../docs/protocol/28-player-trade.md)).
   Public party descriptions (`C→S 0x98`) and disconnect cleanup on drop or stale accept are implemented.
-  Decline remains open; live verification of disconnect and public party handling is pending.
+  Declining an invitation clears it and rejects stale accepts.
+  Live verification of disconnect and public party handling is pending.
   See [28](../docs/protocol/28-player-trade.md) §5.
   Mode integration refuses SSF, different leagues and terminal/departing owners at admission and settlement.
   Composed automated checks cover eligibility, item ownership and rollback when the second inventory save fails.

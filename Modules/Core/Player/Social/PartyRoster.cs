@@ -586,9 +586,21 @@ public static class PartyRoster
 
     public static async Task<bool> LeaveHuman(Player c, uint party)
     {
-        if (!RemoveHuman(c, party)) return false;
+        bool left;
+        lock (Gate)
+        {
+            left = RemoveHuman(c, party);
+            if (!left)
+            {
+                var key = (party, CharacterName(c));
+                if (!Invites.TryGetValue(key, out var invite) || !Same(invite.To, c)) return false;
+                Invites.Remove(key);
+                Forget(party, c);
+                Normalize(party);
+            }
+        }
         await Publish(party);
-        await BanditChoices.OnPartyChanged(c);
+        if (left) await BanditChoices.OnPartyChanged(c);
         return true;
     }
 

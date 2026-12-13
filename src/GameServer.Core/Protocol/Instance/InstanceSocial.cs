@@ -85,7 +85,7 @@ public static class InstanceSocial
     public const int PartyAcceptLength = 6;
     public static uint ReadPartyAccept(ReadOnlySpan<byte> m) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m[2..]);
 
-    /// <summary>C→S 0x96 (6 bytes): "Leave Party": u32 BE the party id (live 2026-10-29: 0x101).</summary>
+    /// <summary>C→S 0x96 (6 bytes): leave a party or decline its invitation (0x140284150 / 0x140a9a780). Wire: u32 BE party id.</summary>
     public const ushort PartyLeaveId = 0x96;
     public const int PartyLeaveLength = 6;
 

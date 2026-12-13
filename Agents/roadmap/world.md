@@ -267,7 +267,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Server-side world simulation** (monsters, combat): no project for it yet; add one when it is needed.
 - **Several players** in one instance: player presence, poses, life, departure and body blockers are published.
   Verify two authenticated connections together, then add party admission to private instances and shared combat.
-  Trade between players and party invite / accept / leave work. Next: friend requests (C→S 0x80) and the friend list,
-  and party Decline, kicks and disconnects ([28](../docs/protocol/28-player-trade.md) "Open").
+  Trade between players and party invite / accept / decline / leave work.
+  Next: friend requests (C→S 0x80), the friend list and live checks of kicks and disconnects
+  ([28](../docs/protocol/28-player-trade.md) "Open").
   The native remote-player body and normal/unique monster clearance have single-client checks.
   See [status/world.md](../status/world.md) and [07](../docs/protocol/07-latency-visibility-movement.md).
