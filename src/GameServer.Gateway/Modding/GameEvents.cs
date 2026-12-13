@@ -1935,9 +1935,11 @@ public static class GameEvents
         return false;
     }
 
-    public static EquipmentHandRules ResolveEquipmentHandRules()
+    public static EquipmentHandRules ResolveEquipmentHandRules() =>
+        EquipmentHandRules.Any ? ApplyEquipmentHandRules() : default;
+
+    static EquipmentHandRules ApplyEquipmentHandRules()
     {
-        if (!EquipmentHandRules.Any) return default;
         var rules = new EquipmentHandRules();
         foreach (var sub in EquipmentHandRules.Snapshot)
             GameEventOwners.Guard(sub.Owner, nameof(EquipmentHandRules), () => rules = sub.Run(rules));
