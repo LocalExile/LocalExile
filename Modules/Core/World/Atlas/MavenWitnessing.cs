@@ -42,7 +42,8 @@ public static class MavenWitnessing
     public const int LqfAtlasReady = 1019;
     public const int LqfCompletedAnyMavenFight = 374;
     public const int LqfVoidQuestUnlocked = 426;
-    public const int LqfMavenWritUnlocked = 884;
+    public const int LqfMavenWritUnlocked = 884; // MavenBossQuest
+    public const int LqfMavenBossUnlocked = 1075;
     public const int LqfMavenVoidstoneUnlocked = 219;
 
     // MavenBossRushObject wire components: Positioned(0), BaseEvents(1), Animated(2), InteractionAction(3), StateMachine(4).
@@ -426,6 +427,7 @@ public static class MavenWitnessing
 
     internal static async Task OnPlayerEntered(Player player)
     {
+        await SyncWritAccess(player);
         if (player.Layout.Id == MavenHubAreaId)
         {
             await EnterMavenHub(player);
@@ -1007,6 +1009,7 @@ public static class MavenWitnessing
         // Advance base progression LQFs immediately; first-clear passive reward waits until beacon interaction (state 2 -> 3).
         var toSet = new List<int>();
         if (!lqfs.Contains(LqfCompletedAnyMavenFight)) toSet.Add(LqfCompletedAnyMavenFight);
+        if (!lqfs.Contains(LqfMavenBossUnlocked)) toSet.Add(LqfMavenBossUnlocked);
         if (!lqfs.Contains(LqfVoidQuestUnlocked)) toSet.Add(LqfVoidQuestUnlocked);
         if (toSet.Count > 0)
             await SetLeagueQuestFlags(peer, toSet);
@@ -1151,8 +1154,6 @@ public static class MavenWitnessing
     {
         if (!ClientHasQuestFlag(player, "SeenMavenBoss"))
             await SetQuestFlags(player, ["SeenMavenBoss"]);
-        if (!player.Character.LeagueQuestFlags.Contains(LqfMavenWritUnlocked))
-            await SetLeagueQuestFlags(player, [LqfMavenWritUnlocked]);
         await Send(player, MavenBossRingStatePacket(0, player.Layout.SpawnX, player.Layout.SpawnY, 0f, 0f),
             "0x02c9 MavenBossFightRules (112) sub-id 0 initial ring state");
     }
@@ -1206,18 +1207,30 @@ public static class MavenWitnessing
         }
     }
 
-    /// <summary>When the player carries <c>The Maven's Writ</c> (e.g. combined from 10 Crescent Splinters),
-    /// unlock <c>LQF 884</c> to start <c>maven_boss</c> ("The Maven's Game").</summary>
-    internal static async Task OnMessagesHandled(Player player, IReadOnlyList<ushort> opcodes)
+    // 0x1407af500 tests the Writ (0x99d41959) against Player +0x1d0 bit 0x432 before Activate.
+    // MavenBossQuest drives the quest tracker separately. The area's EndGameAvailable still comes from Kitava.
+    internal static Task SyncWritAccess(Player player)
     {
-        if (player.Character.LeagueQuestFlags.Contains(LqfMavenWritUnlocked)) return;
-        if (!opcodes.Any(QuestItems.MovesItems)) return;
-        if (ItemsFor(player).Find(MavenWritId) is not { } writ) return;
-        bool hasWrit = ItemsOf(player).Items(PlayerInventories.MainInventory).Any(i => i.Item.TypeHash == writ.Hash)
-            || ItemsOf(player).Items(PlayerInventories.MapDevice).Any(i => i.Item.TypeHash == writ.Hash);
-        if (hasWrit)
-            await SetLeagueQuestFlags(player, [LqfMavenWritUnlocked]);
+        var flags = player.Character.LeagueQuestFlags;
+        bool quest = flags.Contains(LqfMavenWritUnlocked);
+        bool unlocked = flags.Contains(LqfMavenBossUnlocked);
+        if (quest && unlocked) return Task.CompletedTask;
+
+        bool startQuest = !quest && (player.Layout.Id == MavenBossAreaId
+            || ItemsFor(player).Find(MavenWritId) is { } writ && ItemsOf(player).AnyOwnedItem(i => i.TypeHash == writ.Hash));
+        if (startQuest)
+            return SetLeagueQuestFlags(player, unlocked ? [LqfMavenWritUnlocked] : [LqfMavenBossUnlocked, LqfMavenWritUnlocked]);
+
+        // Older accounts may have already used the Writ or claimed an invitation reward.
+        if (!unlocked && (quest || flags.Contains(LqfCompletedAnyMavenFight)
+            || flags.Contains(LqfMavenVoidstoneUnlocked) || AtlasFeature.HasCompletedInvitation(flags)))
+            return SetLeagueQuestFlags(player, [LqfMavenBossUnlocked]);
+        return Task.CompletedTask;
     }
+
+    internal static Task OnMessagesHandled(Player player, IReadOnlyList<ushort> opcodes) =>
+        opcodes.Any(id => id == InstanceMapDevice.MoveId || QuestItems.MovesItems(id))
+            ? SyncWritAccess(player) : Task.CompletedTask;
 
     static bool IsAreaFinalBossKill(Player player, MonsterInfo monster)
     {

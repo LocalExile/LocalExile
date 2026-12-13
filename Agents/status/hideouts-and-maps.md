@@ -210,6 +210,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   `/atlas_unlock`), Karui Shores War Room Map Device works for `a11q1`, and Eagon stands in hideouts once unlocked.
   `0x01a3` carries Tangle/Cleansing 28-map counts and sections `0x04` (Maven witnessed), `0x08` (Memory Lines), and
   `0x10` (Astrolabe Shaped Regions); `0x01a4` bit `0x04` marks incremental witnessing.
+  Completing a Maven invitation or carrying The Maven's Writ unlocks her boss encounter in the Map Device.
+  Memory Lines follow the client’s seeded Atlas path and repair invalid saved paths before area entry.
   Envoy encounters, Maven witnessing and Crucible (`0x7b` `0x52`, `0x0298`, Ruleset 112), Eldritch influence packs and
   Altars (`0x028e`, Ruleset 99), Zana/Eagon Memory Tears (`0x7b` `0x42`, `0x0297`), Astrolabes (`0x0075`/`0x0076`),
   Memory Vaults, all nine Atlas Books of Skill (138-point retail budget), and Merciless/Eternal
