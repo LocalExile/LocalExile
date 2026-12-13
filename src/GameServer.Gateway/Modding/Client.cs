@@ -93,6 +93,8 @@ public static class Client
         if (!channel.Connected) return false;
 
         var payload = new ReadOnlyMemory<byte>(payloadBytes);
+        // Let server mods observe the handshake even when the host already answered it.
+        bool answered = row == DefaultRulesetId && await LeceHandshake.ObserveAsync(channel, payload);
         if (await channel.DispatchRulesetLocalAsync(row, payload))
             return true;
 
@@ -100,7 +102,7 @@ public static class Client
             return true;
 
         if (!RulesetEvents.TryGetValue(row, out var evt) || !evt.Any)
-            return false;
+            return answered;
 
         foreach (var (owner, run) in evt.Subscribers(player))
         {
@@ -108,7 +110,7 @@ public static class Client
             if (await GameEventOwners.Guard(owner, $"Client.OnRuleset(0x{row:x2})", async () => handled = await run(channel, payload)) && handled)
                 return true;
         }
-        return false;
+        return answered;
     }
 
     /// <summary>Dispatches an inbound <c>/nm</c> chat command to per-connection and global subscribers.</summary>
