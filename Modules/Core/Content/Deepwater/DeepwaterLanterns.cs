@@ -43,16 +43,19 @@ internal static class DeepwaterLanterns
     // until the native encounter's exact handoff triggers are confirmed.
     public static async Task<bool> ContinueAfterDeparture(Player player, DeepwaterRun run)
     {
-        if (!DeepwaterLoot.Members(player).Any(member => member != player && member.PlayerLife > 0)) return false;
         lock (run.Gate)
         {
+            if (run.Phase == DeepwaterRun.RunPhase.Ended) return false;
+            if (!DeepwaterLoot.Members(player).Any(member => member != player && member.PlayerLife > 0
+                && member.PendingTransfer is null)) return false;
             if (!run.ControlsLanterns(CharacterName(player))) return true;
-            if (run.Phase != DeepwaterRun.RunPhase.Exploring || run.Placed >= run.Total) return false;
+            if (run.Phase != DeepwaterRun.RunPhase.Exploring || run.Placed >= run.Total) return true;
             var at = player.Layout.Near(player.Walk.Position(AreaTime(player)));
             run.PendingLanternTransfer = new(player.TakeObjectId(), at.X, at.Y);
             run.Controller = null;
         }
-        await SetQuestFlags(player, [DeepwaterConstants.LanternController], on: false);
+        if (!player.Closed && !player.LeavingArea)
+            await SetQuestFlags(player, [DeepwaterConstants.LanternController], on: false);
         var members = DeepwaterLoot.Members(player).ToArray();
         SetTransferBlockers(members, run);
         await global::Game.SendToAreaMembers(members, member => ShowTransfer(member, run));
@@ -73,7 +76,10 @@ internal static class DeepwaterLanterns
     {
         if (run.PendingLanternTransfer is not { } offer || offer.Id != use.TargetId) return false;
         int reach = QuestObjectTypes.Find(TransferType)?.Size ?? 1;
-        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea)
+        var instance = player.Instance;
+        bool Eligible() => InstancePresence.IsInGame(player) && player.PlayerLife > 0 && !player.Paused
+            && player.PendingTransfer is null && ReferenceEquals(player.Instance, instance);
+        if (!Eligible())
         {
             await DeepwaterLoot.EndAction(player);
             return true;
@@ -92,26 +98,50 @@ internal static class DeepwaterLanterns
             lock (run.Gate)
             {
                 if (run.PendingLanternTransfer != offer || run.Phase != DeepwaterRun.RunPhase.Exploring
-                    || run.Placed >= run.Total || player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
+                    || run.Placed >= run.Total || !Eligible()) return true;
                 run.Controller = CharacterName(player);
                 run.PendingLanternTransfer = null;
             }
-            await SetQuestFlags(player, [DeepwaterConstants.LanternController]);
-            await SendCount(player, run);
+            // Removal belongs to the area even if the claimant disconnects while the flag is sent.
             await RemoveTransfer(DeepwaterLoot.Members(player).ToArray(), offer.Id);
+            if (!player.Closed && !player.LeavingArea && run.ControlsLanterns(CharacterName(player)) && run.Phase != DeepwaterRun.RunPhase.Ended)
+            {
+                await SetQuestFlags(player, [DeepwaterConstants.LanternController]);
+                await SendCount(player, run);
+            }
         }
         finally { await DeepwaterLoot.EndAction(player, action); }
         return true;
     }
 
-    public static async Task ClearTransfer(DeepwaterRun run, IReadOnlyList<Player> members)
+    static DeepwaterRun.LanternTransfer? TakeTransfer(DeepwaterRun run)
     {
-        DeepwaterRun.LanternTransfer? offer;
         lock (run.Gate)
         {
-            offer = run.PendingLanternTransfer;
+            var offer = run.PendingLanternTransfer;
             run.PendingLanternTransfer = null;
+            return offer;
         }
+    }
+
+    internal static void UnloadTransfer(InstanceState instance, DeepwaterRun run)
+    {
+        var offer = TakeTransfer(run);
+        if (offer is null) return;
+        var area = instance.World.Area;
+        void Remove(GameArea world)
+        {
+            foreach (var member in instance.PlayersSnapshot)
+                if (ReferenceEquals(member.Instance, instance)) member.RemoveBlocker(offer.Id);
+            world.Delta.RemoveSharedObject(offer.Id, InstanceProtocol.RemoveObject(offer.Id));
+        }
+        if (area.Driven && !area.Owned) area.Defer(Remove);
+        else Remove(area);
+    }
+
+    public static async Task ClearTransfer(DeepwaterRun run, IReadOnlyList<Player> members)
+    {
+        var offer = TakeTransfer(run);
         if (offer is not null) await RemoveTransfer(members, offer.Id);
     }
 

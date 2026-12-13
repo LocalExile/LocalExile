@@ -397,8 +397,15 @@ public sealed partial class DeepwaterModule
 
     async Task RunFailed(IModuleContext module, Player player, string reason)
     {
-        if (RunOf(player) is not { } run || await DeepwaterLanterns.ContinueAfterDeparture(player, run)) return;
-        await DeepwaterExtraction.Fail(module, player, run, reason);
+        if (RunOf(player) is not { } run) return;
+        if (await DeepwaterLanterns.ContinueAfterDeparture(player, run))
+        {
+            if (player.Closed || player.LeavingArea)
+                lock (run.Gate) run.DeathsHandled.Remove(player.Id);
+            await DeepwaterExtraction.LoseUnextractedItems(module, player, run, reason);
+        }
+        else
+            await DeepwaterExtraction.Fail(module, player, run, reason);
     }
 
     static JsonObject PackState(DeepwaterRun run)

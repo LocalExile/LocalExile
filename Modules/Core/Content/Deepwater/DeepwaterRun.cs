@@ -180,6 +180,7 @@ internal sealed class DeepwaterRun
     /// <summary>The deck's CollectionChest, once someone rode up.</summary>
     public uint DeckChest { get; set; }
     public readonly object Gate = new();
+    public readonly HashSet<uint> DeathsHandled = [];
 
     // The run's delayed steps (a chest's open clip, a lantern's light, a beam's end, the ride up): each runs once, on the
     // first tick of any member past its instance time (DeepwaterModule.TickSteps), never on a timer holding a player.
