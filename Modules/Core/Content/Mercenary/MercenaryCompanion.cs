@@ -2829,7 +2829,7 @@ public sealed partial class MercenaryModule
             if (catalog.FindByRow(0x4000, effect, effLvl, proxyStatPairs) is { } rawTrapSkill)
             {
                 var trapSkill = rawTrapSkill with { Parent = (comp.EntityId, pending.ScaledAttack.SkillId) };
-                const string trapPath = "Metadata/MiscellaneousObjects/Trap";
+                string trapPath = PlacedObjectPath(false, key => native.GetValueOrDefault(key));
                 byte[] create = InstanceEntities.CreateObject(trapId, InstanceEntities.ObjectTypeHash(trapPath),
                     new TrapMineObject(land.X, land.Y, false, [trapSkill], [], Team: 0).Blob());
                 byte[] wake = InstanceProtocol.EnterWakeZone(trapId);
