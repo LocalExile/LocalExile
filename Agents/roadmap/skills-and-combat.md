@@ -12,6 +12,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Verify map drops, proxy kill credit and timed unique effects in co-op across death, area changes and reloads.
 - **Fortification extensions:** other conditional sources, permanent grants and monster ailment thresholds.
   See [Fortification](../docs/game/fortification.md).
 - **Aura caster art:** confirm the received buff's top-left icon live; radius-scaled aura rings need their radius.
