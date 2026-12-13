@@ -26,6 +26,9 @@ static class HeistTrip
     // heist boss-arena rooms, so a contract wing's client never registers it ("Unknown object type serialized by server").
     static readonly uint ExitTypeHash = InstanceEntities.ObjectTypeHash("Metadata/MiscellaneousObjects/HeistPortalEffect");
     const string ExitModel = "Metadata/Effects/Microtransactions/Town_Portals/AdiyahPortal/heist_exit_portal.ao";
+    // The client draws a listed portal with its 0x008f entry's MicrotransactionPortalVariations row, over the create's model:
+    // the Adiyah row (MiscObject 445 = HeistPortalEffect), or the player's own portal effect would show.
+    static ushort? ExitVariation => (ushort?)Cosmetics.Portals.FirstOrDefault(c => c.Ao.Contains("/AdiyahPortal/"))?.Index;
     internal static HeistContractPlan? Plan(MapDevice.Run? run)
     {
         if (run?.ContentData?.GetValueOrDefault(StateKey) is not { } hex) return null;
@@ -243,7 +246,7 @@ static class HeistTrip
             if (messages.Contains(InstanceProtocol.ClientLoadedId) && Current(player) is not null
                 && player.Instance.ContentState.TryGetValue(Portal, out var value)
                 && uint.TryParse(value, out uint portal) && AreaTransitionCatalog.HashOf(WaypointCatalog.HeistHub) is { } hub)
-                await ListStandingPortal(player, portal, hub, "Heist extraction");
+                await ListStandingPortal(player, portal, hub, "Heist extraction", variation: ExitVariation);
         });
         GameEvents.ObjectUse.Add(id, async (player, use, at) =>
         {
@@ -287,7 +290,7 @@ static class HeistTrip
         {
             var (x, y) = PortalAt(player);
             id = player.Instance.World.TakeObjectId();
-            await ListStandingPortal(player, id, hub, "Heist extraction");
+            await ListStandingPortal(player, id, hub, "Heist extraction", variation: ExitVariation);
             if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, ExitTypeHash,
                 new MapPortalObject(x, y, -1, MapPortalType, Open: 1, Rotation: player.PortalRotationRadians, Model: ExitModel).Blob()),
                 $"0x02bb Heist extraction portal 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false)) return false;
