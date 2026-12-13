@@ -590,7 +590,7 @@ public sealed class IncursionEncounter
                 && (effect == Skills.EffectRow("EmptyActionDashWraith") || effect == Skills.EffectRow("EmptyActionDashWraith2"));
             await SetMonsterStateAsync(player, live.Merchant, merchant, "invisible", dash ? 1 : 0);
         }
-        await SendProgress(() => InsideClients(player, live), run);
+        await SendProgress(player, live);
     }
 
     List<Player> InsideClients(Player player, Live live)
@@ -1235,7 +1235,6 @@ public sealed class IncursionEncounter
         }
         bool spotSuccess = killed.Count > 0 || run.Killed > 0;
         if (spotSuccess) live.AnySuccess = true;
-        await SendProgress(() => inside, run);
         await Return(player, live, inside);
         IReadOnlyList<uint> leftovers;
         Reward[] rewards;
@@ -1318,7 +1317,6 @@ public sealed class IncursionEncounter
     async Task Abandon(Player player, Live live)
     {
         var inside = InsideClients(player, live);
-        await SendTimer(inside, 0);
         await Return(player, live, inside);
         IReadOnlyList<uint> rest;
         lock (live.Rewards)
@@ -1367,6 +1365,10 @@ public sealed class IncursionEncounter
 
     async Task Return(Player player, Live live, List<Player> inside)
     {
+        // The timer and Monsters Killed are independent. A final kill can also arrive
+        // after the timer has rounded down to zero. Clear both on completion or abandonment.
+        await SendTimer(inside, 0);
+        await SendRoomUi(inside, IncursionWire.Progress(0), "0x0164 clear Incursion progress");
         var layout = player.Layout;
         var back = (X: live.AlvaCell.X + IncursionTables.ExitOffset.X, Y: live.AlvaCell.Y + IncursionTables.ExitOffset.Y);
         var to = OnFloor(layout, back) ? back : OnFloor(layout, live.AlvaCell) ? live.AlvaCell : ((int X, int Y)?)null;
@@ -1469,13 +1471,14 @@ public sealed class IncursionEncounter
 
     /// <summary>0x163 for the second that changed and 0x164 when a kill moved the bar: the room's kills over its monsters,
     /// the architects excluded.</summary>
-    static async Task SendProgress(Func<List<Player>> players, IncursionRun run)
+    async Task SendProgress(Player player, Live live)
     {
         // Most ticks change neither: then nobody is looked up.
+        var run = live.Run;
         int? seconds = run.SecondsToSend();
         float? fraction = run.ProgressToSend();
         if (seconds is null && fraction is null) return;
-        var list = players();
+        var list = InsideClients(player, live);
         await SendTimer(list, seconds);
         if (fraction is not { } bar) return;
         await SendRoomUi(list, IncursionWire.Progress(bar), $"0x0164 Incursion progress {run.Killed}/{run.Total}");
