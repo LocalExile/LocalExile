@@ -200,9 +200,8 @@ public static class InstanceSocial
     public const ushort KnownPlayerId = 0xa7, ForgetPlayerId = 0xa8, PartyInfoId = 0xa9;
 
     /// <summary>S→C 0x231 (class 0x1435ca0c8, read 0x141f9d510): u16 monster life percent, u8 players in the area, u8
-    /// player scaling. The session handler (0x142159988) sets them at +0xd110 (players), +0xd10c (life) and +0xd108
-    /// (scaling) and fires the event the party panel's bonus icons listen to (0x14023d460 → 0x14023d610 → 0x14023bbc0: the
-    /// loot icon with 2 players or more, the monster life icon above 100). Being checked live (2026-11-04).</summary>
+    /// downscaled player level (zero clears it). The session handler (0x142159988) sets them at +0xd110 (players), +0xd10c
+    /// (life) and +0xd108 (level); 0x14023bbc0 exposes the level to the party modifier tooltip.</summary>
     public const ushort PartyModifiersId = 0x231;
     public static byte[] PartyModifiers(ushort monsterLife, byte players, byte scaling) =>
         new LoginWriter().U16(PartyModifiersId).U16(monsterLife).U8(players).U8(scaling).ToArray();

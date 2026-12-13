@@ -318,7 +318,15 @@ public static class PartyRoster
                 description = PublicDescriptions.GetValueOrDefault(party);
             }
             foreach (var c in removed)
-                await Deliver(c, async () => { await Send(c, InstanceSocial.PartyRemove(party)); if (c.PartyId == party) { await SetPartySize(c, 1); c.PartyId = 0; c.PartyAllocationMode = 0; } });
+                await Deliver(c, async () =>
+                {
+                    await Send(c, InstanceSocial.PartyRemove(party));
+                    if (c.PartyId != party) return;
+                    c.PartyId = 0;
+                    c.PartyAllocationMode = 0;
+                    c.PartyLevelDownscaling = false;
+                    await SetPartySize(c, 1);
+                });
             if (humans.Length == 0) return;
             var leader = humans[0];
             string title = description ?? CharacterName(leader);
@@ -334,6 +342,7 @@ public static class PartyRoster
                     foreach (var guest in guests) await Send(to, [.. guest.Known]);
                     to.PartyId = party;
                     to.PartyAllocationMode = options.Mode;
+                    to.PartyLevelDownscaling = options.Scaling == 0;
                     await SetPartySize(to, entries.Length);
                     await Send(to, InstanceSocial.PartyInfo(party, title, leader.Character.Account ?? CharacterName(leader),
                         ownIndex, options.Mode, options.Scaling, 0, entries));

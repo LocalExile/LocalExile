@@ -110,6 +110,38 @@ public static partial class Game
 
     static readonly string[] PartyMonsterLifeInputs = ["players", "rarity", "per_player"];
 
+    // The leader's option applies in campaign combat at area level 67 or below. Use the lowest
+    // active human in the same instance, so a party member in town cannot downscale this fight.
+    internal static int EffectivePartyLevel(Player player)
+    {
+        int level = player.Pools.Level;
+        uint party = player.PartyId;
+        if (party == 0 || !player.PartyLevelDownscaling || player.Instance is not { } instance
+            || !IsCampaignCombatArea(player.Layout.Id) || ServerLevels.AreaLevel(player.Layout.Id) > 67)
+            return level;
+        foreach (var peer in instance.Presence.PlayersExcept(player.Id))
+            if (peer.PartyId == party && !peer.Closed && !peer.LeavingArea && peer.Connection.PlayerSent)
+                level = Math.Min(level, peer.Pools.Level);
+        return level;
+    }
+
+    internal static Task UpdatePartyDownscaledLevel(Player player)
+    {
+        if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea) return Task.CompletedTask;
+        int effective = EffectivePartyLevel(player);
+        byte send = effective < player.Pools.Level ? (byte)effective : (byte)0;
+        return send != player.PartyDownscaledLevelSent ? Program.SendPartyModifiers(player, send) : Task.CompletedTask;
+    }
+
+    static double PartyOutgoingDamageFactor(Player player)
+    {
+        int actual = player.Pools.Level, effective = EffectivePartyLevel(player);
+        if (effective >= actual) return 1;
+        // shortcut: use the native level damage curve until retail downscaled damage is measured.
+        return Monsters.BaseDamage(effective) is > 0 and var low && Monsters.BaseDamage(actual) is > 0 and var high
+            ? Math.Min(1, (double)low / high) : 1;
+    }
+
     public static int PartyMonsterLife(Player player, MonsterRarity rarity)
     {
         int players = player.PartySize;
