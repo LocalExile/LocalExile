@@ -732,7 +732,15 @@ public static partial class Game
         if (!friendly) mods = MapInfluence.MonsterMods(variety, mods, MapModsOf(player));
         if (!friendly && rarity == MonsterRarity.Rare && MapModsOf(player)?.Get(Stat.MapRareMonstersShaperTouched) > 0)
             mods = MapAmbushes.ShaperTouched(mods);
-        if (!friendly && rarity == MonsterRarity.Unique && mods.ShrineBuffRows is null
+        // Kept bodies already contain both the encounter and the map rolls. For a new body,
+        // install encounter shrines first so the map chooses only from the remaining templates.
+        bool rollShrines = mods.ShrineBuffRows is null;
+        if (extraMods?.ShrineBuffRows is { Count: > 0 } granted)
+        {
+            if (rollShrines) mods = mods with { ShrineBuffRows = granted, Effects = mods.Effects.Plus(extraMods.Effects) };
+            extraMods = null;
+        }
+        if (!friendly && rarity == MonsterRarity.Unique && rollShrines
             && MapModsOf(player)?.Get(Stat.MapUniqueMonstersHaveXShrineEffects) is int shrineCount and > 0)
             mods = RollMonsterShrineBuffs(mods, shrineCount, AreaRng(player));
         // A hostile unique keeps its auras up (a Rogue Exile's Hatred, Haste): their stats are its own from the spawn, and
