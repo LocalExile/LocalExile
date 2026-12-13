@@ -3253,6 +3253,11 @@ public static partial class Game
             ReleaseIceSaplingPrison(player, id, m, iceSapling, a, action, seq, beamOrigin, beamAim);
             return false;
         }
+        if (m.Variety?.Row == 8720 && a.Effect == 9720)
+        {
+            SendAfter(player, 0, () => DeployShadeChains(player, id, m, areaAim));
+            return false;
+        }
         if (m.Variety is { Row: 8720 } shade && a.Effect is >= 8628 and <= 8637)
         {
             await ReleaseShadeCoffin(player, id, m, shade, a, beamOrigin, beamAim);
@@ -3460,6 +3465,75 @@ public static partial class Game
     /// <c>.act</c>: <c>spawn</c>, its doors opening and shutting).</summary>
     public const byte SummonAnimation = 22;
     const byte DwellerSummonAnimation = 62; // Animation.dat Taunt, assigned by EASDwellerSummon.
+
+    static async Task DeployShadeChains(Player player, uint id, SpawnedMonster boss, (int X, int Y) at)
+    {
+        const string art = "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Grave_Trough/chain_rune.ao";
+        const ushort buffRow = 1773;
+        const int maxChains = 10, slowPerChain = -5, distancePerChain = 4;
+        double radius = ClientTables.TableOrNull("ExecuteGEAL")?.Row(99)?.Int("__col5") ?? 14;
+        var area = player.Area;
+        bool Live() => CurrentGameWork && !player.LeavingArea && ReferenceEquals(player.Area, area)
+            && MonsterPresent(player, id, boss) && boss.Life > 0;
+        bool Eligible(Player peer) => ReferenceEquals(peer.Area, area) && !peer.Closed && !peer.LeavingArea && peer.PlayerLife > 0;
+        if (!Live()) return;
+        uint rune = player.TakeObjectId();
+        var effect = new EffectObject(at.X, at.Y, art) { AnimatedFlags = 8 };
+        await SendWorldCreate(player, rune, () => InstanceEntities.CreateObject(rune,
+            InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob()), null, wake: true, awaitBirth: false);
+        var grabbed = new HashSet<Player>();
+        var bindings = new List<Task>();
+        try
+        {
+            double until = AreaTime(player) + 3;
+            while (Live() && AreaTime(player) < until)
+            {
+                foreach (var peer in AreaPlayers(player))
+                    if (Eligible(peer) && !InGracePeriod(peer) && Dist(peer.Walk.Position(AreaTime(peer)), at) <= radius
+                        && !HasPlayerDebuff(peer, buffRow) && grabbed.Add(peer))
+                        bindings.Add(Bind(peer));
+                await AreaDelay(player, .05);
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(player.Area, area)) await SendWorldRemoval(player, rune, null);
+        }
+        await Task.WhenAll(bindings);
+
+        async Task Bind(Player peer)
+        {
+            object holder = new();
+            var last = peer.Walk.Position(AreaTime(peer));
+            double moved = 0;
+            int oldCount = 0;
+            try
+            {
+                while (Live() && Eligible(peer))
+                {
+                    var now = peer.Walk.Position(AreaTime(peer));
+                    moved += Dist(last, now);
+                    last = now;
+                    int remaining = Math.Max(0, maxChains - (int)(moved / distancePerChain));
+                    if (remaining == 0) break;
+                    if (remaining != oldCount)
+                    {
+                        await HoldPlayerDebuff(peer, holder, buffRow, id, new Dictionary<uint, int>
+                        {
+                            [Stat.GraspingVinesMovementSpeedPlusPctFinal] = slowPerChain * remaining,
+                            [Stat.YourTravelSkillsAreDisabled] = 1,
+                        });
+                        oldCount = remaining;
+                    }
+                    await AreaDelay(peer, .05);
+                }
+            }
+            finally
+            {
+                await ReleasePlayerDebuff(peer, holder);
+            }
+        }
+    }
 
     static void ReleaseIceSaplingPrison(Player player, uint id, SpawnedMonster monster, MonsterCatalog.Variety variety,
         MonsterAttack cast, int action, ushort sequence, (int X, int Y) origin, (int X, int Y) aim)
