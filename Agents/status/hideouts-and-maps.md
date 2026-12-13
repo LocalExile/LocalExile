@@ -409,6 +409,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Fifteen Standard and ten Ruthless rewards use timed crafting supplies.
   Riker's Fortification stash lets the owner take one item.
   Timers, opened caches and Catarina rune progress survive module reloads. Death or departure ends a started timer.
+  The four graveyards use the arena's named bounds. Jun offers her Catarina dialogue after execution.
   Trapped caches cast eight kinds of spells or summon guards. Members use all 49 equipment upgrades.
   Party members share takedown XP and record ranked victories. The owner keeps Atlas upgrades and directs the board.
   In a two-client run the guest entered first, both players charged Catarina's four runes and only the owner

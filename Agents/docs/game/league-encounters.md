@@ -603,11 +603,14 @@ stay dormant until revival, including when a second player arrives. Catarina's t
 release 16 and 3 shots. Unearth has 12 releases of three projectiles. Each peer resolves its own
 contacts, with one visible flight per projectile. Salvo angles are inferred.
 Execution records Bloodline witnesses and rolls loot. BetrayalCatarinaFinal.ot delays drops by 13 seconds.
+Jun's entrance position comes from entrance.arm. Her dialogue after execution uses NPCs 365, NPCTalk
+1951 and 1952 and flag 2002. The Garden has no Jun marker, so she appears beside the defeated boss.
 Chest and boss drops enter the instance before their animations finish so a disconnect cannot reroll them.
 Each rune locks the next life interval. ExecuteGEAL id 16 grants Blackflame Ignite (1257, 1,000 fire damage
 per minute) within 200 cells of the pillar. Targeting every eligible entrant is an estimate. Marked players
-within 18 cells of the rune gain Ritual of Undeath (1260) and charge it at one shared rate. Partial charge
-survives a module reload.
+in the active rune's named graveyard gain Ritual of Undeath (1260) and charge it at one shared rate.
+The server uses the graveyard1–4 rectangles from boss_arena.arm, including their edges. These nearly
+coincide with the bbq_zone rectangles. The exact boundary is inferred. Partial charge survives a module reload.
 The Garden groups ground and tomb spawners by nearest rune. TableMonsterSpawners 198–201 supply the waves.
 GeometryAttack IDs 165 and 167 give the volatile radius (20) and pillar delay (850 ms).
 The pillar uses MiscAnimated 2724 and treats the rectangle's 50 cells as full width over 110 cells of travel.

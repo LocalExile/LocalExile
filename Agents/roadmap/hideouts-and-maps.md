@@ -34,7 +34,7 @@ Compare successor tie breaks, offer rates, dealer prices and stock, trap frequen
 crafting budgets with retail observations. Check the per-rank supplies for Haku, Cameria and the
 ten Ruthless Research gambles. Compare cart escape routes, Research loss thresholds, healing target selection,
 guard wave frequency and the spread of member mortar shots against recordings.
-Compare Catarina's life gates, grave groups, rune charge time, pillar width and attack cadence with recordings.
+Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, pillar width and attack cadence with recordings.
 
 ### Maps and the Atlas (3.29)
 
