@@ -464,7 +464,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Live overlap escape and released-floor checks passed for all nine functional hideout objects.
   A player overlapping terrain or stationary objects is moved to a nearby clear cell after edits and during ticks.
   The map-device underfoot escape and walking through its released old position were verified in the client.
-  Default devices use their template location or nearby clear floor when the waypoint placement blocks a portal or button.
+  Default devices use their template location or nearby clear floor if the waypoint blocks a portal or button.
   Extracted AO hull radii cover small and large map devices; persistence and clearance have automated coverage.
   Map-device, Nessa and stash movement/rotation and reconnect persistence were verified in the real client.
   The Decorations panel loads its list in the owner's hideout (0x21 own-hideout bit; it stayed on "Loading…" without it,
