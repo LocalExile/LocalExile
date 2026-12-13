@@ -371,7 +371,7 @@ public static partial class Game
         {
             monster.Ailments.RefreshChillAndShock(now);
             RefreshGlacialCageChills(monster, now);
-            monster.Ignites.Refresh(now);
+            RefreshMonsterIgnitesLocked(monster, now);
         }
         if (newlyCursed && !fromPlacement && !aura && casterId is null)
         {
