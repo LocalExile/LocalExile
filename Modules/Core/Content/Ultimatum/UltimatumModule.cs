@@ -969,14 +969,20 @@ public sealed partial class UltimatumModule : IModule
         ClearTotemEffects(p, live);
         ClearDaemonEffects(p);
         await ClearTrialmaster(p, live.Fight);
-        foreach (var blood in live.BladeBlood) await SendWorldRemoval(p, blood.Art, "Ultimatum blood ground ended");
+        foreach (var blood in live.BladeBlood) await RemoveShared(blood.Art, "Ultimatum blood ground ended");
         live.BladeBlood.Clear(); live.DaemonCasts.Clear();
         var removed = new List<uint>();
         foreach (uint id in live.Members.Keys)
         {
             var body = p.Area.Monsters.GetValueOrDefault(id) ?? p.Area.DormantMonsters.GetValueOrDefault(id);
             if (body is null || body.Dead || body.Life == 0) continue;
-            await SetMonsterStateAsync(p, id, body, "disintegrated", 1);
+            // The last challenger can leave after their world output has closed.
+            // A cosmetic state change must not interrupt authoritative cleanup.
+            if (LiveAreaPlayer(p, p.Instance) is { } viewer)
+            {
+                try { await SetMonsterStateAsync(viewer, id, body, "disintegrated", 1); }
+                catch (Exception e) when (Disconnected(viewer, e)) { }
+            }
             body.NoRewards = true; body.Dead = true; body.Life = 0; body.ActionGeneration++;
             p.Area.Monsters.Remove(id); p.Area.DormantMonsters.Remove(id);
             p.Instance.World.MonsterOrigins.TryRemove(id, out _);
@@ -988,7 +994,13 @@ public sealed partial class UltimatumModule : IModule
         live.Daemons.Clear(); live.DaemonNext.Clear();
         live.Raised.Clear(); live.Births.Clear();
         if (removed.Count > 0) p.Area.MonstersVersion++;
-        foreach (uint id in removed) await SendWorldRemoval(p, id, "Ultimatum ended");
+        foreach (uint id in removed) await RemoveShared(id, "Ultimatum ended");
+
+        async Task RemoveShared(uint id, string label)
+        {
+            if (!await TryRemoveSharedZone(p, p.Instance, id, label))
+                RemoveSharedIdsDeferred(p.Area, [id], p);
+        }
     }
 
     async Task EndFight(Player p, Live live, bool objectiveLost = false)
