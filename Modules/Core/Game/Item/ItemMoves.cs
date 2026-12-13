@@ -688,6 +688,8 @@ public static class ItemMoves
         var result = Saves.Atomically(() =>
         {
             if (items.Items(Cursor) is not [var held, ..]) { reason = "nothing held"; return null; }
+            if (held.Item.Reservation is not null || items.IsOffered(held.Id))
+            { reason = "held item is reserved or offered"; return null; }
             // A map held over the map tab goes to its page, the same routing the inventory path uses (#382/#605).
             int destination = stash.UniqueDestination(tab, held.Item);
             if (destination < 0) { reason = "the item has no collection slot"; return null; }
@@ -712,7 +714,8 @@ public static class ItemMoves
             }
             if (stash.Place(tab, x, y, held, shapeOf, out reason) is not var (placed, displaced)) return null;
             stash.SetLastTab(tab);
-            items.Remove(Cursor, held.Id);
+            if (!ReferenceEquals(items.Remove(Cursor, held.Id), held))
+                throw new InvalidOperationException("Stash placement lost the held item during the move.");
             if (displaced is not null) items.Put(Cursor, displaced);
             return new StashPlacement(placed, held, displaced, displaced, Merged: false, One: false, Tab: tab);
         });
