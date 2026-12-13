@@ -233,7 +233,7 @@ public static partial class Game
     static int DamagePlayerHitFrom(Player player, int physical, int other, int chaos, double at,
         IReadOnlyDictionary<uint, int> playerStats, DamagePacket types, uint attacker, bool enemyHit, bool reportHit,
         out (DamagePacket? Taken, int Damage, double LifeLeech) report, DamagePacket? lifeAndShieldRecoup = null,
-        bool recoupSuppressed = false, bool blocked = false)
+        bool recoupSuppressed = false, bool blocked = false, bool recoupCritical = false)
     {
         report = (reportHit ? DamagePacket.Empty : null, 0, 0);
         uint lifeBefore = player.PlayerLife;
@@ -284,7 +284,7 @@ public static partial class Game
                 double chaosShare = chaos > 0 ? kept.Chaos / (double)chaos : 1;
                 recoup = recoup.Select((type, range) => range.Scale(type == DamageType.Chaos ? chaosShare : nonChaosShare));
             }
-            RecoupHitLocked(player, recoup, at, playerStats, recoupSuppressed);
+            RecoupHitLocked(player, recoup, at, playerStats, recoupSuppressed, recoupCritical);
         }
         physical = nonChaos == 0 ? 0 : (int)((long)physical * kept.NonChaos / nonChaos);
         other = kept.NonChaos - physical;
