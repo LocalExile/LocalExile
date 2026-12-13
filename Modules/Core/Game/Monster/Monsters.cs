@@ -2888,6 +2888,11 @@ public static partial class Game
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (UsesMonsterIceCrash(m.Variety, a.Effect))
+        {
+            await RunMonsterIceCrash(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
+            return false;
+        }
         if (ThornmaulWall(m.Variety, a.Effect))
         {
             await RunThornmaulWalls(player, id, m, action, beamOrigin, beamAim, startedAt, seconds);

@@ -364,6 +364,7 @@ public static class BossKits
         {
             if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect))) continue;
             if ((IsUsable(catalog, variety, effect, auraAttacks: includeCompanionExtras)
+                    || UsesMonsterIceCrash(variety, effect)
                     || (allowCombos && MonsterCombos.HasCombo(catalog, variety, effect)))
                 && !effects.Contains(effect))
                 effects.Add(effect);
@@ -1161,6 +1162,8 @@ public static class BossKits
         var catalog = SkillsFor(player);
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
+        if (UsesMonsterIceCrash(variety, effect))
+            return attack with { StationaryAttack = true, Range = Math.Max(attack.Range, 18) };
         if (variety.Row == TempleQueen.Row && TempleQueen.Shape(player, variety, effect, level, attack, Get) is { } queen)
             return queen;
         if (Game.DefiledExtractorSawblade.Handles(variety, effect))
