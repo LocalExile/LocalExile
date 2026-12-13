@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Modding;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Modules.CosmeticsAndPets;
@@ -13,7 +14,7 @@ namespace GameServer.Modules.CosmeticsAndPets;
 // fade-out material pass, and hide_buff_visuals), which keeps it faded on the client while the object stays.
 public static class CosmeticFinishers
 {
-    internal static async Task Killed(MonsterKill kill)
+    internal static async Task Killed(MonsterKill kill, IModuleLifetime lifetime)
     {
         var player = kill.Player;
         if (!CurrentGameWork || MtxEffects is null || player.Closed || player.LeavingArea || kill.Monster.ObjectId == 0) return;
@@ -37,11 +38,26 @@ public static class CosmeticFinishers
                 corpseSeconds = Math.Max(corpseSeconds, finisher.CorpseSeconds);
             }
         }
-        if (corpseSeconds > 0)
+        if (corpseSeconds > 0 && CorpseFadeRow() is ushort row)
+            ScheduleFade(player.Area, kill.Monster.ObjectId, row, corpseSeconds, lifetime);
+    }
+
+    // The area owns the visual, including replay for new viewers. Leaving the party does not cancel it.
+    internal static void ScheduleFade(GameArea area, uint id, ushort row, double seconds, IModuleLifetime lifetime)
+    {
+        void Arm(GameArea world)
         {
-            uint id = kill.Monster.ObjectId;
-            SendAfter(player, corpseSeconds, () => FadeFinishedCorpse(player, id));
+            if (!lifetime.IsActive || world.Monsters.GetValueOrDefault(id) is not { Dead: true, CorpseConsumed: false } corpse) return;
+            long frames = Math.Max(1, (long)Math.Ceiling(seconds * 1000 / Program.FrameMs));
+            world.Timers.After(world.Frame, frames, _ =>
+            {
+                if (lifetime.IsActive && corpse.Dead && !corpse.CorpseConsumed
+                    && ReferenceEquals(world.Monsters.GetValueOrDefault(id), corpse))
+                    world.Buffs.Set(id, new(row));
+            }, source: lifetime);
         }
+        if (area.Owned || !area.Driven) Arm(area);
+        else area.Defer(Arm);
     }
 
     const string CorpseFadeBuff = "ritual_corpse_sink";
@@ -54,19 +70,5 @@ public static class CosmeticFinishers
         foreach (var row in ClientTables.Table("BuffDefinitions"))
             if (row.Text("Id") == CorpseFadeBuff) return _corpseFadeRow = (ushort)row.Index;
         return null;
-    }
-
-    // Only the client's picture of the body changes: the corpse keeps its place in the area's monsters, unconsumed.
-    static async Task FadeFinishedCorpse(Player player, uint id)
-    {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || CorpseFadeRow() is not ushort row) return;
-        ushort instance;
-        using (ProjectileMutation(player, advance: false))
-        {
-            if (!player.Area.Monsters.TryGetValue(id, out var m) || !m.Dead || m.CorpseConsumed) return;
-            instance = player.NextBuff++;
-        }
-        await SendWorldRecord(player, id, InstanceEntities.AddBuff(id, instance, row),
-            $"0x01c1 corpse 0x{id:x} faded after a finisher ({CorpseFadeBuff})");
     }
 }
