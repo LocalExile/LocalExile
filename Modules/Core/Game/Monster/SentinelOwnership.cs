@@ -116,7 +116,17 @@ public static partial class Game
             ushort skillId = gems.FirstOrDefault(g => SkillsFor(player).EffectId(g.Effect) == minion.Skill).Id;
             if (skillId != 0) current[minion.Id] = new(minion.Id, skillId, relicType);
         }
+        // This update targets the owner, so AreaDelta cannot hold it for the minion named inside.
+        // Creates run last in the frame. Leave new links unsent until the next outcomes pass.
         var sent = player.Summons.PresentedOwnership;
+        var output = player.Connection.WorldOutput;
+        foreach (uint id in current.Keys)
+        {
+            if (sent.ContainsKey(id)) continue;
+            if (player.Area.Owned && player.Area.Delta.HasCreateFor(id, player)
+                || player.Connection.LockstepClient && output.Has(id) && !output.PublishedObject(id).IsReady)
+                current.Remove(id);
+        }
         var changes = sent.Values.Where(old => !current.TryGetValue(old.Id, out var now) || old != now)
             .OrderBy(old => old.Id).Select(old => new MinionOwnershipChange(old.Id, 0, 0)).ToList();
         changes.AddRange(current.Values.Where(now => !sent.TryGetValue(now.Id, out var old) || old != now).OrderBy(now => now.Id));
