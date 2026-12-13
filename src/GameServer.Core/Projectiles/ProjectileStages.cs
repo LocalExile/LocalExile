@@ -32,7 +32,7 @@ public sealed partial class ProjectileRuntime
             void Pulse()
             {
                 if (!projectiles.ContainsKey(p.Id)) return;
-                var targets = ActorsInOrder(world.ActorsNear(p.Position, pulse.Radius + 2, Now), generations: false, out int listed);
+                var targets = NearbyActorsInOrder(p.Position, pulse.Radius + 2, generations: false, out int listed);
                 try
                 {
                     for (int i = 0; i < listed; i++)
@@ -301,7 +301,7 @@ public sealed partial class ProjectileRuntime
         double lengthSquared = halfSegment.Dot(halfSegment);
         double halfLength = lengthSquared > 0 ? Math.Sqrt(lengthSquared) : 0;
         double inverseLengthSquared = lengthSquared > 0 ? 1 / lengthSquared : 0;
-        var targets = ActorsInOrder(world.ActorsNear(centre, radius + halfLength + 2, Now), generations: true, out int listed);
+        var targets = NearbyActorsInOrder(centre, radius + halfLength + 2, generations: true, out int listed);
         double coneEdge = recipe.ConeHalfAngle > 0 ? Math.Cos(recipe.ConeHalfAngle) : -1;
         var axis = coneEdge > -1 && axisRotation != 0 ? p.Direction.Rotate(axisRotation) : p.Direction;
         try
@@ -329,6 +329,27 @@ public sealed partial class ProjectileRuntime
             }
         }
         finally { Return(targets, listed); }
+    }
+
+    // A pulse or explosion only needs a temporary list until its independent hit snapshot is ready.
+    // A nested query during collection must have its own buffer.
+    List<ProjectileActor>? nearbyActors;
+    ProjectileActor[] NearbyActorsInOrder(ProjectileVector centre, double radius, bool generations, out int count)
+    {
+        if (world is not IOrderedProjectileWorld ordered)
+            return ActorsInOrder(world.ActorsNear(centre, radius, Now), generations, out count);
+        var actors = nearbyActors ?? [];
+        nearbyActors = null;
+        try
+        {
+            ordered.CollectActorsNear(centre, radius, Now, actors);
+            return ActorsInOrder(actors, generations, out count);
+        }
+        finally
+        {
+            actors.Clear();
+            nearbyActors = actors;
+        }
     }
 
     /// <summary>

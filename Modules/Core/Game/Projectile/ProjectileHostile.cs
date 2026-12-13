@@ -126,8 +126,9 @@ public static partial class Game
             var translated = aim + origin - from;
             int spreadRadius = (int)Math.Clamp((long)projectile.SpreadRadius
                 + (long)(count - 1) * SkillStat(Stat.ProjectileSpreadRadiusPerAdditionalProjectile), 0, int.MaxValue);
-            nativeTargets = Enumerable.Range(0, projectile.Count).Select(i => MonsterMortarTarget(from, origin, translated,
-                projectile.MinimumRange, spreadRadius, sequence, id, i)).ToArray();
+            nativeTargets = new ProjectileVector[count];
+            for (int i = 0; i < count; i++)
+                nativeTargets[i] = MonsterMortarTarget(from, origin, translated, projectile.MinimumRange, spreadRadius, sequence, id, i);
         }
         // Retain the legacy landing model for server-created lobbed skills. Native straight mortar attacks use
         // their cell-based minimum range and scattered destinations above, not this untraced lob model.
@@ -142,9 +143,9 @@ public static partial class Game
                 + (long)(count - 1) * SkillStat(Stat.ProjectileSpreadRadiusPerAdditionalProjectile);
             int fallbackSpread = (int)Math.Ceiling(projectile.AreaRadius > 0 ? projectile.AreaRadius : MonsterMortarRadius());
             int lobSpread = (int)Math.Clamp(rawSpread > 0 ? rawSpread : fallbackSpread, 1, 40);
-            nativeTargets = Enumerable.Range(0, count)
-                .Select(i => MonsterMortarTarget(from, origin, target, 0, lobSpread, sequence, id, i))
-                .ToArray();
+            nativeTargets = new ProjectileVector[count];
+            for (int i = 0; i < count; i++)
+                nativeTargets[i] = MonsterMortarTarget(from, origin, target, 0, lobSpread, sequence, id, i);
         }
         var profile = MonsterProjectileProfile(projectile, speed, landing, Math.Max(distance, a.Range) * 1.5 + 5);
         if (nativeEffect == ArchitectProjectiles.Nova && SkillStat(Stat.ProjectilesNova) != 0)

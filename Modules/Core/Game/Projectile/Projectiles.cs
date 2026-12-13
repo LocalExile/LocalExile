@@ -958,12 +958,23 @@ public static partial class Game
 
         public IReadOnlyList<ProjectileActor> ActorsNear(ProjectileVector centre, double radius, long at)
         {
-            if (!Player.Area.Driven || Player.Area.Monsters.Count < 48) return Actors(at, at);
+            List<ProjectileActor> result = [];
+            CollectActorsNear(centre, radius, at, result);
+            return result;
+        }
+
+        public void CollectActorsNear(ProjectileVector centre, double radius, long at, List<ProjectileActor> result)
+        {
+            if (!Player.Area.Driven || Player.Area.Monsters.Count < 48)
+            {
+                CollectActors(at, at, result);
+                return;
+            }
             nearActorIds.Clear();
             Player.Area.Grid.Near(((int)Math.Round(centre.X), (int)Math.Round(centre.Y)),
                 (int)Math.Ceiling(radius) + GameArea.WalkSlack + AreaMaxMonsterRadius(), nearActorIds);
             nearActorIds.Sort();
-            var result = new List<ProjectileActor>(nearActorIds.Count + Player.Totems.All.Count + 1);
+            result.EnsureCapacity(nearActorIds.Count + Player.Totems.All.Count + 1);
             var monsters = Player.Area.Monsters;
             for (int i = 0; i < nearActorIds.Count; i++)
             {
@@ -975,7 +986,6 @@ public static partial class Game
             AddTotemsAndPlayer(result);
             AddHydrosphereActors(result, at);
             AddTornadoActors(result, at);
-            return result;
         }
 
         // Its own method: a lambda in the loop above made the loop keep its walk in a new closure at every monster of
@@ -991,16 +1001,20 @@ public static partial class Game
         ProjectileActor TotemActor(TotemState.Totem totem)
         {
             if (totemActors.TryGetValue(totem, out var kept)) return kept;
-            totemActors.Add(totem, kept = new(new(totem.Id, epoch), 1,
+            totemActors.Add(totem, kept = CreateTotemActor(totem));
+            return kept;
+        }
+
+        // Keep the movement callbacks' closure off the per-sweep cache-hit path.
+        ProjectileActor CreateTotemActor(TotemState.Totem totem) =>
+            new(new(totem.Id, epoch), 1,
                 t => Vector(totem.Movement is { } movement
                     ? movement.Path.Position(t / (double)ProjectileRuntime.QuantaPerSecond) : totem.At), Math.Max(0, totem.BodySize))
                 {
                     Size = totem.BodySize,
                     InsideEndpoints = (from, until) => totem.Movement is not { } movement
                         || InsideEndpoints(movement.Path, from, until),
-                });
-            return kept;
-        }
+                };
 
         static readonly Comparer<ProjectileActor> ContactOrder = Comparer<ProjectileActor>.Create((a, b) =>
             a.Key.Id != b.Key.Id ? a.Key.Id.CompareTo(b.Key.Id) : a.Key.Generation.CompareTo(b.Key.Generation));
