@@ -198,6 +198,7 @@ public static class BossKits
             || variety.Row == 9413 && effect is (BeidatProjectiles.AxeThrow or BeidatProjectiles.Snipe)) return true;
         if (SareshPhase.Continuation(variety, effect)) return true;
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
+        if (BetrayalVines.Handles(variety, effect)) return true;
         if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.VineTrap
             || NamharimAttacks.IsAmbush(variety, effect) || NamharimAttacks.IsProwl(variety, effect)) return true;
         if (JanaarAttacks.IsDash(variety, effect) || JanaarAttacks.IsScreech(variety, effect)) return true;
@@ -818,6 +819,16 @@ public static class BossKits
                     Range = 55, Spell = true, Projectile = null, Use = null,
                 };
                 kit.Add(new(effect, ScaleNewNativeAction(wall), Math.Max(cooldown, 12)));
+                continue;
+            }
+            if (BetrayalVines.Handles(variety, effect))
+            {
+                var cast = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d, Range = 38, Spell = true, Ranged = true,
+                    Projectile = null, Use = null, Damage = DamagePacket.Empty,
+                };
+                kit.Add(new(effect, cast, Math.Max(cooldown, 6)));
                 continue;
             }
             if (ErsiVolatileRing.Handles(variety, effect))

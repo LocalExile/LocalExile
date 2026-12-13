@@ -2674,7 +2674,7 @@ public static partial class Game
             if (pitLeap) beamAim = PitPrimordialLanding(player, m, from, playerAt);
             bool groundAim = karuiDash || pitLeap || namharimProwl || janaarDash || LioneyeDelayedBarrage.Handles(m.Variety, a.Effect);
             var aim = groundAim ? beamAim : a.AreaAtSelf ? from : playerAt;
-            uint? aimedObject = groundAim ? null : a.AreaAtSelf ? id : player.Id;
+            uint? aimedObject = groundAim || BetrayalVines.Handles(m.Variety, a.Effect) ? null : a.AreaAtSelf ? id : player.Id;
             if (scytheDash)
             {
                 aim = beamAim = ExpeditionScytheLanding(player, m, from, playerAt);
@@ -3056,6 +3056,11 @@ public static partial class Game
         if (m.Variety?.Row == 9276 && a.Effect == ExpeditionRain)
         {
             await RunExpeditionRain(player, id, m, action, seq, startedAt, seconds, beamOrigin, beamAim);
+            return false;
+        }
+        if (BetrayalVines.Handles(m.Variety, a.Effect))
+        {
+            await ReleaseBetrayalVines(player, id, m, action, areaAim, startedAt + seconds * BetrayalVines.ContactFraction);
             return false;
         }
         if (ErsiVolatileRing.Handles(m.Variety, a.Effect))
