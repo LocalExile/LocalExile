@@ -84,8 +84,11 @@ static partial class HideoutEditingFeature
         byte flags = (byte)(saved.Mirrored ? 1 : 0);
         var obj = new HideoutObject(saved.X, saved.Y, saved.Rotation, components,
             new HideoutDoodad(saved.Hash, saved.Variation, flags),
-            [.. states.Select(_ => 0)], model,
-            type == HideoutCatalog.ItemDisplayCaseType ? DisplayCaseData(player, saved.Key) : null) { SharedTimers = HideoutCatalog.SharedTimers(type) };
+            [.. states.Select(_ => 0)], model)
+        {
+            SharedTimers = HideoutCatalog.SharedTimers(type),
+            DisplayCase = type == HideoutCatalog.ItemDisplayCaseType ? DisplayCaseData(player, saved.Key) : null
+        };
         if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(type), obj.Blob()),
             $"0x02bb {label} 0x{id:x} ({type}) at ({saved.X}, {saved.Y})")) return null;
@@ -400,9 +403,13 @@ static partial class HideoutEditingFeature
     /// A saved item that no longer loads shows an empty case rather than failing the hideout.</summary>
     static ItemDisplayCaseData DisplayCaseData(Player player, string key)
     {
-        if (global::Game.DisplayCaseContents(player, player.Layout.Id, key) is not var (saved, otherLeague)) return ItemDisplayCaseData.Empty;
-        try { return new ItemDisplayCaseData(CharacterSaves.FromSaved(saved, ItemsFor(player)), otherLeague); }
-        catch (Exception e)
+        try
+        {
+            if (global::Game.DisplayCaseContents(player, player.Layout.Id, key) is not var (saved, otherLeague))
+                return ItemDisplayCaseData.Empty;
+            return new ItemDisplayCaseData(CharacterSaves.FromSaved(saved, ItemsFor(player)), otherLeague);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} Item Display Case {key}: stored item not shown: {e.Message}");
             return ItemDisplayCaseData.Empty;
@@ -430,26 +437,51 @@ static partial class HideoutEditingFeature
             return true;
         var (action, now, _, stop, arrive) = walk;
         if (arrive > now) await AreaDelay(player, arrive - now);
-        if (player.Closed || !PlayerActionCurrent(player, action)
-            || !PlayerWalk.InWalkUpRange(stop, (doodad.X, doodad.Y), player.StationaryInteractionSize(use.TargetId)))
-            return true;
+        bool Current()
+        {
+            if (player.Closed || player.LeavingArea || !PlayerActionCurrent(player, action)
+                || !PlayerWalk.InWalkUpRange(stop, (doodad.X, doodad.Y), player.StationaryInteractionSize(use.TargetId)))
+                return false;
+            lock (player.HideoutDoodads) return player.HideoutDoodads.GetValueOrDefault(use.TargetId) == doodad;
+        }
+        if (!Current()) return true;
         await Send(player, InstanceWaypoints.OpenUi(InstanceHideoutEditing.DisplayCaseUi, use.TargetId),
             $"0x007b open Item Display Case 0x{use.TargetId:x} (kind 0x{InstanceHideoutEditing.DisplayCaseUi:x2})",
-            still: () => PlayerActionCurrent(player, action));
+            still: Current);
+        if (Current())
+        {
+            string window = DisplayCaseWindow(use.TargetId);
+            player.ModuleWindow = window;
+            player.ModuleWindowAnchor = (window, doodad.X, doodad.Y);
+        }
         return true;
     }
+
+    static string DisplayCaseWindow(uint id) => $"hideout.display-case:{id}";
+
+    // All three mutations require the same open, unmoved case, including the destructive cross-league operation.
+    static bool EditableCase(Player player, uint id, out HideoutEditing.Entry entry)
+    {
+        entry = null!;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Character.Account is null
+            || player.ModuleWindow != DisplayCaseWindow(id) || player.ModuleWindowAnchor is not { } anchor
+            || anchor.Owner != player.ModuleWindow || !CanEditHere(player) || !player.HideoutEditor.TryGet(id, out entry))
+            return false;
+        lock (player.HideoutDoodads)
+            return player.HideoutDoodads.GetValueOrDefault(id) is { Type: HideoutCatalog.ItemDisplayCaseType } doodad
+                && doodad.Name == entry.Key && (doodad.X, doodad.Y) == (anchor.X, anchor.Y)
+                && PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (doodad.X, doodad.Y),
+                    player.StationaryInteractionSize(id));
+    }
+
+    static bool CaseStillPlaced(Player player, string key) =>
+        !key.StartsWith(DecorationKeyPrefix, StringComparison.Ordinal)
+        || global::Game.AccountHideoutDecorations(player).Any(d => d.Key == key);
 
     /// <summary>C→S 0x67: places or swaps the cursor item into an Item Display Case, persisting per league across hideout visits.</summary>
     internal static async Task PlaceDisplayCaseItem(Player player, InstanceHideoutEditing.DisplayCasePlace place)
     {
-        if (!CanEditHere(player) || player.Character.Account is null) return;
-        HideoutCatalog.Doodad? doodad;
-        lock (player.HideoutDoodads) doodad = player.HideoutDoodads.GetValueOrDefault(place.ObjectId);
-        if (doodad?.Type != HideoutCatalog.ItemDisplayCaseType || !player.HideoutEditor.TryGet(place.ObjectId, out var entry))
-        {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0067 display case 0x{place.ObjectId:x}: not a placed Item Display Case");
-            return;
-        }
+        if (!EditableCase(player, place.ObjectId, out var entry)) return;
         var items = ItemsOf(player);
         if (PlayerInventories.Row(place.InventoryId) is not byte row || row != PlayerInventories.Cursor)
         {
@@ -460,8 +492,7 @@ static partial class HideoutEditingFeature
         InventoryItem? removed = null, restored = null;
         bool ok = Saves.Atomically(() =>
         {
-            if (entry.Key.StartsWith(DecorationKeyPrefix, StringComparison.Ordinal)
-                && !global::Game.AccountHideoutDecorations(player).Any(d => d.Key == entry.Key)) return false;
+            if (!CaseStillPlaced(player, entry.Key) || items.IsOffered(place.ItemId)) return false;
             var held = items.Items(PlayerInventories.Cursor).FirstOrDefault(i => i.Id == place.ItemId);
             if (held is null) return false;
             if (held.Item.Components.Contains("Quest") || catalog.Stash.IsQuestItem(held.Item.TypeHash)) return false;
@@ -494,14 +525,7 @@ static partial class HideoutEditingFeature
     /// <summary>C→S 0x68: toggles an Item Display Case; when turning off with a stored item, returns it to cursor or inventory.</summary>
     internal static async Task ToggleDisplayCase(Player player, InstanceHideoutEditing.DisplayCaseToggle toggle)
     {
-        if (!CanEditHere(player) || player.Character.Account is null) return;
-        HideoutCatalog.Doodad? doodad;
-        lock (player.HideoutDoodads) doodad = player.HideoutDoodads.GetValueOrDefault(toggle.ObjectId);
-        if (doodad?.Type != HideoutCatalog.ItemDisplayCaseType || !player.HideoutEditor.TryGet(toggle.ObjectId, out var entry))
-        {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0068 display case 0x{toggle.ObjectId:x}: not a placed Item Display Case");
-            return;
-        }
+        if (!EditableCase(player, toggle.ObjectId, out var entry)) return;
         if (toggle.Flag)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0068 display case 0x{toggle.ObjectId:x} toggle on");
@@ -512,6 +536,7 @@ static partial class HideoutEditingFeature
         InventoryItem? returned = null;
         bool ok = Saves.Atomically(() =>
         {
+            if (!CaseStillPlaced(player, entry.Key)) return false;
             var existing = global::Game.AccountDisplayCaseItem(player, player.Layout.Id, entry.Key);
             if (existing is null) return false;
             var item = CharacterSaves.FromSaved(existing, ItemsFor(player));
@@ -545,15 +570,9 @@ static partial class HideoutEditingFeature
     /// here). The current league's item is never destroyed: it is taken back with "Take Item".</summary>
     internal static async Task DestroyDisplayCaseItem(Player player, uint objectId)
     {
-        if (!CanEditHere(player) || player.Character.Account is null) return;
-        HideoutCatalog.Doodad? doodad;
-        lock (player.HideoutDoodads) doodad = player.HideoutDoodads.GetValueOrDefault(objectId);
-        if (doodad?.Type != HideoutCatalog.ItemDisplayCaseType || !player.HideoutEditor.TryGet(objectId, out var entry))
-        {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0069 display case 0x{objectId:x}: not a placed Item Display Case");
-            return;
-        }
-        bool destroyed = global::Game.DestroyOtherLeagueDisplayCaseItem(player, player.Layout.Id, entry.Key);
+        if (!EditableCase(player, objectId, out var entry)) return;
+        bool destroyed = Saves.Atomically(() => CaseStillPlaced(player, entry.Key)
+            && global::Game.DestroyOtherLeagueDisplayCaseItem(player, player.Layout.Id, entry.Key));
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0069 display case 0x{objectId:x} destroy: "
             + (destroyed ? "another league's item destroyed" : "no other league's item"));
         if (destroyed) await RefreshDisplayCase(player, objectId, entry.Key);

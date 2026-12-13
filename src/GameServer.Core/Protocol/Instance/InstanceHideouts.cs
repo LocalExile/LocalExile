@@ -11,8 +11,9 @@ namespace GameServer.Core.Protocol.Instance;
 /// type's order), then <see cref="SharedTimers"/> idle timers.
 /// </summary>
 public sealed record HideoutObject(int GridX, int GridY, float Rotation, IReadOnlyList<string> Components, HideoutDoodad? Doodad = null,
-    IReadOnlyList<int>? States = null, string? Model = null, ItemDisplayCaseData? DisplayCase = null)
+    IReadOnlyList<int>? States = null, string? Model = null)
 {
+    public ItemDisplayCaseData? DisplayCase { get; init; }
     public IReadOnlyList<string> Components { get; init => field = Owned.List(value); } = Owned.List(Components);
     public IReadOnlyList<int>? States { get; init => field = Owned.List(value); } = Owned.List(States);
     /// <summary>The type's define_shared_timer count: the client's StateMachine reader requires the type's timer count
@@ -55,7 +56,7 @@ public sealed record HideoutObject(int GridX, int GridY, float Rotation, IReadOn
 /// 0x1435b39c8 slot 17 0x1415dbbd0 and slot 20 0x1415dbbe0 both jump to its slot 22): u8 flags, then for bit 0 the shown
 /// item, unframed (<see cref="Item.Payload"/>, read 0x1421f2d00), then for bit 1 a WStr32 (u32 count + UTF-16, kept at
 /// +0x178; not sent). Bit 2 (+0x198) marks an item placed in another league: the case's window (0x1406e3590) then offers
-/// "Destroy Item" (C→S 0x68 flag 1) instead of "Take Item" (flag 0); with no item it offers placing one (C→S 0x67).
+/// "Destroy Item" (C→S 0x69) instead of "Take Item" (0x68 flag 0); with no item it offers placing one (C→S 0x67).
 /// Sending nothing for the component is a fatal Buffer Underflow when the hideout loads.
 /// </summary>
 public sealed record ItemDisplayCaseData(Item? Item, bool OtherLeague = false)

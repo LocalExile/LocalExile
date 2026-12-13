@@ -521,20 +521,20 @@ public static partial class Game
 
     // The account's league stashes, the player's current league first. For the hideout owner's account (a visitor's
     // view: instanceOwner), only stashes already saved are read; none is made.
-    static IEnumerable<AccountStash> AccountLeagueStashes(Player player, bool instanceOwner = false)
+    static IEnumerable<(AccountStash Stash, bool OtherLeague)> AccountLeagueStashes(Player player, bool instanceOwner = false)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string? account = instanceOwner ? HideoutAccount(player, instanceOwner: true) : player.Character.Account;
         if (string.Equals(account, player.Character.Account, StringComparison.OrdinalIgnoreCase))
         {
             seen.Add(AccountStash.Key(player.Character.Account ?? CharacterName(player), player.Character.League));
-            yield return PersonalStashOf(player);
+            yield return (PersonalStashOf(player), false);
         }
         else if (account is not null && Saves.IsOpen)
         {
             string key = AccountStash.Key(account, player.Character.League);
             seen.Add(key);
-            if (Saves.LoadStash(key) is not null) yield return AccountStash.For(key, ItemsFor(player));
+            if (Saves.LoadStash(key) is not null) yield return (AccountStash.For(key, ItemsFor(player)), false);
         }
         if (account is null || !Saves.IsOpen) yield break;
         var store = new SqliteAccountStore(Saves.Db);
@@ -543,7 +543,7 @@ public static partial class Game
         {
             string key = AccountStash.Key(account, ch.League);
             if (seen.Add(key) && Saves.LoadStash(key) is not null)
-                yield return AccountStash.For(key, ItemsFor(player));
+                yield return (AccountStash.For(key, ItemsFor(player)), true);
         }
     }
 
@@ -567,19 +567,18 @@ public static partial class Game
             return other;
         }
         if (player.Character.Account is null) return null;
-        bool current = true;
-        foreach (var stash in AccountLeagueStashes(player, instanceOwner: true))
-        {
-            if (ReadDisplayCaseMap(stash)?.GetValueOrDefault(area)?.GetValueOrDefault(key) is { } item) return (item, !current);
-            current = false;
-        }
+        foreach (var (stash, otherLeague) in AccountLeagueStashes(player, instanceOwner: true))
+            if (ReadDisplayCaseMap(stash)?.GetValueOrDefault(area)?.GetValueOrDefault(key) is { } item)
+                return (item, otherLeague);
         return null;
     }
 
     /// <summary>Destroys the item another league placed in a case of this hideout (the case's "Destroy Item", C→S 0x69).
     /// The current league's item is never destroyed here: it is taken back instead.</summary>
-    public static bool DestroyOtherLeagueDisplayCaseItem(Player player, string area, string key)
+    internal static bool DestroyOtherLeagueDisplayCaseItem(Player player, string area, string key) => Saves.Atomically(() =>
     {
+        // Older saves may contain the same case in multiple leagues. Never delete an item hidden behind a local one.
+        if (AccountDisplayCaseItem(player, area, key) is not null) return false;
         if (IsGuildHideoutInstance(player))
         {
             string league = GuildDisplayCaseLeague(player);
@@ -600,11 +599,11 @@ public static partial class Game
             });
         }
         if (player.Character.Account is null) return false;
-        foreach (var stash in AccountLeagueStashes(player).Skip(1))
-            if (ReadDisplayCaseMap(stash)?.GetValueOrDefault(area)?.ContainsKey(key) == true)
+        foreach (var (stash, otherLeague) in AccountLeagueStashes(player))
+            if (otherLeague && ReadDisplayCaseMap(stash)?.GetValueOrDefault(area)?.ContainsKey(key) == true)
                 return SetDisplayCaseItem(stash, area, key, null);
         return false;
-    }
+    });
 
     public static bool DisplayCaseHasStoredItem(Player player, string area, string key)
     {
@@ -614,7 +613,7 @@ public static partial class Game
             return guildMap?.Values.Any(areas => areas.GetValueOrDefault(area)?.ContainsKey(key) == true) == true;
         }
         if (player.Character.Account is null) return false;
-        foreach (var stash in AccountLeagueStashes(player))
+        foreach (var (stash, _) in AccountLeagueStashes(player))
             if (ReadDisplayCaseMap(stash)?.GetValueOrDefault(area)?.ContainsKey(key) == true) return true;
         return false;
     }
@@ -627,7 +626,7 @@ public static partial class Game
             return guildMap?.Values.Any(areas => areas.GetValueOrDefault(area) is { Count: > 0 }) == true;
         }
         if (player.Character.Account is null) return false;
-        foreach (var stash in AccountLeagueStashes(player))
+        foreach (var (stash, _) in AccountLeagueStashes(player))
             if (ReadDisplayCaseMap(stash)?.GetValueOrDefault(area) is { Count: > 0 }) return true;
         return false;
     }

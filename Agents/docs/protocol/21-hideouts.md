@@ -1053,7 +1053,8 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
     object, u8 flag) takes it back with flag 0 (flag 1 not seen used), and `C→S 0x69` (6 bytes: u32 object) is "Destroy
     Item" after its typed confirmation. A case holds one item, kept in the league stash (or guild case league) it was
     placed in; a case holding another league's item refuses a placement until that item is destroyed. Quest items are
-    refused, and reclaiming/resetting is blocked while a case is occupied.
+    refused, and reclaiming/resetting is blocked while a case is occupied. All three mutations require the editor
+    to have opened that case and to remain within reach.
 - **Horticrafting Ctrl + click, bench close, and recipe unlock notifications.**
   - `C→S 0xf8` (8 bytes, writer `0x141f993f0`, sender `0x14216eb70`): `u32 BE item id`, `u8 fromExpanded`, `u8 intoStation`
     quick-moves an item between carried inventory and `HarvestCraftingItem` (row 43).
