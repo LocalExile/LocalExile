@@ -473,6 +473,15 @@ public static partial class Game
             m.Life, m.MaxLife, random, out bool critical, now: now,
             cannotCrit: MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now))
             .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now));
+        var effects = m.Effects;
+        int suppression = effects[Stat.BaseSpellSuppressionChancePct];
+        double suppressionFactor = 1;
+        if (attack.Spell && !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
+            && RandomRolls.Chance(suppression, 100, random))
+        {
+            int prevented = (int)Math.Clamp((long)DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed], 0, 100);
+            suppressionFactor -= prevented / 100d;
+        }
         double nonChaosTotal = 0, chaosTotal = 0;
         var mitigated = DamagePacket.Empty;
         foreach (var (type, range) in rolled.Components)
@@ -496,7 +505,7 @@ public static partial class Game
                     + (m.Effects.PhysicalReduction - CrushReduction(m, now)) / 100.0);
                 value = (int)Math.Round(value * (1 - reduction));
             }
-            value = (int)Math.Round(value * linkDef.DamageTakenFactor
+            value = (int)Math.Round(value * linkDef.DamageTakenFactor * suppressionFactor
                 * (area ? Math.Max(0, 1 + m.Effects[Stat.AreaDamageTakenFromHitsPlusPct] / 100.0) : 1));
             if (value > 0)
             {
@@ -623,7 +632,10 @@ public static partial class Game
 
     /// <summary>Defence bonuses granted to a linked companion by Soul Link or Protective Link (scaled by Golden Glory).</summary>
     public readonly record struct CompanionLinkDefence(double DamageTakenFactor = 1, int SoulLinkEsInterceptPct = 0,
-        int? ProtectiveBlockChance = null, int? ProtectiveMaxBlockChance = null, int ProtectiveRecoverLifeOnBlock = 0);
+        int? ProtectiveBlockChance = null, int? ProtectiveMaxBlockChance = null, int ProtectiveRecoverLifeOnBlock = 0)
+    {
+        public CompanionLinkDefence() : this(DamageTakenFactor: 1) { }
+    }
 
     public static CompanionLinkDefence CompanionLinkDefenceAt(Player player, ActiveCompanion companion,
         IReadOnlyDictionary<uint, int> casterStats, double now)
