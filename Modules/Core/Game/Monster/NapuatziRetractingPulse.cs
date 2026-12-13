@@ -1,3 +1,5 @@
+using GameServer.Core.World;
+using GameServer.Core;
 public static partial class Game
 {
     const int NapuatziRetractingPulse = 9497;

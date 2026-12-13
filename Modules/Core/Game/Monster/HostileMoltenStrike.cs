@@ -36,7 +36,7 @@ public static partial class Game
         };
         var damage = attack.Damage.Scale(DamageFactor(Get(Stat.ActiveSkillProjectileDamagePlusPctFinal)));
         var payload = new HostileProjectileOffense(id, monster, attack with { Damage = damage, Projectile = shot, Ranged = true },
-            monster.SwingGeneration, "monster Molten Strike") { Sequence = sequence };
+            monster.ActionGeneration, "monster Molten Strike") { Sequence = sequence };
         var area = player.Area;
         var peers = AreaPlayers(player).Where(peer => ReferenceEquals(peer.Area, area)).ToArray();
         ProjectilesFor(player).Enqueue(async () => await Task.WhenAll(peers.Select(Emit)));

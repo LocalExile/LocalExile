@@ -1,3 +1,4 @@
+using GameServer.Core;
 public static partial class Game
 {
     const int CarnagePillarBoneSpireEffect = 6346;

@@ -60,7 +60,7 @@ public static partial class Game
                 {
                     Sequence = sequence,
                     Payload = new HostileProjectileOffense(id, monster, attack with { Projectile = shot, Ranged = true },
-                        monster.SwingGeneration, "Sandworn Watchman Frost Blades")
+                        monster.ActionGeneration, "Sandworn Watchman Frost Blades")
                     {
                         Sequence = sequence,
                         ExcludedReceiver = primary,

@@ -124,7 +124,7 @@ public static partial class Game
             () => new ProjectileUse(profile, owner, owner, 2, origin, aim)
             {
                 Sequence = sequence,
-                Payload = new HostileProjectileOffense(id, monster, attack, monster.SwingGeneration, "Lightning Reprisal")
+                Payload = new HostileProjectileOffense(id, monster, attack, monster.ActionGeneration, "Lightning Reprisal")
                     { Sequence = sequence },
             });
     }

@@ -1273,16 +1273,16 @@ public static class BossKits
         if (variety.Row == 1092 && effect == PoporoLightningOrbs
             && catalog.Projectile("Metadata/Projectiles/BallLightning") is { } lightningOrb)
         {
-            var shot = new SkillCatalog.MonsterProjectileInfo(lightningOrb.Id, lightningOrb.Speed, false,
+            var orbShot = new SkillCatalog.MonsterProjectileInfo(lightningOrb.Id, lightningOrb.Speed, false,
                 catalog.ProjectileContactCells(lightningOrb.Id) ?? 2)
             {
                 AnimationKey = "SpellProjectile",
                 Count = 1 + Math.Max(0, Get(Stat.NumberOfAdditionalProjectiles)),
                 SpreadRadians = Math.Tau,
             };
-            return attack with { Ranged = true, Spell = true, Range = 45, AreaRadius = 0, Projectile = shot,
+            return attack with { Ranged = true, Spell = true, Range = 45, AreaRadius = 0, Projectile = orbShot,
                 Damage = DamagePacket.Empty, ReleaseEffect = effect,
-                Release = MonsterReleaseFor(player, variety, effect, level, shot) };
+                Release = MonsterReleaseFor(player, variety, effect, level, orbShot) };
         }
         string? thrownWeapon = (variety.Row, effect) switch
         {
@@ -1293,7 +1293,7 @@ public static class BossKits
         if (thrownWeapon is not null && catalog.Projectile(thrownWeapon) is { } weapon)
         {
             int count = 1 + Math.Max(0, Get(Stat.NumberOfAdditionalProjectiles));
-            var shot = new SkillCatalog.MonsterProjectileInfo(weapon.Id, weapon.Speed, false,
+            var weaponShot = new SkillCatalog.MonsterProjectileInfo(weapon.Id, weapon.Speed, false,
                 catalog.ProjectileContactCells(weapon.Id) ?? 2)
             {
                 AnimationKey = "Throw",
@@ -1301,8 +1301,8 @@ public static class BossKits
                 SpreadRadians = count > 1 ? Math.PI / 6 : 0,
                 MinimumRange = Get(Stat.ProjectileMinimumRange),
             };
-            return attack with { Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = shot,
-                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shot) };
+            return attack with { Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = weaponShot,
+                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, weaponShot) };
         }
         if (IsToruulSpectralThrow(effect) && catalog.Projectile("Metadata/Projectiles/HandfingerHammer") is { } hammer)
         {

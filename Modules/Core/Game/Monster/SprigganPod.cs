@@ -1,3 +1,4 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using static CampaignBossHelpers;
 
@@ -35,7 +36,8 @@ public static partial class Game
             Damage = monster.Effects.Hit(raw.Damage, monster.Level, raw.SkillPhysicalToCold),
         };
         await PlaceMonsterMarker(player, id, monster, hit,
-            new MonsterDelayedStrike(.644, null, ExpeditionGeometryArt(889), .6, StrikesTogether: false), at);
+            new MonsterDelayedStrike(.644, null,
+                ClientTables.TableOrNull("MiscAnimated")?.Row(geometry.Ints("Animation").FirstOrDefault())?.TextOrNull("AOFile"), .6, StrikesTogether: false), at);
         SendAfter(player, 1.25, async () =>
         {
             if (LiveAreaPlayer(player, instance) is { } runner)

@@ -1,3 +1,4 @@
+using GameServer.Core.World;
 public static partial class Game
 {
     const int SewerGoliathCascadeEffect = 8434;
