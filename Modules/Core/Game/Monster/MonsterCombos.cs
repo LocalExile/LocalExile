@@ -1106,7 +1106,13 @@ public static class MonsterCombos
                         : null)) return;
 
                 var hitCenter = child.AreaAtSelf ? eventOrigin : (customOrigin ?? stepAim);
-                if (child.AreaRadius > 0)
+                if (step.ChildEffect is 7451 or 7452 && MonsterCandidateCues.IsLycia(m.Variety))
+                {
+                    // GeometryAttack 1006/1007 place a rectangle along this pulse's facing.
+                    // The aim fixes the direction of the 110-cell tunnel.
+                    await MonsterAreaHit(player, id, m, child, action, stepAim, child.AreaRadius, seq, pathFrom: eventOrigin);
+                }
+                else if (child.AreaRadius > 0)
                     await MonsterAreaHit(player, id, m, child, action, hitCenter, child.AreaRadius * m.Effects.AreaScaleFactor, seq);
                 else if (child.Projectile is { } trigProj)
                     LaunchMonsterProjectile(player, id, m, child, trigProj, action, orderedAim: stepAim, sequence: seq, releasedFrom: customOrigin);

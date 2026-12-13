@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.Diagnostics;
+using GameServer.Core.Projectiles;
 using DamageConversion = GameServer.Core.World.DamageConversion;
 using DamageModel = GameServer.Core.World.DamageModel;
 using DamageType = GameServer.Core.World.DamageType;
@@ -3527,6 +3528,18 @@ public static partial class Game
         }
         var start = pathFrom ?? aim;
         double dx = aim.X - start.X, dy = aim.Y - start.Y, lengthSquared = dx * dx + dy * dy;
+        // GeometryAttack shape 3 uses the same rounded tip and square body overlap as
+        // Eviscerate (1419ca290, 1419cc850, 1419ccbe0). Both dimensions scale before truncation.
+        EviscerateWave? tunnel = null;
+        if (pathFrom is not null && a.Effect is 7451 or 7452 && MonsterCandidateCues.IsLycia(m.Variety))
+        {
+            if (lengthSquared == 0) return null;
+            double scale = Math.Floor(100 * m.Effects.AreaScaleFactor) / 100;
+            radius = Math.Truncate((a.Effect == 7451 ? 10 : 20) * scale) / 2;
+            tunnel = EviscerateWave.At(new ProjectileVector(dx, dy).Unit, Math.Truncate(110 * scale));
+            (dx, dy) = tunnel.Value.Tip;
+            lengthSquared = dx * dx + dy * dy;
+        }
         double radiusSquared = radius * radius;
         (double X, double Y) Closest((int X, int Y) at)
         {
@@ -3534,15 +3547,18 @@ public static partial class Game
             double fraction = Math.Clamp(((at.X - start.X) * dx + (at.Y - start.Y) * dy) / lengthSquared, 0, 1);
             return (start.X + fraction * dx, start.Y + fraction * dy);
         }
-        bool Inside((int X, int Y) at, (double X, double Y) centre)
+        bool Inside((int X, int Y) at, (double X, double Y) centre, SpawnedMonster? target = null)
         {
+            if (tunnel is { } beam)
+                return beam.Covers(new(at.X - start.X, at.Y - start.Y), radius,
+                    target is null ? LivingCollision.PlayerSize : Math.Max(0, LivingCollision.Size(target)));
             double px = at.X - centre.X, py = at.Y - centre.Y;
             return px * px + py * py <= radiusSquared;
         }
         bool Touches(SpawnedMonster target)
         {
             var at = target.Walk.Position(now);
-            return reave is { } arc ? arc.Covers(at, 0) : Inside(at, Closest(at));
+            return reave is { } arc ? arc.Covers(at, 0) : Inside(at, Closest(at), target);
         }
         // A party-wide attack resolves once per player, a single-target splash only on
         // the attacker's chosen connection. In either case test each NPC once.
