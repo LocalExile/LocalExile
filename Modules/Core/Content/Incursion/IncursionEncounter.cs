@@ -1294,6 +1294,12 @@ public sealed class IncursionEncounter
             var ground = new WorldItemObject(cell.X, cell.Y, reward.Item);
             placed.Add((instance.Ground.Add(ground, by), ground));
         }
+        await PresentRewards(instance, party, placed, "Incursion reward");
+    }
+
+    internal static async Task PresentRewards(InstanceState instance, Player[] party,
+        List<(uint Id, WorldItemObject Ground)> placed, string source)
+    {
         int sender = 0;
         foreach (var (id, ground) in placed)
         {
@@ -1302,7 +1308,7 @@ public sealed class IncursionEncounter
                 var speaker = party[sender];
                 if (!Current(speaker) || !ReferenceEquals(speaker.Instance, instance)) { sender++; continue; }
                 if (await Delivered(speaker, SendGroundItem(speaker, id, ground,
-                    $"Incursion reward 0x{id:x} at ({ground.GridX}, {ground.GridY})", justDropped: true))) break;
+                    $"{source} 0x{id:x} at ({ground.GridX}, {ground.GridY})", justDropped: true))) break;
                 sender++;
             }
         }
@@ -1418,7 +1424,7 @@ public sealed class IncursionEncounter
 
     // A socket can fail between the plan commit and the return teleport. Only retire the
     // broken stream. Never retry its cipher or let its error interrupt the other players' exit.
-    static async Task<bool> Delivered(Player client, Task presentation)
+    internal static async Task<bool> Delivered(Player client, Task presentation)
     {
         try { await presentation; return true; }
         catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or ObjectDisposedException)
@@ -1432,7 +1438,7 @@ public sealed class IncursionEncounter
 
     // The area runner may itself have disconnected during a private update. A late joiner
     // still needs the spent portal, room objects and passage stones removed from replay.
-    static async Task EndRecord(Player player, uint id, string? log = null, byte[]? change = null)
+    internal static async Task EndRecord(Player player, uint id, string? log = null, byte[]? change = null)
     {
         if (id == 0) return;
         while ((Current(player) ? player : Clients(player).FirstOrDefault()) is { } sender)

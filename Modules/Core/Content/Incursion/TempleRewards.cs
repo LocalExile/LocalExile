@@ -222,15 +222,17 @@ static class TempleRewards
     public static async Task DropKegs(Player player, string reason)
     {
         if (!TempleRun.IsTemple(player)) return;
-        var sender = player.Instance.PlayersExcept(player.Id).FirstOrDefault(c => !c.LeavingArea && !c.Closed);
+        var instance = player.Instance;
+        List<(uint Id, WorldItemObject Ground)> placed = [];
         var at = player.Walk.Position(AreaTime(player));
         foreach (var (row, itemId) in Kegs(player))
         {
             if (ItemsOf(player).Remove(row, itemId) is not { } item) continue;
             var ground = new WorldItemObject(at.X, at.Y, item.Item);
-            uint id = player.Instance.Ground.Add(ground, player);
-            if (sender != null) await SendGroundItem(sender, id, ground, "Flashpowder Keg dropped on leaving", justDropped: true);
+            placed.Add((instance.Ground.Add(ground, player), ground));
         }
+        if (placed.Count > 0)
+            await IncursionEncounter.PresentRewards(instance, instance.PlayersExcept(player.Id), placed, "Flashpowder Keg dropped on leaving");
     }
 
     public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
@@ -272,13 +274,13 @@ static class TempleRewards
                 if (cache.Kind == "Door")
                     foreach (var member in instance.PlayersExcept(player.Id).Prepend(player))
                         if (member.Instance == instance) BlockDoor(member, id, at, true);
-                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row),
-                    items.NextRevision(row), [itemId], []), "Place Explosives");
+                var drops = cache.Kind == "Door" ? null : Commit(player, cache);
+                await IncursionEncounter.Delivered(player, Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row),
+                    items.NextRevision(row), [itemId], []), "Place Explosives"));
                 int index = QuestObject.TransitionableIndex(cache.Chest.Components);
-                await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, 2), "Flashpowder Keg detonates");
-                if (cache.Kind == "Door") await SendWorldRecord(player, id, InstanceEntities.BlockageUpdate(id, false), null);
-                else
-                    await Release(player, cache);
+                await IncursionEncounter.EndRecord(player, id, "Flashpowder Keg detonates", InstanceEntities.TransitionableUpdate(id, (byte)index, 2));
+                if (drops is null) await IncursionEncounter.EndRecord(player, id, change: InstanceEntities.BlockageUpdate(id, false));
+                else await ShowDrops(player, cache, drops);
                 return true;
             }
             if (cache.Kind is "Sacrifice" or VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt
@@ -298,8 +300,10 @@ static class TempleRewards
                 return true;
             }
             if (!state.Closed.TryRemove(use.TargetId, out _) || !instance.OpenChest(at.X, at.Y)) return true;
-            await ChestAnimations.Open(player, use.TargetId);
-            await Release(player, cache);
+            var placed = Commit(player, cache);
+            await IncursionEncounter.EndRecord(player, use.TargetId, $"0x01bd chest 0x{use.TargetId:x} opened by 0x{player.Id:x}",
+                InstanceProtocol.ChestUpdate(use.TargetId, opened: true, openerId: player.Id));
+            await ShowDrops(player, cache, placed);
         }
         finally { state.Gate.Release(); }
         return true;
@@ -312,26 +316,42 @@ static class TempleRewards
         ["Poison"] = "Apep's Slumber", ["Trap"] = "Architect's Hand", ["Healing"] = "Mask of the Spirit Drinker",
     };
 
-    static async Task Release(Player player, Cache cache)
+    // The claim and every ground item must survive a failed inventory, chest or drop packet.
+    // Keep the opener as the allocator even when a party member publishes the animation and loot.
+    static List<(uint Id, WorldItemObject Ground)> Commit(Player player, Cache cache)
     {
+        List<(uint Id, WorldItemObject Ground)> placed = [];
         var at = (cache.Marker.X, cache.Marker.Y);
-        string type = cache.Chest.Type;
+        void Drop(Item item)
+        {
+            var cell = player.Layout.Near(at);
+            var ground = new WorldItemObject(cell.X, cell.Y, item);
+            placed.Add((player.Instance.Ground.Add(ground, player), ground));
+        }
+
         int level = MapRunOf(player)!.Area.Level;
         if (cache.Kind == "Bomb")
         {
-            if (ItemsFor(player).Find(Keg) is { Supported: true } keg) await Drop(player, ItemCatalog.Create(keg), at, type);
-            return;
+            if (ItemsFor(player).Find(Keg) is { Supported: true } keg) Drop(ItemCatalog.Create(keg));
         }
-        if (RoomUniques.TryGetValue(cache.Kind, out string? name) || cache.Kind == "Storm")
+        else if (RoomUniques.TryGetValue(cache.Kind, out string? name) || cache.Kind == "Storm")
         {
             var rng = AreaRng(player);
             var unique = name is null ? null : UniquesFor(player).Create(name, rng);
             unique ??= DropsFor(player).UniqueDrop(level, rng)?.Item;
-            if (unique is not null) await Drop(player, unique with { ItemLevel = (byte)level, Identified = false }, at, type);
-            return;
+            if (unique is not null) Drop(unique with { ItemLevel = (byte)level, Identified = false });
         }
-        foreach (var prize in ItemDrops.Stacked(TempleLoot.Roll(player, type, cache.Kind, level, at)))
-            await Drop(player, prize.Item, at, type);
+        else
+            foreach (var prize in ItemDrops.Stacked(TempleLoot.Roll(player, cache.Chest.Type, cache.Kind, level, at)))
+                Drop(prize.Item);
+        return placed;
+    }
+
+    static Task ShowDrops(Player player, Cache cache, List<(uint Id, WorldItemObject Ground)> placed)
+    {
+        var instance = player.Instance;
+        return ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
+            viewer => IncursionEncounter.PresentRewards(instance, [viewer, .. instance.PlayersExcept(viewer.Id)], placed, cache.Chest.Type));
     }
 
     static readonly (uint Stat, string Suffix)[] Vials =
@@ -380,14 +400,5 @@ static class TempleRewards
                     roll.Items.Add(type.Id);
                 return;
             }
-    }
-
-    public static async Task Drop(Player player, Item item, (int X, int Y) cell, string source)
-    {
-        var at = player.Layout.Near(cell);
-        var ground = new WorldItemObject(at.X, at.Y, item);
-        uint id = player.Instance.Ground.Add(ground, player);
-        await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
-            viewer => SendGroundItem(viewer, id, ground, source, justDropped: true));
     }
 }
