@@ -525,6 +525,7 @@ public sealed class InstanceGround
     {
         public uint Next;
         public (int X, int Y)? Centre;
+        public Dictionary<uint, bool>? Deferred;
     }
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, Observer> observers = new();
 
@@ -539,6 +540,14 @@ public sealed class InstanceGround
         lock (_items) return births.GetValueOrDefault(id) > observers.GetValue(observer, _ => new(birthVersion)).Since;
     }
 
+    // A delayed publication or a rules unload can prevent a change from reaching the frame.
+    public void DeferViewChange(object viewer, uint id, bool show)
+    {
+        lock (_items)
+            if (observers.TryGetValue(viewer, out var view))
+                (view.Deferred ??= [])[id] = show;
+    }
+
     // Ground objects don't move. The first pass sees the entry snapshot, then only fresh ids and the
     // two neighbourhoods that can have changed when the viewer moves. The cursor survives rule reloads.
     public void CollectViewChanges(object viewer, (int X, int Y) centre, int halfSide,
@@ -549,7 +558,7 @@ public sealed class InstanceGround
             if (!observers.TryGetValue(viewer, out var view))
                 observers.Add(viewer, view = new(birthVersion));
             var previous = view.Centre;
-            if (previous == centre && view.Next == _nextId) return;
+            if (previous == centre && view.Next == _nextId && view.Deferred is not { Count: > 0 }) return;
 
             bool Inside(WorldItemObject item, (int X, int Y) at) =>
                 Math.Abs(item.GridX - at.X) <= halfSide && Math.Abs(item.GridY - at.Y) <= halfSide;
@@ -571,6 +580,14 @@ public sealed class InstanceGround
                     Collect(previous.Value, centre, false);
                     Collect(centre, previous.Value, true);
                 }
+                // A crossing back cancels an undelivered change. A pickup discards it altogether.
+                if (view.Deferred is { Count: > 0 } deferred)
+                {
+                    foreach (var (id, show) in deferred)
+                        if (_items.TryGetValue(id, out var item) && Visible(id) && Inside(item, centre) == show)
+                            changes.Add((id, item, show));
+                    deferred.Clear();
+                }
             }
             view.Centre = centre;
             view.Next = _nextId;
@@ -582,7 +599,8 @@ public sealed class InstanceGround
                 foreach (var entity in _nearScratch)
                 {
                     uint id = entity.Value;
-                    if (id >= view.Next || !Visible(id) || !_items.TryGetValue(id, out var item)) continue;
+                    if (id >= view.Next || view.Deferred?.ContainsKey(id) == true
+                        || !Visible(id) || !_items.TryGetValue(id, out var item)) continue;
                     if (Inside(item, from) && !Inside(item, to)) changes.Add((id, item, show));
                 }
             }
@@ -714,7 +732,13 @@ public sealed class InstanceGround
     {
         lock (_items)
             foreach (var (id, by) in _by.ToList())
-                if (!ReferenceEquals(by, owner) && earlier(by)) _by[id] = owner;
+            {
+                if (ReferenceEquals(by, owner) || !earlier(by)) continue;
+                _by[id] = owner;
+                // Entry can finish after the first wake pass skipped this old owner's private item.
+                if (_private.Contains(id) && observers.TryGetValue(owner, out var view) && id < view.Next)
+                    (view.Deferred ??= [])[id] = false;
+            }
     }
 
     /// <summary>Replaces direct references to a departing player in <see cref="_by"/> with their character name so an

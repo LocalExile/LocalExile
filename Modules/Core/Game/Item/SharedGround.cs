@@ -59,19 +59,30 @@ public static partial class Game
     // The instance, other viewers and the shared entry replay keep the original ground object.
     internal static void StepGroundView(Player player, (int X, int Y) at)
     {
-        if (!GameEvents.AllowsLoot(player)) return;
+        // The wake pass can run before Joining replays this player's objects.
+        if (!CurrentGameWork || player.Frames.WaitingFirstFrame(player)
+            || !GameEvents.AllowsLoot(player)) return;
         var area = player.Area;
+        var ground = player.Instance.Ground;
         var changes = GroundChanges.GetOrCreateValue(player.Instance);
         changes.Clear();
         var centre = (TileOf(at.X) * TileSize + TileSize / 2, TileOf(at.Y) * TileSize + TileSize / 2);
-        player.Instance.Ground.CollectViewChanges(player, centre, RelevanceTileRadius * TileSize + TileSize / 2, changes);
+        ground.CollectViewChanges(player, centre, RelevanceTileRadius * TileSize + TileSize / 2, changes);
         foreach (var (id, item, show) in changes)
         {
-            if (!show)
+            // Chests can reserve a drop before the opening animation finishes. A viewer-only create
+            // before the shared create would register this player as the item's sole recipient.
+            if (!area.Objects.Has(id) && area.Delta.ViewerOf(id, player) is null)
+                ground.DeferViewChange(player, id, show);
+            else if (!show)
                 area.Delta.HideFor(id, player, $"hide distant ground item 0x{id:x}");
-            else if (!area.Delta.HasCreateFor(id, player)
-                && GroundItemPresentation(player, id, justDropped: false, item, includeWake: false) is { } create)
-                ShowGroundItemFor(player, id, create, $"restore nearby ground item 0x{id:x}");
+            else if (!area.Delta.HasCreateFor(id, player))
+            {
+                if (GroundItemPresentation(player, id, justDropped: false, item, includeWake: false) is { } create)
+                    ShowGroundItemFor(player, id, create, $"restore nearby ground item 0x{id:x}");
+                else
+                    ground.DeferViewChange(player, id, show);
+            }
         }
     }
 
@@ -90,10 +101,12 @@ public static partial class Game
         foreach (var (id, item) in ground.All())
         {
             var (by, shared) = ground.Origin(id);
+            if (shared ? !generated || player.Area.Objects.Has(id)
+                : !ReferenceEquals(by, player) || player.Area.Delta.ViewerOf(id, player) is not null) continue;
             var create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath),
                 GroundBlob(player, id, item, justDropped: false), headerU32: uint.MaxValue);
-            if (!shared) { if (ReferenceEquals(by, player)) ShowGroundItemFor(player, id, create, null); }
-            else if (generated)
+            if (!shared) ShowGroundItemFor(player, id, create, null);
+            else
             {
                 player.Area.Delta.Add(id, create, null, AreaDelta.Kind.Create);
                 player.Area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id));
