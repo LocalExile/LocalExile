@@ -40,7 +40,7 @@ public sealed partial class MercenaryModule
         int baseChance = S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? 0
             : LeagueChances.Current.ChanceOf(areaId, LeagueChances.Mercenaries, alternate: hardMode).Chance;
         long chance = baseChance * Math.Max(0L, 100L + S(Stat.MapLeagueBaseChancePlusPctFinal)) / 100
-            + S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapMercenaryAdditionalChancePct);
+            + AdditionalLeagueChance(areaId, LeagueChances.Mercenaries, stats, S(Stat.MapMercenaryAdditionalChancePct));
         return Math.Max(0L, chance) * Math.Max(0L, 100L + S(Stat.MapMercenaryChancePlusPct)) / 100;
     }
 

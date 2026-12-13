@@ -93,24 +93,29 @@ public sealed class HeistCacheEncounter
             state.Placed = true;
             var stats = player.Instance.AreaStats(() => AreaLeagueStats(player));
             int S(uint name) => stats.GetValueOrDefault(name);
+            // CoreLeagues[19].ForcedSpawnStat sets the base count even when Straight and Narrow blocks the roll.
+            long forced = Math.Max(0, S(Stat.MapSpawnHeistSmugglersCache)) + (long)Math.Max(0, S(Stat.MapSpawnXAdditionalHeistSmugglersCaches));
+            bool disabled = S(Stat.MapDisableHeistFromChance) > 0;
             if ((S(Stat.MapDisableLeagues) & (1 << LeagueChances.Heist)) != 0 || S(Stat.AtlasKeystoneNoExtraContent) > 0 || S(Stat.MapNukeEverything) > 0
-                || S(Stat.MapAreaUnderlevelled) > 0 || S(Stat.MapDisableHeistFromChance) > 0)
+                || S(Stat.MapAreaUnderlevelled) > 0 || disabled && forced == 0)
             { state.Why = "disabled by the map's stats"; return; }
             // The encounter's own draws, apart from the packs' (the same instance gets the same caches). When the map
             // zeroes the base chance, only the added chance rolls: the base is scaled to nothing, not the whole roll.
             var rng = new Random(area.Seed ^ 0x48656973);
             bool hardMode = player.LeagueModule?.HardMode == true;
-            int count = LeagueChances.Current.Count(layout.Id, LeagueChances.Heist, rng, alternate: hardMode,
+            int count = disabled ? 0 : LeagueChances.Current.Count(layout.Id, LeagueChances.Heist, rng, alternate: hardMode,
                 increased: S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? -100 : S(Stat.MapLeagueBaseChancePlusPctFinal),
-                added: S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapSmugglersCacheAdditionalChancePct),
+                added: AdditionalLeagueChance(layout.Id, LeagueChances.Heist, stats, S(Stat.MapSmugglersCacheAdditionalChancePct)),
                 encounterIncrease: S(Stat.MapHeistSmugglersCacheEncounterChancePlusPct));
             if (!MapDevices.IsMapArea(layout.Hash) && layout.Id == RampartsAreaId
                 && !player.Character.QuestFlags.Contains(RampartsCacheFlag))
                 count = Math.Max(count, 1);
-            if (count > 0 && RandomRolls.Chance(S(Stat.MapHeistSpawn6AdditionalSmugglersCachesChancePct), 100, rng))
-                count += 6;
-            if (count > 0 && RandomRolls.Chance(S(Stat.MapHeistSpawnAdditionalSmugglersCacheChancePct), 100, rng))
-                count++;
+            if (forced + count > 0)
+            {
+                if (RandomRolls.Chance(S(Stat.MapHeistSpawn6AdditionalSmugglersCachesChancePct), 100, rng)) count += 6;
+                if (RandomRolls.Chance(S(Stat.MapHeistSpawnAdditionalSmugglersCacheChancePct), 100, rng)) count++;
+                count = ActorScale.Saturate(forced + count);
+            }
             state.Why = $"league roll Heist {count}";
             if (count <= 0) return;
             await PlaceBoxes(area, count, rng, state);

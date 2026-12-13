@@ -305,10 +305,8 @@ public sealed partial class AbyssEncounter
     /// <summary>
     /// Whether the area has an Abyss, from CoreLeagues row 9 as the client reads it: the area's WorldAreaLeagueChances chance
     /// (campaign areas have one too, as the two captures' Acts 6 and 9 areas show; the area is not required to be a map),
-    /// raised as the map's stats say (<c>map_league_base_chance_+%_final</c> and the row's own BaseLeagueChanceStat
-    /// <c>map_abyss_encounter_chance_+%</c> as increases, <c>map_league_content_additional_chance_%</c> and the row's
-    /// LeagueChanceStat <c>map_abyss_chance_%</c> as additions: chance × (100 + increased) / 100 + added [ESTIMATE for the
-    /// row's two own stats; the formula is the client's for the general ones]). Off where the map disables the row (its
+    /// scaled by the league base chance, then combined with the flat bonuses before applying the encounter multiplier
+    /// (CoreLeagues row 9 in ExtraTerrainFeatures.LeagueStruct). Off where the map disables the row (its
     /// DisableStat <c>map_disable_breach_abyss</c>, its bit of <c>map_disable_leagues</c>, <c>map_disable_abyss_from_chance</c>
     /// for the roll) or has no extra content; <c>map_spawn_abysses</c> forces one, <c>map_extra_content_has_no_base_chance_
     /// to_spawn</c> takes the base chance away. The row allows ten per area; one is made [ESTIMATE: no capture has two].
@@ -323,9 +321,10 @@ public sealed partial class AbyssEncounter
         if (S(Stat.MapSpawnAbysses) > 0) return true;
         if (S(Stat.MapDisableAbyssFromChance) > 0) return false;
         long baseChance = S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? 0 : forced ?? LeagueChances.Current.ChanceOf(areaId, LeagueChances.Abyss, hardMode).Chance;
-        long increased = S(Stat.MapLeagueBaseChancePlusPctFinal) + S(Stat.MapAbyssEncounterChancePlusPct);
+        long added = AdditionalLeagueChance(areaId, LeagueChances.Abyss, stats, S(Stat.MapAbyssChancePct));
         long packBonus = Math.Max(0, S(Stat.MapPackSizePlusPct)) / 2 * (long)S(Stat.MapAbyssChancePctPerPlus2PctPackSize);
-        long chance = Math.Clamp(packBonus + baseChance * Math.Max(0, 100 + increased) / 100 + S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapAbyssChancePct), 0, 100);
+        long chance = baseChance * Math.Max(0, 100L + S(Stat.MapLeagueBaseChancePlusPctFinal)) / 100 + added + packBonus;
+        chance = Math.Clamp(chance, 0L, 10000L) * Math.Clamp(100L + S(Stat.MapAbyssEncounterChancePlusPct), 0, 10000) / 100;
         return chance >= 1 && (chance >= 100 || rng.Next(100) < chance);
     }
 

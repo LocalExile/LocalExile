@@ -302,15 +302,15 @@ public sealed partial class UltimatumModule : IModule
     /// <summary>Whether the trial is placed: forced (<c>map_area_contains_ultimatum</c>), or the natural roll. CoreLeagues
     /// row 24 is one the generator does not roll (+0xa0 set, as Expedition's row 21), so the chance is Expedition's: the
     /// area's WorldAreaLeagueChances chance (+116; the Ruthless row in a HardMode league), the map's league stats, then
-    /// the row's own stats. The row's disable stat holds unless its chance +% stat is above 0.</summary>
+    /// the row's own stats. Disabling the natural roll still permits forced trials.</summary>
     static bool Rolls(Player p, int seed)
     {
         if (S(p, "map_area_contains_ultimatum") > 0) return true;
-        if (S(p, "map_disable_ultimatum_from_chance") != 0 && S(p, "map_ultimatum_encounter_chance_+%") <= 0) return false;
+        if (S(p, "map_disable_ultimatum_from_chance") != 0) return false;
         int natural = LeagueChances.Current.ChanceOf(p.Layout.Id, LeagueChances.Ultimatum, LeagueFor(p).HardMode).Chance;
         int baseChance = S(p, "map_extra_content_has_no_base_chance_to_spawn") > 0 || natural <= 0 ? 0 : natural;
         long chance = baseChance * Math.Max(0L, 100L + S(p, "map_league_base_chance_+%_final")) / 100
-            + S(p, "map_league_content_additional_chance_%") + S(p, "map_ultimatum_encounter_additional_chance_%");
+            + AdditionalLeagueChance(p.Layout.Id, LeagueChances.Ultimatum, Stats(p), S(p, "map_ultimatum_encounter_additional_chance_%"));
         long multiplier = Math.Max(0L, 100L + S(p, "map_ultimatum_encounter_chance_+%"));
         long percent = Math.Clamp(chance, 0L, 10000L) * Math.Min(multiplier, 10000L) / 100;
         return percent > 0 && (percent >= 100 || new Random(seed ^ NaturalRollSalt).Next(100) < percent);

@@ -304,14 +304,13 @@ public sealed class ExpeditionEncounter : IDisposable
         int S(uint stat) => areaStats?.GetValueOrDefault(stat) ?? 0;
         // What a map switches off, as the client's own roll reads it (0x141ea8b40): the league's bit of the disabled-leagues
         // mask, nothing-more maps, the keystone, a Blighted map (seven Blight encounters and nothing else), and the league's
-        // own disable stat, which only a stat that forces or adds to the league's chance outweighs.
+        // own disable stat, which still permits explicitly forced encounters.
         if ((S(Stat.MapDisableLeagues) & (1 << LeagueChances.Expedition)) != 0 || S(Stat.MapNukeEverything) != 0
             || S(Stat.AtlasKeystoneNoExtraContent) != 0 || S(Stat.IsBlightedMap) != 0) return null;
         if (guaranteedFaction is int forcedFaction && forcedFaction >= 0 && forcedFaction < ExpeditionTables.FactionIds.Length)
             return [(plugin, ExpeditionTables.PluginState(forcedFaction))];
         bool guaranteed = S(Stat.MapExpeditionLeague) > 0 || S(Stat.RunicAstrolabeEnabledMap) > 0;
-        if (!guaranteed && S(Stat.MapDisableExpeditionFromChance) != 0
-            && S(Stat.MapExpeditionEncounterChancePlusPct) <= 0) return null;
+        if (!guaranteed && S(Stat.MapDisableExpeditionFromChance) != 0) return null;
         // The area's own chance (WorldAreaLeagueChances, the Ruthless column in a hard-mode league). A test's forced chance
         // replaces it only where the area has one: a town, a hideout and a boss arena have a row of zeros and never roll.
         int natural = LeagueChances.Current.ChanceOf(areaId, LeagueChances.Expedition, hardMode).Chance;
@@ -319,7 +318,7 @@ public sealed class ExpeditionEncounter : IDisposable
         if (!guaranteed)
         {
             long chance = baseChance * Math.Max(0L, 100L + S(Stat.MapLeagueBaseChancePlusPctFinal)) / 100
-                + S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapExpeditionEncounterAdditionalChancePct);
+                + AdditionalLeagueChance(areaId, LeagueChances.Expedition, areaStats, S(Stat.MapExpeditionEncounterAdditionalChancePct));
             long multiplier = Math.Max(0L, 100L + S(Stat.MapExpeditionEncounterChancePlusPct));
             // A product of 10000 already guarantees a roll, including for stacked map modifiers.
             long percent = Math.Clamp(chance, 0L, 10000L) * Math.Min(multiplier, 10000L) / 100;
