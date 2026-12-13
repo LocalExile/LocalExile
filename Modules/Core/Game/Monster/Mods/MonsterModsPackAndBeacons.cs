@@ -146,9 +146,6 @@ public static partial class Game
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused
             || !SoulConduitDeaths.TryGetValue(player.Area, out var pending) || !IsMonsterRunner(player)) return;
-        var catalog = MonsterModRolls.Mods;
-        if (catalog.ById("MonsterModSoulConduit") is not { } conduit
-            || catalog.ById("MonsterNemesisApparition") is not { } apparition) return;
         (int X, int Y)[] deaths;
         lock (pending)
         {
@@ -156,6 +153,9 @@ public static partial class Game
             deaths = [.. pending];
             pending.Clear();
         }
+        var catalog = MonsterModRolls.Mods;
+        if (catalog.ById("MonsterModSoulConduit") is not { } conduit
+            || catalog.ById("MonsterNemesisApparition") is not { } apparition) return;
         var area = player.Area;
         foreach (var centre in deaths)
         {

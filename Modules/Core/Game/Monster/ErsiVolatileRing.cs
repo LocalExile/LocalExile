@@ -97,31 +97,43 @@ internal static class ErsiVolatileRing
 
         async Task Watch(uint daemon, (int X, int Y) at, double deadline, List<CampaignBossHelpers.TimedEffect> effects)
         {
-            bool Active() => Current() && instance.World.Area.Monsters.TryGetValue(daemon, out var seed)
-                && !seed.Dead && seed.Life > 0 && seed.SummonerId == id;
+            // A planted seed belongs to the area even if the player who saw the slam transfers.
+            var viewer = player;
+            bool Active()
+            {
+                if (!MonsterPresent(viewer, id, boss))
+                {
+                    var next = instance.Presence.PlayersSnapshot.FirstOrDefault(peer =>
+                        InstancePresence.IsInGame(peer) && ReferenceEquals(peer.Instance, instance) && MonsterPresent(peer, id, boss));
+                    if (next is null) return false;
+                    viewer = next;
+                }
+                return instance.World.Area.Monsters.TryGetValue(daemon, out var seed)
+                    && !seed.Dead && seed.Life > 0 && seed.SummonerId == id;
+            }
             try
             {
-                while (Active() && AreaTime(player) < deadline)
+                while (Active() && AreaTime(viewer) < deadline)
                 {
-                    double now = AreaTime(player);
+                    double now = AreaTime(viewer);
                     if (Peers().Any(peer => ArenaHazards.Distance(at, peer.Walk.Position(now)) <= 10))
                     {
-                        await AreaDelay(player, .55);
+                        await AreaDelay(viewer, .55);
                         if (!Active()) return;
-                        await CampaignBossHelpers.ExpireEffects(player, effects, double.PositiveInfinity);
-                        await CampaignBossHelpers.SpawnTimedEffect(player, effects, at, BlastArt, AreaTime(player) + 1);
+                        await CampaignBossHelpers.ExpireEffects(viewer, effects, double.PositiveInfinity);
+                        await CampaignBossHelpers.SpawnTimedEffect(viewer, effects, at, BlastArt, AreaTime(viewer) + 1);
                         await Task.WhenAll(Peers().Select(peer => ArenaHazards.Hit(peer, id, boss, blast,
                             spot => ArenaHazards.Distance(at, spot) <= blast.AreaRadius, Active)));
-                        await AreaDelay(player, 1);
+                        await AreaDelay(viewer, 1);
                         return;
                     }
-                    await AreaDelay(player, .05);
+                    await AreaDelay(viewer, .05);
                 }
             }
             finally { Retire(instance, daemon, seeds); }
         }
 
-        IEnumerable<Player> Peers() => instance.Presence.PlayersExcept(player.Id).Prepend(player)
+        IEnumerable<Player> Peers() => instance.Presence.PlayersSnapshot
             .Where(peer => InstancePresence.IsInGame(peer) && ReferenceEquals(peer.Instance, instance)
                 && peer.PendingTransfer is null && !peer.Paused && !peer.Immune && peer.PlayerLife > 0 && !InGracePeriod(peer));
     }
