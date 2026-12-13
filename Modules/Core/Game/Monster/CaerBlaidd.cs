@@ -48,7 +48,7 @@ public static class CaerBlaidd
     public static async Task Tick(Player player)
     {
         if (!Game.CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused
-            || player.PlayerLife == 0) return;
+            || player.PendingTransfer is not null || player.RageRetired || player.PlayerLife == 0) return;
         await Step(player, Game.AreaTime(player));
     }
 
@@ -56,11 +56,23 @@ public static class CaerBlaidd
     {
         if (!Packs.TryGetValue(player.Instance, out var pack))
         {
-            var actors = player.Area.Monsters.Where(p => p.Value.Hostile && IsFinalPack(player, p.Value.Variety)).ToArray();
-            if (actors.Length == 0) return;
+            // The actors and their area-clock deadlines outlive a reload of the game module.
             pack = Packs.GetOrCreateValue(player.Instance);
-            foreach (var (id, member) in actors) pack.Members[id] = member;
-            if (player.Instance.HasState(Awake)) pack.ReadyAt = now;
+            foreach (var (id, member) in player.Area.Monsters)
+                if (member.OriginallyHostile && member.Rarity == MonsterRarity.Unique && IsFinalPack(player, member.Variety))
+                    pack.Members[id] = member;
+            if (player.Instance.HasState(Awake))
+            {
+                pack.ReadyAt = now;
+                foreach (var (id, member) in pack.Members)
+                {
+                    if (!Held(player, member) || !Game.MonsterPresent(player, id, member)) continue;
+                    if (member.Variety?.Id is Cold or Lightning && double.IsFinite(member.BusyUntil))
+                        pack.ReadyAt = Math.Max(pack.ReadyAt.Value, member.BusyUntil);
+                    if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.TransitionState != 2)
+                        await CampaignBossHelpers.SetMonsterTransition(player, id, member, 2, "Caer Blaidd pack resumes");
+                }
+            }
         }
         if (pack.Finished) return;
         if (pack.ReadyAt is { } ready)
@@ -68,9 +80,12 @@ public static class CaerBlaidd
             if (now < ready) return;
             foreach (var member in pack.Members.Values.Where(m => Held(player, m)))
             {
-                member.EntranceGrace = false;
                 member.ScriptHeld = false;
-                member.BusyUntil = now;
+                if (member.Variety?.Id is Cold or Lightning)
+                {
+                    member.EntranceGrace = false;
+                    member.BusyUntil = now;
+                }
             }
             pack.Finished = true;
             pack.Members.Clear();
@@ -85,7 +100,8 @@ public static class CaerBlaidd
         foreach (var (_, member) in living)
         {
             member.ScriptHeld = true;
-            member.BusyUntil = pack.ReadyAt.Value;
+            // Solus may already be mid-action. Only replace the revived wolves' indefinite wait.
+            if (member.Variety?.Id is Cold or Lightning) member.BusyUntil = pack.ReadyAt.Value;
         }
         foreach (var (id, member) in living)
             await CampaignBossHelpers.SetMonsterTransition(player, id, member, 2, "Caer Blaidd pack awakens");
