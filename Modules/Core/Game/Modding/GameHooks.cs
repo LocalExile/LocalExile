@@ -49,12 +49,13 @@ public static class GameHooks
             GameEventOwners.Guard(owner, nameof(AreaStatsComposed), () => run(request, stats));
     }
 
+    // Gem levels and quality can change on a formula reload with identical equipment and player stats.
     internal static long SkillHooksRevision =>
         SkillTypes.Revision + Supports.Revision + SkillStats.Revision
         + GameEvents.GemLevelStats.Revision + GameEvents.SpellRepeatCount.Revision
         + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision
         + GameEvents.ItemExtraMods.Revision + GameEvents.FinalStatsBuilding.Revision
-        + GameEvents.GrantedSkills.Revision + GameEvents.GrantedSkillExecutable.Revision;
+        + GameEvents.GrantedSkills.Revision + GameEvents.GrantedSkillExecutable.Revision + Quantities.Version;
 
     internal static IReadOnlyList<int>? ResolveSkillTypes(Player player, Item gem) =>
         SkillTypes.Any ? ResolveSkillTypesCore(player, gem) : null;
