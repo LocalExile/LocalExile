@@ -37,6 +37,7 @@ public sealed class IncursionEncounter
     /// <summary>The session quest flag Alva's "Enter Incursion" NPCTalk row requires (QuestFlag1), as Delve's
     /// DelveOwner is one: the client lists the option and the Gateway lets it through only with it.</summary>
     public const string OwnerFlag = "IncursionOwner";
+    const string FinishedFlag = "IncursionFinished";
     public const string ReadyFlag = "IncursionTempleReady";
     public const string TutorialFoundFlag = "AlvaTutorialIncursionFound";
     public const string FirstCompleteFlag = "AlvaFirstIncursionComplete";
@@ -70,6 +71,8 @@ public sealed class IncursionEncounter
         /// create awaits the frame the tick is part of.</summary>
         public readonly SemaphoreSlim Gate = new(1, 1);
         public uint Alva, Portal, Effect, Merchant;
+        // Spent portals disappear, but their Alvas remain in the area's object replay.
+        public readonly Dictionary<uint, (int X, int Y)> FinishedAlvas = [];
         public string? InitialPlan;
         public (int X, int Y) AlvaCell, PortalCell, RoomCentre, Landing;
         public Player? Owner;
@@ -106,7 +109,8 @@ public sealed class IncursionEncounter
         double Clock, double EnteredAt, double EffectAt, bool Started, bool Building, Body[] Bodies,
         bool AnySuccess = false, bool MissionFailed = false,
         Dictionary<uint, PassageDoor>? Doors = null, uint[]? PassageStones = null, Dictionary<string, int>? HeldStones = null,
-        uint Merchant = 0, string? InitialPlan = null, Reward[]? Rewards = null);
+        uint Merchant = 0, string? InitialPlan = null, Reward[]? Rewards = null,
+        Dictionary<uint, (int X, int Y)>? FinishedAlvas = null);
     const string SaveKey = "Incursion.encounter.v1";
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
 
@@ -131,7 +135,8 @@ public sealed class IncursionEncounter
             live.AlvaCell, live.PortalCell, live.RoomCentre, live.Landing, live.Owner is null ? null : CharacterName(live.Owner), inside,
             live.Temple?.ToJson(), live.Pick, live.RoomId, [.. live.RoomObjects], spawned, new(live.Treasures),
             live.Clock, live.EnteredAt, live.EffectAt, live.Started, live.Building, [.. bodies],
-            live.AnySuccess, live.MissionFailed, new(live.Doors), stones, held, live.Merchant, live.InitialPlan, rewards), Json);
+            live.AnySuccess, live.MissionFailed, new(live.Doors), stones, held, live.Merchant, live.InitialPlan, rewards,
+            live.FinishedAlvas), Json);
         Interlocked.CompareExchange(ref live.Dirty, 0, revision);
     }
 
@@ -150,6 +155,7 @@ public sealed class IncursionEncounter
         };
         if (IncursionTables.AllRooms.FirstOrDefault(r => r.Id == s.Room) is { } room) live.Room = IncursionRoom.Read(room.PastArm);
         live.RoomObjects.AddRange(s.Objects); live.Spawned.AddRange(s.Spawned);
+        foreach (var (id, cell) in s.FinishedAlvas ?? []) live.FinishedAlvas[id] = cell;
         foreach (var (id, treasure) in s.Treasures) live.Treasures[id] = treasure;
         foreach (var (id, door) in s.Doors ?? []) live.Doors[id] = door;
         if (s.Rewards is not null) live.Rewards.AddRange(s.Rewards);
@@ -518,15 +524,34 @@ public sealed class IncursionEncounter
         bool inRun = live.Run.Current == IncursionRun.Stage.Inside;
         bool complete = live.Run.Current == IncursionRun.Stage.Over && !live.MissionFailed;
         bool failed = live.MissionFailed;
-        if (live.Alva != 0 && (standing || live.Run.Current == IncursionRun.Stage.Over) && Npcs.Find(IncursionWire.AlvaType) is { } npc)
-            lock (player.Npcs) player.Npcs[live.Alva] = new SpawnedNpc(npc, live.AlvaCell.X, live.AlvaCell.Y);
+        if ((live.Alva != 0 || live.FinishedAlvas.Count != 0) && Npcs.Find(IncursionWire.AlvaType) is { } npc)
+            lock (player.Npcs)
+            {
+                foreach (var (id, cell) in live.FinishedAlvas)
+                    player.Npcs[id] = new SpawnedNpc(npc, cell.X, cell.Y);
+                if (live.Alva != 0)
+                    player.Npcs[live.Alva] = new SpawnedNpc(npc, live.AlvaCell.X, live.AlvaCell.Y);
+            }
         if (seen && !ClientHasQuestFlag(player, TutorialFoundFlag))
             await SetEncounterFlag(player, TutorialFoundFlag);
-        await SyncTempleFlags(player, standing);
+        bool finished = live.FinishedAlvas.Count != 0 && (!standing || live.FinishedAlvas.ContainsKey(player.TalkingTo));
+        await SyncTempleFlags(player, standing, finished);
         if (ClientHasQuestFlag(player, MissionReceivedFlag) != seen) await SetEncounterFlag(player, MissionReceivedFlag, seen);
         if (ClientHasQuestFlag(player, MissionProgressedFlag) != inRun) await SetEncounterFlag(player, MissionProgressedFlag, inRun);
         if (ClientHasQuestFlag(player, MissionCompleteFlag) != complete) await SetEncounterFlag(player, MissionCompleteFlag, complete);
         if (ClientHasQuestFlag(player, MissionFailedFlag) != failed) await SetEncounterFlag(player, MissionFailedFlag, failed);
+    }
+
+    // The flags are per player, while each Alva has her own dialogue. NPCTalk 1632
+    // offers View Temple after a run and 1633 (Enter Incursion) excludes IncursionFinished.
+    public async Task<bool> OnAlvaTalk(Player player, uint id, SpawnedNpc npc)
+    {
+        if (npc.Npc.Id == IncursionWire.AlvaType && LiveOf(player) is { } live)
+        {
+            bool active = id == live.Alva && live.Run.Current != IncursionRun.Stage.Over;
+            await SyncTempleFlags(player, active, finished: !active);
+        }
+        return false;
     }
 
     // ---- the tick ------------------------------------------------------------------------------------------------
@@ -1256,7 +1281,11 @@ public sealed class IncursionEncounter
         // A late join replays the transition without its opening animation, which leaves a clickable Time Portal.
         await EndRecord(player, live.Portal, "spent incursion portal");
         uint finishedAlva = live.Alva;
-        if (!temple.IsOpen || run.Current != IncursionRun.Stage.Over) live.Alva = 0;
+        if (finishedAlva != 0 && (!temple.IsOpen || run.Current != IncursionRun.Stage.Over))
+        {
+            live.FinishedAlvas[finishedAlva] = live.AlvaCell;
+            live.Alva = 0;
+        }
         live.Portal = live.Effect = 0;
         live.Owner = null;
         if (run.Current == IncursionRun.Stage.Over) live.MissionFailed = !live.AnySuccess;
@@ -1271,7 +1300,6 @@ public sealed class IncursionEncounter
                     client.InNpcTalk = false;
                     closeAlva = true;
                 }
-                client.Npcs.Remove(finishedAlva);
             }
             if (!Current(client) || closeAlva && !await Delivered(client,
                 Send(client, InstanceNpcs.Talk(0), $"0x0084 close finished Alva 0x{finishedAlva:x} dialogue"))) continue;
@@ -1348,10 +1376,12 @@ public sealed class IncursionEncounter
         finally { player.Character.QuestGate.Release(); }
     }
 
-    internal static async Task SyncTempleFlags(Player player, bool standing)
+    internal static async Task SyncTempleFlags(Player player, bool standing, bool finished = false)
     {
         bool ready = IncursionTemple.FromJson(WorldOf(player).CharacterData.Get(TempleKey)) is { IsOpen: true };
-        bool owner = ready || (standing && OwnsMap(player));
+        bool owner = ready || ((standing || finished) && OwnsMap(player));
+        bool viewOnly = finished && owner && !ready;
+        if (ClientHasQuestFlag(player, FinishedFlag) != viewOnly) await SetEncounterFlag(player, FinishedFlag, viewOnly);
         if (ClientHasQuestFlag(player, OwnerFlag) != owner) await SetEncounterFlag(player, OwnerFlag, owner);
         if (ClientHasQuestFlag(player, ReadyFlag) != ready) await SetEncounterFlag(player, ReadyFlag, ready);
     }

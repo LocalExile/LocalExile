@@ -70,6 +70,7 @@ public sealed class IncursionModule : IModule
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => encounter.Has(player) ? encounter.Advance(player, seconds) : Task.CompletedTask));
         GameEvents.PlayerLeaving.Add(id, (player, _) => encounter.Leaving(player));
         GameEvents.PlayerDeath.Add(id, encounter.OnDeath);
+        GameEvents.NpcTalk.Add(id, encounter.OnAlvaTalk);
         GameEvents.Kill.Add(id, encounter.Killed);
         GameEvents.Drops.Add(id, encounter.Drops);
         // "Enter Incursion": NPCTalkCategory OpenIncursionPortal on Metadata/NPC/League/Incursion/TreasureHunterWild,
