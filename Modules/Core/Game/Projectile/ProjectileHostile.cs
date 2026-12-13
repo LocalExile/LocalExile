@@ -9,6 +9,9 @@ public static partial class Game
     internal const int AntalieVaalBurningArrow = 3379;
     internal const int AntalieIceShot = 2275;
 
+    internal static bool IsOrdinaryRollingMagma(MonsterCatalog.Variety? variety, int? effect) =>
+        (variety?.Row, effect) is (5325, 5120) or (5324, 5124);
+
     // Development fallback for lobbed skills without a radius stat, in cells. The Sand Spitter's native straight
     // projectile uses direct contact and never this fallback.
     public const double MonsterMortarRadiusCells = 10;
@@ -290,7 +293,14 @@ public static partial class Game
                 },
             };
         }
-        if (a.Effect == 5107 && profile.Lobbed)
+        if (IsOrdinaryRollingMagma(m.Variety, nativeEffect))
+            profile = profile with
+            {
+                GroundChains = Math.Clamp(SkillStat(Stat.NumberOfChains), 0, 32),
+                GroundBounceDistance = GatewayProjectileSkillProfiles.RollingMagmaBounceCells,
+                EndAreaReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing },
+            };
+        else if (a.Effect == 5107 && profile.Lobbed)
             profile = profile with { GroundChains = Math.Clamp(SkillStat(Stat.NumberOfChains), 0, 32) };
         if (SkillStat(Stat.LightningTrapProjectilesLeaveShockingGround) != 0
             && SkillStat(Stat.BaseSkillEffectDuration) is > 0 and var groundMs

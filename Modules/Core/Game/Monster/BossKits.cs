@@ -1250,6 +1250,12 @@ public static class BossKits
             return BuildHarvestCrabFissures(catalog, attack);
         if (IsHarvestChimeralSpikes(variety, effect))
             return BuildHarvestChimeralSpikes(catalog, attack);
+        if (IsOrdinaryRollingMagma(variety, effect) && MavenNucleus.Shot(catalog, effect) is { } magma)
+        {
+            magma = magma with { AreaRadius = SkillArea.Radius(SkillArea.BaseRadius("RollingMagma", Get), Get, spell: true) };
+            return attack with { Projectile = magma, Ranged = true, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, magma) };
+        }
         if (IsToruulSpectralThrow(effect) && catalog.Projectile("Metadata/Projectiles/HandfingerHammer") is { } hammer)
         {
             var projectile = new SkillCatalog.MonsterProjectileInfo(hammer.Id, hammer.Speed, false, 2)
