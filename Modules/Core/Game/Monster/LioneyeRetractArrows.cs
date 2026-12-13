@@ -12,6 +12,8 @@ internal static class LioneyeRetractArrows
     sealed record Attachment(WeakReference<Player> Target, int Epoch, double? Death, (int X, int Y) Point, double Expires);
     static readonly RuleTable<SpawnedMonster, List<Attachment>> Attachments = new();
 
+    internal static bool IsSnipe(int? effect) => effect is 10691 or 10693 or 10756 or 10757;
+
     internal static bool Handles(MonsterCatalog.Variety? variety, int? effect) => variety?.Row == 7723 && effect == Retract;
 
     internal static MonsterAttack Build(Player player, MonsterCatalog.Variety variety, byte level, ushort skillId)
@@ -29,7 +31,7 @@ internal static class LioneyeRetractArrows
 
     internal static void Attach(Player target, HostileProjectileOffense shot, ProjectileDamage contact)
     {
-        if (shot.Monster.Variety?.Row != 7723 || shot.Attack.Effect is not (10691 or 10693 or 10756 or 10757)
+        if (shot.Monster.Variety?.Row != 7723 || !IsSnipe(shot.Attack.Effect)
             || contact.IsArea || !StagedAttack.Eligible(target, target.Instance) || StagedAttack.HeldGeneral(shot.Monster)
             || !MonsterPresent(target, shot.MonsterId, shot.Monster)) return;
         double now = Math.Max(AreaTime(target), contact.At / (double)ProjectileRuntime.QuantaPerSecond);

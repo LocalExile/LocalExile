@@ -389,6 +389,51 @@ public static partial class Game
     static readonly HashSet<ProjectileEndReason> ImpactReasons =
         [ProjectileEndReason.Enemy, ProjectileEndReason.Terrain, ProjectileEndReason.Distance, ProjectileEndReason.Lifetime];
 
+    static bool StagedMortar(SpawnedMonster monster, MonsterAttack attack) =>
+        (monster.Variety?.Row, attack.Effect) is (8543, 4514) or (8546, 11204) or (7723, 10688);
+
+    // Each connection simulates its own player. Mirror a piercing arrow without
+    // drawing it twice. For mortars use the actual area event, so a late arrival
+    // can be hit and the same projectile modifiers apply to each player.
+    static void ShareStagedProjectile(ProjectileSession source, ProjectileUse use, HostileProjectileOffense shot,
+        ProjectileEvent? landing = null)
+    {
+        var player = source.Player;
+        if (player.Instance is not { } instance || instance.PlayersSnapshot.Length < 2) return;
+        long at = landing?.At ?? source.Runtime.Now;
+        foreach (var peer in instance.PlayersSnapshot)
+        {
+            if (peer == player || !StagedAttack.Eligible(peer, instance) || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
+                continue;
+            InArea(peer, _area => _ = AsPlayer(peer, updates, () =>
+            {
+                bool Current() => StagedAttack.Eligible(peer, instance) && MonsterPresent(peer, shot.MonsterId, shot.Monster)
+                    && !StagedAttack.HeldGeneral(shot.Monster);
+                if (!Current()) return Task.CompletedTask;
+                var other = ProjectilesFor(peer);
+                other.ScheduleContact(at, Current, () =>
+                {
+                    if (landing is not null)
+                    {
+                        foreach (var actor in other.ActorsNear(landing.Position, landing.Radius + 2, at))
+                            if (actor.Team != use.Team && (actor.Position(at) - landing.Position).Length <= landing.Radius + actor.Radius)
+                                HostileHit(other, new(landing.Projectile, actor.Key, at, landing.Stage!, landing.Position)
+                                    { IsArea = true }, shot);
+                        return;
+                    }
+                    var key = other.ActorKey(shot.MonsterId, shot.Monster);
+                    other.Runtime.Release(use with
+                    {
+                        Owner = key, Emitter = key, TargetPierce = null,
+                        Profile = use.Profile with { HideVisual = true },
+                        Payload = shot with { Presentation = null, OnEnd = null },
+                    });
+                });
+                return Task.CompletedTask;
+            }));
+        }
+    }
+
     static ProjectileProfile LeaveGroundDuringFlight(ProjectileProfile profile, double spacing, Func<(int X, int Y), Task> place)
     {
         var marker = new ProjectileProfile(profile.Id) { HideVisual = true, DirectDamage = false, Speed = 1, Range = .01 };
@@ -566,6 +611,9 @@ public static partial class Game
     public static ProjectileHitResult HostileHit(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot)
     {
         var player = session.Player;
+        if ((shot.Monster.Variety?.Row == 7723 || StagedMortar(shot.Monster, shot.Attack))
+            && (!MonsterPresent(player, shot.MonsterId, shot.Monster) || StagedAttack.HeldGeneral(shot.Monster)
+                || player.Paused || player.Immune)) return ProjectileHitResult.Miss;
         if (OwnedFighter(player, contact.Target.Id) is { } golem)
         {
             bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster,

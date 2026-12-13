@@ -55,8 +55,11 @@ internal static class LioneyeDelayedBarrage
                 {
                     var use = MonsterProjectileUse(session, id, monster, attack, projectile, action,
                         orderedAim: at, sequence: sequence, releasedFrom: release);
+                    var offense = (HostileProjectileOffense)use.Payload!;
                     return use with
                     {
+                        Payload = offense with { Presentation = MonsterProjectilePresentation(skills.Clips(asset.Id), flight) },
+                        ProjectileTargets = null,
                         Profile = use.Profile with { Count = 1, Speed = Math.Max(.1, use.Profile.Range / flight) },
                     };
                 });
