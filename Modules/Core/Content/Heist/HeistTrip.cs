@@ -19,7 +19,6 @@ static class HeistTrip
 
     // Back through the heist's exit the player arrives outside the harbour's mission portal (GameEvents.ArrivalSpot).
     const byte ArrivalOutsideLaunch = 0x48;
-    const string LaunchType = "Metadata/Terrain/Leagues/Heist/Objects/MissionEntryPortal";
 
     // The heist's way out: retail's MiscellaneousObjects/HeistPortalEffect (a MultiplexPortal registered by MiscObjects in every
     // area) drawn with AdiyahPortal/heist_exit_portal.ao. Heist/Objects/MissionExitPortalDisabled is placed only by the grand
@@ -268,7 +267,7 @@ static class HeistTrip
 
     static (int X, int Y) OutsideLaunch(Player player)
     {
-        var placed = player.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == LaunchType);
+        var placed = player.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == HeistTravel.MissionPortal);
         if (placed is null) return player.Layout.Near((player.Layout.SpawnX, player.Layout.SpawnY));
         int x = placed.X, y = placed.Y;
         double dx = player.Layout.SpawnX - x, dy = player.Layout.SpawnY - y, length = Math.Sqrt(dx * dx + dy * dy);
