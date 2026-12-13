@@ -1383,6 +1383,9 @@ public static class BossKits
                 ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, spear),
             };
+        if (UsesBreachDemonFlame(variety, effect))
+            return attack with { Seconds = 1.5, Range = 22, StationaryAttack = true,
+                FireExposureChance = Get(Stat.BaseInflictFireExposureOnHitPctChance) };
         if (UsesBreachSniperLaser(variety, effect))
             return attack with { Seconds = 3.733, Range = 45, Ranged = true, StationaryAttack = true };
         if (UsesBreachBatSpines(variety, effect) && catalog.MonsterProjectile(effect, includeWeaponAttacks: true) is { } spine)

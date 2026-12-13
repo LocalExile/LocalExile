@@ -2888,6 +2888,11 @@ public static partial class Game
             await MonsterCombos.RunComboAsync(player, id, m, a, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (UsesBreachDemonFlame(m.Variety, a.Effect))
+        {
+            await RunBreachDemonFlame(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
+            return false;
+        }
         if (IsBreachPaleCharge(m.Variety, a.Effect))
         {
             await RunBreachPaleDash(player, id, m, action, startedAt, seconds, beamOrigin, beamAim);
@@ -4857,7 +4862,9 @@ public static partial class Game
         int fireExp = e[Stat.FireExposureOnHitMagnitude];
         int coldExp = e[Stat.ColdExposureOnHitMagnitude];
         int lightExp = e[Stat.LightningExposureOnHitMagnitude];
-        if (GameServer.Core.World.RandomRolls.Chance(e[Stat.BaseInflictFireExposureOnHitPctChance], 100, random)) fireExp = Math.Min(fireExp, -10);
+        if (GameServer.Core.World.RandomRolls.Chance(
+            ActorScale.Saturate((long)e[Stat.BaseInflictFireExposureOnHitPctChance] + attack.FireExposureChance), 100, random))
+            fireExp = Math.Min(fireExp, -10);
         if (GameServer.Core.World.RandomRolls.Chance(e[Stat.BaseInflictColdExposureOnHitPctChance], 100, random)) coldExp = Math.Min(coldExp, -10);
         if (GameServer.Core.World.RandomRolls.Chance(e[Stat.BaseInflictLightningExposureOnHitPctChance], 100, random)) lightExp = Math.Min(lightExp, -10);
         bool wither = GameServer.Core.World.RandomRolls.Chance(e[Stat.WitheredOnHitFor2SecondsPctChance], 100, random);

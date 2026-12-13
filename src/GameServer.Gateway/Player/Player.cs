@@ -194,6 +194,7 @@ public sealed record CorruptedBloodOnHit(int Stacks, double Seconds, int Physica
 
 public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range, DamagePacket Damage)
 {
+    public int FireExposureChance { get; init; }
     /// <summary>The ground the skill leaves where its area lands or its projectile ends (Game.HostileGrounds); null for
     /// none.</summary>
     public MonsterGroundSpec? Ground { get; init; }
