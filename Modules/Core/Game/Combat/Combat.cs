@@ -2303,7 +2303,11 @@ public static partial class Game
                         if (!PayMana(player, skillId, out uint mana, out uint life)) return null;
                         directPaid = (mana, life);
                     }
-                    if (cooldownUse?.CommitNativeUse(player, skillId) == false) return null;
+                    // A held Move can immediately follow IceDash in the same lockstep frame. The blink lands,
+                    // but the client can miss its cooldown sweep. Reconcile it after the frame delimiter below.
+                    bool deferRefresh = player.Connection.LockstepClient && InAreaFrame(player);
+                    if (cooldownUse?.CommitNativeUse(player, skillId,
+                        synchronizeProgress: deferRefresh && player.LockstepHold.Active) == false) return null;
                     if (!player.Connection.LockstepClient && player.Walk.ArrivesAt > acceptedAt)
                         BlinkWalks.AddOrUpdate(player, new(epoch, player.ActionCount, System.Diagnostics.Stopwatch.GetTimestamp(), rawAim));
                     player.Walk.Teleport(to.X, to.Y, acceptedAt);
@@ -2314,7 +2318,7 @@ public static partial class Game
                             FrostblinkRecoveryBonus(player, skillId, gem.Effect, from, to));
                         player.SkillReadyAt[CooldownKey(player, gem.Effect, skillId)] = now + cooldown.RemainingSeconds;
                     }
-                    if (player.Connection.LockstepClient && InAreaFrame(player) && cooldownUse is { } blink)
+                    if (deferRefresh && cooldownUse is { } blink)
                     {
                         // The client executes 0x01ce at the frame delimiter; 0x02bc updates uses during decoding.
                         // A correction anywhere in this frame would pre-spend the client's queued IceDash.
