@@ -203,7 +203,7 @@ public static partial class Game
         var conversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), weapon, Get);
         var accuracy = OrdinaryAccuracy(player, stats, weapon.LocalSources);
         var mainHit = AttackHitConverted(weapon, stats, MeleeAttack(player), conversion, accuracy);
-        double damageFactor = CriticalStrikePolicy.DamageFactor(CriticalProhibitedBy(stats, attack: true, own: null)
+        double damageFactor = CriticalStrikePolicy.DamageFactor(stats, CriticalProhibitedBy(stats, attack: true, own: null)
             ? 0 : player.Pools.AttackCriticalStrikeChance, AttackCriticalMultiplier(player, stats), CriticalExtraRollsFor(player, stats),
             accuracy.Chance(Monsters.BaseEvasion(player.Pools.Level) ?? 0, false, false));
         var list = weapon.Stats(stats, mainHit, damageFactor).ToList();
@@ -252,7 +252,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? own)
     {
         if (rows(Stat.SkillUsesOffHand) == 0) return null;
-        return CriticalStrikePolicy.DamageFactor(CriticalProhibitedBy(playerStats, attack: true, own) ? 0 : rows(Stat.OffHandCriticalStrikeChance),
+        return CriticalStrikePolicy.DamageFactor(playerStats, CriticalProhibitedBy(playerStats, attack: true, own) ? 0 : rows(Stat.OffHandCriticalStrikeChance),
             rows(Stat.OffHandCriticalStrikeMultiplier), CriticalExtraRollsFor(player, playerStats, own), rows(Stat.OffHandChanceToHitPct));
     }
 
@@ -801,10 +801,22 @@ public static partial class Game
                 int criticalChance = SupportedCriticalChance(player, id);
                 int criticalMultiplier = SupportedCriticalMultiplier(player, id);
                 var accuracy = SkillsFor(player).IsAttack(effect) ? SupportedAccuracy(player, id) : default;
-                double damageFactor = CriticalStrikePolicy.DamageFactor(
-                    CriticalProhibitedBy(characterInputs, SkillsFor(player).IsAttack(effect), own) ? 0 : criticalChance,
-                    criticalMultiplier, CriticalExtraRollsFor(player, characterInputs, own),
-                    SkillsFor(player).IsAttack(effect) ? accuracy.Chance(Monsters.BaseEvasion(player.Pools.Level) ?? 0, false, false) : 100);
+                bool attack = skills.IsAttack(effect);
+                if (CriticalProhibitedBy(characterInputs, attack, own)) criticalChance = 0;
+                int luck = CriticalExtraRollsFor(player, characterInputs, own);
+                double damageFactor;
+                if (attack)
+                    damageFactor = CriticalStrikePolicy.DamageFactor(characterInputs, criticalChance, criticalMultiplier, luck,
+                        accuracy.Chance(Monsters.BaseEvasion(player.Pools.Level) ?? 0, false, false));
+                else
+                {
+                    var projection = CriticalStrikePolicy.SpellPanel(characterInputs, own, criticalChance, criticalMultiplier,
+                        luck, BifurcatesSpellCritical(characterInputs, own), repeats);
+                    damageFactor = projection.Factor;
+                    criticalChance = projection.Chance;
+                    stats[Stat.SpellEffectiveTotalChancePermyriadForHitToBeCritical] = projection.Effective;
+                    stats[Stat.SpellEffectiveTotalChancePermyriadForHitToBeDoubleCritical] = projection.Twice;
+                }
                 var ranges = SkillsFor(player).IsAttack(effect)
                     ? AttackPanelStats.Compute(finalPlan, supportedHit, 1 / seconds, damageFactor)
                     : SpellPanelStats.Compute(finalPlan, supportedHit, 1 / seconds,
@@ -879,9 +891,6 @@ public static partial class Game
                 }
                 stats[SkillsFor(player).IsAttack(effect) ? Stat.MainHandCriticalStrikeChance : Stat.SpellCriticalStrikeChance] = criticalChance;
                 stats[SkillsFor(player).IsAttack(effect) ? Stat.MainHandCriticalStrikeMultiplier : Stat.SpellCriticalStrikeMultiplier] = criticalMultiplier;
-                if (!SkillsFor(player).IsAttack(effect))
-                    foreach (var (stat, value) in SpellEffectiveCritical(player, characterInputs, criticalChance, own))
-                        if (stat is var key) stats[key] = value;
                 // A spell flagged as dealing secondary damage (Vaal Detonate Dead) fills the secondary rows with its
                 // hit and critical values; the panel then draws those instead of the spell rows.
                 bool secondary = !SkillsFor(player).IsAttack(effect) && Get(Stat.DisplaySkillDealsSecondaryDamage) != 0;

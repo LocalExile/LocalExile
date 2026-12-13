@@ -242,11 +242,15 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     internal static DamagePacket ApplyStrikeDamage(DamagePacket rolled, bool critical,
         IReadOnlyDictionary<uint, int> stats)
     {
-        uint excluded = critical ? Stat.CriticalStrikesDealNoDamage : Stat.NonCriticalStrikesDealNoDamage;
-        if (stats.GetValueOrDefault(excluded) != 0) return DamagePacket.Empty;
-        if (critical) return rolled;
-        int less = stats.GetValueOrDefault(Stat.NonCriticalDamageMultiplierPlusPct);
-        return less == 0 ? rolled : rolled.Scale(Math.Max(0, 1 + less / 100.0));
+        double factor = StrikeDamageFactor(critical, stats);
+        return factor == 1 ? rolled : rolled.Scale(factor);
+    }
+
+    internal static double StrikeDamageFactor(bool critical, IReadOnlyDictionary<uint, int> stats)
+    {
+        if (critical) return stats.GetValueOrDefault(Stat.CriticalStrikesDealNoDamage) == 0 ? 1 : 0;
+        if (stats.GetValueOrDefault(Stat.NonCriticalStrikesDealNoDamage) != 0) return 0;
+        return Math.Max(0, 100d + stats.GetValueOrDefault(Stat.NonCriticalDamageMultiplierPlusPct)) / 100d;
     }
 
     internal DamagePacket CompleteCriticalMultiplier(DamagePacket rolled, Random random, bool critical, long criticalDoubleDamage,
