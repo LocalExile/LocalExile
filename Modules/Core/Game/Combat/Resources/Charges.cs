@@ -67,10 +67,7 @@ public static partial class Game
             TryGainElusiveLocked(player, critical: true, kill: false, ProjectileWorldTime(player),
                 random: null, skillStats: spell ? null : skillStats);
         if (m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
-        {
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.RareHit);
-            if (m.Hostile) VaalCarnageOnHit(player, effect);
-        }
         Func<uint, int>? skill = null;
         if (skillStats is { Count: > 0 })
         {
@@ -90,6 +87,7 @@ public static partial class Game
         if (skill is not null && (m.Dead || m.Life == 0))
             KillingSkills.GetOrCreateValue(m).Stats = skill;
         double now = ProjectileWorldTime(player);
+        if (m.Hostile && player.VaalSouls.HasSources) VaalKeystoneHit(player, spell, effect, now);
         var facts = ChargeHitFacts(player, m, now);
         RaiseCombatEvent(player, new ChargeEvent.Hit(critical, spell, melee, m.Rarity, effect >= 0 ? SkillsFor(player).EffectId(effect) : null,
             skill, Killed: m.Dead || m.Life == 0, Primary: primary, Frozen: facts.Frozen, Bleeding: facts.Bleeding, Marked: facts.Marked,

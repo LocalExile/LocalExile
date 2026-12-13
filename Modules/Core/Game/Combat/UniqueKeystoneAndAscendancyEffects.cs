@@ -12,9 +12,7 @@ public static partial class Game
         public double BlessingTakenCarry, BlessingBypassCarry;
         public double BlessingStart;
         public double NextVaalCarnageSoulAt = double.NegativeInfinity;
-        public double NextVaalDominionAt = double.NegativeInfinity;
-        public double NextSoulRegenTickAt = double.NegativeInfinity;
-        public double SoulRegenerationUntil = double.NegativeInfinity;
+        public SoulHarvest? Harvest;
     }
 
     static readonly Store<Player, UniqueKeystonePlayerState> UniqueKeystoneStates = new();
@@ -93,18 +91,17 @@ public static partial class Game
         return new DamageRange((long)min * piercedEnemies, (long)max * piercedEnemies);
     }
 
-    /// <summary>Player hits an enemy: Garb of the Ephemeral (Divine Charges -> Divinity) &amp; Vaal Carnage / Vaal Dominion.</summary>
+    /// <summary>Player hits an enemy: Garb of the Ephemeral (Divine Charges -> Divinity).</summary>
     internal static void OnUniqueKeystonePlayerHitEnemyLocked(Player player, SpawnedMonster target,
         IReadOnlyDictionary<uint, int> stats, double now)
     {
         if (!target.Hostile || player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
         int divChance = stats.GetValueOrDefault(Stat.GainDivineChargeOnHitPct);
-        int regen = stats.GetValueOrDefault(Stat.GainSoulRegenerationForXSecondsOnHitEvery500Ms);
-        if (divChance <= 0 && regen <= 0) return;
+        if (divChance <= 0) return;
         var st = UniqueKeystoneStateOf(player);
         int divMax = stats.GetValueOrDefault(Stat.MaximumDivineCharges);
         int divMs = stats.GetValueOrDefault(Stat.GainDivinityMsWhenReachingMaximumDivineCharges);
-        if (divChance > 0 && divMax > 0 && divMs > 0 && st.DivinityUntil <= now
+        if (divMax > 0 && divMs > 0 && st.DivinityUntil <= now
             && stats.GetValueOrDefault(Stat.CannotGainDivineCharges) == 0
             && RandomRolls.Chance(divChance, 100, AreaRng(player)))
         {
@@ -118,11 +115,33 @@ public static partial class Game
             else player.Area.Buffs.Set(player.Id, new(34, player.Id, Stacks: (ushort)Math.Min(st.DivineCharges, ushort.MaxValue)));
             MarkPlayerStats(player, PlayerStatStep.Sources);
         }
-        if (regen > 0 && now >= st.NextVaalDominionAt)
+    }
+
+    // PassiveSkills[1886] uses a presence flag. Each Soul Harvest has an independent four-second clock.
+    internal sealed class SoulHarvest
+    {
+        readonly double[] starts = new double[4];
+        int held;
+        double next = double.NegativeInfinity;
+
+        public bool Add(double now)
         {
-            st.NextVaalDominionAt = now + 0.5;
-            if (now > st.SoulRegenerationUntil) st.NextSoulRegenTickAt = now + 1;
-            st.SoulRegenerationUntil = Math.Max(st.SoulRegenerationUntil, now + regen);
+            if (now < next || held == starts.Length) return false;
+            starts[held++] = now;
+            next = now + .5;
+            return true;
+        }
+
+        public int Advance(double from, double now)
+        {
+            int souls = 0;
+            for (int i = held - 1; i >= 0; i--)
+            {
+                double start = starts[i];
+                souls += (int)Math.Clamp(Math.Floor(now - start), 0, 4) - (int)Math.Clamp(Math.Floor(from - start), 0, 4);
+                if (now >= start + 4) starts[i] = starts[--held];
+            }
+            return souls;
         }
     }
 
@@ -131,12 +150,20 @@ public static partial class Game
         && player.PlayerLife > 0 && !InTown(player) && player.VaalPreventionUntil <= VaalResourceTime(player)
         && !VaalImmortalCallActive(player, now) && !SoulGainPreventedByStats(stats);
 
-    static void VaalCarnageOnHit(Player player, int effect)
+    static void VaalKeystoneHit(Player player, bool spell, int effect, double now)
     {
-        if (!player.VaalSouls.HasSources) return;
-        int interval = PlayerStat(player, Stat.GrantVaalAttackSoulOnHittingRareOrUniqueWithNonVaalSkillEveryXMs);
-        if (interval <= 0 || effect >= 0 && SkillsFor(player).IsVaal(effect)) return;
-        double now = ProjectileWorldTime(player);
+        int value = PlayerStat(player, spell ? Stat.GainSoulRegenerationForXSecondsOnHitEvery500Ms
+            : Stat.GrantVaalAttackSoulOnHittingRareOrUniqueWithNonVaalSkillEveryXMs);
+        if (value <= 0 || effect >= 0 && SkillsFor(player).IsVaal(effect)) return;
+        if (spell)
+        {
+            if (effect >= 0 && SkillsFor(player).IsSpell(effect))
+                (UniqueKeystoneStateOf(player).Harvest ??= new()).Add(now);
+            return;
+        }
+        if (effect >= 0 && !SkillsFor(player).IsAttack(effect)) return;
+        // PassiveSkills[1885] encodes the keystone as 1 and specifies 250 ms in its reminder text.
+        int interval = value == 1 ? 250 : value;
         var state = UniqueKeystoneStateOf(player);
         if (now < state.NextVaalCarnageSoulAt) return;
         var stats = PlayerStatValues(player);
@@ -245,18 +272,19 @@ public static partial class Game
             if (now >= st.HerBlessingUntil) player.Area.Buffs.Clear(player.Id, 512, player.Id);
         }
         if (st.DivinityUntil > from && now >= st.DivinityUntil) player.Area.Buffs.Clear(player.Id, 1292, player.Id);
+        if (st.Harvest is not { } harvest) return;
         if (stats.GetValueOrDefault(Stat.GainSoulRegenerationForXSecondsOnHitEvery500Ms) <= 0)
-            st.SoulRegenerationUntil = double.NegativeInfinity;
-        if (st.NextSoulRegenTickAt <= Math.Min(now, st.SoulRegenerationUntil) && double.IsFinite(st.NextSoulRegenTickAt))
         {
-            double ticks = Math.Floor(Math.Min(now, st.SoulRegenerationUntil) - st.NextSoulRegenTickAt) + 1;
-            st.NextSoulRegenTickAt += ticks;
-            if (CanGainUniqueSoul(player, now, stats) && player.VaalSouls.Gain())
-            {
-                while (--ticks > 0 && player.VaalSouls.Gain()) { }
-                QueueVaalSoulPresentationLocked(player, "Vaal Dominion");
-            }
+            st.Harvest = null;
+            return;
         }
+        int grants = harvest.Advance(from, now);
+        if (grants == 0 || !CanGainUniqueSoul(player, now, stats)) return;
+        RefreshVaalSouls(player, onlyWhenChanged: true);
+        if (!VaalRefreshCaches.TryGetValue(player, out var cache) || cache.HarvestRows is not { Count: > 0 } rows
+            || !player.VaalSouls.GainEligible(rows)) return;
+        while (--grants > 0 && player.VaalSouls.GainEligible(rows)) { }
+        QueueVaalSoulPresentationLocked(player, "Vaal Dominion");
     }
 
     /// <summary>Applies derived and timed unique/keystone player stats (Garb Divinity, Goddess Blessing) in PlayerStatStep.Sources.</summary>
