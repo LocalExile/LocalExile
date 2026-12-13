@@ -80,7 +80,9 @@ internal static class MemberSkills
             });
             return animation == null || catalog.MonsterContactPool(variety.Id, animation) != null;
         }
-        var allowed = effects.Where(Playable).ToArray();
+        // Hillock's landing and Riker's mortar burst resolve through their
+        // registered attacks. Both AI selectors already exclude these payloads.
+        var allowed = effects.Where(e => MonsterCandidateCues.RequiresLandingPayload(variety, e) || Playable(e)).ToArray();
         if (allowed.Length == effects.Count && !allowed.Any(e => e is 6281 or 6930 or 6931 or 8886 or 8889)) return null;
         var kit = BossKits.KitFromEffects(player, variety, level, allowed, modifiers);
         if (kit.FirstOrDefault(k => k.Effect == 7967)?.Attack is { ComboSteps: { Count: > 0 } events } dash
