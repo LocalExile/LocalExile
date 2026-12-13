@@ -32,6 +32,19 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
     public ModSettings.Values? GameValues { get; init; }
 
     readonly Lock _gate = new();
+    volatile TaskCompletionSource? _replacing;
+    readonly AsyncLocal<TaskCompletionSource?> _loader = new();
+    internal volatile bool ReplacingRules;
+
+    /// <summary>Wait for a module replacement, including rollback and dependent registration.
+    /// No host lock is acquired and cancellation affects only this caller.</summary>
+    public async Task WaitForReloadAsync(CancellationToken cancellation = default)
+    {
+        // Load or Dispose can re-enter synchronously or dispatch its own work.
+        while (_replacing is { } done && _loader.Value != done)
+            await done.Task.WaitAsync(cancellation).ConfigureAwait(false);
+    }
+
     readonly Dictionary<string, LoadedMod> _loaded = new(StringComparer.Ordinal);
     // Why a folder's mod is not loaded, as last logged (logged again only when it changes).
     readonly Dictionary<string, string> _failed = new(StringComparer.Ordinal);
@@ -445,14 +458,33 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         }
         var affected = UnloadOrder(Dependents(id));
         var before = affected.Select(a => _loaded[a]).ToList();
-        foreach (string a in affected) Unload(a, notifications);
-        if (!Load(manifest, old.Folder, images, notifications: notifications))
+        // Publish before removing any hooks. A nested reload shares the outer replacement.
+        bool owner = _replacing is null;
+        if (owner) _replacing = _loader.Value = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
         {
-            string why = _failed.GetValueOrDefault(id, "");
-            Load(old.Manifest, old.Folder, old.Images, notifications: notifications);
-            Tell($"{Tag} {id} keeps running as it was, the new build did not load: {why}");
+            // Reloading ordinary content should not stall input to the rest of the game.
+            if (Program.GameLogicOrNull is { } rules
+                && AssemblyLoadContext.GetLoadContext(rules.GetType().Assembly) is ModLoadContext context
+                && before.Any(m => m.Context == context)) ReplacingRules = true;
+            foreach (string a in affected) Unload(a, notifications);
+            if (!Load(manifest, old.Folder, images, notifications: notifications))
+            {
+                string why = _failed.GetValueOrDefault(id, "");
+                Load(old.Manifest, old.Folder, old.Images, notifications: notifications);
+                Tell($"{Tag} {id} keeps running as it was, the new build did not load: {why}");
+            }
+            foreach (var dependent in before.Where(m => m != old).Reverse()) Load(dependent.Manifest, dependent.Folder, dependent.Images, notifications: notifications);
         }
-        foreach (var dependent in before.Where(m => m != old).Reverse()) Load(dependent.Manifest, dependent.Folder, dependent.Images, notifications: notifications);
+        finally
+        {
+            if (owner)
+            {
+                ReplacingRules = false;
+                _loader.Value = null;
+                Interlocked.Exchange(ref _replacing, null)!.SetResult();
+            }
+        }
         reloaded = affected;
         return false;
     }
