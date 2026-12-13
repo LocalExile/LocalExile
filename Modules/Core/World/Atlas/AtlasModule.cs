@@ -260,6 +260,7 @@ public sealed class AtlasModule : IModule
         GameEvents.Drops.Add(module.Manifest.Id, EldritchAltars.ApplyDrops);
         GameEvents.ItemUse.Add(module.Manifest.Id, AtlasFeature.UseAtlasSkillBook);
         GameEvents.MapDeviceOpened.Add(module.Manifest.Id, AtlasFeature.AttachCarriedMapDeviceAlterations);
+        GameEvents.MapDeviceOpened.Add(module.Manifest.Id, MavenWitnessing.SyncWritAccess);
         GameEvents.Packet(InstanceMapDevice.SelectEldritchAltarId).Add(module.Manifest.Id, (player, bytes) =>
             bytes.Length >= InstanceMapDevice.SelectEldritchAltarLength
                 ? EldritchAltars.HandleSelectAltar(player, InstanceMapDevice.ReadSelectEldritchAltar(bytes))
@@ -487,7 +488,7 @@ public static class AtlasFeature
         1019,                         // AtlasMavenCollectedEnoughMaps
         1100, 1101, 1102, 1103, 1104, 1161, // VoidMavenCollectedEnoughMaps1–6
         979, 980, 981, 982,           // AtlasMavenFightComplete1–4 → Kirac offers Atlas5
-        1075, 426,                    // MavenBossUnlocked, MavenVoidQuestUnlocked
+        MavenWitnessing.LqfMavenBossUnlocked, MavenWitnessing.LqfVoidQuestUnlocked,
     ];
 
     internal static readonly int[] DeviceSlotLeagueFlags = [6, 7];
@@ -858,6 +859,8 @@ public static class AtlasFeature
 
     /// <summary>Completion league quest flags for all MavenFights invitations (Void1..6 + Atlas1..5 = 11 points).</summary>
     static int[] _mavenInvitationFlags = [];
+
+    internal static bool HasCompletedInvitation(IReadOnlySet<int> flags) => _mavenInvitationFlags.Any(flags.Contains);
 
     /// <summary>Atlas Passive Skill Points earned from consumed Atlas Books of Skill and completed Maven Invitations.</summary>
     public static int AtlasQuestPassivePoints(Player player)

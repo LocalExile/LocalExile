@@ -1163,7 +1163,7 @@ public static class CurrencyEffects
             if (usedHashes.Contains(mod.Hash)) return false;
             for (int i = 0; i < mod.Families.Count; i++)
                 if (usedFamilies.Contains(mod.Families[i])) return false;
-            return true;
+            return mod.CanGenerateWith(itemTags, chosen);
         }
 
         for (int i = 0; i < kept.Count; i++)

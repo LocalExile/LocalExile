@@ -58,7 +58,7 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
 - **Atlas anomalies**. Compare discovery rates, Cadiro's stock and prices, Ventor's Lockpick odds, gift
   pools, Court of Chaos tier and quality weights, Lake reflections and safehouse invitations with recorded runs.
 - **Open:** Restore God's Chosen and The Hallowed Husk in the Shaper's Nexus once the Sceptre phase change works.
-- **Start:** live client verification of the remaining Act 11 Atlas endgame storylines, including Maven's corner;
+- **Start:** verify the remaining Act 11 Atlas storylines in game, including Maven's Crucible and boss fight;
   the map stash tab's layout (18 A5); unique maps' own mechanics (Grandmaster build fidelity,
   Mao Kun pirate conversion and ghost damage rewards,
   The Apex Assembly's own arm skills, the Synthesis mods' ambush chests and veiled drops); official drop pools.
