@@ -345,6 +345,21 @@ public static partial class Game
     // (extra stats on its Stats component; owned runs under the lock that adds it) use it. Its object id.
     public enum MonsterPlacement { Proposed, Established }
 
+    // Old saves can include states from an add-on that the direct type never read.
+    // A mismatched count is fatal on create. Keep the current layout and carry over
+    // only server overrides for names still present on this type.
+    static StateMachineData? RestoredStates(StateMachineData? current, StateMachineData? saved)
+    {
+        if (current is null || saved is null) return current;
+        if (current.SharedStates.Count == saved.SharedStates.Count && current.SharedTimers == saved.SharedTimers)
+            return saved;
+        if (saved.Names is { } names)
+            foreach (int index in saved.Overridden)
+                if ((uint)index < (uint)names.Count && index < saved.SharedStates.Count)
+                    current = current.Set(names[index], saved.SharedStates[index]);
+        return current;
+    }
+
     // SavedMonster's cell is established world state. The native Positioned reader (141e323f0) copies XY;
     // it does not run a nearest-clear search. This is shared by normal re-entry and population replay.
     // A planned one (SavedMonster.Planned) is created as the area's population creates its monsters: at a clear cell
@@ -367,7 +382,7 @@ public static partial class Game
                 } : null,
                 shape: o => o with
                 {
-                    StateMachine = saved.States ?? o.StateMachine, CurrentAction = saved.CurrentAction,
+                    StateMachine = RestoredStates(o.StateMachine, saved.States), CurrentAction = saved.CurrentAction,
                     MercenaryBuild = saved.ActorBuild, TerrainBlocked = saved.TerrainBlocked,
                 },
                 ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects ? BossKits.KitFromEffects(player, variety, saved.Level, effects) : null);
