@@ -3125,6 +3125,8 @@ public static partial class Game
                     ? MonsterPlacement.Established : MonsterPlacement.Proposed,
                 extraMods: modifiers,
                 ownedSkills: skills,
+                shape: member.Row == EmpireBannerVariety ? body => body with { StateMachine = body.StateMachine?.Set("banner_state", 1) } : null,
+                scripted: member.Row == EmpireBannerVariety,
                 extraKit: summon.Effect >= 0 || IsChasingSuicideMonster(member.Id) ? null : BossKits.SummonKit(player, member, m.Level),
                 ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, member),
                 owned: (childId, summoned) =>
