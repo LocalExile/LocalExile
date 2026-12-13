@@ -23,6 +23,9 @@ public static partial class Game
         public double VaalSoulThrough = double.NegativeInfinity;
         public int DegradingElapsed = -1;
         public bool PendingVaalSoulsPublish;
+        public uint SelfShockItemId;
+        public long SelfShockActivation = -1;
+        public bool SelfShockAvoided;
 
         public void Reset(GameArea? area)
         {
@@ -33,6 +36,9 @@ public static partial class Game
             VaalSoulThrough = double.NegativeInfinity;
             DegradingElapsed = -1;
             PendingVaalSoulsPublish = false;
+            SelfShockItemId = 0;
+            SelfShockActivation = -1;
+            SelfShockAvoided = false;
         }
     }
 
@@ -150,6 +156,8 @@ public static partial class Game
         return gained > 0;
     }
 
+    // Vessel of Vinktar's held self-shock still obeys the chance to avoid Shock (poedb). Roll it once per flask
+    // activation so a partial chance cannot flicker, and 100% avoidance lasts the whole effect.
     internal static void SyncFlaskSelfShockLocked(Player player, double now, Func<uint, int> get)
     {
         UtilityFlasks.Active? activeShock = null;
@@ -159,10 +167,30 @@ public static partial class Game
                 if (activeShock is null || effect.Ends > activeShock.Ends)
                     activeShock = effect;
         }
-        if (activeShock is not null)
-            player.ElementalAilments.HoldShock(FlaskShockHolder, 50, activeShock.Ends, now, get);
-        else
+        if (activeShock is null)
+        {
+            if (FlaskUniqueResources.TryGetValue(player, out var ended))
+            {
+                ended.SelfShockItemId = 0;
+                ended.SelfShockActivation = -1;
+                ended.SelfShockAvoided = false;
+            }
             player.ElementalAilments.HoldShock(FlaskShockHolder, 0, now, now, get);
+            return;
+        }
+        var res = UniqueFlaskResourcesFor(player);
+        if (res.SelfShockItemId != activeShock.ItemId || res.SelfShockActivation != activeShock.Activation)
+        {
+            res.SelfShockItemId = activeShock.ItemId;
+            res.SelfShockActivation = activeShock.Activation;
+            // The panel's avoid_shock_% row already carries base_avoid_shock_% and "chance to Avoid Elemental
+            // Ailments" (PanelStats.Ailment), so the one stat is the whole chance.
+            res.SelfShockAvoided = RandomRolls.Chance(get(Stat.AvoidShockPct), 100, AreaRng(player));
+        }
+        if (res.SelfShockAvoided)
+            player.ElementalAilments.HoldShock(FlaskShockHolder, 0, now, now, get);
+        else
+            player.ElementalAilments.HoldShock(FlaskShockHolder, 50, activeShock.Ends, now, get);
     }
 
     internal static IEnumerable<UtilityFlasks.Source> DynamicUniqueFlaskSources(Player player, double now)
