@@ -174,7 +174,8 @@ public static partial class Game
                     else
                     {
                         var sourcesBefore = ItemModStats.EquipmentRows.Contains(row) ? PlayerSkillSourcesLocked(player) : [];
-                        done = items.Socket(row, s.ItemId, (int)s.Socket, ShapeOf, items.NewItemId, out why);
+                        done = items.Socket(row, s.ItemId, (int)s.Socket, ShapeOf, items.NewItemId, out why,
+                            (host, jewel, socket) => SubsumeAbyssJewel(player, host, jewel, socket));
                         if (done is not null && ItemModStats.EquipmentRows.Contains(row))
                         {
                             if (done.Value.HeldNow is { } displaced)
@@ -226,10 +227,27 @@ public static partial class Game
         }
         await Send(player, InstanceItems.InventoryChange(s.InventoryId, items.NextRevision(row), [item.Id],
             [EnergyBladeItem(player, row, item)]),
-            $"0x00bf inventory {s.InventoryId}: item {item.Id} with a gem in socket {s.Socket}");
+            $"0x00bf inventory {s.InventoryId}: updated item {item.Id} after socketing at {s.Socket}");
         if (ItemModStats.EquipmentRows.Contains(row)) await SendEquipment(player, items);
         await GameEvents.RunInventoryChanged(player, row);
     }
+
+    static Item? SubsumeAbyssJewel(Player player, Item host, Item jewel, int socket)
+    {
+        if (host.Rarity != ItemRarity.Unique || jewel.Rarity != ItemRarity.Rare
+            || host.Sockets[socket].Colour != SocketColour.Abyss
+            || !HasModStat(player, host, Stat.ConsumeAbyssalJewelWhenSocketedDisplayStat))
+            return null;
+        var catalog = ItemsFor(player).Mods;
+        var candidates = jewel.Mods.Where(mod => mod.Section == ModSection.Explicit && catalog.ByHash(mod.Hash) is not null).ToArray();
+        if (candidates.Length == 0) return null;
+
+        var sockets = host.Sockets.ToList();
+        sockets.RemoveAt(socket);
+        var retained = candidates[AreaRng(player).Next(candidates.Length)];
+        return host with { Sockets = sockets, Links = null, Mods = [.. host.Mods, retained] };
+    }
+
 
     // The stash tab whose items take and give gems (0x30, 0x2f; retail captures: a normal tab, a tab in a folder): the open
     // stash (StashItemsUsable), a tab the client shows, not a trade or folder tab (our rule). A public tab's items are
