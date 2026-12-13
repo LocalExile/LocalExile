@@ -44,7 +44,9 @@ sealed partial class HeistTravel
             // MissionEntryPortal.ot drives the driver's local open_portal state
             // and the three client-only socket animations on the 0 -> 1 edge. The create sets open = 0 as the server's
             // (flags 0x02): unset, the client keeps its own value and the update makes no edge (no opening animation).
-            var states = new StateMachineData([0], 0, ["open"]).Set("open", 0);
+            // Only a signature opens it; a paid route offered again (return, relog, new harbour) stands open.
+            bool opening = route is null;
+            var states = new StateMachineData([0], 0, ["open"]).Set("open", opening ? 0 : 1);
             var obj = new QuestObject(tile.X, tile.Y,
                 ["Positioned", "BaseEvents", "Animated", "StateMachine", "MinimapIcon", "InteractionAction"],
                 tile.Rotation, tile.Z) { StateMachine = states, InteractionFlags = 1 };
@@ -55,7 +57,7 @@ sealed partial class HeistTravel
             instance.ContentState[PortalKey(p)] = id.ToString();
             view.Adiyah = new(id, tile.X, tile.Y, transfer, route, slot, item, payload);
             await SendPlayerQuestFlags(p, "Heist mission portal enabled");
-            await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id, 3, states.Set("open", 1)),
+            if (opening) await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id, 3, states.Set("open", 1)),
                 $"Heist Adiyah opens portal 0x{id:x}");
             return true;
         }
