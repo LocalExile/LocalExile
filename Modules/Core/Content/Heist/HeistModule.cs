@@ -367,8 +367,8 @@ public sealed partial class HeistModule : IModule
     // (AdiyahPortal/rig.ao). Unlike a map portal it does not face the camera: it keeps its unturned facing, like the
     // harbour's mission portal, and its Render lifts the "The Rogue Harbour" label (display_text_area HeistHub) to
     // selection_height_override 300. Shared state open = 0 plays its opening (animation 2) into the idle loop, 1 stands
-    // open at once, 2 closes it (CoinPortal.ot). It stands in its town or hideout until the next marker is used, wherever
-    // that is. The record is the character's, not the connection's (each area is a connection of its own), and the
+    // open at once, 2 closes it (CoinPortal.ot). It stands in its town or hideout until it is used or the next marker is
+    // used, wherever that is. The record is the character's, not the connection's (each area is a connection of its own), and the
     // object is the owner's own view (ViewOf): nothing of it is left in the area's records to come back for anyone.
     const string MarkerType = "Metadata/Terrain/Leagues/Heist/Objects/CoinPortal";
     static readonly uint MarkerTypeHash = InstanceEntities.ObjectTypeHash(MarkerType);
@@ -430,7 +430,7 @@ public sealed partial class HeistModule : IModule
         finally { Program.ViewOf.Value = previousView; }
     }
 
-    // Back in the town or hideout instance it was opened in, the owner finds it standing.
+    // Back in the town or hideout instance it was opened in, the owner finds an unused portal standing.
     static async Task ShowStandingMarkerPortal(Player player)
     {
         if (MarkerPortals.TryGetValue(CharacterName(player), out var marker) && Here(marker, player))
@@ -444,6 +444,8 @@ public sealed partial class HeistModule : IModule
         if (player.PlayerLife == 0 || player.LeavingArea || player.PendingTransfer is not null) return true;
         if (!await WorldOf(player).WalkUpTo(marker.X, marker.Y, 10, at)) return true;
         if (!MarkerPortals.TryGetValue(CharacterName(player), out var still) || !ReferenceEquals(still, marker) || player.PendingTransfer is not null) return true;
+        // Going through closes it (like a Portal Scroll's way back being used): it plays its closing and is forgotten.
+        await CloseMarkerPortal(player);
         await ChangeArea(player, new PendingTransfer(marker.Harbour, 0, false, AtSpawn: true)
         {
             TransitionType = InstanceTransfer.TransitionMapPortal,
