@@ -465,8 +465,9 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         {
             // Reloading ordinary content should not stall input to the rest of the game.
             if (Program.GameLogicOrNull is { } rules
-                && AssemblyLoadContext.GetLoadContext(rules.GetType().Assembly) is ModLoadContext context
-                && before.Any(m => m.Context == context)) ReplacingRules = true;
+                && before.Any(m => ReferenceEquals(m.Lifetime, rules.Lifetime)
+                    || m.Entries.Any(entry => ReferenceEquals(entry, rules))))
+                ReplacingRules = true;
             foreach (string a in affected) Unload(a, notifications);
             if (!Load(manifest, old.Folder, images, notifications: notifications))
             {
