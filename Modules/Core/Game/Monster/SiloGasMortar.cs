@@ -14,16 +14,13 @@ public static partial class Game
         (int X, int Y) from, (int X, int Y) aim)
     {
         double facing = Math.Atan2(aim.Y - from.Y, aim.X - from.X);
-        int fire = GolemData.Skill(SkillsFor(player), SiloGasMortar, caster.Level).Stats
-            .GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToFire);
-        var damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, fire));
         for (int i = 0; i < SiloMortarContacts.Length; i++)
         {
             var (time, point) = SiloMortarContacts[i];
             if (!await WaitMonsterActionTime(player, id, caster, action, start + seconds * (time / 1.5))) return;
             var origin = MonsterCombos.ComputeEventOrigin(from, point, facing);
             var landing = (aim.X + origin.X - from.X, aim.Y + origin.Y - from.Y);
-            var shot = attack with { Damage = damage, Release = new("throwbomb_01", time / 1.5, point, false) };
+            var shot = attack with { Release = new("throwbomb_01", time / 1.5, point, false) };
             LaunchMonsterProjectile(player, id, caster, shot, projectile with { Count = 1, Variation = 0 },
                 action, orderedAim: landing, sequence: sequence, releasedFrom: origin);
         }

@@ -193,6 +193,7 @@ public static class MonsterKits
     {
         var template = TemplateFor(player, variety, level);
         if (template.BaseKit.Count == 0 || (template.BaseKit.Count == 1 && template.BaseKit[0].Effect == defaultEffect
+            && !IsCarnagePillarBoneSpire(variety, defaultEffect)
             && template.BaseKit[0].Attack.Use is null && template.BaseKit[0].Attack.ComboSteps is null))
             return ([], template.AuraStats, template.AuraRows);
         var effectiveMods = applyAuraStats && template.AuraStats.Count > 0 ? mods.Combine(template.AuraStats) : mods;
@@ -274,7 +275,8 @@ public static class MonsterKits
         var deathSkills = BuildDeathSkills(player, catalog, variety, level, [.. effects, .. daemonEffects], daemonEffects);
 
         // Single-effect plain attacks stay on the fast single-attack path; utility/corpse/combo single-effect monsters still build a kit.
-        if (effects.Count == 1 && MonsterSkills.UseOf(catalog, effects[0], level) is null
+        if (effects.Count == 1 && !IsCarnagePillarBoneSpire(variety, effects[0])
+            && MonsterSkills.UseOf(catalog, effects[0], level) is null
             && !MonsterCombos.HasCombo(catalog, variety, effects[0]))
             return new([], deathSkills, auraStats, auraRows, false);
 
@@ -321,7 +323,7 @@ public static class MonsterKits
                 var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
                 primaries.Add((2, new MonsterKitSkill(effect, raw with
                 {
-                    Ranged = true, Range = 40, Projectile = null, StationaryAttack = true,
+                    Effect = effect, Ranged = true, Range = 40, Projectile = null, StationaryAttack = true,
                 }, Math.Max(4, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
                 continue;
             }
@@ -331,7 +333,7 @@ public static class MonsterKits
                 var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
                 primaries.Add((2, new MonsterKitSkill(effect, raw with
                 {
-                    Ranged = true, Range = 34, Spell = true, Projectile = null, StationaryAttack = true,
+                    Effect = effect, Ranged = true, Range = 34, Spell = true, Projectile = null, StationaryAttack = true,
                 }, Math.Max(4, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
                 continue;
             }
@@ -341,7 +343,7 @@ public static class MonsterKits
                 double radius = BossKits.AreaRadius(catalog, effect, level) ?? 18;
                 primaries.Add((2, new MonsterKitSkill(effect, raw with
                 {
-                    Range = radius, AreaRadius = radius, AreaAtSelf = true, StationaryAttack = true,
+                    Effect = effect, Range = radius, AreaRadius = radius, AreaAtSelf = true, StationaryAttack = true,
                     Ranged = false, Projectile = null, Damage = DamagePacket.Empty,
                 }, 2.5)));
                 continue;
@@ -351,7 +353,7 @@ public static class MonsterKits
                 var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
                 primaries.Add((2, new MonsterKitSkill(effect, raw with
                 {
-                    Range = 32, Ranged = true, StationaryAttack = true, Projectile = null,
+                    Effect = effect, Range = 32, Ranged = true, StationaryAttack = true, Projectile = null,
                 }, Math.Max(4, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
                 continue;
             }

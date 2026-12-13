@@ -794,6 +794,12 @@ public static class BossKits
                     { ContinuationOnly = true });
                 continue;
             }
+            if (IsLioneyeFlare(variety, effect))
+            {
+                var flare = AttackFor(player, variety, level, effect, id);
+                kit.Add(new(effect, BuildLioneyeFlare(catalog, flare), Math.Max(12, cooldown)));
+                continue;
+            }
             if (LioneyeDelayedBarrage.Handles(variety, effect))
             {
                 var barrage = LioneyeDelayedBarrage.Build(player, variety, level, id);
@@ -1258,8 +1264,6 @@ public static class BossKits
                 Debuffs = [new(drain, debuff, drainDuration / 1000d)],
             };
         }
-        if (IsLioneyeFlare(variety, effect))
-            return BuildLioneyeFlare(catalog, attack);
         if (IsHarvestCrabFissures(variety, effect))
             return BuildHarvestCrabFissures(catalog, attack);
         if (IsHarvestChimeralSpikes(variety, effect))
@@ -2069,8 +2073,6 @@ public static class BossKits
             int more = Raw(Stat.ActiveSkillDamagePlusPctFinal);
             damage = DamagePacket.Of(DamageType.Physical, min, max).Scale(native.Multiplier * Math.Max(0, 1 + more / 100d));
         }
-        if (effect is 1949 or 1950 && Raw(Stat.SkillPhysicalDamagePctToConvertToLightning) is > 0 and var physicalToLightning)
-            damage = damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Lightning, physicalToLightning));
         if (Raw(Stat.SkillLightningDamagePctToConvertToChaos) is > 0 and var lightningToChaos)
             damage = damage.Convert(new DamageConversion().AddSkill(DamageType.Lightning, DamageType.Chaos, lightningToChaos));
         if (Raw(Stat.DaressoAttackComboPhysicalDamagePctToAddAsCold) is > 0 and var comboCold)
@@ -2081,12 +2083,7 @@ public static class BossKits
             : ranged && Raw(Stat.SpellMaximumActionDistancePlusPct) is > 0 and var distPct
                 ? Math.Min(Math.Max(variety.AttackRange, variety.AggroRange), variety.AttackRange * (1 + distPct / 100d))
                 : variety.AttackRange;
-        if (IsOrdinaryMoltenStrike(variety, effect))
-        {
-            ranged = false;
-            damage = damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire,
-                Raw(Stat.SkillPhysicalDamagePctToConvertToFire)));
-        }
+        if (IsOrdinaryMoltenStrike(variety, effect)) ranged = false;
         if (Game.IsSandwornFrostBlades(variety, effect))
         {
             ranged = false;
