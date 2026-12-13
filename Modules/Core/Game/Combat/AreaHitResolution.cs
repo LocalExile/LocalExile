@@ -1482,7 +1482,7 @@ public static partial class Game
         {
             if (state.OwnerContact)
             {
-                ChargesOnHit(player, m, outcome.Critical, state.Spell, gem.Effect, gem.Level, gem.Quality,
+                ChargesOnHit(player, m, outcome.Critical, state.Spell, state.CriticalRoll, gem.Effect, gem.Level, gem.Quality,
                     primary: !state.PrimaryChargeUsed, skillStats: state.SkillStats);
                 state.PrimaryChargeUsed = true;
             }
@@ -1530,7 +1530,7 @@ public static partial class Game
             actionByte: state.Context.ChannelActionByte, impaleReflected: outcome.ImpaleReflected);
         await SendDotBuff(player, outcome.Ignited, outcome.IgniteLog);
         await SendDotBuff(player, outcome.Bled, outcome.BleedLog);
-        ChargesOnHit(player, m, outcome.Critical, state.Spell, gem.Effect, gem.Level, gem.Quality,
+        ChargesOnHit(player, m, outcome.Critical, state.Spell, state.CriticalRoll, gem.Effect, gem.Level, gem.Quality,
             primary: !state.PrimaryChargeUsed, skillStats: state.SkillStats);
         state.PrimaryChargeUsed = true;
     }

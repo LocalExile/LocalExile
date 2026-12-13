@@ -61,7 +61,12 @@ public static partial class Game
     // primary: the use's first target; once-per-use grants (the Frenzy gem) come only from it. skillStats: the used
     // skill's stats with its supports' (Power Charge on Critical); without them the gem's own.
     public static void ChargesOnHit(Player player, SpawnedMonster m, bool critical, bool spell, int effect = -1, int level = 1,
-        int quality = 0, bool? melee = null, bool primary = true, IReadOnlyDictionary<uint, int>? skillStats = null)
+        int quality = 0, bool? melee = null, bool primary = true, IReadOnlyDictionary<uint, int>? skillStats = null) =>
+        ChargesOnHit(player, m, critical, spell, criticalUse: null, effect, level, quality, melee, primary, skillStats);
+
+    static void ChargesOnHit(Player player, SpawnedMonster m, bool critical, bool spell, SkillCriticalRoll? criticalUse,
+        int effect = -1, int level = 1, int quality = 0, bool? melee = null, bool primary = true,
+        IReadOnlyDictionary<uint, int>? skillStats = null)
     {
         if (critical)
             TryGainElusiveLocked(player, critical: true, kill: false, ProjectileWorldTime(player),
@@ -95,6 +100,7 @@ public static partial class Game
         {
             Monster = m,
             NoArmour = facts.NoArmour,
+            CriticalUse = criticalUse,
             NoEvasion = facts.NoEvasion,
             Ignited = m.Ignites.Burning || m.Ignites.DiedBurning,
             Chilled = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
