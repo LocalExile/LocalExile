@@ -151,6 +151,7 @@ public static partial class Game
     {
         var player = session.Player;
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
+        ClearCorpseRarityLook(player, id, monster);
         double now = at / (double)ProjectileRuntime.QuantaPerSecond;
         var position = monster.Walk.Position(now);
         if (monster.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(monster, now);
