@@ -2929,10 +2929,16 @@ public sealed partial class MercenaryModule
             EndAreaReasons = scaledProj.Lobbed
                 ? new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing, ProjectileEndReason.Terrain } : null,
         };
-        // baseProj.Count already holds the skill's own additional projectiles (BossKits.ArtShot).
-        int modGet(uint stat) => scaledProj.Lobbed && stat == Stat.ProjectileDistanceOverride ? 0
-            : stat == Stat.NumberOfAdditionalProjectiles ? Get(stat) - (skillStats?.GetValueOrDefault(stat) ?? 0)
-            : Get(stat);
+        // Use the companion's selected hand. ArtShot already counted the skill's additional projectiles.
+        int modGet(uint stat) => stat switch
+        {
+            Stat.MainHandWeaponType when hand?.IsBow == true => WeaponTypeStats.Bow,
+            Stat.MainHandWeaponType when hand?.IsWand == true => WeaponTypeStats.Of("Wand"),
+            Stat.ProjectileDistanceOverride when scaledProj.Lobbed => 0,
+            Stat.NumberOfAdditionalProjectiles =>
+                Get(stat) - (skillStats?.GetValueOrDefault(stat) ?? 0),
+            _ => Get(stat),
+        };
         var profile = GatewayProjectileModifiers.Resolve(baseProfile, modGet, attack: !attack.Spell, arrows: isBow);
         int count = Math.Clamp(Math.Max(1, profile.Count), 1, 24);
         double spread = off.ProjectilesNova ? Math.Tau

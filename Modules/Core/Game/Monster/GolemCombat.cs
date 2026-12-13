@@ -1403,7 +1403,8 @@ public static partial class Game
         double speed = ProjectileSpeed.CellsPerSecond(p.Speed,
             key => key == Stat.ProjectileSpeedPlusPct ? mods[Stat.ProjectileSpeedPlusPct] + mods[Stat.BaseProjectileSpeedPlusPct] : 0, SpeedStat);
         double maxRange = p.Lobbed ? distance : Math.Max(SystemSettings.Default.ProjectileMaximumRangeCells, distance + 10);
-        var profile = GatewayProjectileDefaults.Create(p.Metadata, k => mods[k], speed, arrows: g.Weapon is { Bow: true }) with
+        bool arrows = !a.Attack.Spell && g.Weapon is { Bow: true } && GolemStat(a.Stats, Stat.SkillCanFireArrows) != 0;
+        var profile = GatewayProjectileDefaults.Create(p.Metadata, k => mods[k], speed, arrows) with
         {
             Radius = p.CollisionRadius,
             Range = maxRange,
@@ -1421,11 +1422,12 @@ public static partial class Game
         int Modifier(uint key) => key switch
         {
             Stat.MainHandWeaponType when g.Weapon is { Bow: true } => WeaponTypeStats.Bow,
-            Stat.SkillCanFireArrows => GolemStat(a.Stats, key),
+            Stat.MainHandWeaponType when g.Weapon is { WieldingWand: true } => WeaponTypeStats.Of("Wand"),
+            Stat.SkillCanFireArrows or Stat.SkillCanFireWandProjectiles => GolemStat(a.Stats, key),
             _ => mods[key],
         };
         profile = GatewayProjectileModifiers.Resolve(profile, Modifier, attack: !a.Attack.Spell,
-            arrows: g.Weapon is { Bow: true },
+            arrows: arrows,
             skillPierce: Math.Max(GolemStat(a.Stats, Stat.ProjectileNumberOfTargetsToPierce),
                 GolemStat(a.Stats, Stat.ProjectileBaseNumberOfTargetsToPierce)));
         if (!nova && !p.Lobbed && mods[Stat.SupportParallelProjectileNumberOfPointsPerSide] is > 0 and var points)
