@@ -213,13 +213,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   windows. Docs: [11](../docs/protocol/11-skills.md) §4.
 - Chain Hook pulls and hits at beam contact at range, and uses the weapon stance's swing at close range.
 - Chain Hook of Trarthus attaches, grants Rage on attack hits and deals area damage when a chain breaks.
-- Bladefall of Trarthus volleys at its mana frequency; blades strike with their burst; mana cost modifiers apply. Its
-  press is answered only after it pays one whole drain step, and its end takes its buffs, blades and bursts with it.
-  A volley breaks the breakable props in its area (crates, pots, urns and barrels) as a hit does.
-  A worn skill effect shows on its ground blades and bursts (MiscAnimatedArtVariations `bladefall_ground_blade` for the
-  blade, its `bladefall_ground_blade_audio` row sent beside it for the sound, and `bladefall_aoe`; its buff visual is
-  the same for every variation). Core 570/570, Data 47/47 and Gateway 50/51
-  (1 skipped by the test itself) on 2026-12-13.
+- Bladefall of Trarthus scales volleys with mana and shows worn effects. [Details](../docs/protocol/11-skills.md)
 - Flask and leech recovery fill the globes smoothly: their rate joins `life/mana_recovery_per_minute` (seen live).
 - Skill tooltips show Reservation: each gem skill sends `mana/life_reservation(_permyriad)` (seen live 2026-12-11).
 - Worn skill effects count from the skill's own art variation (Arc 10, Ice Spear 3): Arc's no longer crash the client.
@@ -1123,6 +1117,3 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Effects attached to bones (Righteous Fire's orbs) are not sent.
   Docs: [11](../docs/protocol/11-skills.md) Â§12.
-- A Predictive client keeps its own copy of Bladefall of Trarthus: when its mana runs out the skill ends, but the rain
-  and the green impact bursts stay until the gem leaves its socket or the area changes. The buff and burst removals
-  name the server's objects, which do not end that copy; Lockstep ends them with the buffs (seen live 2026-12-13).
