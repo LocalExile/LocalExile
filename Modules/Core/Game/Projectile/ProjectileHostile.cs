@@ -25,8 +25,16 @@ public static partial class Game
     // Match the native override's absolute percentage of the shared deceleration.
     internal static double ToruulDeceleration(int value) => value > 0 ? value / 100d : 1;
 
-    /// <summary>The use for a monster's ranged attack released now: native straight mortars retain their ordered aim;
-    /// other shots target the player's current cell. A
+    // Prepared shots include skill arrows and spawn modifiers. The only remaining input is the live
+    // change in extra projectiles. Fixed volleys can still emit fewer shots in a specialized release.
+    internal static int MonsterVolleyCount(SpawnedMonster monster, int prepared, IReadOnlyDictionary<uint, int>? skill) =>
+        NativeMonsterStat(skill, Stat.NumberOfProjectilesOverride) is > 0 and var fixedCount
+            ? Math.Clamp(prepared, 1, Math.Min(fixedCount, 256))
+            : (int)Math.Clamp((long)prepared + monster.Effects.AdditionalProjectiles
+                - monster.Mods.Effects.AdditionalProjectiles, 1, 256);
+
+    /// <summary>The use for a monster's ranged attack released now: straight mortars and weapon shots keep their
+    /// ordered aim independently of which side draws them. A
     /// mortar lands there and damages the area; a straight shot flies on past it. Team 2, so only the player (and friendly
     /// actors) are in its way, never the other monsters. A monster's action releases a projectile of the client's own only
     /// with a count on its skill record (the mortar attack's release, 0x141ba7c30): a <c>monster_mortar_attack</c>
@@ -70,9 +78,11 @@ public static partial class Game
         bool toruulThrow = grantedEffect is int throwEffect && IsToruulSpectralThrow(throwEffect);
         var skill = grantedEffect is int sourceEffect ? NativeMonsterSkillStats(SkillsFor(player), sourceEffect, m.Level) : null;
         int SkillStat(uint key) => NativeMonsterStat(skill, key);
-        int count = (int)Math.Clamp((long)projectile.Count + effects.AdditionalProjectiles - m.Mods.Effects.AdditionalProjectiles
-            + SkillStat(Stat.NumberOfAdditionalArrows), 1, 256);
-        projectile = projectile with { Count = count };
+        // The sequential barrage already spent its volley budget on individual scheduled releases.
+        bool singleRelease = projectile.Count == 1 && a.Projectile is { Count: > 1 }
+            && grantedEffect is int barrage && BossMoves.IsSequentialBarrage(SkillsFor(player), barrage);
+        int count = singleRelease ? 1 : MonsterVolleyCount(m, projectile.Count, skill);
+        if (count != projectile.Count) projectile = projectile with { Count = count };
         int EffectStat(uint id) => effects[id];
         int nativeEffect = grantedEffect ?? -1;
         bool ballLightning = MonsterBallLightningArt(nativeEffect) is not null;
@@ -116,8 +126,9 @@ public static partial class Game
             var translated = aim + origin - from;
             int spreadRadius = (int)Math.Clamp((long)projectile.SpreadRadius
                 + (long)(count - 1) * SkillStat(Stat.ProjectileSpreadRadiusPerAdditionalProjectile), 0, int.MaxValue);
-            nativeTargets = Enumerable.Range(0, projectile.Count).Select(i => MonsterMortarTarget(from, origin, translated,
-                projectile.MinimumRange, spreadRadius, sequence, id, i)).ToArray();
+            nativeTargets = new ProjectileVector[count];
+            for (int i = 0; i < count; i++)
+                nativeTargets[i] = MonsterMortarTarget(from, origin, translated, projectile.MinimumRange, spreadRadius, sequence, id, i);
         }
         // Retain the legacy landing model for server-created lobbed skills. Native straight mortar attacks use
         // their cell-based minimum range and scattered destinations above, not this untraced lob model.
@@ -132,9 +143,9 @@ public static partial class Game
                 + (long)(count - 1) * SkillStat(Stat.ProjectileSpreadRadiusPerAdditionalProjectile);
             int fallbackSpread = (int)Math.Ceiling(projectile.AreaRadius > 0 ? projectile.AreaRadius : MonsterMortarRadius());
             int lobSpread = (int)Math.Clamp(rawSpread > 0 ? rawSpread : fallbackSpread, 1, 40);
-            nativeTargets = Enumerable.Range(0, count)
-                .Select(i => MonsterMortarTarget(from, origin, target, 0, lobSpread, sequence, id, i))
-                .ToArray();
+            nativeTargets = new ProjectileVector[count];
+            for (int i = 0; i < count; i++)
+                nativeTargets[i] = MonsterMortarTarget(from, origin, target, 0, lobSpread, sequence, id, i);
         }
         var profile = MonsterProjectileProfile(projectile, speed, landing, Math.Max(distance, a.Range) * 1.5 + 5);
         if (nativeEffect == ArchitectProjectiles.Nova && SkillStat(Stat.ProjectilesNova) != 0)
@@ -370,7 +381,7 @@ public static partial class Game
                 HitRule = new(ProjectileHitScope.Projectile),
             };
         }
-        if (nativeTargets is not null)
+        if (nativeTargets is not null || OrdinaryRangedAttack.IsWeaponShot(SkillsFor(player), a, projectile))
             profile = profile with { ContactCells = SkillsFor(player).ProjectileContactCells(projectile.Metadata) };
         bool defiledSaw = DefiledExtractorSawblade.Handles(m.Variety, a.Effect);
         if (defiledSaw) profile = DefiledExtractorSawblade.Flight(profile);

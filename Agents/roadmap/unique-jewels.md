@@ -60,9 +60,12 @@ change.
 - Done when every Global row can be created, socketed in an allocated socket, and produces the same final stat keys the
   item tooltip describes; unsupported stat keys are listed rather than silently ignored.
 
-### 3. Conditional unique jewels (40 remaining; The Adorned done)
+### 3. Conditional unique jewels
 
 - The Adorned is implemented as the pilot (ordinary passive sockets only; see above).
+- Hidden Potential (mod 10248) grants 20–25% increased damage per qualified magic item in active equipment.
+  Flasks and jewels are excluded (ReminderText 117), including magic jewels that contribute other passive stats.
+  Check the damage panel live after swapping weapon sets and losing an item's required attributes.
 - Model the condition where it is cheap: per-item counts (Primordial items), per-charge, low/full life, recent kill,
   reserved mana, and per-allocated-node counts.
 - Until a condition is modelled, the server must **not** apply the conditional part: either refuse the jewel in a

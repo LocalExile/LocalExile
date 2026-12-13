@@ -972,7 +972,7 @@ public static partial class Game
                 stats[Stat.ProjectileSpeedPlusPct] = OrbitingBallLightningSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
             else if (GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(skills.EffectId(effect)))
                 stats[Stat.ProjectileSpeedPlusPct] = SpectralThrowSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
-            ApplyProjectilePanelStats(effect, stats);
+            ApplyProjectilePanelStats(effect, stats, playerStats.GetValueOrDefault(Stat.MainHandWeaponType));
             // These native actions read the derived fall speed directly from the network skill record.
             var summon = SummonData.Find(effectId);
             bool directBlastRain = DirectBlastRain(player, effectId, supported);

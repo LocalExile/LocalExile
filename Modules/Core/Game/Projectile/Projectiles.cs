@@ -513,9 +513,13 @@ public static partial class Game
                 flasksPending = null;
                 flaskFlushQueued = false;
             }
+            // Clear publishes teardown events that remove the visuals. Once invalid, their queued
+            // removals cannot run, so pass live objects to the replacement generation first.
+            foreach (var visual in visuals.Values)
+                if (visual.Created) RetireSkillEffectObject(visual.Id);
+                else Player.UntrackProjectileObject(visual.Id);
             Runtime.Clear();
             vaalCausticTrailStarts?.Clear();
-            foreach (var visual in visuals.Values) Player.UntrackProjectileObject(visual.Id);
             visuals.Clear(); flightRays.Clear(); breakSegmentOrigin.Clear(); later.Clear(); output.Writer.TryComplete();
         }
 
@@ -652,30 +656,13 @@ public static partial class Game
             while (Active)
             {
                 bool completed = false;
-                byte[][]? Project()
+                // The shared create path also retains predictive out-of-frame flights for joining viewers.
+                await SendWorldCreate(Player, id, () =>
                 {
                     if (!Active || Player.Paused) return null;
                     completed = true;
-                    if (create() is not { } bytes) return null;
-                    if (glide() is not { } moves) return [bytes];
-                    return [bytes, .. moves.Where(m => m.Length > 0)];
-                }
-                if (!Player.Connection.LockstepClient && !InAreaFrame(Player))
-                    await Send(Player, [], log, atGate: () => Project() is { } records
-                        ? [.. records.SelectMany(p => p)] : null);
-                else
-                    await SendWorldBatch(Player, [], admission =>
-                    {
-                        if (Project() is not { } records) return null;
-                        var birth = admission.NewObject(id);
-                        var created = records[0].ToArray();
-                        BinaryPrimitives.WriteUInt32BigEndian(created.AsSpan(6), uint.MaxValue);
-                        BinaryPrimitives.WriteUInt16BigEndian(created.AsSpan(10), 0);
-                        List<OutputRecord> batch = [OutputRecord.Create(birth, created, log)];
-                        foreach (var move in records[1..])
-                            batch.Add(OutputRecord.AfterBirth(birth, RecordOrder(move, id), move, log));
-                        return new([.. batch]);
-                    });
+                    return create();
+                }, log, awaitBirth: false, afterCreation: glide);
                 if (completed || Player.Connection.WorldOutput.Closed) return;
                 await AreaDelay(Player, 0.016);
             }
@@ -888,7 +875,7 @@ public static partial class Game
         }
 
         ProjectileActor PlayerActor() => playerActor ??= new(new(Player.Id, epoch), 1,
-            t => Vector(Player.Walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), 0)
+            t => Vector(Player.Walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), LivingCollision.PlayerSize)
             { Size = LivingCollision.PlayerSize, InsideEndpoints = (from, until) => InsideEndpoints(Player.Walk, from, until) };
 
         public ProjectileActor? Actor(ProjectileActorKey key, long at)
@@ -937,20 +924,57 @@ public static partial class Game
             if (actorOf.Count > 2 * result.Count + 64) PruneActors();
             // The monsters come in id order; the totems and the player go where that order puts them, so the runtime
             // finds the list already in its contact order (id, then generation) and does not sort it again at every step.
-            // A totem's id and place never change, so it keeps one record for as long as it is listed.
+            // A totem's position callback follows its path or relocation without replacing the record.
             AddTotemsAndPlayer(result);
             AddHydrosphereActors(result, from);
             AddTornadoActors(result, from);
         }
 
+        int areaMaxMonsterRadius = 4;
+        int areaMaxRadiusCount = -1;
+        int areaMaxRadiusVersion = -1;
+
+        // Bound dense grid queries to the largest monster footprint present in this area (keeping the
+        // 4-cell default for ordinary maps while expanding for large bosses such as Arakaali or Kitava).
+        int AreaMaxMonsterRadius()
+        {
+            var area = Player.Area;
+            int count = area.Monsters.Count;
+            int version = area.MonstersVersion;
+            if (count != areaMaxRadiusCount || version != areaMaxRadiusVersion)
+            {
+                int max = 4;
+                foreach (var monster in area.Monsters.Values)
+                {
+                    int size = LivingCollision.Size(monster);
+                    if (size > max) max = size;
+                }
+                areaMaxMonsterRadius = max;
+                areaMaxRadiusCount = count;
+                areaMaxRadiusVersion = version;
+            }
+            return areaMaxMonsterRadius;
+        }
+
         public IReadOnlyList<ProjectileActor> ActorsNear(ProjectileVector centre, double radius, long at)
         {
-            if (!Player.Area.Driven || Player.Area.Monsters.Count < 48) return Actors(at, at);
+            List<ProjectileActor> result = [];
+            CollectActorsNear(centre, radius, at, result);
+            return result;
+        }
+
+        public void CollectActorsNear(ProjectileVector centre, double radius, long at, List<ProjectileActor> result)
+        {
+            if (!Player.Area.Driven || Player.Area.Monsters.Count < 48)
+            {
+                CollectActors(at, at, result);
+                return;
+            }
             nearActorIds.Clear();
             Player.Area.Grid.Near(((int)Math.Round(centre.X), (int)Math.Round(centre.Y)),
-                (int)Math.Ceiling(radius) + GameArea.WalkSlack + 4, nearActorIds);
+                (int)Math.Ceiling(radius) + GameArea.WalkSlack + AreaMaxMonsterRadius(), nearActorIds);
             nearActorIds.Sort();
-            var result = new List<ProjectileActor>(nearActorIds.Count + Player.Totems.All.Count + 1);
+            result.EnsureCapacity(nearActorIds.Count + Player.Totems.All.Count + 1);
             var monsters = Player.Area.Monsters;
             for (int i = 0; i < nearActorIds.Count; i++)
             {
@@ -962,13 +986,12 @@ public static partial class Game
             AddTotemsAndPlayer(result);
             AddHydrosphereActors(result, at);
             AddTornadoActors(result, at);
-            return result;
         }
 
         // Its own method: a lambda in the loop above made the loop keep its walk in a new closure at every monster of
         // every call (24 bytes each), also when the kept record was used.
         static ProjectileActor MonsterActor(ProjectileActorKey key, PlayerWalk walk, bool hostile, int size) =>
-            new(key, hostile ? 2 : 1, t => Vector(walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), 0)
+            new(key, hostile ? 2 : 1, t => Vector(walk.Position(t / (double)ProjectileRuntime.QuantaPerSecond)), Math.Max(0, size))
                 { Size = size, InsideEndpoints = (from, until) => InsideEndpoints(walk, from, until) };
 
         static bool InsideEndpoints(PlayerWalk walk, long from, long until) =>
@@ -978,9 +1001,20 @@ public static partial class Game
         ProjectileActor TotemActor(TotemState.Totem totem)
         {
             if (totemActors.TryGetValue(totem, out var kept)) return kept;
-            totemActors.Add(totem, kept = new(new(totem.Id, epoch), 1, _ => Vector(totem.At), 0) { InsideEndpoints = static (_, _) => true });
+            totemActors.Add(totem, kept = CreateTotemActor(totem));
             return kept;
         }
+
+        // Keep the movement callbacks' closure off the per-sweep cache-hit path.
+        ProjectileActor CreateTotemActor(TotemState.Totem totem) =>
+            new(new(totem.Id, epoch), 1,
+                t => Vector(totem.Movement is { } movement
+                    ? movement.Path.Position(t / (double)ProjectileRuntime.QuantaPerSecond) : totem.At), Math.Max(0, totem.BodySize))
+                {
+                    Size = totem.BodySize,
+                    InsideEndpoints = (from, until) => totem.Movement is not { } movement
+                        || InsideEndpoints(movement.Path, from, until),
+                };
 
         static readonly Comparer<ProjectileActor> ContactOrder = Comparer<ProjectileActor>.Create((a, b) =>
             a.Key.Id != b.Key.Id ? a.Key.Id.CompareTo(b.Key.Id) : a.Key.Generation.CompareTo(b.Key.Generation));
