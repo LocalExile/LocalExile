@@ -3,6 +3,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    static readonly string[] AilmentDoubleChanceInputs = ["per_ailment_pct", "ailment_count"];
+
     const uint PhysicalVsIgnited = Stat.PhysicalDamagePlusPctVsIgnitedEnemies;
     public const uint DamageVsLowLifePerFrenzy = Stat.DamagePlusPctVsEnemiesOnLowLifePerFrenzyCharge;
     public const uint TinctureDamageVsLowLife = Stat.TincturedWeaponDamagePlusPctVsEnemiesThatAreOnLowLife;
@@ -14,9 +16,10 @@ public static partial class Game
         int perAilment = stats.GetValueOrDefault(Stat.AilmentTypesApplyEnemyChanceToDealDoubleDamagePctAgainstSelf);
         if (perAilment == 0 || rolls.DoubleDamageChance >= 100) return rolls;
         int inflicted = AilmentTypesInflicted(target, source, at);
-        int bonus = !Quantities.HasOverrides
-            ? ActorScale.Saturate((long)perAilment * inflicted)
-            : ComputeAilmentTypesDoubleDamageChance(perAilment, inflicted);
+        long bonus = (long)perAilment * inflicted;
+        if (Quantities.HasOverrides)
+            bonus = (long)Math.Clamp(Quantities.Of("ailment_types_double_damage_chance", bonus, AilmentDoubleChanceInputs,
+                [perAilment, inflicted]), -uint.MaxValue, uint.MaxValue);
         return rolls with { DoubleDamageChance = ActorScale.Saturate((long)rolls.DoubleDamageChance + bonus) };
     }
 

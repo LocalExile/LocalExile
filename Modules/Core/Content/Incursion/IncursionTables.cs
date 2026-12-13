@@ -10,6 +10,17 @@ namespace GameServer.Modules.Incursion;
 /// </summary>
 public static class IncursionTables
 {
+    static readonly string[] IncursionKillSecondsInputs = ["kill_value", "divisor"];
+
+    static double ComputeIncursionKillSeconds(double killValue, double divisor)
+    {
+        double code = killValue / (divisor == 0d ? 1d : divisor);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_incursion_kill_sec_live", code, IncursionKillSecondsInputs,
+            [killValue, divisor]);
+        return Math.Clamp(value, 0, int.MaxValue);
+    }
+
     /// <summary>Alva spots per area [capture: 3 Alva entries in the area header of each of the 7 captured Incursion
     /// maps].</summary>
     public const int SpotsPerArea = 3;
@@ -235,7 +246,7 @@ public static class IncursionTables
         if (BracketFor(level) is not { } bracket) return 0;
         int at = (int)rarity;
         if (at < 0 || at >= bracket.Kill.Count) return 0;
-        return ContentFormulaBridge.ComputeIncursionKillSecondsLive(bracket.Kill[at], bracket.Divisor);
+        return ComputeIncursionKillSeconds(bracket.Kill[at], bracket.Divisor);
     }
 
     /// <summary>The seconds a run starts with [data; capture: 10 at levels 68 and 69, 11 times].</summary>

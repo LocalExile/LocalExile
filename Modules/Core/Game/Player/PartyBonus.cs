@@ -108,11 +108,12 @@ public static partial class Game
         return Math.Min(declaredExtra, nearbyLiving);
     }
 
-    static readonly string[] PartyMonsterLifeInputs = ["players", "rarity"];
+    static readonly string[] PartyMonsterLifeInputs = ["players", "rarity", "per_player"];
 
     public static int PartyMonsterLife(Player player, MonsterRarity rarity)
     {
-        int extra = player.PartySize - 1;
+        int players = player.PartySize;
+        int extra = players - 1;
         if (extra <= 0) return 0;
         int perPlayer = rarity switch
         {
@@ -123,7 +124,8 @@ public static partial class Game
         };
         int code = extra * perPlayer;
         return !Quantities.HasOverrides ? code
-            : (int)Math.Clamp(Quantities.Of("party_monster_life_+%", code, PartyMonsterLifeInputs, [player.PartySize, (int)rarity]), 0, int.MaxValue);
+            : (int)Math.Clamp(Quantities.Of("party_monster_life_+%", code, PartyMonsterLifeInputs,
+                [players, (int)rarity, perPlayer], LeagueFor(player)), 0, int.MaxValue);
     }
 
     /// <summary>The party's item multipliers (<see cref="PartyFactors"/>) for a kill at <paramref name="killAt"/>, with the

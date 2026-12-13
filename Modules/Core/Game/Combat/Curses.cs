@@ -6,6 +6,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    static readonly string[] CurseLimitInputs = ["extra_curses"];
+
     static readonly HashSet<uint> CurseRecipientStats = [
         Stat.BaseResistAllElementsPct, Stat.BaseFireDamageResistancePct, Stat.BaseColdDamageResistancePct,
         Stat.BaseLightningDamageResistancePct, Stat.BaseChaosDamageResistancePct, Stat.AccuracyRatingPlusPct,
@@ -98,7 +100,9 @@ public static partial class Game
         // Anathema: the maximum Power Charges (Character.ot's 3 with the mods), not the raw +N stat.
         if (Get(Stat.HasCurseLimitEqualToMaximumPowerCharges) != 0) return ChargeMaxima.Of(ChargeType.Power, Get);
         int extra = Get(Stat.NumberOfAdditionalCursesAllowed);
-        return extra >= 0 ? QuantityFormulaBridge.ComputeCurseLimit(extra) : Math.Max(0, 1 + extra);
+        int code = (int)Math.Clamp(1L + extra, 0, int.MaxValue);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("wave15_curse_limit", code, CurseLimitInputs, [extra]), 0, int.MaxValue);
     }
 
     public static int CurseRadius(Player player, ushort skill, bool aura, SupportedGem? captured = null, IReadOnlyDictionary<uint, int>? sources = null)

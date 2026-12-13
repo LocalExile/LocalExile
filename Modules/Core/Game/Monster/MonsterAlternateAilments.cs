@@ -62,6 +62,8 @@ public static partial class Game
 
     /// <summary>Their base duration (ReminderText: "for 4 seconds"; PoB duration 4).</summary>
     public const double AlternateAilmentSeconds = 4;
+    static double AlternateBaseSeconds => !Quantities.HasOverrides ? AlternateAilmentSeconds
+        : Math.Max(0, Quantities.Constant("alternate_ailment_duration_seconds", AlternateAilmentSeconds));
 
     // "Critical Strikes inflict Scorch, Brittle and Sapped" (ReminderTextKeystoneSecretsOfSuffering), with "Cannot Ignite,
     // Chill, Freeze or Shock" (SecretsOfSufferingProhibitions, handed over in GameModule.Load). The cluster jewel's
@@ -107,8 +109,7 @@ public static partial class Game
     // The attacker's duration modifiers (the panel's virtual_X_duration_+%: elemental, all and the element's ailments').
     static double AlternateSeconds(AlternateAilment a, Func<uint, int> attacker)
     {
-        double baseSec = !Quantities.HasOverrides ? AlternateAilmentSeconds : Quantities.Constant("alternate_ailment_duration_seconds", AlternateAilmentSeconds);
-        return baseSec * Math.Max(0, 1 + attacker(a.VirtualDuration) / 100.0);
+        return AlternateBaseSeconds * Math.Max(0, 1 + attacker(a.VirtualDuration) / 100.0);
     }
 
     // Elemental Focus's cannot_inflict_status_ailments and the never_X stats.
@@ -346,8 +347,7 @@ public static partial class Game
             || RandomRolls.Chance(get(a.Avoid) + get(a.BaseAvoid) + get(Stat.AvoidAllElementalStatusPct) + critAvoid, 100, random))
             return;
         int reduction = get(Stat.SelfElementalStatusDurationMinusPct) - get(Stat.BaseAllAilmentDurationOnSelfPlusPct);
-        double baseSec = !Quantities.HasOverrides ? AlternateAilmentSeconds : Quantities.Constant("alternate_ailment_duration_seconds", AlternateAilmentSeconds);
-        double seconds = baseSec * PlayerElementalAilments.SelfDurationFactor(false, reduction, get);
+        double seconds = AlternateBaseSeconds * PlayerElementalAilments.SelfDurationFactor(false, reduction, get);
         if (player.RuleAilments.Add((int)a.Kind, now, seconds, magnitude) is not null)
             MarkPlayerAlternateAilmentStats(player, a.Kind);
     }

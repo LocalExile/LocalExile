@@ -20,6 +20,17 @@ namespace GameServer.Modules.Abyss;
 /// </summary>
 public sealed partial class AbyssEncounter
 {
+    static readonly string[] AbyssSpawnChanceInputs = ["base_chance", "increased", "add_league", "add_abyss"];
+
+    static int ComputeAbyssSpawnChance(long baseChance, long increased, long addLeague, long addAbyss)
+    {
+        int code = (int)Math.Clamp((long)baseChance * Math.Max(0, 100L + increased) / 100L + addLeague + addAbyss, 0, 100);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.Of("wave18_abyss_spawn_chance_live", code, AbyssSpawnChanceInputs,
+            [baseChance, increased, addLeague, addAbyss]);
+        return (int)Math.Clamp(value, 0, 100);
+    }
+
     static readonly LootConstant TroveJewelRareChance = new("abyss.trove.jewel_rare_chance_pct", 65);
     static readonly LootConstant LichBiasChance = new("abyss.trove.lich_bias_chance_pct", 75);
     static readonly LootConstant EliteQuantity = new("abyss.elite.item_quantity_pct", 50);
@@ -316,11 +327,10 @@ public sealed partial class AbyssEncounter
         if (S(Stat.MapSpawnAbysses) > 0) return true;
         if (S(Stat.MapDisableAbyssFromChance) > 0) return false;
         long baseChance = S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 ? 0 : forced ?? LeagueChances.Current.ChanceOf(areaId, LeagueChances.Abyss, hardMode).Chance;
-        long increased = S(Stat.MapLeagueBaseChancePlusPctFinal) + S(Stat.MapAbyssEncounterChancePlusPct);
+        long increased = (long)S(Stat.MapLeagueBaseChancePlusPctFinal) + S(Stat.MapAbyssEncounterChancePlusPct);
         long packChance = (long)(Math.Max(0, S(Stat.MapPackSizePlusPct)) / 2) * S(Stat.MapAbyssChancePctPerPlus2PctPackSize);
-        long chance = ContentFormulaBridge.ComputeAbyssSpawnChanceLive(
-            (int)baseChance, (int)increased, S(Stat.MapLeagueContentAdditionalChancePct),
-            (int)Math.Clamp(S(Stat.MapAbyssChancePct) + packChance, int.MinValue, int.MaxValue));
+        long chance = ComputeAbyssSpawnChance(baseChance, increased, S(Stat.MapLeagueContentAdditionalChancePct),
+            S(Stat.MapAbyssChancePct) + packChance);
         return chance >= 1 && (chance >= 100 || rng.Next(100) < chance);
     }
 

@@ -366,7 +366,7 @@ public sealed class MonsterElementalAilments
     }
 
     static readonly string[] ChillShockEffectInputs = ["damage", "threshold", "modifiers", "cap", "minimum"];
-    static readonly string[] FreezeDurationInputs = ["damage", "threshold"];
+    static readonly string[] FreezeDurationInputs = ["damage", "as_though", "multiplier", "threshold"];
 
     /// <summary>Chill and shock effect: floor(50 × (damage / threshold)^0.4 × effect modifiers), up to the cap, and none
     /// below 5% (the modifiers count before both limits). A <paramref name="minimum"/> ("Shocks from your Hits always
@@ -374,11 +374,12 @@ public sealed class MonsterElementalAilments
     /// ailment's damage gets at least it.</summary>
     public static int Effectiveness(double damage, double threshold, double modifiers, int cap, int minimum = 0)
     {
-        int code = damage <= 0 || threshold <= 0 ? 0
-            : (int)Math.Min(cap, Math.Floor(Math.Max(50 * Math.Pow(damage / threshold, .4), minimum) * modifiers)) is var effect && effect >= 5
-                ? effect : 0;
+        if (damage <= 0 || threshold <= 0) return 0;
+        int effect = (int)Math.Min(cap, Math.Floor(Math.Max(50 * Math.Pow(damage / threshold, .4), minimum) * modifiers));
+        int code = effect >= 5 ? effect : 0;
         return !Quantities.HasOverrides ? code
-            : (int)Math.Clamp(Quantities.OfDouble("chill_shock_effect", code, ChillShockEffectInputs, [damage, threshold, modifiers, cap, minimum]), 0, int.MaxValue);
+            : (int)Math.Clamp(Quantities.OfDouble("chill_shock_effect", code, ChillShockEffectInputs,
+                [damage, threshold, modifiers, cap, minimum]), 0, Math.Max(0, cap));
     }
 
     static string Name(Kind kind) => kind.ToString().ToLowerInvariant();
@@ -463,10 +464,11 @@ public sealed class MonsterElementalAilments
         {
             if (wasChilled)
                 freezeDamageMultiplier *= Math.Max(0, 1 + attacker(Stat.FreezeChilledEnemiesAsThoughDealtDamagePlusPct) / 100d);
-            double freezeDamage = freezing * AsThough(Kind.Freeze, attacker) * freezeDamageMultiplier;
-            double duration = freezeDamage <= 0 || threshold <= 0 ? 0 : Math.Min(3, 6 * freezeDamage / threshold);
+            double asThough = AsThough(Kind.Freeze, attacker);
+            double duration = Math.Min(3, 6 * freezing * asThough * freezeDamageMultiplier / threshold);
             if (Quantities.HasOverrides)
-                duration = Quantities.OfDouble("freeze_duration_seconds", duration, FreezeDurationInputs, [freezeDamage, threshold]);
+                duration = Quantities.OfDouble("freeze_duration_seconds", duration, FreezeDurationInputs,
+                    [freezing, asThough, freezeDamageMultiplier, threshold]);
             Add(new(Kind.Freeze, now, now + duration, 100)
                 { Spread = SpreadRadius(Kind.Freeze, attacker, area) });
         }

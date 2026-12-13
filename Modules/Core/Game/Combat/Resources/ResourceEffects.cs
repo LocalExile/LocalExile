@@ -174,6 +174,15 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
 
 public static partial class Game
 {
+    static readonly string[] ChaosSelfLossInputs = ["pool", "pct"];
+
+    static long ComputeChaosSkillSelfLoss(uint pool, int pct)
+    {
+        long code = (long)pool * Math.Min(pct, 100) / 100;
+        return !Quantities.HasOverrides ? code
+            : (long)Math.Clamp(Quantities.Of("wave12_chaos_skill_self_loss", code, ChaosSelfLossInputs, [pool, pct]), 0, pool);
+    }
+
     static readonly ResourceEffectsState RetiredResourceEffects = new(null, null);
     public static ResourceEffectsState ResourceEffectsOf(Player player)
     {

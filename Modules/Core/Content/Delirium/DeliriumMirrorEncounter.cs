@@ -14,6 +14,17 @@ namespace GameServer.Modules.Delirium;
 /// </summary>
 public sealed class DeliriumMirrorEncounter
 {
+    static readonly string[] DeliriumSplinterGainInputs = ["tier_delta", "depth"];
+
+    static int ComputeDeliriumSplinterGain(int tierDelta, int depth)
+    {
+        int code = (int)Math.Clamp((long)tierDelta * (1 + depth / 35), 1, int.MaxValue);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.Of("wave18_delirium_splinter_gain_live", code, DeliriumSplinterGainInputs,
+            [tierDelta, depth]);
+        return (int)Math.Clamp(value, 0, int.MaxValue);
+    }
+
     public const string MirrorPath = "Metadata/MiscellaneousObjects/Affliction/AfflictionInitiator";
     const string StateKey = "Delirium.Mirror";
     const int ActivationRadius = 12;
@@ -210,7 +221,7 @@ public sealed class DeliriumMirrorEncounter
                 RewardPoints[i] = total;
             }
             int nextTotal = RewardCounts.Sum();
-            int earned = nextTotal > prevTotal ? ContentFormulaBridge.ComputeDeliriumSplinterGainLive(nextTotal - prevTotal, depth)
+            int earned = nextTotal > prevTotal ? ComputeDeliriumSplinterGain(nextTotal - prevTotal, depth)
                 : rarity == MonsterRarity.Unique ? 3 : rarity == MonsterRarity.Rare ? 1 : 0;
             Splinters = (int)Math.Min(int.MaxValue, (long)Splinters + earned);
 
