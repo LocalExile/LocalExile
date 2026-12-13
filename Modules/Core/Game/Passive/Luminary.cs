@@ -512,6 +512,8 @@ public static partial class Game
                     + (m.Effects.PhysicalReduction - CrushReduction(m, now)) / 100.0);
                 value = (int)Math.Round(value * (1 - reduction));
             }
+            value = (int)Math.Clamp((long)value + PlayerDamageTaken.Flat(type, !attack.Spell && !attack.Secondary,
+                stat => effects[stat]), 0, int.MaxValue);
             value = (int)Math.Round(value * linkDef.DamageTakenFactor * suppressionFactor * ailmentTakenFactor * ailmentTakenFactor
                 * (area ? Math.Max(0, 1 + m.Effects[Stat.AreaDamageTakenFromHitsPlusPct] / 100.0) : 1));
             if (value > 0)
