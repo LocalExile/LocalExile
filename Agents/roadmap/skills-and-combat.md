@@ -54,7 +54,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   conditional damage and support/modifier scope; check equipment UI refresh live.
   Attack base/added coefficients are separate; negative weapon conditions, remaining weapon families,
   skill-specific added inputs and native checks stay in #368.
-- **Warcries:** remaining buffs after Arcane Surge sharing and Escalation, plus exerted attacks. Explosions still need
+- **Warcries:** confirm the smaller knockback radius for Seismic Cry and Debeon's Dirge against the client.
+  Remaining buffs after Arcane Surge sharing and Escalation, plus exerted attacks. Explosions still need
   global added damage, flat crit chance, on-hit effects, their native art and the wave delay ([11](../docs/protocol/11-skills.md) §10i).
 - **Character panel (#75)** ([11](../docs/protocol/11-skills.md) §14):
   - Regeneration: other conversions than Zealot's Oath, named conditional/more modifiers and other recovery systems.
@@ -89,7 +90,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     the off hand's own stun threshold reduction and weapon-family modifiers; a wand beside a melee weapon (the default
     attack keeps the main hand); both-hand skills' on-hit locals and ailments from the off hand; Varunastra's hand
     eligibility; a live check that the server's hand matches the client's swing.
-  - Continue auditing the remaining rows against the current implementation before adding formulas.
+  - Passive, Atlas and item pool formulas still need verified callers and parity with overrides on and off.
 - **Done when:** life, mana, attributes, resistances and their derived values come from the server's own calculation
   (Characters.dat base values, level, items, passives) and are sent in the Stats component.
   Open beyond that: own-item percentage retention, cascading equipment, passive refunds and swaps natively; Power of

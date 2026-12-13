@@ -2334,7 +2334,7 @@ public static partial class Game
             FireMaxResistance = bonus.FireMaxResistance + aura.FireMaxResistance,
             ColdMaxResistance = bonus.ColdMaxResistance + aura.ColdMaxResistance,
             LightningMaxResistance = bonus.LightningMaxResistance + aura.LightningMaxResistance,
-            ChaosMaxResistance = bonus.ChaosMaxResistance + aura.ChaosMaxResistance,
+            ChaosMaxResistance = bonus.ChaosMaxResistance + aura.ChaosMaxResistance + player.FlaskGrounds.MaximumChaosResistance,
             Accuracy = AccuracyRating.Flat(activeWeapon, RawAccuracy),
             AccuracyPct = AccuracyRating.Increased(activeWeapon, RawAccuracy),
             AccuracyPerLevel = (int)RawAccuracy(Stat.AccuracyRatingPerLevel),

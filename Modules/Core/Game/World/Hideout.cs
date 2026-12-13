@@ -33,12 +33,18 @@ public static partial class Game
     // switches back.
     public static async Task OpenGuildStash(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        if (player.Character.Ssf || player.GuildStashObject == 0) return;
-        if (!TryBeginObjectWalk(player, requestedAt, player.GuildStashAt.X, player.GuildStashAt.Y, Player.StashBlockerSize, out var objectWalk)) return;
+        bool Allowed() => !player.Character.Ssf && (HideoutCatalog.ByArea(player.Layout.Hash) is null
+            || GameEvents.ResolveGuildStorageKey(player) is not null);
+        if (use.TargetId == 0 || player.GuildStashObject != use.TargetId || !Allowed()) return;
+        var at = player.GuildStashAt;
+        if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, Player.StashBlockerSize, out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 guild stash ({use}) from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
-        if (!PlayerActionCurrent(player, action)) return;
+        bool Current() => PlayerActionCurrent(player, action) && player.GuildStashObject == use.TargetId
+            && player.GuildStashAt == at
+            && PlayerWalk.InWalkUpRange(stop, at, Player.StashBlockerSize);
+        if (!Current()) return;
         player.Shop = null;
         player.StashOpen = false;
         player.TradeStashOpen = false;
@@ -46,11 +52,56 @@ public static partial class Game
         player.ModuleWindow = null;
         player.ModuleWindowAnchor = null;
         await RefreshBenchBalance(player, clear: true);
+        if (!Current() || !Allowed()) return;
         player.GuildStashOpen = true;
         var guild = GuildStashOf(player);
         var tabs = guild.Records(null, SnapshotTabsSent(player, guild), ItemsFor(player));
         await Send(player, InstanceStash.TabList(tabs, InstanceStash.Guild), $"0x0136 guild stash tab list: {tabs.Count} tab(s)");
-        await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenGuildStashUi, player.GuildStashObject, InstanceStash.NoAffinity),
-            "0x007b open the guild stash", still: () => PlayerActionCurrent(player, action));
+        await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenGuildStashUi, use.TargetId,
+            InstanceStash.NoAffinity),
+            "0x007b open the guild stash", still: Current);
+    }
+
+    // IsCraftingBench also marks lockers and map devices. Match the station families in HideoutDoodads.
+    internal static string? HideoutStationSkin(string? type)
+    {
+        if (type is null) return null;
+        if (type.StartsWith("Metadata/MiscellaneousObjects/StashSkins/", StringComparison.Ordinal))
+            return type.Contains("Guild", StringComparison.Ordinal) ? "guild-stash" : "stash";
+        if (type.StartsWith("Metadata/MiscellaneousObjects/Waypoints/", StringComparison.Ordinal)) return "waypoint";
+        const string bench = HideoutCatalog.CraftingBenchType;
+        const string mektul = "Metadata/Terrain/HideoutDecorations/Microtransactions/MektulSalvageBench/";
+        return type.Length > bench.Length && type.StartsWith(bench, StringComparison.Ordinal)
+            || type.StartsWith(mektul, StringComparison.Ordinal) ? "bench" : null;
+    }
+
+    internal static bool SelectBenchSkin(Player player, uint id)
+    {
+        lock (player.HideoutDoodads)
+        {
+            if (!player.HideoutDoodads.TryGetValue(id, out var d) || HideoutStationSkin(d.Type) != "bench")
+                return false;
+            player.BenchOpen = false;
+            (player.CraftingBenchObject, player.CraftingBenchAt) = (id, (d.X, d.Y));
+            return true;
+        }
+    }
+
+    internal static async Task SpawnHideoutBench(Player player)
+    {
+        if (!LeagueFor(player).Rules.CraftingBench || HideoutFurniture(player)?.Bench is not { } bench
+            || HideoutCatalog.TypeOf(bench.Type!) is not { } definition
+            || !HideoutObject.CanSerialize(definition.Components)) return;
+        uint id = player.TakeObjectId();
+        var obj = new HideoutObject(bench.X, bench.Y, bench.Rotation, definition.Components,
+            new HideoutDoodad(bench.Hash, (byte)bench.Variation), [.. definition.SharedStates.Select(_ => 0)])
+            { SharedTimers = HideoutCatalog.SharedTimers(bench.Type!) };
+        if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
+            InstanceEntities.ObjectTypeHash(bench.Type!), obj.Blob()),
+            $"0x02bb create crafting bench 0x{id:x} at ({bench.X}, {bench.Y})", wake: true, awaitBirth: false)) return;
+        (player.CraftingBenchObject, player.CraftingBenchAt) = (id, (bench.X, bench.Y));
+        SetAreaBench(player, id, (bench.X, bench.Y));
+        await RegisterStationaryCollision(player, id, bench.Type!, bench.X, bench.Y, bench.Rotation,
+            "bench", bench.Model);
     }
 }

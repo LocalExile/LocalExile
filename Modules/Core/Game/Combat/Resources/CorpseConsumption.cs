@@ -6,6 +6,8 @@ using GameServer.Core.World;
 /// (SpawnedMonster.CorpseConsumed), and records the consumed-corpse recently event the conditional items read.</summary>
 static partial class Game
 {
+    static readonly string[] CorpseLifeInputs = ["max_life", "pct"];
+
     internal const uint CorpseKillChance = Stat.KillingBlowConsumesCorpseRestore10PctLifeChancePct;
     internal const int CorpseKillLifePct = 10;
 
@@ -71,8 +73,11 @@ static partial class Game
         }
         if (best is null) return 0;
         session.ConsumeSpellCorpse(bestId, best, now);
-        return LifeRecovery.NonLeechBlocked(get) ? 0
-            : player.PlayerMaxLife * (double)get(Stat.ConsumeNearbyCorpseEvery3SecondsToRecoverPctMaximumLife) / 100;
+        if (LifeRecovery.NonLeechBlocked(get)) return 0;
+        int pct = get(Stat.ConsumeNearbyCorpseEvery3SecondsToRecoverPctMaximumLife);
+        double code = player.PlayerMaxLife * (double)pct / 100;
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("corpse_mastery_life_recovery", code, CorpseLifeInputs, [player.PlayerMaxLife, pct], LeagueFor(player));
     }
 
     /// <summary>The Devour-supported killing blow's corpse: true when it was consumed (the caller removes the corpse

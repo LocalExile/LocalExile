@@ -156,7 +156,7 @@ public static partial class Game
                 && (m.Walk.Moving(to) || IsEnsnared(m, to));
             double shiftedFire = fireFactor * supportReduction * m.Ruptures.More(to);
             bleedFactor = bleedFactor * (1 - bleedTakenAsFire)
-                + bleedTakenAsFire * shiftedFire * (moving ? BleedMovingMore : 1);
+                + bleedTakenAsFire * shiftedFire * (moving ? MovingBleedMultiplier : 1);
             aggravation = aggravation * (1 - bleedTakenAsFire) + bleedTakenAsFire * shiftedFire * AggravatedExtra(m, to);
         }
         int bleed = m.Bleeds.Advance(to, bleedFactor, aggravation, out double? bleedAt);

@@ -22,12 +22,14 @@ public static partial class Game
         var fixtures = new AreaFixtures();
         uint stashType = InstanceEntities.ObjectTypeHash(StashObject.MetadataPath);
         uint guildType = InstanceEntities.ObjectTypeHash(StashObject.GuildMetadataPath);
-        HashSet<uint> types = [stashType, guildType];
+        uint benchType = InstanceEntities.ObjectTypeHash(HideoutCatalog.CraftingBenchType);
+        HashSet<uint> types = [stashType, guildType, benchType];
         foreach (var (id, type, _) in area.Objects.SnapshotCreates())
         {
             if (area.Objects.StaticPosition(id, types) is not { } at) continue;
             if (type == stashType && fixtures.Stash == 0) (fixtures.Stash, fixtures.StashAt) = (id, at);
             else if (type == guildType && fixtures.GuildStash == 0) (fixtures.GuildStash, fixtures.GuildStashAt) = (id, at);
+            else if (type == benchType && fixtures.Bench == 0) (fixtures.Bench, fixtures.BenchAt) = (id, at);
         }
         return fixtures;
     }
@@ -42,6 +44,9 @@ public static partial class Game
         FixturesOf(player).Collisions[id] = Register;
         foreach (var p in player.Frames.Players().Where(p => !p.Closed && !p.LeavingArea).Append(player).Distinct()) await Register(p);
     }
+
+    internal static void ForgetStationaryCollision(Player player, uint id) =>
+        FixturesOf(player).Collisions.Remove(id);
 
     /// <summary>A player enters: the area's stash, guild stash and bench are theirs to open, and its objects block them.</summary>
     public static async Task EnterAreaFixtures(Player player)

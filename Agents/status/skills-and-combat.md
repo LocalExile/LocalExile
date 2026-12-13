@@ -29,6 +29,16 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Wrapped in Flame adds Ash chance to the burning player's own hits.
 - Replica Bones of Ullr can refresh a Phantasm when it hits a rare or unique enemy.
 - Sidhebreath limits minion hits to cold damage after conversion.
+- Persistence reduces physical hit damage by a flat amount that scales with character level.
+- Bastion of Faith shortens new bleeds, poisons and ignites on the player's own active Consecrated Ground.
+- Ancient Waystones reduces the cost of aura totems such as Rejuvenation Totem. Decoy Totem keeps its normal cost.
+- Ulaman's Gaze adds terrain chain chance per Searching Eye Jewel, capped at 20% separately from other sources.
+- The Valdo map modifier lets monsters petrify players on hit and respects petrification immunity.
+- Shattered Chains adds item rarity when Glacial Hammer shatters an enemy.
+- Consecrated Ground from a player wearing the mercenary chaos resistance modifier raises the maximum chaos
+  resistance of the creator and allies on the ground. Overlapping patches grant the strongest bonus.
+- Hired mercenaries clear enemies overlapping their Leap Slam landing before the hit resolves.
+- Seismic Cry and warcries with Debeon's Dirge push and interrupt nearby enemies within an estimated half radius.
 - Black Zenith's socketed projectile spells gain hit damage, shorter skill duration, and an added cooldown.
   Triggered spells respect it, and a direct channel starts recovery when it ends.
 - Soul Splitting grants level 20 Summon Dark Effigy. Casting costs 50% of maximum Life. The effigy scales with the
@@ -204,6 +214,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Chain Hook pulls and hits at beam contact at range, and uses the weapon stance's swing at close range.
 - Chain Hook of Trarthus attaches, grants Rage on attack hits and deals area damage when a chain breaks.
 - Bladefall of Trarthus volleys at its mana frequency; blades strike with their burst; mana cost modifiers apply.
+- Flask and leech recovery fill the globes smoothly: their rate joins `life/mana_recovery_per_minute` (seen live).
+- Skill tooltips show Reservation: each gem skill sends `mana/life_reservation(_permyriad)` (seen live 2026-12-11).
+- Worn skill effects count from the skill's own art variation (Arc 10, Ice Spear 3): Arc's no longer crash the client.
 
 ## Partly working
 
@@ -214,7 +227,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Hexproof hexes use zero effect with shared curse slots; SkillDotMore, exposure, blockable reflect, and totems run.
 - Opt-in compiled quantity formulas (`Formula`, `Quantities`, `CoreQuantities`, `fx_quantities`) preserve retail C#
   defaults under `formula = 'code'` and allow league-scoped runtime and `ModFxData` JSON overrides with `float32`,
-  `cbrt`, IEEE-754 double division, and bounded parser depth (435 live-wired formulas across Core, Player, Combat,
+  `cbrt`, IEEE-754 double division, and bounded parser depth (499 live formulas across Core, Player, Combat, Content,
   Monsters, Items, Flasks, Skills, and Game modules).
 - Audited modifier tables (`fx_modifiers`, `fx_aliases`, `fx_per_attribute`, `fx_item_local`, `fx_skill_stats`,
   `fx_aura_effects`, `fx_rules`) and league-scoped `ModFxData` overlays drive conditional stats, charge scaling, aura

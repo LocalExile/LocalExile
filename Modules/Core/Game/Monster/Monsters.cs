@@ -195,6 +195,9 @@ public static partial class Game
         if (attack.Projectile is { Variation: > 0 } mortar)
             own = [.. own, (Stat.SkillBehaviourVariation, mortar.Variation), (Stat.TotalNumberOfProjectilesToFire, mortar.Count),
                 (Stat.VirtualTotalNumberOfProjectiles, mortar.Count), (Stat.VirtualTotalNumberOfArrows, mortar.Count)];
+        // A spell-form mortar's action draws its shot too, from the same stat (row 0, MortarMolten, without it).
+        else if (attack.Projectile is { SpellMortarRow: > 0 } spellMortar)
+            own = [.. own, (Stat.SkillBehaviourVariation, spellMortar.SpellMortarRow)];
         var taken = own.Select(s => s.Item1).ToHashSet();
         foreach (uint key in MonsterSkillStatsNotSent) taken.Add(key);
         return [.. SkillsFor(player).EffectStats(effect, level).Where(s => !taken.Contains(s.Item1)), .. own];
@@ -1064,8 +1067,10 @@ public static partial class Game
         bool isAlliedMinion = friendly && !instanceOwned && !scripted && owned is not null;
         if (GameEvents.MonsterName.Any) name = GameEvents.NameMonster(player, variety.Id, rarity, level, friendly, name);
         bool asleep = (owned is null || bulk) && FarFromPlayers(player, (x, y));
-        var monster = new MonsterObject(x, y, wireLife, variety.ComponentsOrBase, ao, rarity, name, states, BossKits.StartState(variety, SolarisLunaris.StartState(player, variety, MonsterEmerge.CreateState(variety, emerge, waits))), team,
-            skills, stats)
+        bool caerBlaiddPack = !friendly && rarity == MonsterRarity.Unique && CaerBlaidd.IsFinalPack(player, variety);
+        byte transitionState = BossKits.StartState(variety, SolarisLunaris.StartState(player, variety, MonsterEmerge.CreateState(variety, emerge, waits)));
+        var monster = new MonsterObject(x, y, wireLife, variety.ComponentsOrBase, ao, rarity, name, states,
+            CaerBlaidd.StartState(player, caerBlaiddPack, transitionState), team, skills, stats)
         {
             // Awake on creation (0x02) inside any player's 15×15-tile wake zone; asleep (0x00) outside so far monsters
             // stream in cleanly in the outer 21×21-tile ring and wake via StepAreaWake without 1-frame wake lag.
@@ -1135,7 +1140,7 @@ public static partial class Game
             ushort glow = MonsterRarityBuffs.Row(rarity) ?? 0;
             if (!await SendWorldCreate(player, id, () => create, createLog,
                 wake: !asleep && (monster.ObjectFlags & 0x02) == 0, awaitBirth: !bulk)) return 0;
-            // A magic or rare monster's glow is a buff of its own (MonsterRarityBuffs.cs), cancelled by the client at death.
+            // A magic or rare monster's glow is a buff of its own (MonsterRarityBuffs.cs), ended at death (ClearCorpseRarityLook).
             if (glow != 0) player.Area.Buffs.Set(id, new(glow));
             if (asleep && log) Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} {variety} created asleep: far from the player");
         }
@@ -1146,7 +1151,7 @@ public static partial class Game
             await SendWorldRecord(player, id, stance, !log ? null : $"0x02bc monster 0x{id:x} equipment (its stance)");
             EquipmentStancesShown(player).Add(id);
         }
-        // A magic or rare monster's glow is a buff of its own (MonsterRarityBuffs.cs), cancelled by the client at death.
+        // A magic or rare monster's glow is a buff of its own (MonsterRarityBuffs.cs), ended at death (ClearCorpseRarityLook).
         // An area's population sends it with the create, above.
         if (admitAtCreate && MonsterRarityBuffs.Row(rarity) is ushort ownedGlow) player.Area.Buffs.Set(id, new(ownedGlow));
         if (mods.ShrineBuffRows is { } shrineRows)
@@ -1210,6 +1215,7 @@ public static partial class Game
                 {
                     if (maximumEnergyShieldValue > 0) InitMonsterEnergyShield(player.Area, added, maximumEnergyShieldValue);
                     RegisterMonsterAuraCarrier(player.Area, added);
+                    if (caerBlaiddPack) CaerBlaidd.Register(player, id, added);
                     if (MapLabyrinthTotems.IsTotem(variety.Row))
                         MapLabyrinthTotems.Register(player.Area, id, added, variety, MapLabyrinthTotems.BaseRow(variety.Row) == MapLabyrinthTotems.EndlessHazard
                             ? NativeMonsterSkillStats(SkillsFor(player), MapLabyrinthTotems.MovementEffect, level) : null);

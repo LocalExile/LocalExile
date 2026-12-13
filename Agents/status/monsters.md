@@ -5,6 +5,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Renkarr in Silo switches stance at half life and uses his enraged melee attack.
+- Winterfang and Storm Eye revive together when the party engages Solus in Caer Blaidd.
 - Distant Memory guardians pause attacks until their reinforcement wave dies.
 - Liantra fires separate volleys from the ground and in the air in Tower.
 - Liantra empowers Bazur in Tower, enabling his stronger melee attack, hook and levitating slam.
@@ -107,7 +109,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   one per family): magic one affix shared by the monsters of one name in an instance, rare two to four (poewiki
   "Rarity"), with a rare name from the Words.dat monster lists.
   Magic monsters glow blue and rare ones gold: the server puts the hidden champion buff on them
-  (`MonsterRarityBuffs`, BuffDefinitions 66 / 67; [14](../docs/protocol/14-monster-packs.md) §2).
+  (`MonsterRarityBuffs`, BuffDefinitions 66 / 67; [14](../docs/protocol/14-monster-packs.md) §2), ended at death.
   The client shows them on hover (verified live 2026-10-25: "Gorewalker" / "Extra Life", "Quick Hungry Corpse" /
   "Hasted").
   Their life, hit, attack time, walk (sent as movement_velocity_+%, the client walks at the same speed), resistances,
@@ -321,6 +323,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - `SlaveCatcherNetThrow` (the Slavers' net) leaves Tar ground (-80% movement, 2 s) where each of its three shots ends.
 - `mortar_with_ground_effects` and `decelerating_projectile` skills take their projectile from the tables in the
   client's code (by `monster_projectile_variation` and `skill_art_variation`). Only the Slavers' were seen live.
+- Spell-form mortars (`monster_mortar`: Tide Striders) draw their own MonsterMortar row, not `MortarMolten`.
 - Monster skill data, combos, kits & `.ot` state flags (PR #1618 S0–S6; automated coverage only, not yet verified live
   with the real client): `monster-contacts` v9 extracts profile-normalized `Animation.dat` pools, ACT modifiers, `.ao`
   views, named clip events, and `GE.Animation` priority (missing projectile clips 811 → 185/2,342; `EmptyAction*` parent

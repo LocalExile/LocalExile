@@ -10,6 +10,17 @@ namespace GameServer.Modules.Harvest;
 /// </summary>
 public static class HarvestLifeforce
 {
+    static readonly string[] HarvestLifeforceScaledInputs = ["base_amount", "doubled", "map_iiq", "lifeforce_inc", "quantity_divisor"];
+
+    static int ComputeHarvestLifeforceScaled(double baseAmount, int doubled, int mapIiq, int lifeforceInc, double quantityDivisor)
+    {
+        int code = (int)Math.Round(baseAmount * (doubled != 0 ? 2d : 1d) * Math.Max(0d, 1d + mapIiq / quantityDivisor + lifeforceInc / 100d));
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_harvest_lifeforce_roll", code, HarvestLifeforceScaledInputs,
+            [baseAmount, doubled, mapIiq, lifeforceInc, quantityDivisor]);
+        return (int)Math.Clamp(value, 0, int.MaxValue);
+    }
+
     const string FaridunItem = "Metadata/Items/Currency/HarvestSeedFaridun";
 
     /// <summary>The Sacred Blossom (BaseItemTypes CurrencyHarvestBossKey): in a map device it opens Oshabi's grove
@@ -51,9 +62,8 @@ public static class HarvestLifeforce
         if (random.Next(100) >= Chance[tier].Value) return 0;
         double min = BaseMin[tier].Value, max = BaseMax[tier].Value;
         double amount = min + random.NextDouble() * (max - min);
-        if (stats.DoubleLifeforce) amount *= 2;
-        amount *= Math.Max(0, 1 + stats.Quantity / QuantityDivisor.Value + stats.LifeforceIncrease / 100.0);
-        int count = (int)Math.Round(amount);
+        int count = ComputeHarvestLifeforceScaled(amount, stats.DoubleLifeforce ? 1 : 0,
+            stats.Quantity, stats.LifeforceIncrease, QuantityDivisor.Value);
         if (count <= 0) return 0;
         if (stats.DuplicateLifeforceChance > 0 && random.Next(100) < stats.DuplicateLifeforceChance) second = count;
         return count;

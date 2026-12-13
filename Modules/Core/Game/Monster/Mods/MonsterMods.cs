@@ -10,6 +10,15 @@ using HitResistances = GameServer.Core.World.HitResistances;
 
 public static partial class Game
 {
+    static readonly string[] NearbyRegenInputs = ["regen_pct"];
+
+    static double NearbyRegenFactor(double pct)
+    {
+        double code = Math.Max(0, 1 + pct / 100d);
+        return !Quantities.HasOverrides ? code
+            : Math.Max(0, Quantities.OfDouble("nearby_enemy_regen_factor", code, NearbyRegenInputs, [pct]));
+    }
+
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadMonsterModsData()
     {
@@ -972,8 +981,8 @@ public static partial class Game
 
             double Integrate(Func<double, double, double> window, Func<long, double>? rate = null)
             {
-                double nearbyFactor = Math.Max(0, 1 + nearbyPct / 100d);
-                double recentFactor = Math.Max(0, 1 + ((double)nearbyPct + onHitPct) / 100d);
+                double nearbyFactor = NearbyRegenFactor(nearbyPct);
+                double recentFactor = onHitPct == 0 ? nearbyFactor : NearbyRegenFactor((double)nearbyPct + onHitPct);
                 double AfterRecentHit(double first, double last) => window(first, last) * nearbyFactor
                     + window(Math.Max(first, m.PlayerHitAt), Math.Min(last, m.PlayerHitAt + RecentlySeconds))
                         * (recentFactor - nearbyFactor);
