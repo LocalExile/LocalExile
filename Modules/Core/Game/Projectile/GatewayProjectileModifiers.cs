@@ -9,6 +9,8 @@ public static class GatewayProjectileModifiers
         int skillExtraProjectiles = 0, int skillPierce = 0)
     {
         var p = profile;
+        long eyeChance = (long)get(Stat.ProjecitleChanceToBeAbleToChainFromTerrainPctPerRangedAbyssJewelUpTo20Pct)
+            * get(Stat.NumberOfRangedAbyssJewels);
         int splitTargets = Math.Max(get(Stat.ProjectileNumberToSplit), get(Stat.Of("projectile_number_of_targets_to_split_to")));
         int extra = 0;
         if (get(Stat.ModifiersToProjectileCountDoNotApply) == 0)
@@ -59,7 +61,8 @@ public static class GatewayProjectileModifiers
             ExtraProjectiles = extra, Pierce = pierce,
             Fork = forkCount, Chain = chains,
             ForkExtraProjectileChance = Math.Clamp(get(Stat.ChanceToForkExtraProjectilePct), 0, 100),
-            TerrainChainChance = Math.Clamp(get(Stat.ProjectileChainFromTerrainChancePct), 0, 100),
+            TerrainChainChance = (int)Math.Clamp((long)get(Stat.ProjectileChainFromTerrainChancePct)
+                + Math.Clamp(eyeChance, 0, 20), 0, 100),
             Split = Math.Max(splitTargets, get(Stat.IntermediaryProjectileNumberOfTargetsToSplitTo)),
             Returns = get(Stat.ProjectilesReturn) != 0 || attack && get(Stat.AttackProjectilesReturn) != 0
                 || get(Stat.ProjectileReturnPctChance) >= 100,

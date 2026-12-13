@@ -361,6 +361,12 @@ public sealed partial class UniqueCatalog
             CustomName = !string.IsNullOrEmpty(definition.CustomName) ? definition.CustomName
                 : unique.SyntheticWord ? definition.Name : null,
         };
+        if (definition.Name == "Impossible Escape")
+        {
+            if (ImpossibleEscapeCatalogue.All is not { Count: > 0 } keystones) return null;
+            var mod = ImpossibleEscapeCatalogue.KeystoneMod(items, keystones[random.Next(keystones.Count)]);
+            return mod is null ? null : item with { Mods = [mod] };
+        }
         if (definition.BaseTypeId == TimelessJewelCatalog.BaseId)
         {
             var legion = TimelessJewelCatalog.All.FirstOrDefault(entry => entry.Name == definition.Name);

@@ -192,6 +192,7 @@ public static partial class Game
         Gain(Stat.MapMonstersAlwaysIgnite, Stat.AllDamageCanIgnite);
         Gain(Stat.MapMonstersCannotBeTaunted, Stat.CannotBeTaunted);
         Gain(Stat.MapMonstersWitheredOnHitFor2SecondsPctChance, Stat.WitheredOnHitFor2SecondsPctChance);
+        Gain(Stat.MapMonstersPetrificationForXSecondsOnHit, Stat.ApplyPetrificationForXSecondsOnHit);
         Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.AvoidAllElementalStatusPct);
         // MapMonstersAvoidIgnitePct -> AvoidIgnitePct is mapped by fx_modifiers (enemies_area) via TableMonsterPairs below.
         Gain(Stat.MapMonstersAvoidShockPct, Stat.BaseAvoidShockPct);
