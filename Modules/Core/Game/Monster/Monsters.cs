@@ -3065,6 +3065,11 @@ public static partial class Game
                 await BeidatProjectiles.ThrowAxes(player, id, m, action, startedAt, seconds, beamOrigin, beamAim, seq);
             return false;
         }
+        if (a.Effect == 8467)
+        {
+            await SolarCannon(player, id, m, a, action, startedAt, seconds, beamAim, seq);
+            return false;
+        }
         if (a.Effect is int directed && MonsterDirectedAttacks.Handles(directed))
         {
             await MonsterDirectedAttacks.Run(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
