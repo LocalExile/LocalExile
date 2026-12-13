@@ -1765,9 +1765,14 @@ public sealed class ItemDrops
             string uniqueGroup = isUber && poolRows.Any(r => r.Enabled && r.PoolGroup == "uber_unique" && r.WeightOrChance > 0)
                 ? "uber_unique"
                 : "guaranteed_unique";
+            // A primary pool can substitute currency for a unique. Exclude unavailable
+            // currency before drawing so an underlevel roll cannot consume the prize.
+            bool Eligible(GameDataStore.BossPoolRow row) => row.Enabled && row.PoolGroup == uniqueGroup
+                && row.WeightOrChance > 0 && (row.ItemKind != "currency"
+                    || catalog.Find(row.ItemId) is { Supported: true } type && type.DropLevel <= clampedLevel);
             double totalWeight = 0;
             for (int i = 0; i < poolRows.Count; i++)
-                if (poolRows[i].Enabled && poolRows[i].PoolGroup == uniqueGroup && poolRows[i].WeightOrChance > 0)
+                if (Eligible(poolRows[i]))
                     totalWeight += poolRows[i].WeightOrChance;
             if (totalWeight > 0)
             {
@@ -1777,7 +1782,7 @@ public sealed class ItemDrops
                 for (int i = 0; i < poolRows.Count; i++)
                 {
                     var row = poolRows[i];
-                    if (!row.Enabled || row.PoolGroup != uniqueGroup || row.WeightOrChance <= 0) continue;
+                    if (!Eligible(row)) continue;
                     chosenPool = row;
                     if (pick < row.WeightOrChance) break;
                     pick -= row.WeightOrChance;
@@ -2656,6 +2661,8 @@ public sealed class ItemDrops
         in DropContext context, bool inMap = false, bool useCategoryUniquePool = false,
         Func<ItemCatalog.BaseType, bool>? acceptsUniqueBase = null, MapMods? mods = null)
     {
+        if (context.AdjustItemLevel is { } adjust && catalog.Gem(type) is null && !type.Stackable)
+            itemLevel = Math.Clamp(adjust(itemLevel, rng), 1, 100);
         var (sockets, links) = catalog.DropSockets(type, itemLevel, rng);
         byte quality = RollNaturalQuality(type, rng);
         if (mods is not null && quality < 20)

@@ -533,7 +533,7 @@ internal static class DeepwaterExtraction
     }
 
     /// <summary>Ruleset op 2. Send the voyage’s stored items to each depositor’s own surface collection in one save.
-    /// Needs IsMapOwner (the run's controller). The entry or last usable capsule must stay available for calling the
+    /// Needs IsMapOwner (the original owner). The entry or last usable capsule must stay available for calling the
     /// Bathysphere.</summary>
     public static async Task<IReadOnlyList<uint>> SendToSurface(IModuleContext module, Player player, DeepwaterRun run)
     {
@@ -552,7 +552,7 @@ internal static class DeepwaterExtraction
             if (capsule is null) why = "no usable capsule window open";
             else if (capsule.Entry) why = "the entry capsule can only call the Bathysphere";
             // H: the window enables Send to Surface only with IsMapOwner (DeepwaterModule grants it to the run's
-            // controller); guests' deposits still go to their own collections when the controller sends.
+            // owner). Guests' deposits go to their own collections when the owner sends.
             else if (!player.Character.HasQuestFlag(DeepwaterConstants.MapOwner)) why = "not IsMapOwner";
             else if (deposits.Length == 0) why = "the capsule is empty";
             else if (run.Devices.Count(d => d.Kind == Kind.Capsule && !d.Sent && !d.Called) <= 1)
@@ -780,9 +780,12 @@ internal static class DeepwaterExtraction
         if (run.Phase == DeepwaterRun.RunPhase.Ended || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
         if (player.PlayerLife == 0)
         {
+            // Peers can keep exploring while this player waits for resurrection.
+            lock (run.Gate) if (!run.DeathsHandled.Add(player.Id)) return;
             await failed(player, "died");
             return;
         }
+        lock (run.Gate) run.DeathsHandled.Remove(player.Id);
         if (run.Phase != DeepwaterRun.RunPhase.Descending) return;
         double now = AreaTime(player);
         Device? landed = null, lower = null;
@@ -919,6 +922,7 @@ internal static class DeepwaterExtraction
 
     static async Task CommitMembersAndEnd(IModuleContext module, DeepwaterRun run, IReadOnlyList<Player> members, bool success)
     {
+        await DeepwaterLanterns.ClearTransfer(run, members);
         foreach (var member in members)
             await CommitMember(module, member);
         // Update post-run quest/league flags before deck arrival so the PseudoHub deck spawns Valerie and props in the new quest stage.
@@ -1072,6 +1076,26 @@ internal static class DeepwaterExtraction
             await modPlayer.Send(line, $"0x02c9 ruleset DeepwaterRules mode {(success ? 5 : 6)}: {(success ? "success" : "failure")}");
     }
 
+    internal static async Task LoseUnextractedItems(IModuleContext module, Player member, DeepwaterRun run, string reason)
+    {
+        lock (run.Gate) run.OpenCapsule.Remove(CharacterName(member));
+        bool live = !member.Closed && !member.LeavingArea;
+        var items = ItemsOf(member);
+        var left = items.Items(CapsuleRow);
+        var removed = left.Where(it => items.Remove(CapsuleRow, it.Id) is not null).Select(it => it.Id).ToList();
+        if (removed.Count > 0) module.Log($"{CharacterName(member)}: {removed.Count} items left in the capsule are lost");
+        await DeepwaterDredge.Remove(module, member, live, reason);
+        if (!live) return;
+        if (removed.Count > 0)
+            await PlayerOf(member).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(CapsuleRow), items.NextRevision(CapsuleRow), removed, []),
+                $"0x00bf inventory 113: {removed.Count} items lost");
+        if (member.ModuleWindow == CapsuleWindow)
+        {
+            member.ModuleWindow = null;
+            member.ModuleWindowAnchor = null;
+        }
+    }
+
     /// <summary>A failed run (a death, drowning, leaving another way): the run ends for everyone in it, its Sulphur is
     /// lost, the capsule's leftovers (113) and the Dredge are removed (G: for every player in it) and the fail line plays
     /// for those still here. The flags are
@@ -1089,24 +1113,12 @@ internal static class DeepwaterExtraction
             run.OpenCapsule.Clear();
         }
         var members = DeepwaterLoot.Members(player).Append(player).Distinct().ToList();
+        await DeepwaterLanterns.ClearTransfer(run, members);
         module.Log($"{CharacterName(player)}: Allflame {(run.Voyage ? "Voyage" : "Chart")} {run.Outcome}");
         foreach (var member in members)
         {
-            bool live = !member.Closed && !member.LeavingArea;
-            var items = ItemsOf(member);
-            var left = items.Items(CapsuleRow);
-            var removed = left.Where(it => items.Remove(CapsuleRow, it.Id) is not null).Select(it => it.Id).ToList();
-            if (removed.Count > 0) module.Log($"{CharacterName(member)}: {removed.Count} items left in the capsule are lost");
-            await DeepwaterDredge.Remove(module, member, live, reason);
-            if (!live) continue;
-            if (removed.Count > 0)
-                await PlayerOf(member).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(CapsuleRow), items.NextRevision(CapsuleRow), removed, []),
-                    $"0x00bf inventory 113: {removed.Count} items lost");
-            if (member.ModuleWindow == CapsuleWindow)
-            {
-                member.ModuleWindow = null;
-                member.ModuleWindowAnchor = null;
-            }
+            await LoseUnextractedItems(module, member, run, reason);
+            if (member.Closed || member.LeavingArea) continue;
             await SetQuestFlags(member,
                 [DeepwaterConstants.CanExtract, DeepwaterConstants.VoyageDefend, .. DeepwaterConstants.TutorialRunFlags.Where(member.Character.HasQuestFlag)], on: false);
             await SendEnd(member, success: false);

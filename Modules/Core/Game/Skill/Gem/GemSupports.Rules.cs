@@ -696,6 +696,7 @@ public static partial class Game
         bool? shocked = LightningCostShock(player, scope, playerStats, costStats);
         MergeSkillStatsInto(playerStats.GetValueOrDefault, (key, value) => playerStats[key] = value,
             costStats, skills.IsChannelled(skill.Effect), SkillCostMore(player, skill.Stats), scope, shocked);
+        ApplyNonVaalDamageDuringSoulPrevention(skills, skill, playerStats);
         return playerStats;
     }
 
@@ -1203,10 +1204,11 @@ public static partial class Game
     public static double SupportedOffHandAttackSeconds(Player player, ushort skillId, SkillCatalog.Unarmed offHand) =>
         SupportedAttackSecondsFor(player, skillId, offHand);
 
-    static int BarrageTimingProjectileCount(Player player, int effect, Func<uint, int> get)
+    static int BarrageTimingProjectileCount(int effect, Func<uint, int> get)
     {
         if (ResolveProjectilePanelParameters(effect) is not { } parameters) return 0;
-        var projectiles = parameters.Resolve(get, 1, ArrowsFor(player, effect));
+        var projectiles = parameters.Resolve(get, 1,
+            FiresArrows(effect, get(Stat.MainHandWeaponType), get(Stat.SkillCanFireArrows)));
         return get(Stat.ProjectilesRain) != 0 && projectiles.EndEmission is { } rain ? rain.Child.Count : projectiles.Count;
     }
 
@@ -1242,6 +1244,8 @@ public static partial class Game
         {
             double factor = 1 + InherentAttackSpeedMore(profile, Get) / 100d;
             int skillSpeed = gem.Stats.GetValueOrDefault(raw) + TaggedAttackAndCastSpeedPct(skills, gem.Effect, Get);
+            if (profile.Claw && IsDualStrike(skills.EffectId(gem.Effect)))
+                skillSpeed += Get(Stat.DualStrikeAttackSpeedPlusPctWhileWieldingClaw);
             if (offHand is not null && skills.RequiresShield(gem.Effect)
                 && (Get(Stat.TinctureAppliedToMainHand) != 0 || Get(Stat.TinctureAppliedToOffHand) != 0))
                 skillSpeed = ActorScale.Saturate((long)skillSpeed - Get(Stat.AttackSpeedPlusPctWithTincturedWeapons));
@@ -1286,6 +1290,8 @@ public static partial class Game
             // Vicious Projectiles: "10% less Attack Speed".
             * Math.Max(.01, 1 + Get(Stat.SupportProjectileAttackSpeedPlusPctFinal) / 100.0)
             * (proxy ? Math.Max(.01, 1 + Get(Stat.SupportAncestorSlamTotemAttackSpeedPlusPctFinal) / 100.0) : 1.0);
+        if (!proxy && skills.IsAttack(gem.Effect))
+            more *= SkillAttackTiming.SuppressingFireAttackFactor(skills.IsMelee(gem.Effect), stats);
         if (unarmedMelee)
             more *= UnarmedMeleeAttackSpeedMultiplier(Get);
         if (proxy)
@@ -1302,7 +1308,7 @@ public static partial class Game
         int barrageTime = Get(Stat.SupportBarrageAttackTimePlusPctPerProjectileFired);
         if (barrageTime > 0)
             // The native final-speed consumer divides by 1 + the per-projectile time penalty before rounding.
-            more /= 1 + (double)barrageTime * BarrageTimingProjectileCount(player, gem.Effect, Get) / 100;
+            more /= 1 + (double)barrageTime * BarrageTimingProjectileCount(gem.Effect, Get) / 100;
         // Rage Support: "19% increased Attack Speed with at least 10 Rage" (the rage stat set carries current_rage).
         if (Get(Stat.CurrentRage) >= 10 && Get(Stat.AttackSpeedPlusPctWithAtLeast10Rage) is int rageSpeed and > 0
             && Stat.MainHandAttackSpeedPlusPct is var rageBucket)
@@ -2174,7 +2180,9 @@ public static partial class Game
                 { FixedMana = true };
         decimal manaFactor = Get(Stat.KeystoneSupremeEgo) != 0
             && skills.IsAura(gem.Effect, gem.Supports.Select(s => s.Effect.Row)) ? factor * 1.4m : factor;
-        return new((int)Math.Floor(manaFlat * manaFactor), (int)Math.Floor(manaPercent * manaFactor),
+        if (!lifeInstead) manaFactor *= BannerManaFactor(effectId, Get);
+        return new((int)Math.Min(int.MaxValue, Math.Floor(manaFlat * manaFactor)),
+            (int)Math.Min(int.MaxValue, Math.Floor(manaPercent * manaFactor)),
             (int)Math.Floor(lifeFlat * factor), (int)Math.Floor(lifePercent * factor));
     }
 
@@ -2201,6 +2209,8 @@ public static partial class Game
     {
         long extra = (long)gem.Stats.GetValueOrDefault(Stat.BaseCriticalStrikeMultiplierPlus) + NightbladeCriticalMultiplier(player, gem.Stats);
         long Sum(uint key) => (long)playerStats.GetValueOrDefault(key) + gem.Stats.GetValueOrDefault(key);
+        if (IsDualStrike(SkillsFor(player).EffectId(gem.Effect)) && WeaponProfileFor(player).Dagger)
+            extra += Sum(Stat.DualStrikeCriticalStrikeMultiplierPlusWhileWieldingDagger);
         if (Sum(Stat.CriticalStrikeMultiplierPlusIfYouveBeenChannellingForAtLeast1Second) is long channelBonus and not 0
             && player.PaidChannel is { } channel && ReferenceEquals(channel.Rules, CombatLifetime) && channel.Rules.IsActive
             && double.IsFinite(channel.StartedAt) && ChannelCurrent(player, channel.Skill, channel.Action, channel.Generation))

@@ -334,7 +334,7 @@ public static partial class Game
             PlacedWeaponThrowSpeed(player, get, mine));
         int barrage = get(Stat.SupportBarrageTrapAndMineThrowingTimePlusPctFinalPerProjectileFired);
         if (barrage > 0)
-            duration *= 1 + (double)barrage * BarrageTimingProjectileCount(player, effect, get) / 100;
+            duration *= 1 + (double)barrage * BarrageTimingProjectileCount(effect, get) / 100;
         return Math.Max(TickSeconds, duration / PlayerActionFactor(player));
     }
 
@@ -552,7 +552,7 @@ public static partial class Game
 
     static async Task<bool> PlaceSkill(Player player,
         (int X, int Y) from, (int X, int Y) aim, PlacedCastAdmission admission, int recovery, Func<bool> current,
-        VaalUseReservation? vaalUse)
+        VaalUseReservation? vaalUse, uint manaCost, bool triggered)
     {
         double seconds;
         int randomExtra;
@@ -775,7 +775,7 @@ public static partial class Game
                 player.RecentEvents.Record(StatConditions.PlacedTrapOrMine, now);
                 PhaseRunOnSkillUse(player, admission.Skill);
                 WitheringStepOnSkillUse(player, admission.Skill);
-                RecordAcceptedGemUse(player, gem.Effect, clamped);
+                RecordAcceptedGemUse(player, gem.Effect, clamped, triggered: triggered, manaCost: manaCost);
                 player.Placed.Dirty = true;
                 player.Minions.StatRevision++;
                 ClampReservedResources(player);
@@ -882,6 +882,8 @@ public static partial class Game
     // it in the sequence (Detonate Mines' display_mine_deontation_mechanics_detonation_speed_+%_final_per_sequence_mine).
     static bool IsMineDetonation(string? effect) => effect is "DetonateMines" or "GemDetonateMines" or "TriggeredDetonateMines";
 
+    static readonly string[] MineSequenceDetonationDelayInputs = ["base_ms", "prior", "speed_pct"];
+
     public static double MineSequenceGap(int milliseconds, int prior) =>
         (milliseconds > 0 ? milliseconds : 250) / 1000d / (1 + .1 * Math.Max(0, prior));
 
@@ -984,6 +986,9 @@ public static partial class Game
             long speed = (long)stats.GetValueOrDefault(Stat.MineDetonationSpeedPlusPct)
                 + GolemStat(next.Own, Stat.MineDetonationSpeedPlusPct);
             delay = MineSequenceGap(time, next.Chain) / Math.Max(.01, 1 + speed / 100d);
+            if (Quantities.HasOverrides)
+                delay = Math.Max(0, Quantities.OfDouble("mine_sequence_detonation_delay", delay, MineSequenceDetonationDelayInputs,
+                    [time, next.Chain, speed], LeagueFor(player)));
         }
         next.DetonateAt = now + delay;
         player.Placed.NextChain = next.DetonateAt;
@@ -1750,16 +1755,19 @@ public static partial class Game
                 || bearTarget is uint bear && bear != id || MonsterAsleep(player, id)
                 || Dist(m.Walk.Position(now), centre) > radius + (includeTargetSize ? LivingCollision.Size(m) : 0)
                 || hexblast && (m.WorldHidden || !hexblastSplash && id != hexblastTarget!.Value.Key)
-                || arcSplit is not null && (!arcSplit.Targets.Contains(id) || MonsterBlocks(m, AreaRng(player), spell: true, now, placed.Own, owner, player.Id))
-                || shockNova is { } release && (m.WorldHidden || !release.Pulse.OutsideInnerRadius(m.Walk.Position(now))
-                    || MonsterBlocks(m, AreaRng(player), spell: true, now, placed.Own, owner, player.Id))
-                || (cascade is not null || ruinSession is not null) && (m.WorldHidden || MonsterBlocks(m, AreaRng(player), spell: true, now, placed.Own, owner, player.Id))
+                || arcSplit is not null && !arcSplit.Targets.Contains(id)
+                || shockNova is { } release && (m.WorldHidden || !release.Pulse.OutsideInnerRadius(m.Walk.Position(now)))
+                || (cascade is not null || ruinSession is not null) && m.WorldHidden
                 || targetFilter is not null && (m.WorldHidden || !targetFilter(id, m.Walk.Position(now)))
                 || (spatialSpell || fireTrap) && m.WorldHidden
                 || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)) continue;
             double conduitShock = shockConduit ? m.Ailments.Magnitude(ConduitShock, now) : 0;
             if (shockConduit && (conduitShock <= 0 || !ConduitTarget(player, id, m))) continue;
-            if ((spatialSpell || fireTrap) && MonsterBlocks(m, AreaRng(player), spell: true, now, placed.Own, owner, player.Id)) continue;
+            bool checksBlock = arcSplit is not null || shockNova is not null || cascade is not null
+                || ruinSession is not null || spatialSpell || fireTrap;
+            int blockedPct = checksBlock && MonsterBlocks(m, AreaRng(player), spell: true, now, placed.Own, owner, player.Id)
+                ? MonsterBlockedDamagePct(m) : -1;
+            if (blockedPct == 0) continue;
             bool blinded = Blinded(player, id, now);
             var profile = offenseSnapshot is { } captured
                 ? blinded ? captured.Blinded : captured.Normal
@@ -1831,6 +1839,12 @@ public static partial class Game
             int criticalDamageMultiplier = BifurcatedCriticalMultiplier(hitMultiplier, twiceCritical);
             if (critical) damage = DamageModel.CriticalDamage(damage, criticalDamageMultiplier);
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage, takenRules);
+            if (blockedPct > 0)
+            {
+                ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, allyAt: centre,
+                    cannotKill: fireTrap && Cull.Of(null, placed.Own, critical, spell).CannotKill, byMinion: true, skillStats: placed.Own);
+                continue;
+            }
             if (placed.Mine && placed.Own.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0)
                 LeechPlacedMineHitLocked(player, m, mitigated, spell, damage, now, owner, critical, rules: takenRules);
             int directDamage = damage;
@@ -1921,7 +1935,7 @@ public static partial class Game
             groundMore *= Math.Max(0, 1 + Get(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100d);
             double dps = Get(Stat.BaseFireDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d)
                 * Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d) * groundMore * skitterMore * damageMore
-                * DamageStats.SkillDotMore(DamageType.Fire, Get);
+                * Game.SupportedDotMore(DamageType.Fire, Get, lifetap: false);
             if (fireTrap) dps *= LifetapDamageOverTimeMore(player, now, placed.Own.GetValueOrDefault);
             var damage = new SkillDamageContext(SkillHitKind.Spell, placed.Offense?.Caster ?? TotemCasterStats(playerStats))
                 .OverTime(new(DamageType.Fire, dps, 1));

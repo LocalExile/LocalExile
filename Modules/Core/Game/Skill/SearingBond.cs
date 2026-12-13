@@ -59,7 +59,7 @@ public static partial class Game
         double dot = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d);
         double dps = source.Stats.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d
             * Math.Max(0, 1 + increased / 100d) * more * dot
-            * DamageStats.SkillDotMore(DamageType.Fire, Get);
+            * Game.SupportedDotMore(DamageType.Fire, Get, lifetap: false);
         return new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new(DamageType.Fire, dps, 1)).DamagePerSecond;
     }
 

@@ -741,6 +741,11 @@ public static partial class Game
         if (charges.CanSpend(charge)) charges.ResyncPresentation(charge);
     }
 
+    static byte[]? DueCooldownRecord(Player player, int epoch) =>
+        NativeCooldownRefresh(player, epoch, () => GemSkillEffects(player)
+            .Where(g => CooldownFor(player, g.Effect, g.Level, g.Quality) is not null)
+            .Select(g => (g.Id, g.Effect)).ToArray());
+
     public static Task SendNativeCooldownRefresh(Player player)
     {
         if (ChargeSessions.TryGetValue(player, out var charges)) charges.ReleasePresentation();
@@ -749,11 +754,8 @@ public static partial class Game
         foreach (var s in player.SingleUseCooldowns.Values)
             if (s.NativeRefreshDue(player.Connection.ServerFrame)) { dirty = true; break; }
         if (!dirty) return Task.CompletedTask;
-        int epoch;
-        epoch = player.ProjectileEpoch;
-        Func<byte[]?> build = () => NativeCooldownRefresh(player, epoch, () => GemSkillEffects(player)
-            .Where(g => CooldownFor(player, g.Effect, g.Level, g.Quality) is not null)
-            .Select(g => (g.Id, g.Effect)).ToArray());
+        int epoch = player.ProjectileEpoch;
+        Func<byte[]?> build = () => DueCooldownRecord(player, epoch);
         // Follow world-record order. An action executed at the lockstep delimiter may also defer its cooldown correction
         // to the next frame so the client can consume the use first.
         if (InAreaFrame(player))

@@ -32,7 +32,7 @@ sealed class HeistGeneration
     public HeistGeneration(AreaInfo area, byte[] state)
     {
         biome = ClientTables.Table("HeistAreas").First(a => a.Ints("WorldAreasKeys").Contains(area.WorldAreaRow));
-        plan = HeistLayout.Read(state)?.Place(biome.Index, area.Level)
+        plan = HeistLayout.Read(state)?.Place(biome.Index, area.Level, area.HardMode)
             ?? throw new InvalidDataException("Cannot place the Heist wings");
         introCount = plan.Intros.Count;
         int step = biome.Int("__col9") - biome.Int("__col11");

@@ -527,6 +527,19 @@ and omits the player, to avoid correcting the player to an inaccurate server est
 resync callers use that substitution. It can move monsters that the native thresholded snapshot would leave alone;
 restoring player-first snapshots requires validating the server's player estimate as well.
 
+After a solo Predictive Frostblink or Shield Charge, the Gateway aligns hostile blockers with 0x1b7. It ends
+their server walks on the transmitted cells because the client clears its partial steps there. The check includes
+the step search margin. A one-cell difference can send the next walk around opposite sides of a pack.
+Shared instances and Lockstep skip this adjustment.
+
+After a solo Frostblink in either mode, the Gateway allows time to cross the landing region and finish the current
+walk. A stopped walk short of its goal near a hostile blocker can get one player-only 0x1b7 outside
+attacks and channels. In dense packs, 0x128 left 8–14 cell gaps for several seconds because of its 20-cell
+threshold. Lockstep ignores 0x128 altogether. The timing of this visible correction is unverified against retail.
+
+For a Predictive Shield Charge that walks into range, the server sends the action start and end together.
+A new aim during bash recovery waits for the attack timer. An intervening action or stun cancels that aim.
+
 The reviewed retail behavior does not establish a periodic 0x128 policy. A distance above the threshold alone does not
 imply that a correction is sent; the threshold governs what the client does when a snapshot arrives.
 

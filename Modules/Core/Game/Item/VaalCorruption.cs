@@ -354,7 +354,7 @@ public static class VaalCorruption
 
     // Two corrupted implicits of different families in place of the item's implicits (Craft of Exile's
     // corrupted_add_modifier with 2); a jewel's from its own corrupted domain.
-    internal static Item TwoCorruptedImplicits(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
+    public static Item TwoCorruptedImplicits(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
     {
         int? domain = type.Class switch { "AbyssJewel" => AbyssJewelDomain, "Jewel" => JewelDomain, _ => null };
         var pool = rolls.CorruptedImplicitPool(type, item.ItemLevel, domain).ToList();

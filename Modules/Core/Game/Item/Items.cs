@@ -1160,19 +1160,18 @@ public static partial class Game
                     ? ClusterSlotOpen(player, item.X) && JewelFitsCell(item.X, item.Item)
                     : Passives.JewelNodeForSlot(item.X) is { } node && allocated.Contains(node) && JewelFitsCell(item.X, item.Item));
             if (valid) continue;
-            var removed = items.Remove(PlayerInventories.PassiveJewels, item.Id);
-            if (removed is null) continue;
-            var shape = ShapeOf(removed.Item);
-            if (shape is { } s && items.FreeCell(PlayerInventories.MainInventory, s.Width, s.Height, ShapeOf) is { } cell)
+            if (ShapeOf(item.Item) is not { } shape
+                || items.FreeCell(PlayerInventories.MainInventory, shape.Width, shape.Height, ShapeOf) is not { } cell)
             {
-                var placed = items.Add(PlayerInventories.MainInventory, cell.X, cell.Y, removed.Item);
-                Console.WriteLine($"[gateway] passive jewel {removed.Id} at slot {removed.X} is not in an allocated ordinary socket; moved to the inventory as {placed.Id}");
+                Console.WriteLine($"[gateway] passive jewel {item.Id} at slot {item.X} retained in the pane without stats; no inventory space");
+                continue;
             }
-            else
+            Saves.Atomically(() =>
             {
-                items.Put(PlayerInventories.PassiveJewels, removed);
-                Console.WriteLine($"[gateway] passive jewel {removed.Id} at slot {removed.X} is not valid and the inventory is full; its stats are not counted");
-            }
+                if (items.Remove(PlayerInventories.PassiveJewels, item.Id) is not { } removed) return;
+                items.Put(PlayerInventories.MainInventory, removed with { X = cell.X, Y = cell.Y });
+                Console.WriteLine($"[gateway] passive jewel {item.Id} at unallocated slot {item.X} moved to the inventory");
+            });
         }
     }
 
@@ -2874,7 +2873,8 @@ public static partial class Game
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, affixError);
             }
             if (type?.Id is CurrencyEffects.OrbOfFusing or CurrencyEffects.JewellersOrb or CurrencyEffects.TaintedJewellersOrb
-                || refusedAction is "reroll_socket_links" or "reroll_socket_numbers")
+                || refusedAction is "reroll_socket_links" or "reroll_socket_numbers"
+                    or "heist_weapon_enchant" or "heist_armour_enchant")
             {
                 if (target.Item.Sockets.Any(s => s.Gem is not null))
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorSocketsNotEmpty);
@@ -3278,6 +3278,7 @@ public static partial class Game
         Item? held = items.Items(PlayerInventories.Cursor).FirstOrDefault()?.Item;
         string why = "unknown inventory";
         PlayerInventories.Placement? done = null;
+        uint[] consumed = [];
         if (PlayerInventories.Row(a.InventoryId) is not byte row) why = "unknown inventory";
         else if (row == PlayerInventories.PassiveJewels)
         {
@@ -3336,6 +3337,8 @@ public static partial class Game
             && GameEvents.FirstInventoryRefusal(player, row, held, items.DisplacedByMerge(row, a.ItemId, ShapeOf, OneOf(a)), (byte)mergeTarget.X, (byte)mergeTarget.Y) is { } objection) why = objection;
         else if (held is not null && items.Items(row).FirstOrDefault(i => i.Id == a.ItemId) is null
             && GameEvents.FirstInventoryRefusal(player, row, held, items.DisplacedByMerge(row, a.ItemId, ShapeOf, OneOf(a))) is { } fallbackObjection) why = fallbackObjection;
+        else if (PlacingFragment(player, row, held))
+            done = PlaceFragment(player, items, row, held, 0, 0, a.ItemId, OneOf(a), out why, out consumed);
         else done = items.MergeOnto(row, a.ItemId, ShapeOf, out why, OneOf(a),
             expandedAllowed: row == PlayerInventories.ExpandedInventory && ExpandedInventoryGranted(player), player: player);
         if (done is null && PlayerInventories.Row(a.InventoryId) is byte lr && LevelTooLow(player, lr, held) is { } tooLow) why = tooLow;
@@ -3357,11 +3360,7 @@ public static partial class Game
         var d = done.Displaced;
         uint[] removedIds = d is not null ? [d.Id] : done.DestroyedId is uint gone ? [gone] : [];
         uint target = PlayerInventories.InventoryId(done.Row);
-        await Send(player, InstanceItems.InventoryChange(target, items.NextRevision(done.Row), removedIds, [done.Placed]),
-            $"0x00bf inventory {target}: add item {done.Placed.Id} at ({done.Placed.X}, {done.Placed.Y})" + (removedIds.Length == 0 ? "" : $", remove item {removedIds[0]}"));
-        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
-            items.NextRevision(PlayerInventories.Cursor), [done.Held.Id], d is null ? [] : [d]),
-            $"0x00bf cursor: remove item {done.Held.Id}" + (d is null ? "" : $", hold item {d.Id}"));
+        await SendPlacementDelta(player, items, done, target, removedIds, consumed);
         if (ItemModStats.EquipmentRows.Contains(done.Row)) await SendEquipment(player, items);
         if (done.Row == PlayerInventories.Flask)
         {
@@ -3374,6 +3373,20 @@ public static partial class Game
             await CheckRadiusJewelAchievement(player, done.Placed.Item);
         }
         await GameEvents.RunInventoryChanged(player, done.Row);
+    }
+
+    static async Task SendPlacementDelta(Player player, PlayerInventories items, PlayerInventories.Placement done,
+        uint target, uint[] removedIds, uint[] consumed)
+    {
+        var d = done.Displaced;
+        if (consumed.Length != 0) removedIds = [.. removedIds, .. consumed];
+        var added = done.Placed;
+        await Send(player, InstanceItems.InventoryChange(target, items.NextRevision(done.Row), removedIds, [added]),
+            $"0x00bf inventory {target}: add item {added.Id} at ({added.X}, {added.Y})"
+                + (removedIds.Length == 0 ? "" : $", remove {string.Join(", ", removedIds)}"));
+        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
+            items.NextRevision(PlayerInventories.Cursor), [done.Held.Id], d is null ? [] : [d]),
+            $"0x00bf cursor: remove item {done.Held.Id}" + (d is null ? "" : $", hold item {d.Id}"));
     }
 
     // Shift held on a 0x4a: flag bit 2 (the sender's param 7; live 2026-10-19, Flags = 4 with Shift, 0 without).
@@ -3400,6 +3413,7 @@ public static partial class Game
         var items = ItemsOf(player);
         if (place.A != 0) Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x002a place {place}: one of the held stack (Shift)");
         PlayerInventories.Placement? done = null;
+        uint[] consumed = [];
         string why = "unknown inventory";
         Item? placement;
         if (PlayerInventories.Row(place.InventoryId) is not byte row) why = "unknown inventory";
@@ -3457,8 +3471,9 @@ public static partial class Game
             placement = items.Items(PlayerInventories.Cursor).FirstOrDefault()?.Item;
             if (LevelTooLow(player, row, placement) is { } low) why = low;
             else if (placement is not null && GameEvents.FirstInventoryRefusal(player, row, placement, items.DisplacedByPlace(row, (int)place.X, (int)place.Y, ShapeOf, place.A != 0), (byte)place.X, (byte)place.Y) is { } objection) why = objection;
-            else
-            done = items.Place(row, (int)place.X, (int)place.Y, ShapeOf, out why, one: place.A != 0,
+            else if (PlacingFragment(player, row, placement))
+                done = PlaceFragment(player, items, row, placement, (int)place.X, (int)place.Y, null, place.A != 0, out why, out consumed);
+            else done = items.Place(row, (int)place.X, (int)place.Y, ShapeOf, out why, one: place.A != 0,
                 expandedAllowed: row == PlayerInventories.ExpandedInventory && ExpandedInventoryGranted(player), player: player);
         }
         if (done is null)
@@ -3477,11 +3492,7 @@ public static partial class Game
             await GameEvents.RunInventoryChanged(player, done.Row);
             return;
         }
-        await Send(player, InstanceItems.InventoryChange(target, items.NextRevision(done.Row), removedIds, [done.Placed]),
-            $"0x00bf inventory {target}: add item {done.Placed.Id} at ({done.Placed.X}, {done.Placed.Y})" + (removedIds.Length == 0 ? "" : $", remove item {removedIds[0]}"));
-        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
-            items.NextRevision(PlayerInventories.Cursor), [done.Held.Id], d is null ? [] : [d]),
-            $"0x00bf cursor: remove item {done.Held.Id}" + (d is null ? "" : $", hold item {d.Id}"));
+        await SendPlacementDelta(player, items, done, target, removedIds, consumed);
         if (ItemModStats.EquipmentRows.Contains(done.Row)) await SendEquipment(player, items);
         if (done.Row == PlayerInventories.Flask)
         {

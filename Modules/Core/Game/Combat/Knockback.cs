@@ -17,6 +17,7 @@ static partial class Game
     // metre, Agents/docs/protocol/11-skills.md), so the shove is at least four cells, scaled by knockback_distance_+%.
     internal const double KnockbackMinimumMetres = .4;
     internal const double CellsPerMetre = 10;
+    static readonly string[] KnockbackDistanceCellsInputs = ["base_cells", "dist_inc_pct"];
     // The monster stands still for this long after the shove, as on the official server's hit reaction.
     internal const double KnockbackDelaySeconds = .2;
 
@@ -209,7 +210,12 @@ static partial class Game
         var from = origin ?? player.Walk.Position(now);
         bool reversed = Stat(KnockbackReversedStat) != 0;
         int skillDistance = skill?.GetValueOrDefault(global::Stat.ActiveSkill200PctIncreasedKnockbackDistance) > 0 ? 200 : 0;
-        double cells = KnockbackMinimumMetres * CellsPerMetre * Math.Max(0, 1 + (Stat(KnockbackDistanceStat) + (double)skillDistance) / 100d);
+        double baseCells = KnockbackMinimumMetres * CellsPerMetre;
+        double distIncPct = Stat(KnockbackDistanceStat) + (double)skillDistance;
+        double cells = baseCells * Math.Max(0, 1 + distIncPct / 100d);
+        if (Quantities.HasOverrides)
+            cells = Math.Max(0, Quantities.OfDouble("knockback_distance_cells", cells, KnockbackDistanceCellsInputs,
+                [baseCells, distIncPct], LeagueFor(player)));
         int size = Math.Max(0, LivingCollision.Size(m));
         int effAttackerSize = Math.Max(0, attackerSize);
         int minSeparation = reversed ? Math.Max(1, effAttackerSize + size + 1) : 0;

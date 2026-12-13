@@ -53,6 +53,8 @@ public readonly record struct TargetStateSnapshot(
     int PresenceSeconds,
     int CurseCount = 0)
 {
+    internal bool Abyssal { get; init; }
+    internal LeagueRuntime? League { get; init; }
     public int ImpaleStacks { get; init; }
     internal int MaimCriticalChanceMorePct { get; init; }
     public bool Poisoned => PoisonStacks > 0;
@@ -92,7 +94,7 @@ public readonly record struct TargetStateSnapshot(
         bool lowLife = target.MaxLife > 0 && target.Life * 2 <= target.MaxLife;
         bool fullLife = target.MaxLife > 0 && target.Life >= target.MaxLife;
         int baseEvasion = Game.Monsters?.BaseEvasion(target.Variety, target.Level) ?? 0;
-        bool noEvasion = target.Effects.Evasion(baseEvasion) <= 0;
+        bool noEvasion = Game.AfterCorrosion(target, target.Effects.Evasion(baseEvasion), 1000) <= 0;
         int presence = presenceSeconds > 0 ? presenceSeconds : target.PresenceSecondsAt(playerId, now);
 
         return new(
@@ -133,6 +135,7 @@ public readonly record struct TargetStateSnapshot(
             PresenceSeconds: presence,
             CurseCount: curseCount)
         {
+            Abyssal = Game.IsAbyssalMonster(target),
             ImpaleStacks = target.Impale.Stacks,
             MaimCriticalChanceMorePct = Game.MaimCriticalChanceMore(target, now),
         };
@@ -286,6 +289,7 @@ public static class TargetStateModifiers
         || get(Stat.MeleePhysicalDamagePlusPctVsIgnitedEnemies) != 0
         || get(Stat.HitAndAilmentDamagePlusPctVsChilledEnemies) != 0
         || get(Stat.HitAndAilmentDamagePlusPctVsUniqueEnemies) != 0
+        || get(Game.RadiantDamage) != 0
         || get(Stat.DamageVsEnemiesOnFullLifePlusPct) != 0
         || get(Stat.FlameSurgeDamagePlusPctVsBurningEnemies) != 0
         || get(Stat.ArrowDamagePlus50PctVsPiercedTargets) != 0
@@ -309,6 +313,8 @@ public static class TargetStateModifiers
         || get(Stat.BleedDamagePlusPctVsMaimedEnemiesFinal) != 0
         || get(Stat.BleedingDotMultiplierPlusVsPoisonedEnemies) != 0
         || get(Stat.IgniteDamageAgainstCursedEnemiesPlusPct) != 0
+        || get(Stat.DamageVsCursedEnemiesPerEnemyCursePlusPct) != 0
+        || get(Stat.DamagePlusPctVsAbyssalMonsters) != 0
         || (weaponLocal is not null && (
             weaponLocal.GetValueOrDefault(Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons) != 0
             || weaponLocal.GetValueOrDefault(Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons) != 0
@@ -347,12 +353,19 @@ public static class TargetStateModifiers
         long ailmentIncreased = 0;
         int physicalIncreased = 0;
         int elementalIncreased = 0;
-        int generalMorePct = 0;
+        int generalMorePct = Sum(Game.RadiantDamage);
 
         // The Taming: elemental_damage_+%_per_different_enemy_elemental_ailment
         int perElementalAilment = Sum(Stat.ElementalDamagePlusPctPerDifferentEnemyElementalAilment);
         if (perElementalAilment != 0 && state.ElementalAilmentCount > 0)
             elementalIncreased = ActorScale.Saturate((long)elementalIncreased + (long)perElementalAilment * state.ElementalAilmentCount);
+
+        if (state.Abyssal)
+        {
+            int abyssal = Sum(Stat.DamagePlusPctVsAbyssalMonsters);
+            hitIncreased += abyssal;
+            ailmentIncreased += abyssal;
+        }
 
         if (state.Bleeding)
         {
@@ -446,6 +459,12 @@ public static class TargetStateModifiers
         if (context.Attack && state.Blinded)
             addedHitFire = addedHitFire.Add(RangeOf(Local(Stat.MinimumAddedFireDamageToHitsVsBlindedEnemies), Local(Stat.MaximumAddedFireDamageToHitsVsBlindedEnemies)));
         int curses = state.CurseCount > 0 ? state.CurseCount : (state.Cursed ? 1 : 0);
+        if (curses > 0 && Sum(Stat.DamageVsCursedEnemiesPerEnemyCursePlusPct) is int perCurse and not 0)
+        {
+            int bonus = Game.ComputeDamageVsCursedPerCurse(perCurse, curses, state.League);
+            hitIncreased += bonus;
+            ailmentIncreased += bonus;
+        }
 
         // 4. Critical Strike Chance & Multiplier (VsPoisoned crit is handled by Blind.GroundCriticalWith)
         long critIncreased = 0;

@@ -538,8 +538,11 @@ static void Heights(string areaId, uint seed)
             delveTerrain = TraceDelveTerrain(head.RootElement);
         }
     var area = AreaInfo.Load(p => fs.TryReadFile(p, out var d) ? d : null, areaId, level);
-    var grid = LevelGenerator.Generate(files, area, seed, topologyVariant: TopologyVariant(), delveTerrain: delveTerrain, pluginStates: pluginStates).Grid;
-    var mine = CellHeights.Build(grid, t => files.Walk(t.Path));
+    var result = LevelGenerator.Generate(files, area, seed, topologyVariant: TopologyVariant(), delveTerrain: delveTerrain, pluginStates: pluginStates);
+    var grid = result.Grid;
+    var stage = new DoodadStage(files, result.Random, grid, Walkability.Build(grid, t => files.Walk(t.Path)), []);
+    stage.Run(result.Records);
+    var mine = stage.BuildHeights(out _);
     int w = grid.Width * 23;
     Console.WriteLine($"{areaId} seed {seed}: {grid.Width}x{grid.Height} tiles, heights {mine.Min()} … {mine.Max()}");
     if (!File.Exists(stem + ".heights.bin")) { Console.WriteLine($"no {stem}.heights.bin (live.ps1 -Walkmaps)"); return; }

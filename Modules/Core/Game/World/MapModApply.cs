@@ -70,8 +70,19 @@ public static partial class Game
 
     internal static bool ScarabsDisabled(MapMods? mods) => (mods?.Get(Stat.MapDisableScarabDrops) ?? 0) > 0;
 
-    public static double MapScarabQuantity(MapMods? mods) =>
-        ScarabsDisabled(mods) ? 0 : Math.Max(0, 1 + (mods?.Get(Stat.MapPlusPctIncreasedScarabDrops) ?? 0) / 100d);
+    static readonly string[] MapScarabQuantityInputs = ["inc_pct"];
+    static readonly string[] MapKillExperienceInputs = ["base_xp", "inc_pct"];
+    static readonly string[] MapDropChanceIiqScaleInputs = ["iiq_pct"];
+
+    public static double MapScarabQuantity(MapMods? mods)
+    {
+        if (ScarabsDisabled(mods)) return 0;
+        int incPct = mods?.Get(Stat.MapPlusPctIncreasedScarabDrops) ?? 0;
+        double code = Math.Max(0, 1 + incPct / 100d);
+        return !Quantities.HasOverrides ? code
+            : Math.Max(0, Quantities.OfDouble("map_scarab_quantity_factor", code,
+                MapScarabQuantityInputs, [incPct]));
+    }
 
     public static ItemDrops.Drop? MapScarab(ItemDrops drops, Random random, int level, MapMods? mods) =>
         MapScarab(drops, random, level, mods, null);
@@ -102,7 +113,11 @@ public static partial class Game
     {
         int inc = MapModsOf(gain.Player)?.Get(Stat.MapExperienceGainPlusPct) ?? 0;
         if (inc == 0 || !MapDevices.IsMapArea(gain.Player.Layout.Hash)) return;
-        gain.Experience = (uint)Math.Clamp(gain.Experience * Math.Max(0, 100 + inc) / 100.0, 0, uint.MaxValue);
+        double scaled = Math.Clamp(gain.Experience * Math.Max(0, 100 + inc) / 100.0, 0, uint.MaxValue);
+        if (Quantities.HasOverrides)
+            scaled = Math.Clamp(Quantities.OfDouble("map_kill_experience_scaled", scaled,
+                MapKillExperienceInputs, [gain.Experience, inc], LeagueFor(gain.Player)), 0, uint.MaxValue);
+        gain.Experience = (uint)scaled;
     }
 
     public static Dictionary<uint, int> MapMonsterEffects(MapMods mods) =>
@@ -370,7 +385,14 @@ public static partial class Game
             // Ruthless: map modifiers also give twice their item quantity as increased chance to drop maps, multiplying
             // with the quantity (Announcing Ruthless, forum thread 3320651: 6% quantity also gives 12% more maps).
             if (league.HardMode)
-                chanceFactor *= Math.Max(0, 100 + 2 * mods.Get(Stat.MapItemDropQuantityPlusPct)) / 100.0;
+            {
+                int mapIiqPct = mods.Get(Stat.MapItemDropQuantityPlusPct);
+                double scale = Math.Max(0, 100 + 2 * mapIiqPct) / 100.0;
+                if (Quantities.HasOverrides)
+                    scale = Math.Max(0, Quantities.OfDouble("map_drop_chance_iiq_scale", scale,
+                        MapDropChanceIiqScaleInputs, [mapIiqPct], league));
+                chanceFactor *= scale;
+            }
         }
         int voidstones = tier > 0 ? System.Numerics.BitOperations.PopCount((uint)SocketedVoidstoneMask(player)) : 0;
         // Completed bonus objectives give map item quantity instead (AtlasProgress.ApplyCompletionQuantity), not tiers.

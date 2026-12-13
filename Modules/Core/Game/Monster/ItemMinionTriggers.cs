@@ -99,6 +99,9 @@ public static partial class Game
             var gem = SupportedSkill(player, source.Id);
             if (!gem.RequirementsMet || GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null
                 || SummonLimit(definition, gem.Stats, stats) <= 0
+                || source.WornGrant is { ModId: CleaveReaveWolf }
+                    && !RandomRolls.Chance(gem.Stats.GetValueOrDefault(Stat.ChanceToTriggerLevel20SummonSpectralWolfOnCritFromCleaveOrReavePct),
+                        100, AreaRng(player))
                 || !UseItemMinionCooldown(player, source.Id, gem, now)) continue;
             WeaponMinionTriggers.GetOrCreateValue(player).Enqueue(new(source.Id, source.WornGrant ?? default,
                 definition, target.Walk.Position(now), player.ProjectileEpoch, CombatLifetime, source.PassiveGrant));
@@ -378,7 +381,9 @@ public static partial class Game
                     && !f.Monster.Dead && f.Monster.Life > 0 && GolemCurrent(player, f)).ToArray();
                 if (refreshes && active.Length >= limit)
                 {
-                    var fighter = active.MinBy(f => player.Summons.Until[f.Id])!;
+                    // A passive grant must not extend the lifetime of a different item's summon at the family cap.
+                    var fighter = active.Where(f => f.Source == trigger.Skill).MinBy(f => player.Summons.Until[f.Id]);
+                    if (fighter is null) return false;
                     double until = now + SummonDuration(player, definition, gem);
                     player.Summons.Until[fighter.Id] = until;
                     foreach (var minion in player.Minions.All.Where(m => m.Id == fighter.Id)) minion.Until = until;

@@ -27,6 +27,7 @@ public sealed class DeliriumMirrorEncounter
 
     public const string MirrorPath = "Metadata/MiscellaneousObjects/Affliction/AfflictionInitiator";
     const string StateKey = "Delirium.Mirror";
+    const string VolatilesKey = StateKey + ".Volatiles";
     const int ActivationRadius = 12;
     // The mirror stands at least this far from the arrival: the closest mirror in the official recordings is 89
     // cells away (4 maps), and 80 sits just under it.
@@ -139,7 +140,7 @@ public sealed class DeliriumMirrorEncounter
 
         [System.Text.Json.Serialization.JsonIgnore] public MirrorFogWave Wave { get; set; }
 
-        [System.Text.Json.Serialization.JsonIgnore] public DeliriumVolatiles.VolatileState Volatiles { get; } = new();
+        [System.Text.Json.Serialization.JsonIgnore] public DeliriumVolatiles.VolatileState Volatiles { get; internal set; } = new();
 
         public bool IsCellInFog(int x, int y)
         {
@@ -151,6 +152,8 @@ public sealed class DeliriumMirrorEncounter
             return outer > inner && dist <= outer && dist >= inner;
         }
 
+        static readonly string[] FogDepthInputs = ["dist", "dist_scale", "outer_elapsed"];
+
         public int DepthAt(int x, int y)
         {
             if (Stage != MirrorStage.Active) return 0;
@@ -158,7 +161,9 @@ public sealed class DeliriumMirrorEncounter
             float dx = x - MirrorX, dy = y - MirrorY;
             float dist = MathF.Sqrt(dx * dx + dy * dy);
             float distScale = DoubleDistanceScaling ? 2f : 1f;
-            return Math.Clamp((int)MathF.Round(dist * distScale / 3.2f) + (int)(OuterElapsed * 0.5f), 5, 100);
+            int code = Math.Clamp((int)MathF.Round(dist * distScale / 3.2f) + (int)(OuterElapsed * 0.5f), 5, 100);
+            return !Quantities.HasOverrides ? code
+                : (int)Math.Clamp(Quantities.OfDouble("delirium_fog_depth_pct", code, FogDepthInputs, [dist, distScale, OuterElapsed]), 5, 100);
         }
 
         public int GoalForTile(int index)
@@ -269,9 +274,13 @@ public sealed class DeliriumMirrorEncounter
         foreach (var (instance, state) in _states)
             lock (state)
             {
-                // The fog clock advances between kills without a snapshot on each tick.
-                if (state.Stage == MirrorStage.Active && !state.IsDeliriousMap)
+                // The area keeps the actors across a module reload. Save their triggers and timers
+                // once on unload, outside the per-kill snapshot, including on permanent fog maps.
+                if (state.Stage == MirrorStage.Active)
+                {
                     SaveLocked(instance, state);
+                    instance.ContentState[VolatilesKey] = JsonSerializer.Serialize(state.Volatiles, _json);
+                }
                 if (state.FogArea is { } area)
                 {
                     if (area.Owned) ClearFogDifficulty(state);
@@ -335,6 +344,8 @@ public sealed class DeliriumMirrorEncounter
     {
         var state = instance.ContentState.TryGetValue(StateKey, out var text)
             ? JsonSerializer.Deserialize<MirrorState>(text, _json) ?? new() : new MirrorState();
+        if (state.Stage == MirrorStage.Active && instance.ContentState.TryGetValue(VolatilesKey, out var pods))
+            state.Volatiles = JsonSerializer.Deserialize<DeliriumVolatiles.VolatileState>(pods, _json) ?? new();
         // Older in-memory snapshots used transient world ids for the award guard.
         foreach (uint id in state.RewardedBosses)
             if (state.Bosses.TryGetValue(id, out var variety)) state.RewardedBossVarieties.Add(variety);
@@ -1285,6 +1296,7 @@ public sealed class DeliriumMirrorEncounter
         {
             double a = i * 2.399963229728653, r = 2 + Math.Sqrt(i) * 1.4;
             var at = player.Layout.Near((spot.X + (int)Math.Round(Math.Cos(a) * r), spot.Y + (int)Math.Round(Math.Sin(a) * r)));
+            if (!player.Layout.WalkableFor(at.X, at.Y, 1)) at = spot;
             var ground = new WorldItemObject(at.X, at.Y, loot[i]);
             uint id = player.Instance.Ground.Add(ground, player);
             await SendGroundItem(player, id, ground, null, justDropped: true);
@@ -1309,6 +1321,7 @@ public sealed class DeliriumMirrorEncounter
                 if (state.Stage != MirrorStage.Active) return;
                 ApplyMapCompletionRewardsLocked(player, state, checkCurrentMonsters: true);
                 state.Stage = MirrorStage.Ended;
+                player.Instance.ContentState.TryRemove(VolatilesKey, out _);
                 state.FogPaused = false;
                 state.LastTimerSeconds = 0;
                 state.OutOfFogSeconds = 0f;
@@ -1539,6 +1552,7 @@ public sealed class DeliriumMirrorEncounter
             int radius = isPod ? Math.Max(2, (int)Math.Round((6 + rng.Next(10)) * podRadiusScale)) : 26 + rng.Next(24);
             var at = player.Layout.Near((centre.X + (int)Math.Round(Math.Cos(a) * radius),
                 centre.Y + (int)Math.Round(Math.Sin(a) * radius)));
+            if (!player.Layout.WalkableFor(at.X, at.Y, 1)) at = centre;
             await SpawnMonster(player, variety, level, rarity, at.X, at.Y,
                 mods: rolledMods, extraMods: extra, unrisen: false, log: GameServer.Core.Diagnostics.ServerTrace.Packets,
                 ownedCurrent: () => _context.Lifetime.IsActive && Current(player) && IsActive(state),

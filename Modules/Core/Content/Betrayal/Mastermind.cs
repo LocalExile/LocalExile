@@ -333,6 +333,9 @@ public sealed partial class BetrayalEncounter
         await MonsterKilled(player, run.Member, body, byHit: false);
         await RevealSculpture(player, witnesses);
         await MastermindTracker(player, all);
+        // NPCs 365 only has JunTalkAfterKillingCatarina (NPCTalk 1951/1952).
+        // The Garden has no Jun point. Use the field placement beside the defeated boss.
+        await Investigation.BringJun(player, run);
     }
 
     // Animation and death are instance-wide. Only damage resolution is per player.

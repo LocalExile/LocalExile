@@ -223,16 +223,16 @@ static class TempleRewards
     {
         if (!TempleRun.IsTemple(player)) return;
         var instance = player.Instance;
-        List<(uint Id, WorldItemObject Ground)> placed = [];
+        List<(uint Id, WorldItemObject Item, string Log)> placed = [];
         var at = player.Walk.Position(AreaTime(player));
         foreach (var (row, itemId) in Kegs(player))
         {
             if (ItemsOf(player).Remove(row, itemId) is not { } item) continue;
             var ground = new WorldItemObject(at.X, at.Y, item.Item);
-            placed.Add((instance.Ground.Add(ground, player), ground));
+            placed.Add((instance.Ground.Add(ground, player), ground, "Flashpowder Keg dropped on leaving"));
         }
         if (placed.Count > 0)
-            await IncursionEncounter.PresentRewards(instance, instance.PlayersExcept(player.Id), placed, "Flashpowder Keg dropped on leaving");
+            await IncursionEncounter.PresentRewards(player, placed);
     }
 
     public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
@@ -280,7 +280,7 @@ static class TempleRewards
                 int index = QuestObject.TransitionableIndex(cache.Chest.Components);
                 await IncursionEncounter.EndRecord(player, id, "Flashpowder Keg detonates", InstanceEntities.TransitionableUpdate(id, (byte)index, 2));
                 if (drops is null) await IncursionEncounter.EndRecord(player, id, change: InstanceEntities.BlockageUpdate(id, false));
-                else await ShowDrops(player, cache, drops);
+                else await ShowDrops(player, drops);
                 return true;
             }
             if (cache.Kind is "Sacrifice" or VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt
@@ -303,7 +303,7 @@ static class TempleRewards
             var placed = Commit(player, cache);
             await IncursionEncounter.EndRecord(player, use.TargetId, $"0x01bd chest 0x{use.TargetId:x} opened by 0x{player.Id:x}",
                 InstanceProtocol.ChestUpdate(use.TargetId, opened: true, openerId: player.Id));
-            await ShowDrops(player, cache, placed);
+            await ShowDrops(player, placed);
         }
         finally { state.Gate.Release(); }
         return true;
@@ -318,15 +318,16 @@ static class TempleRewards
 
     // The claim and every ground item must survive a failed inventory, chest or drop packet.
     // Keep the opener as the allocator even when a party member publishes the animation and loot.
-    static List<(uint Id, WorldItemObject Ground)> Commit(Player player, Cache cache)
+    static List<(uint Id, WorldItemObject Item, string Log)> Commit(Player player, Cache cache)
     {
-        List<(uint Id, WorldItemObject Ground)> placed = [];
+        List<(uint Id, WorldItemObject Item, string Log)> placed = [];
         var at = (cache.Marker.X, cache.Marker.Y);
         void Drop(Item item)
         {
             var cell = player.Layout.Near(at);
             var ground = new WorldItemObject(cell.X, cell.Y, item);
-            placed.Add((player.Instance.Ground.Add(ground, player), ground));
+            uint id = player.Instance.Ground.Add(ground, player);
+            placed.Add((id, ground, $"{cache.Chest.Type} 0x{id:x} at ({cell.X}, {cell.Y})"));
         }
 
         int level = MapRunOf(player)!.Area.Level;
@@ -334,12 +335,39 @@ static class TempleRewards
         {
             if (ItemsFor(player).Find(Keg) is { Supported: true } keg) Drop(ItemCatalog.Create(keg));
         }
-        else if (RoomUniques.TryGetValue(cache.Kind, out string? name) || cache.Kind == "Storm")
+        else if (RoomUniques.TryGetValue(cache.Kind, out string? name))
         {
             var rng = AreaRng(player);
-            var unique = name is null ? null : UniquesFor(player).Create(name, rng);
-            unique ??= DropsFor(player).UniqueDrop(level, rng)?.Item;
-            if (unique is not null) Drop(unique with { ItemLevel = (byte)level, Identified = false });
+            var catalog = ItemsFor(player);
+            var uniques = UniquesFor(player);
+            // [ESTIMATE] Roomba's six T3 samples total 446 uniques in 1,647 chests.
+            // No separate Ruthless rate is known. A failed roll there can yield a Sacrifice
+            // fragment instead of equipment with Incursion modifiers.
+            bool named = false;
+            if (rng.Next(1647) < 446 && uniques.Find(name) is { } definition
+                && catalog.Find(definition.BaseTypeId) is { Supported: true } type && type.DropLevel <= level
+                && uniques.Create(definition with { ItemLevel = (byte)level }, rng) is { } unique)
+            {
+                var item = UniqueCatalog.WithUniqueSockets(unique, type, catalog, rng, naturalDropSockets: true);
+                Drop(item with { Identified = false });
+                named = true;
+            }
+            if (!LeagueFor(player).HardMode)
+            {
+                foreach (var item in IncursionRares.Room(player, cache.Kind, !named, level, rng)) Drop(item);
+            }
+            else if (!named)
+            {
+                var fragments = Enumerable.Range(1, 4)
+                    .Select(i => catalog.Find($"Metadata/Items/MapFragments/CurrencyVaalFragment1_{i}"))
+                    .Where(t => t is { Supported: true } && t.DropLevel <= level).ToArray();
+                if (fragments.Length > 0) Drop(ItemCatalog.Create(fragments[rng.Next(fragments.Length)]!));
+            }
+        }
+        else if (cache.Kind == "Storm")
+        {
+            if (DropsFor(player).UniqueDrop(level, AreaRng(player)) is { } unique)
+                Drop(unique.Item with { ItemLevel = (byte)level, Identified = false });
         }
         else
             foreach (var prize in ItemDrops.Stacked(TempleLoot.Roll(player, cache.Chest.Type, cache.Kind, level, at)))
@@ -347,12 +375,8 @@ static class TempleRewards
         return placed;
     }
 
-    static Task ShowDrops(Player player, Cache cache, List<(uint Id, WorldItemObject Ground)> placed)
-    {
-        var instance = player.Instance;
-        return ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
-            viewer => IncursionEncounter.PresentRewards(instance, [viewer, .. instance.PlayersExcept(viewer.Id)], placed, cache.Chest.Type));
-    }
+    static Task ShowDrops(Player player, List<(uint Id, WorldItemObject Item, string Log)> placed) =>
+        IncursionEncounter.PresentRewards(player, placed, ChestAnimations.ChestDropDelaySeconds);
 
     static readonly (uint Stat, string Suffix)[] Vials =
     [
@@ -386,17 +410,36 @@ static class TempleRewards
         }
         if (roll.Monster.VarietyId != Omnitect.Boss) return;
         IncursionRares.Omnitect(roll, run);
-        // Apply BaseItemTypes.DropLevel to the independent world boss pool as well as the room roll.
-        const string prefix = "Metadata/Items/Currency/CurrencyIncursionVial";
-        roll.AddTransform(drops => drops.RemoveAll(d => d.Type.DropLevel > level && d.Type.Id.StartsWith(prefix, StringComparison.Ordinal)));
+        var rng = AreaRng(roll.Player);
+        if (level >= 80)
+        {
+            RollBossAspect(roll, level);
 
-        // [ESTIMATE] One weighted room roll (all nine tier-three weights total 9932).
-        // An ineligible Vial leaves its interval empty rather than inflating another room's odds.
-        int choice = AreaRng(roll.Player).Next(Math.Max(10000, Vials.Sum(v => run.Mods.Get(v.Stat))));
+            // About one in 46 belts has two implicits. The first is a property of the unique itself.
+            roll.AddTransform(drops =>
+            {
+                for (int i = 0; i < drops.Count; i++)
+                {
+                    var drop = drops[i];
+                    if (drop.Type.Id != "Metadata/Items/Belts/Belt4"
+                        || UniquesFor(roll.Player).NameOf(drop.Item) != "String of Servitude") continue;
+                    if (rng.Next(46) == 0)
+                        drops[i] = drop with { Item = VaalCorruption.TwoCorruptedImplicits(
+                            ItemsFor(roll.Player), RollsFor(roll.Player), drop.Type, drop.Item, rng) };
+                    break;
+                }
+            });
+        }
+
+        // [ESTIMATE] One bonus roll. All nine tier-three stats sum to 9932. At a scale of 100000
+        // a typical mix gives a few percent (45/1623 observed). Unlike primary Vials, room bonuses
+        // were also recorded below area level 50 (Roomba 556, 620, 622 and 661).
+        const string prefix = "Metadata/Items/Currency/CurrencyIncursionVial";
+        int choice = rng.Next(Math.Max(100000, Vials.Sum(v => run.Mods.Get(v.Stat))));
         foreach (var (stat, suffix) in Vials)
             if ((choice -= run.Mods.Get(stat)) < 0)
             {
-                if (ItemsFor(roll.Player).Find(prefix + suffix) is { Supported: true } type && type.DropLevel <= level)
+                if (ItemsFor(roll.Player).Find(prefix + suffix) is { Supported: true } type)
                     roll.Items.Add(type.Id);
                 return;
             }

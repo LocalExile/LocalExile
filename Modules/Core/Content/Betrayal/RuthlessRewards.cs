@@ -6,7 +6,7 @@ namespace GameServer.Modules.Betrayal;
 // BetrayalTraitorRewards.Description2 and the HardMode* chest rows describe a separate reward table.
 internal static class RuthlessRewards
 {
-    static (string Theme, string Family)? Scarab(Member member) => (member.Job, member.Id) switch
+    internal static (string Theme, string Family)? Scarab(Member member) => (member.Job, member.Id) switch
     {
         (Job.Intervention, "Haku") => ("Ambush", "StrongboxNew"),
         (Job.Intervention, "Elreon") => ("Unique", "UniquesNew"),

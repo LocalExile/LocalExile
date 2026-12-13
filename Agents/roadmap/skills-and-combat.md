@@ -12,6 +12,13 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Verify passive summon retirement on refund and competing spectral companion sources at the family limit.
+
+- Verify minion and owner damage with both transfer rates while crossing a five-Dexterity boundary.
+
+- Check Indigon costs and Arcane Capacitor on the client as separate Mana payments expire.
+
+- Verify map drops, proxy kill credit and timed unique effects in co-op across death, area changes and reloads.
 - **Fortification extensions:** other conditional sources, permanent grants and monster ailment thresholds.
   See [Fortification](../docs/game/fortification.md).
 - **Aura caster art:** confirm the received buff's top-left icon live; radius-scaled aura rings need their radius.
@@ -38,6 +45,10 @@ Each needs its sources, consumers and lifecycle traced; no completion follows fr
 matching source name.
 The issue #75 native matrices were run on the source LocalExile revisions, not repeated on this port.
 
+- Verify Bound Flesh and Hale Negator on the same Savage Hit, Soul Harvest timing, nearby ally thresholds and
+  Omniscience gear swaps on both client builds. Check combat stat CPU time with the same equipment before and after.
+- Measure Explosive Toad leap timing and acquisition range. Check its native animation, Blood Barrier display and
+  hit ordering for the eight-item Corruption’s Embrace threshold.
 - Verify Kalisa’s Grace, damage per 500 maximum Mana and Evasion-based block recovery in the live client.
 - **Accuracy and criticals:** review the remaining ordinary-bow snapshots and special repeats, complete the remaining
   accuracy conditions, correct off-hand sources and publish all chance/always-hit rows; dual-hand, multi-hit and
@@ -91,7 +102,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     the off hand's own stun threshold reduction and weapon-family modifiers; a wand beside a melee weapon (the default
     attack keeps the main hand); both-hand skills' on-hit locals and ailments from the off hand; Varunastra's hand
     eligibility; a live check that the server's hand matches the client's swing.
-  - Passive, Atlas and item pool formulas still need verified callers and parity with overrides on and off.
+  - Verify remaining passive and item pool formulas with overrides on and off, plus Atlas map rolls in co-op.
 - **Done when:** life, mana, attributes, resistances and their derived values come from the server's own calculation
   (Characters.dat base values, level, items, passives) and are sent in the Stats component.
   Open beyond that: own-item percentage retention, cascading equipment, passive refunds and swaps natively; Power of
@@ -147,8 +158,9 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   - Whisperer, Arcane Might, Steel Willed, Rampager and Behemoth's remaining scope is in their docs
     ([Whisperer](../docs/game/whisperer.md), [Arcane Might](../docs/game/arcane-might.md),
     [Steel Willed armour](../docs/game/steel-willed-armour.md), [Behemoth](../docs/game/behemoth.md)).
-  - Frostblink: moving targets and use during an active walk. Extend terrain and movement restrictions from native
-    evidence before accepting other instant movement skills.
+  - Verify Frostblink on moving targets and Predictive walks. In Lockstep, check a new Move press after the blink
+    in the same frame and Automation near enemies. Extend terrain and movement restrictions from native evidence
+    before accepting other instant movement skills.
   - Bodyswap: verify the native target search distance, overlapping hit areas and corpse explosion visuals.
   - Add support effects through `DamagePacket.Add`, `Scale`, `Convert` and `AddGain`. When owned-actor execution is
     implemented, supply the actual caster's stats to `SkillDamageContext`; do not inherit an owner's spell-damage
@@ -201,18 +213,20 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 - **Known:** the [framework](../docs/game/projectile-framework.md) owns production routing and the only simulator;
   [registered skills](../docs/game/projectile-skills.md) add special behaviour.
 - **Open:**
-  - Returning Tornado Shot ran within budget in the paced double-Legion Dunes run. A forced 1.55 s catch-up
-    still spends hundreds of milliseconds resolving simultaneous hits. The reporter's exact save is unavailable (#2134).
+  - Profile catch-up and simultaneous releases with the original character and mods if available (#2134).
+    Sweeps can skip repeat checks outside the shared Flame Wall bounds.
+    In double-Legion Dunes with Flame Wall and AI off, holding down Tornado Shot with Returning Projectiles
+    gave a p95 server frame time of 17.26 ms and a peak of 25.13 ms across 2,249 frames.
+    Scripted releases at 10/s and 20/s took 17.71 and 28.15 ms at p95, with one frame over 33.33 ms at 20/s.
+    Seventy simultaneous releases reached 1,578 active projectiles and peaked at 112.34 ms.
   - Remaining intrinsic attack repeats; per-skill duration before the 150-cell cap and a
     native check of the continuation boundary; the action-speed/Tailwind contract (#246).
-  - Combat body geometry: actor positions use integer walk estimates and Gateway actor radii are zero, so area
-    coverage is centre-based; calibrate against `ObjectSize`.
-  - Monster weapon projectiles: weapon attacks with a `monster_projectile_variation` (and sibling `ActionType`s /
-    variation-0 `ScavengerThrow`) fly their `MonsterProjectileAttack` projectile in kit shaping (`BossKits.ArtShot`),
-    while the default attack (`MavenNucleus.Shot` → `MonsterProjectile` without weapon attacks) still has none.
-    `monster_snipe` and `monster_puncture` (109 varieties' first effect) take their projectile from the monster's weapon
-    art (MonsterVarieties `Weapon1_ItemVisualIdentityKeys`, e.g. `SkeletonArrow1`), which the server does not read, so
-    they hit instantly with no shot. Monster spell projectiles (`MonsterProjectileSpell`) need their own adapter.
+  - Compare circular area edges and square cell contact against live hits on moving totems and large bosses.
+    Repeat at 47 and 48 monsters to check that the spatial index includes the same bodies.
+  - Check BanditBow, GhostPirateGreenWand and SnakeSpit in predictive and lockstep play with a second observer.
+    Verify a single visible flight per shot, a miss after a sidestep and unchanged native Sand Spitter visuals.
+    Identify the art for unresolved weapon actions before moving them off the client-drawn path.
+  - Compare Frenzy and Barrage panel counts with released shots after swapping between a bow and a wand.
   - Mortars: the splash radius is a development default and `projectile_spread_radius` (3) is not modelled; monster
     melee still lands at half the attack time although the pools carry `Melee` keyframes. Check live whether the
     client seeds a monster's clip choice from the 0xffff sequence (the Spitter's attack2 would spit 75 ms earlier and

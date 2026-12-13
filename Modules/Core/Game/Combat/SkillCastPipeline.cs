@@ -41,6 +41,7 @@ public static partial class Game
         public (int X, int Y) DashFrom;
         public (int X, int Y) DashTo;
         public SkillCriticalRoll? CriticalRoll;
+        public uint PaidMana;
         public PlayerStatScope? PostPaymentScope;
 
         public bool Current() =>
@@ -69,7 +70,9 @@ public static partial class Game
             if (SpellCastMs is > 0)
             {
                 double duration = SpellCastMs.Value / 1000d * (1d + SpellRepeats(Player, SkillId, Gem.Effect));
-                if (CharacterPlayerStats(Player).GetValueOrDefault(Stat.AvoidInterruptionWhileCastingPct) > 0)
+                var stats = CharacterPlayerStats(Player);
+                if (stats.GetValueOrDefault(Stat.AvoidInterruptionWhileCastingPct) > 0
+                    || stats.GetValueOrDefault(Stat.SpellDamagePlusPctFinalIfYouHaveBeenStunnedWhileCastingRecently) != 0)
                     SpellWindups.AddOrUpdate(Player, new(Action, Player.ActionInterruptionGeneration, Player.ProjectileEpoch,
                         now + duration));
                 double contact = SpellCastMs.Value / 1000d
@@ -106,6 +109,7 @@ public static partial class Game
             {
                 if (!TryPayGemSkillCostLocked(state, ref castScope, out uint cost, out uint lifeCost))
                     return false;
+                state.PaidMana = cost;
                 if (cost > 0 || lifeCost > 0)
                 {
                     if (lifeCost > 0) { state.PostPaymentScope?.Dispose(); state.PostPaymentScope = null; }
@@ -123,6 +127,8 @@ public static partial class Game
             bool directAttack = context.TriggeredCurrent is null && !context.LocationInstant && state.Current()
                 && state.PlacedAdmission is null && skills.IsAttack(state.Gem.Effect)
                 && !skills.IsChannelled(state.Gem.Effect) && !IsTotemSkill(state.Player, state.SkillId);
+            if (directAttack && state.CriticalRoll is { } roll)
+                roll.Forced |= ConsumeLashOfRetributionCritLocked(state.Player, AreaTime(state.Player));
             using var celestialAttack = directAttack ? BeginCelestialAttack(state.Player, state.SkillId) : null;
             var distiller = !context.LocationInstant && state.Gem.Name is not null
                 ? await ConsumeMasterDistillerAsync(state.Player,
@@ -646,7 +652,8 @@ public static partial class Game
         }
         if (!context.LocationInstant && gem.Name is not null && state.PlacedAdmission is null)
         {
-            if (RecordAcceptedGemUse(player, gem.Effect, state.To, manualSkill: skillId) is { } origin)
+            if (RecordAcceptedGemUse(player, gem.Effect, state.To, manualSkill: skillId, criticalRoll: state.CriticalRoll,
+                    triggered: context.TriggeredCurrent is not null, manaCost: state.PaidMana) is { } origin)
                 state.From = origin;
             if (player.PlayerLife == 0)
             {
@@ -707,7 +714,7 @@ public static partial class Game
                 BeginBladeFlurry(player, paymentGem, skillId, state.Action, state.ChannelGeneration.Value, state.Sequence, state.To);
             if (chargedDash)
                 BeginChargedDash(player, paymentGem, skillId, state.Sequence, state.Action, state.ChannelGeneration.Value,
-                    player.Walk.Position(AreaTime(player)), state.To, AreaTime(player));
+                    player.Walk.Position(AreaTime(player)), state.To, AreaTime(player), state.CriticalRoll);
             if (state.PaidMomentum is { } channelMomentum)
             {
                 GainMomentumOnUse(player, skillId, channelMomentum, state.Action, state.ChannelGeneration, AreaTime(player));
@@ -794,7 +801,8 @@ public static partial class Game
         }
         if (state.PlacedAdmission is { } placed)
             return await PlaceSkill(player, TryTriggerSocketedFlameDash(player, skillId, gem.Effect, state.To) ?? state.From,
-                state.To, placed, state.RecoveryGeneration, state.Current, state.VaalUse);
+                state.To, placed, state.RecoveryGeneration, state.Current, state.VaalUse,
+                state.PaidMana, context.TriggeredCurrent is not null);
         if (gem.Name is not null)
         {
             if (SkillsFor(player).IsTravel(gem.Effect)) { QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel); LoyaltyTravelSkillTriggered(player); }

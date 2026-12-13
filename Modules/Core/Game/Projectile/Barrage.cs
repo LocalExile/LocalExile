@@ -4,14 +4,17 @@ public static partial class Game
 {
     static bool IsBarrageGem(string? effect) => effect is "Barrage" or "BarrageAltX";
 
+    static int BarrageProjectileCount(int count, Func<uint, int> get) =>
+        (int)Math.Clamp((long)count + get(Stat.BarrageNumOfAdditionalProjectiles), 1, 256);
+
     static void ScheduleBarrage(Player player, ProjectileSession session, ushort skill, int effect,
         double startedAt, double attackSeconds, ushort sequence, Func<bool> valid, Func<double, ProjectileUse> capture, Action? completed = null)
     {
         if (ResolveProjectileDefinition(effect) is not { } definition) return;
         var stats = MergeSkillStats(CharacterPlayerStats(player), SupportedSkill(player, skill).Stats);
         int Get(uint key) => stats.GetValueOrDefault(key);
-        int count = (int)Math.Clamp((long)definition.Parameters.Resolve(Get, 1, ArrowsFor(player, effect)).Count
-            + Get(Stat.BarrageNumOfAdditionalProjectiles), 1, 256);
+        bool arrows = FiresArrows(effect, Get(Stat.MainHandWeaponType), Get(Stat.SkillCanFireArrows));
+        int count = BarrageProjectileCount(definition.Parameters.Resolve(Get, 1, arrows).Count, Get);
         int extra = Math.Clamp(Get(Stat.BarrageFinalVolleyFiresXAdditionalProjectilesSimultaneously), 0, 255);
         bool spread = Get(Stat.NoBarrageProjectileSpread) == 0;
         bool returnAtEdges = Get(Stat.FirstAndFinalBarrageProjectilesReturn) != 0;

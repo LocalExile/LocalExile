@@ -125,6 +125,15 @@ public static partial class Game
         return false;
     }
 
+    static int ThrusterBonus(Player player, double now)
+    {
+        if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout)) return 0;
+        foreach (var debuff in set.Active)
+            if (debuff.Row == BossKits.ThrusterDebuff && debuff.Until > now)
+                return debuff.Stats.GetValueOrDefault(Stat.SkillGrantedOmnitectThrusterDamagePlusPctFinal);
+        return 0;
+    }
+
     /// <summary>All active debuffs currently on the player (curses deduplicated to the strongest active per row).</summary>
     public static IReadOnlyList<PlayerDebuff> ActivePlayerDebuffs(Player player, double now)
     {
@@ -171,6 +180,7 @@ public static partial class Game
             (removed ??= []).Add(debuff);
             set.Active.RemoveAt(i);
             set.ActiveCurses.Remove(debuff.Row);
+            if (debuff.Row == TemporalChainsPlayerBuffRow) LostTemporalChains(player, AreaTime(player));
         }
         if (removed is null) return;
         foreach (var debuff in removed)
@@ -243,7 +253,8 @@ public static partial class Game
 
     static bool PlayerRejectsCurse(Player player, double now, IReadOnlyDictionary<uint, int> stats) =>
         PlayerCurseImmunityAt(player, now, stats.GetValueOrDefault) || player.FlaskGrounds.CurseImmune
-        || WitchbaneImmunityActive(player, now) || ElementalWardingImmunityActive(player, now);
+        || WitchbaneImmunityActive(player, now) || ElementalWardingImmunityActive(player, now)
+        || HasChainsOfEmancipationCurseImmunity(player, now, stats);
 
     static void TormentSilenceOnHitLocked(Player player, SpawnedMonster target)
     {
@@ -401,6 +412,7 @@ public static partial class Game
         var set = DebuffsOf.GetValue(player, _ => new());
         var info = BuffRows.Of(row);
         List<PlayerDebuff> replaced = [];
+        ushort? stacks = null;
         ushort instance;
         if (!ReferenceEquals(set.Area, player.Layout))
         {
@@ -475,6 +487,16 @@ public static partial class Game
             }
             else
             {
+                // Omnitect's Thruster refreshes one visible count. Its bonus belongs to this
+                // target and affects only subsequent thruster hits while the count is live.
+                const uint key = Stat.SkillGrantedOmnitectThrusterDamagePlusPctFinal;
+                if (row == BossKits.ThrusterDebuff && info is { MergeMode: 2, Limit: > 0 }
+                    && stats.GetValueOrDefault(key) is > 0 and int step)
+                {
+                    int previous = ThrusterBonus(player, now) / step;
+                    stacks = (ushort)Math.Clamp(1L + previous, 1, Math.Min(ushort.MaxValue, info.Limit));
+                    stats = new Dictionary<uint, int>(stats) { [key] = ActorScale.Saturate((long)step * stacks.Value) };
+                }
                 foreach (var same in set.Active.Where(d => d.Row == row && d.Holder is null
                     && (!isCurse || caster != 0 && d.Caster == caster)).ToArray())
                 {
@@ -501,7 +523,10 @@ public static partial class Game
         if (row != 0)
         {
             if (!isCurse && !exposure)
-                player.Area.Buffs.Set(player.Id, BuffRows.Spec(row, caster, stats, holder is null ? seconds : null, instance));
+            {
+                var buff = BuffRows.Spec(row, caster, stats, holder is null ? seconds : null, instance);
+                player.Area.Buffs.Set(player.Id, stacks is null ? buff : buff with { Stacks = stacks });
+            }
             Console.WriteLine($"[gateway] the player gets {info?.Id ?? row.ToString()} from 0x{caster:x}" + (holder is null ? $" for {seconds:0.#} s" : " while in it"));
         }
         await RefreshDebuffedPlayer(player);
@@ -760,6 +785,7 @@ public static partial class Game
             if (winner is null)
             {
                 set.ActiveCurses.Remove(row);
+                if (row == TemporalChainsPlayerBuffRow && previous is not null) LostTemporalChains(player, now);
                 continue;
             }
             set.ActiveCurses[row] = winner;

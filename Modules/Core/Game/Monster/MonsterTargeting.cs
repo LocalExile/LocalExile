@@ -59,8 +59,8 @@ public static partial class Game
         }
     }
 
-    /// <summary>Changes the acting player exactly as the legacy rule did: clears the old walk-up, bumps the action
-    /// generation once, and drops an infinite script hold unless entrance grace or a shielded phase owns it.</summary>
+    /// <summary>A change of target replaces the chase. An in-place swing already playing keeps its
+    /// contact and aim, even if the other player steps closer during the wind-up.</summary>
     static void ChangeTarget(SpawnedMonster m, Player player, double now, bool forceReset = false, uint id = 0)
     {
         if (ReferenceEquals(m.Target, player)) return;
@@ -69,8 +69,12 @@ public static partial class Game
         if (forceReset || m.Target is not null)
         {
             m.LastTarget = null;
-            m.ActionGeneration++;
-            CancelMonsterAction(player.Area, m);
+            if (m.SwingGeneration != m.ActionGeneration || m.Attack is not { InPlace: true }
+                || now >= m.BusyUntil || !double.IsFinite(m.BusyUntil))
+            {
+                m.ActionGeneration++;
+                CancelMonsterAction(player.Area, m);
+            }
             if (double.IsPositiveInfinity(m.BusyUntil) && !(m.ScriptHeld && (m.EntranceGrace || DistantMemory.IsShielded(m))))
                 (m.BusyUntil, m.ScriptHeld) = (now, false);
         }

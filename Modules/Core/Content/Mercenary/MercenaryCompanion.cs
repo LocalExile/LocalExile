@@ -1041,7 +1041,8 @@ public sealed partial class MercenaryModule
 
         int extraProj = Math.Max(0, computed.StatValues.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles)
             + (supportStats?.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles) ?? 0)
-            + (isBow ? Get(Stat.NumberOfAdditionalArrows) : 0));
+            + (isAttack && hand?.IsBow == true && Get(Stat.SkillCanFireArrows) != 0
+                ? Get(Stat.NumberOfAdditionalArrows) - skillStats.GetValueOrDefault(Stat.NumberOfAdditionalArrows) : 0));
         bool projNova = Get(Stat.ProjectilesNova) != 0;
         var scaledProj = baseAttack.Projectile;
         if (scaledProj is not null && (extraProj > 0 || projNova || areaScale != 1.0))
@@ -2899,7 +2900,7 @@ public sealed partial class MercenaryModule
 
         var hand = useOffHand && comp.Computed.Weapons.OffHand is not null
             ? comp.Computed.Weapons.OffHand : comp.Computed.Weapons.MainHand;
-        bool isBow = !attack.Spell && (hand?.IsBow == true || catalog.HasType(effect, "Bow"));
+        bool isBow = !attack.Spell && hand?.IsBow == true && Get(Stat.SkillCanFireArrows) != 0;
 
         var fromVec = ProjectileSession.Vector(from);
         var toVec = off.ProjectilesNova ? fromVec + new ProjectileVector(1, 0) : ProjectileSession.Vector(aim);
@@ -2929,10 +2930,16 @@ public sealed partial class MercenaryModule
             EndAreaReasons = scaledProj.Lobbed
                 ? new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing, ProjectileEndReason.Terrain } : null,
         };
-        // baseProj.Count already holds the skill's own additional projectiles (BossKits.ArtShot).
-        int modGet(uint stat) => scaledProj.Lobbed && stat == Stat.ProjectileDistanceOverride ? 0
-            : stat == Stat.NumberOfAdditionalProjectiles ? Get(stat) - (skillStats?.GetValueOrDefault(stat) ?? 0)
-            : Get(stat);
+        // Use the companion's selected hand. ArtShot already counted the skill's additional projectiles and arrows.
+        int modGet(uint stat) => stat switch
+        {
+            Stat.MainHandWeaponType when hand?.IsBow == true => WeaponTypeStats.Bow,
+            Stat.MainHandWeaponType when hand?.IsWand == true => WeaponTypeStats.Of("Wand"),
+            Stat.ProjectileDistanceOverride when scaledProj.Lobbed => 0,
+            Stat.NumberOfAdditionalProjectiles or Stat.NumberOfAdditionalArrows =>
+                Get(stat) - (skillStats?.GetValueOrDefault(stat) ?? 0),
+            _ => Get(stat),
+        };
         var profile = GatewayProjectileModifiers.Resolve(baseProfile, modGet, attack: !attack.Spell, arrows: isBow);
         int count = Math.Clamp(Math.Max(1, profile.Count), 1, 24);
         double spread = off.ProjectilesNova ? Math.Tau

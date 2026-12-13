@@ -157,6 +157,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
                 player.Area.Buffs.Clear(player.Id, Game.ReplicaKalisaBuffRow, player.Id);
             Temptation?.Clear(player);
             Temptation = null;
+            Game.RetireNotableEffects(player);
             Game.RetireAvatarOfFire(player);
             Game.RetireHerEmbrace(player);
             Game.RetireFlameTouched(player, this);
@@ -252,6 +253,7 @@ public static partial class Game
         if (!ResourceEffectsCurrent(player, state)) return;
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         RecordKalisaMana(player, ref state.Kalisa, amount, Get(Stat.GainCriticalStrikeChancePctFor2SecondsWhenYouSpend800Mana), KalisaBuffRow);
+        StepHierophantArcaneSurgeManaSpendLocked(player, playerStats, amount, ResourceEffectsTime(player));
         RecordKalisaMana(player, ref state.ReplicaKalisa, amount, Get(Stat.GainAreaOfEffectPlusPctFor2SecondsWhenYouSpend800Mana), ReplicaKalisaBuffRow);
         long gain = state.Mana.Spent(amount, Get(ManaRecoveryRules.RagePer200));
         if (gain > 0) player.Rage.Gain(gain, ResourceEffectsTime(player), RageStats.Inputs(player, Get), Get(Stat.HasSoulGainPrevention) != 0);
@@ -327,7 +329,8 @@ public static partial class Game
             && player.PlayerMana >= UnreservedMana(player))
         { state.Mana.Take(at); state.Mana.DiscardRecoveryFraction(); }
     }
-    static void RecordUsedSkillLocked(Player player, double now, int effect = -1, bool activated = true, ushort? manualSkill = null)
+    static void RecordUsedSkillLocked(Player player, double now, int effect = -1, bool activated = true, ushort? manualSkill = null,
+        bool triggered = false, uint manaCost = 0)
     {
         if (MapSkillActionSpeedPerUse(player) != 0)
         {
@@ -387,6 +390,11 @@ public static partial class Game
             }
         }
         if (activated && effect >= 0) BlindOnElementalSkillUseLocked(player, effect, now, raw);
+        if (activated && !triggered && effect >= 0 && player.PlayerLife > 0)
+        {
+            if (manualSkill is ushort manual) OnManualSpellCastLocked(player, manual, effect, raw, now);
+            OnUniqueHitSkillUseLocked(player, manaCost, raw, now);
+        }
         ApplySiphoningSkillUseLocked(player, now, raw);
         if (activated && effect >= 0
             && raw.GetValueOrDefault(Stat.RecoverPctOfMaximumManaOver1SecondOnGuardSkillUse) is > 0 and var manaPercent
@@ -412,6 +420,9 @@ public static partial class Game
         if (activated && raw.GetValueOrDefault(Stat.LosePctOfManaWhenYouUseAnAttackSkill) is > 0 and var percent
             && (effect < 0 || SkillsFor(player).IsAttack(effect)))
             loss += (long)player.Pools.Mana * Math.Min(percent, 100) / 100;
+        if (activated && raw.GetValueOrDefault(Stat.Lose10PctOfMaximumManaOnSkillUsePctChance) is > 0 and var lose10Chance
+            && RandomRolls.Chance(lose10Chance, 100, AreaRng(player)))
+            loss += ComputeLose10PctMaxMana(player.Pools.Mana, LeagueFor(player));
         if (loss > 0 && player.PlayerMana != 0)
         {
             uint before = player.PlayerMana, maximum = player.Pools.Mana;
@@ -468,6 +479,10 @@ public static partial class Game
         if (player.PlayerLife > 0) AdvanceRecentHitLifeLossLocked(player, now);
         if (player.PlayerLife > 0) AdvanceDelayedHitLifeLossLocked(player, now);
         if (player.PlayerLife > 0) AdvanceMinionPoolLossLocked(player, from, now, stats);
+        if (player.PlayerLife > 0) AdvanceUniqueTriggerDegenAndRegenLocked(player, from, now, stats);
+        if (player.PlayerLife > 0) AdvanceUniqueHitEffectsLocked(player, from, now, stats);
+        if (player.PlayerLife > 0) AdvanceKalandraDegenLocked(player, from, now, stats);
+        if (player.PlayerLife > 0) AdvanceUniqueKeystoneEffectsLocked(player, from, now, stats);
         if (player.PlayerLife == 0)
         {
             manaCarry = 0; LeechOf(player).Clear(now); FortificationOf(player).Clear();

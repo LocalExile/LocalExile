@@ -75,8 +75,20 @@ public static partial class RitualTables
     /// <summary>One capture frame in seconds.</summary>
     public const double Frame = 1.0 / 30;
 
+    static readonly string[] RitualAltarRadiusInputs = ["encounter_radius", "cell_units"];
+
     /// <summary>The altar's circle in cells: RitualConstants EncounterRadiusMaya (950) / Cell, floored = 87 [data].</summary>
-    public static int RadiusCells => (int)(Constant("EncounterRadiusMaya", 950) / Cell);
+    public static int RadiusCells
+    {
+        get
+        {
+            double radiusMaya = Constant("EncounterRadiusMaya", 950);
+            int code = (int)(radiusMaya / Cell);
+            return !Quantities.HasOverrides ? code
+                : (int)Math.Clamp(Quantities.OfDouble("ritual_altar_radius_cells", code,
+                    RitualAltarRadiusInputs, [radiusMaya, Cell]), 1, int.MaxValue);
+        }
+    }
 
     /// <summary>An altar is created when a player comes this near, in cells [capture].</summary>
     public const double RevealDistance = 250;

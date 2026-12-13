@@ -20,6 +20,7 @@ public static partial class Game
     }
 
     static readonly RuleTable<Player, BloodState> Blood = new();
+    static readonly string[] CorruptedBloodOnHitDpsInputs = ["phys_per_min", "hit_min", "hit_max", "avg_hit_pct_per_min"];
 
     /// <summary>The Corrupted Blood a monster skill applies, from its stats: <see cref="CorruptedBloodOnHit.From"/>'s reader,
     /// plus the stack count the blood-projectile family leaves out. Those rows (EssenceBloodProjectileNova — Greed's essence
@@ -34,15 +35,22 @@ public static partial class Game
     }
 
     public static void ApplyCorruptedBloodOnHit(Player player, MonsterAttack attack, DamagePacket hit,
+        bool blocked, double now, IReadOnlyDictionary<uint, int> stats) =>
+        ApplyCorruptedBloodOnHit(player, attack.CorruptedBlood, hit, blocked, now, stats);
+
+    static void ApplyCorruptedBloodOnHit(Player player, CorruptedBloodOnHit? blood, DamagePacket hit,
         bool blocked, double now, IReadOnlyDictionary<uint, int> stats)
     {
-        if (attack.CorruptedBlood is not { Seconds: > 0 } skill || blocked || player.Immune || player.PlayerLife == 0
+        if (blood is not { Seconds: > 0 } skill || blocked || player.Immune || player.PlayerLife == 0
             || player.Closed || player.LeavingArea || InGracePeriod(player)) return;
         int Get(uint key) => stats.GetValueOrDefault(key);
         if (Get(Stat.CannotBeInflictedByCorruptedBlood) != 0 || Get(Stat.ImmuneToCorruptedBlood) != 0
             || Get(Stat.BaseCannotBeDamaged) != 0) return;
         double dps = skill.PhysicalPerMinute / 60d
             + (hit.MinTotal + hit.MaxTotal) * .5 * skill.AverageHitPercentPerMinute / 6000d;
+        if (Quantities.HasOverrides)
+            dps = Quantities.OfDouble("corrupted_blood_on_hit_dps", dps, CorruptedBloodOnHitDpsInputs,
+                [skill.PhysicalPerMinute, hit.MinTotal, hit.MaxTotal, skill.AverageHitPercentPerMinute], LeagueFor(player));
         if (dps <= 0 || RandomRolls.Chance(Get(Stat.AvoidCorruptedBloodPctChance), 100, player.IncomingHitRandom)) return;
         var state = Blood.GetValue(player, _ => new());
         state.Settle(now, GuardDamageOverTime(player, DamageType.Physical));
@@ -61,6 +69,15 @@ public static partial class Game
         state.ExpiryRate = RecipientEffectTime.Rate(2, Get);
         state.Until = now + skill.Seconds / state.ExpiryRate;
         BloodIcon(player, state, now);
+    }
+
+    static void ApplyCorruptingRetaliationLocked(Player player, SpawnedMonster monster, double now)
+    {
+        if (monster.Effects[Stat.BaseCorruptBloodWhenHitPctAverageDamageToDealPerMinutePerStack] is not (> 0 and var power)
+            || monster.Effects[Stat.CorruptedBloodOnHitDuration] is not (> 0 and var duration)
+            || monster.Variety is not { } variety || Monsters.BaseDamage(variety, monster.Level) is not { } damage) return;
+        ApplyCorruptedBloodOnHit(player, new CorruptedBloodOnHit(1, duration / 1000d, 0, power),
+            DamagePacket.Of(DamageType.Physical, damage.Min, damage.Max), false, now, CharacterPlayerStats(player));
     }
 
     static void BloodIcon(Player player, BloodState state, double now)

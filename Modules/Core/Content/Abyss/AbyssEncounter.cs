@@ -246,6 +246,8 @@ public sealed partial class AbyssEncounter
 
     public static int PitCount(IReadOnlyDictionary<uint, int> stats, bool natural) => PitCount(stats, natural, null);
 
+    static readonly string[] AbyssEncounterCountInputs = ["natural", "extra"];
+
     public static int PitCount(IReadOnlyDictionary<uint, int> stats, bool natural, Random? rng)
     {
         if (stats.GetValueOrDefault(Stat.MapDisableBreachAbyss) > 0 || stats.GetValueOrDefault(Stat.AtlasKeystoneNoExtraContent) > 0
@@ -253,6 +255,9 @@ public sealed partial class AbyssEncounter
         int extra = Math.Max(0, stats.GetValueOrDefault(Stat.MapNumExtraAbysses));
         natural |= stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) > 0;
         int count = natural ? 1 + 2 * extra : extra > 0 ? 2 * extra - 1 : 0;
+        if (Quantities.HasOverrides)
+            count = (int)Math.Clamp(Quantities.Of("abyss_encounter_base_count", count,
+                AbyssEncounterCountInputs, [natural ? 1 : 0, extra]), 0, 21);
         if (count == 1 && stats.GetValueOrDefault(Stat.MapAbyssesCanSpawnCrystals) > 0) count = 2;
         if (count > 0 && rng is not null) count += AdditionalPits(stats, rng);
         return Math.Min(21, count);
@@ -729,7 +734,10 @@ public sealed partial class AbyssEncounter
                 taken.AddRange(points);
             }
             var score = (arms.Count, arms.Sum(a => a.Cells.Count));
-            if (arms.Count > 0 && score.CompareTo(best) > 0) (best, bestPit, bestArms) = (score, pit, arms);
+            if (arms.Count == 0 || score.CompareTo(best) <= 0) continue;
+            var candidate = PitShape([.. arms.Select(a => a.Dir)]);
+            if (CanPassPit(layout, LatCell(pit), candidate.Shape, candidate.Rotation))
+                (best, bestPit, bestArms) = (score, pit, arms);
         }
         if (bestPit is not { } site || bestArms is not { } chosen) return null;
         var (shape, rotation) = PitShape([.. chosen.Select(a => a.Dir)]);
@@ -772,6 +780,44 @@ public sealed partial class AbyssEncounter
                 if (layout.WalkableFor(cell.X, cell.Y, AbyssTables.CrackSize) && (reaches is null || reaches(cell))) points.Add(point);
             }
         return [.. points.OrderBy(p => (p.X - own.X) * (p.X - own.X) + (p.Y - own.Y) * (p.Y - own.Y))];
+    }
+
+    // Only the pit carries TriggerableBlockage. Its rotated hull depends on the finished arms.
+    // Every walkable neighbour of that footprint must still be reachable around it on foot.
+    static bool CanPassPit(AreaLayout layout, (int X, int Y) at, string shape, int rotation)
+    {
+        if (AbyssTables.PitModel(shape) is not { } model) return false;
+        var blocked = ServerLevels.ModelWalkCells(model, at.X, at.Y, Rotation(rotation));
+        if (blocked.Count == 0) return false;
+        bool Open(int x, int y) => (uint)x < (uint)layout.GridW && (uint)y < (uint)layout.GridH
+            && !blocked.Contains((x, y)) && layout.WalkableFor(x, y, 1);
+
+        var rim = new HashSet<(int X, int Y)>();
+        int radius = 0;
+        foreach (var (x, y) in blocked)
+        {
+            radius = Math.Max(radius, Math.Max(Math.Abs(x - at.X), Math.Abs(y - at.Y)));
+            foreach (var (dx, dy) in Dirs)
+                if (Open(x + dx, y + dy)) rim.Add((x + dx, y + dy));
+        }
+        if (rim.Count == 0) return false;
+        // Allow a local detour around protruding walls. ModelWalkCells already includes player clearance.
+        int limit = radius + 6;
+        var queue = new Queue<(int X, int Y)>();
+        var seen = new HashSet<(int X, int Y)>();
+        queue.Enqueue(rim.First());
+        seen.Add(queue.Peek());
+        while (queue.TryDequeue(out var cell))
+        {
+            if (rim.Remove(cell) && rim.Count == 0) return true;
+            for (int i = 0; i < Dirs.Length; i += 2)
+            {
+                int x = cell.X + Dirs[i].X, y = cell.Y + Dirs[i].Y;
+                if (Math.Abs(x - at.X) <= limit && Math.Abs(y - at.Y) <= limit && seen.Add((x, y)) && Open(x, y))
+                    queue.Enqueue((x, y));
+            }
+        }
+        return false;
     }
 
     /// <summary>One arm's lattice points, pit side first: the first piece two steps out, then one step per piece on the

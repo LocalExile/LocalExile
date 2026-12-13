@@ -84,7 +84,9 @@ public sealed record HeistLayout(uint Seed, byte Contract, byte Objective, IRead
         public int IntroRecord => BossArea == null ? 1 : 2;
     }
 
-    public Map? Place(int biome, int level)
+    public Map? Place(int biome, int level) => Place(biome, level, hardMode: false);
+
+    public Map? Place(int biome, int level, bool hardMode)
     {
         bool blueprint = Contract == Blueprint;
         if (!blueprint && ClientTables.Table("HeistContracts")[Contract].Int("HeistAreasKey") != biome) return null;
@@ -108,7 +110,7 @@ public sealed record HeistLayout(uint Seed, byte Contract, byte Objective, IRead
                 escape = 2 * revealed + entries.Count;
                 entries.Add(new(hall, escape, entry + 1));
             }
-            if (HeistWingRoute.Build(biome, level, Seed, i, wing, intro, blueprint, quest) is not { } route) return null;
+            if (HeistWingRoute.Build(biome, level, Seed, i, wing, intro, blueprint, quest, hardMode: hardMode) is not { } route) return null;
             routes.Add(new Wing(i, routes.Count, entry, exit, escape, route));
         }
         int? boss = quest?.IntOrNull("WorldAreasKey");

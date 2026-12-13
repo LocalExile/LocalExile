@@ -9,6 +9,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     public ProjectileRuntime(IProjectileWorld world) : this(world, null) { }
 
     public const long QuantaPerSecond = 120000, TickQuanta = 4000;
+    // Successive fractional steps can leave an inclusive tangent or area edge a few ulps outside the circle.
+    const double CircleTolerance = 1e-9;
     readonly SortedDictionary<long, ProjectileEntity> projectiles = [];
     // Movement has no callbacks or ordering constraints. A dense list avoids walking the id tree or
     // copying the heap's (flight, time, id) entries for every flight at every contact in ReadyToRun builds.
@@ -262,7 +264,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 // This snapshot lasts only until the next contact/scheduled callback: deaths, new actors
                 // and motion changes from a hit are read again on the very next simulation iteration.
                 bool track = KeepContacts && projectiles.Count >= 8
-                    && Interactions.Count == 0 && areaInteractions is not { Count: > 0 };
+                    && Interactions.Count == 0 && search.TrackAreaWalls(areaInteractions);
                 if (search.Take(actors, Now, horizon, IndexActorsFrom, track, terrainEpoch)) contactEpoch++;
                 Contact? first = FirstContact(horizon, search);
                 // The upper bound is inclusive: another flight may have a contact at the same instant.
@@ -434,6 +436,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         int contacts = p.Phase == 0 ? p.OutboundContacts : p.ReturnContacts;
         bool contactsEnemies = p.Profile.DirectDamage && (!p.Profile.Lobbed || p.Profile.LobbedEnemyContacts)
             && (contactLimit is not int limit || contacts < limit);
+        bool freeFlight = best is null || best.Value.End is ProjectileEndReason.Distance or ProjectileEndReason.Lifetime;
         if (Interactions.Count != 0) ConsiderInteractions(Interactions);
         if (areaInteractions is { Count: > 0 }) ConsiderInteractions(areaInteractions);
 
@@ -474,9 +477,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         // A range end rounded up to this horizon can fall a quantum earlier after another move.
         bool bounded = straight && end != rangeEnd || search.CanBoundShortFlights();
         bool bound = search.TrackFlights && bounded && p.Acceleration == 0
-            && (best is null || best.Value.End is ProjectileEndReason.Distance or ProjectileEndReason.Lifetime)
-            && directRule.Repeat == ProjectileRepeat.Once;
-        double earliest = 1;
+            && freeFlight && directRule.Repeat == ProjectileRepeat.Once;
+        double earliest = bound ? search.FirstWall(p.Position, to) : 1;
         if (straight && KeepContacts && p.ContactEpoch == contactEpoch && p.ContactEnd == end && p.ContactFrom == p.Position && p.ContactTo == to)
         {
             // Worked out in an earlier step of this instant, and nothing it came from has changed (contactEpoch).
@@ -513,7 +515,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             var actor = sweep.Actor;
             if (actor.Team == p.Use.Team || actor.Key == p.Use.Owner || actor.Key == p.TurnaroundTarget) return;
             if (cells is not null && actor.Size < 0) return;
-            double reach = cells is int c ? c + actor.Size + .5 : p.Profile.Radius + actor.Radius;
+            double reach = cells is int c ? c + actor.Size + .5 : p.Profile.Radius + actor.Radius + CircleTolerance;
             var gap = p.Position - sweep.From;
             if (p.Contacts.Contains(actor.Key) && directRule.Repeat != ProjectileRepeat.Once
                 && (cells is null ? gap.Length : Math.Max(Math.Abs(gap.X), Math.Abs(gap.Y))) > reach + .001)
@@ -578,7 +580,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 var actor = sweep.Actor;
                 if (actor.Team == p.Use.Team || actor.Key == p.Use.Owner || actor.Key == p.TurnaroundTarget) continue;
                 if (cells is not null && actor.Size < 0) continue;
-                double reach = cells is int c ? c + actor.Size + .5 : p.Profile.Radius + actor.Radius;
+                double reach = cells is int c ? c + actor.Size + .5 : p.Profile.Radius + actor.Radius + CircleTolerance;
                 var gap = p.Position - sweep.From;
                 if ((cells is null ? gap.Length : Math.Max(Math.Abs(gap.X), Math.Abs(gap.Y))) > reach + .001)
                     p.Contacts.Remove(key);
@@ -672,6 +674,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             {
                 p.Chain--;
                 p.CompletedChains++;
+                if (p.Profile.PierceAllAfterChain && !p.Profile.CannotPierce) p.Pierce = -1;
                 p.TerrainLeg = null;
                 p.Position += c.Normal * .001;
                 p.Direction = (chainTarget.Position(Now) - p.Position).Unit;
@@ -798,6 +801,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         {
             p.Chain--;
             p.CompletedChains++;
+            if (p.Profile.PierceAllAfterChain && !p.Profile.CannotPierce) p.Pierce = -1;
             p.Direction = (next.Position(Now) - p.Position).Unit;
             // A chain jump starts a new movement instance, so its 15 m cap is fresh; Distance stays total for Far Shot.
             p.Remaining = p.Profile.Range;

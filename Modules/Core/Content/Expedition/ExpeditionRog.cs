@@ -912,15 +912,14 @@ public static class ExpeditionRog
         if (slotsAvailable == 0) return item;
 
         Item stripped = item with { Mods = kept };
+        var retained = kept.Where(m => m.Section == ModSection.Explicit)
+            .Select(m => mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
         var basePool = rolls.Pool(type, stripped)
-            .Where(p => p.Mod.GenerationType == targetGen && p.Weight > 0)
+            .Where(p => p.Mod.GenerationType == targetGen && p.Weight > 0 && p.Mod.CanGenerateWith(type.Tags, retained))
             .ToList();
         if (basePool.Count == 0) return item;
 
-        var keptFamilies = kept
-            .Where(m => m.Section == ModSection.Explicit)
-            .SelectMany(m => mods.ByHash(m.Hash)?.Families ?? [])
-            .ToHashSet();
+        var keptFamilies = retained.SelectMany(m => m.Families).ToHashSet();
 
         List<ModCatalog.Mod>? bestSet = null;
         double bestScore = double.NegativeInfinity;
@@ -938,7 +937,7 @@ public static class ExpeditionRog
             for (int c = 0; c < wantCount; c++)
             {
                 var avail = basePool.Where(p => !usedHashes.Contains(p.Mod.Hash)
-                    && !p.Mod.Families.Any(usedFamilies.Contains)).ToList();
+                    && !p.Mod.Families.Any(usedFamilies.Contains) && p.Mod.CanGenerateWith(type.Tags, candidate)).ToList();
                 if (avail.Count == 0) break;
                 var picked = PickWeightedMod(avail, rng);
                 candidate.Add(picked);

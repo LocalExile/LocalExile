@@ -156,6 +156,18 @@ public static partial class Game
         return Task.CompletedTask;
     }
 
+    // The area owner serializes walk updates. Reuse the buffers between AI passes and held
+    // Move orders, keeping a separate set per connection.
+    sealed class WalkBuffers
+    {
+        public readonly Dictionary<uint, PlayerWalk> Walks = [];
+        public readonly List<(uint Id, double Since)> Pending = [];
+        public readonly List<(double At, uint Id, (int X, int Y) Cell)> Steps = [];
+        public readonly List<(double At, (int X, int Y) Cell)> Scratch = [];
+        public readonly HashSet<uint> Stopped = [];
+    }
+    static readonly RuleTable<Player, WalkBuffers> WalkBuffersByPlayer = new();
+
     // The client steps every walker a cell at a time and checks each step (0x141e35a50): the cell's walk value must be at
     // least the walker's size + 1, and no other body may be within reach (0x141e4b140 → 0x141e4b3a0: the Chebyshev distance
     // less that body's size below the walker's size + 1). A blocked step ends the walk where it stands, with no new path
@@ -181,19 +193,29 @@ public static partial class Game
         if (frame is { } lockstep) now = lockstep.Start;
         if (now <= from) return;
         player.WalkersSteppedTo = now;
-        var walks = new Dictionary<uint, GameServer.Core.World.PlayerWalk>();
-        // A lockstep client's killed monster walks until its death reaches the client (Player.Corpse). A monster the
-        // grid has not listed yet joins it before this pass's steps (ClientEntityGrid: in the order the server added its
-        // monsters, where it stands).
-        foreach (var (id, m) in player.Area.Monsters)
+        var buffers = WalkBuffersByPlayer.GetValue(player, static _ => new());
+        var walks = buffers.Walks;
+        walks.Clear();
+        // A Predictive visitor can advance its own walk-up between AI passes. Only the
+        // runner may replay the shared monsters' and totems' steps against the area's bodies.
+        if (frame is not null || IsMonsterRunner(player))
         {
-            if (!ClientEntityGrid.Lists(player, id)) ClientEntityGrid.Stepped(player, id, m.Walk.Position(from));
-            if (LivingCollision.StepsWithBodies(m) || player.CorpseWalks(id, m)) walks[id] = m.Walk;
+            // A lockstep client's killed monster walks until its death reaches the client (Player.Corpse). A monster the
+            // grid has not listed yet joins it before this pass's steps (ClientEntityGrid: in the order the server added its
+            // monsters, where it stands).
+            foreach (var (id, m) in player.Area.Monsters)
+            {
+                if (!ClientEntityGrid.Lists(player, id)) ClientEntityGrid.Stepped(player, id, m.Walk.Position(from));
+                // Stationary bodies still block via the frame. Only unfinished searches and
+                // walks with unchecked steps need a turn in the time-ordered pass.
+                if (frame is null && m.Walk.Reached && m.Walk.ArrivesAt <= from) continue;
+                if (LivingCollision.StepsWithBodies(m) || player.CorpseWalks(id, m)) walks[id] = m.Walk;
+            }
+            AddMovingTotems(player);
+            foreach (var peer in player.Instance?.PlayersExcept(player.Id) ?? [])
+                AddMovingTotems(peer);
         }
         if (player.Connection.PlayerSent && player.PlayerLife > 0) walks[player.Id] = player.Walk;
-        AddMovingTotems(player);
-        foreach (var peer in player.Instance?.PlayersExcept(player.Id) ?? [])
-            AddMovingTotems(peer);
 
         void AddMovingTotems(Player owner)
         {
@@ -207,18 +229,28 @@ public static partial class Game
             StepFrames(player, walks, from, now, f.End - f.Start);
             return;
         }
-        var pending = new Dictionary<uint, double>();
+        var pending = buffers.Pending;
+        pending.Clear();
+        bool repath = false;
         foreach (var (id, walk) in walks)
-            if (walk.ArrivesAt > from) pending[id] = from;
-        if (pending.Count == 0 && walks.Values.All(w => w.Reached)) return;
+        {
+            if (walk.ArrivesAt > from) pending.Add((id, from));
+            else if (!walk.Reached) repath = true;
+        }
+        if (pending.Count == 0 && !repath) return;
         using var bodies = player.BeginMonsterBlockerFrame(from);
         for (int round = 0; round < 8; round++)
         {
-            var steps = new List<(double At, uint Id, (int X, int Y) Cell)>();
+            var steps = buffers.Steps;
+            steps.Clear();
             foreach (var (id, since) in pending)
-                foreach (var (at, cell) in walks[id].Steps(since, now)) steps.Add((at, id, cell));
+            {
+                walks[id].Steps(since, now, buffers.Scratch);
+                foreach (var (at, cell) in buffers.Scratch) steps.Add((at, id, cell));
+            }
             steps.Sort((a, b) => a.At != b.At ? a.At.CompareTo(b.At) : a.Id.CompareTo(b.Id));
-            var stopped = new HashSet<uint>();
+            var stopped = buffers.Stopped;
+            stopped.Clear();
             foreach (var (at, id, cell) in steps)
             {
                 if (stopped.Contains(id)) continue;
@@ -230,7 +262,7 @@ public static partial class Game
                 if (walk.Reached || walk.ArrivesAt > now) continue;
                 double at = walk.ArrivesAt;
                 walk.Repath(at);
-                pending[id] = at;
+                pending.Add((id, at));
             }
             if (pending.Count == 0) break;
         }

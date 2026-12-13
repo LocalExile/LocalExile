@@ -63,6 +63,10 @@ public static partial class Game
         if (blocked)
         {
             TryBlockedMonsterFlinchLocked(player, targetId, target, stun, now, random);
+            if (MonsterBlockedDamagePct(target) is > 0 and var pct)
+                ApplyMonsterBlockedDamageLocked(player, target, pct, damage,
+                    MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage, ignorePhysicalReduction: ignorePhysicalReduction),
+                    now, allyAt: source.Walk.Position(now), byMinion: true);
             return false;
         }
         if (ApplyTypedMonsterHitLocked(player, target, damage,

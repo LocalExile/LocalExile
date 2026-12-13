@@ -109,7 +109,7 @@ sealed class DungeonMap(int width, int height, int unit, int overlap)
 sealed class DungeonLayout(TerrainCache files, LevelRandom rng, List<string> notes, TileGraph graph, DungeonRoomSet roomSet,
     DungeonMap map, int graphOrientation, (string? From, string? To) swapDoors, Action<string, int, int[]>? onCells = null,
     Func<string, IReadOnlyList<string>?>? fileGroup = null, string? outerGround = null, ExtraRoomPool? pool = null,
-    sbyte? fillLevel = null)
+    sbyte? fillLevel = null, bool parentIsFirst = true)
 {
     /// <summary>The layout's +0x40: per file group, the files its graph nodes took (<c>0x14210bbe0</c>).</summary>
     readonly Dictionary<string, List<string>> _groupsUsed = [];
@@ -259,14 +259,10 @@ sealed class DungeonLayout(TerrainCache files, LevelRandom rng, List<string> not
         Cells("108dc0<");
         FillRooms();
         Cells("108dc0>");
-        // 0x1421083a0, 0x142108750, 0x142108a70, 0x142109d90: the special rooms. Only 0x1421083a0's unnumbered
-        // "special" rooms are ported; the others drew nothing in the 1_1_9a and 1_1_7_1 traces.
         SpecialRooms();
         if (pool is not null)
         {
-            // 0x142108750: oversize rows go into the room set's telepad injector rooms (+0x190), not ported.
-            if (pool.Rows.Any(r => r.Oversize) && roomSet.All.Any(r => r.Tag.StartsWith("telepad_injector", StringComparison.Ordinal)))
-                throw new NotSupportedException("oversize extra features in telepad injector rooms (0x142108750) are not ported");
+            if (parentIsFirst && pool.Rows.Any(r => r.Oversize)) InjectOversize();
             Inject();
             ShrineRooms();
         }
@@ -405,6 +401,35 @@ sealed class DungeonLayout(TerrainCache files, LevelRandom rng, List<string> not
             if (r.Chance < 100 && (r.Chance == 0 || rng.Next(100u) >= r.Chance)) continue;
             if (PlaceSpecial([(r, r.Mask)]) is null) throw new InvalidOperationException($"Failed to place special room {r.Path}");
         }
+    }
+
+    const string RoomInjector = "room_injector";
+
+    // 0x142108750 reserves space using the room_injector list (+0x190 in 0x141ffd1b0).
+    // The first arm sets the required size. Try each fitting size in ascending order,
+    // every orientation, leaving the actual feature in the pool for UniqueRooms.
+    void InjectOversize()
+    {
+        var groups = roomSet.All.Where(r => r.Tag.StartsWith(RoomInjector, StringComparison.Ordinal))
+            .GroupBy(r => int.Parse(r.Tag[RoomInjector.Length..].Split('_')[0]))
+            .OrderBy(g => g.Key).ToList();
+        if (groups.Count == 0) return;
+        foreach (var row in pool!.Rows.Where(r => r.Oversize))
+        {
+            if (row.Rooms.Count == 0) throw new InvalidDataException($"{row.Name} has no extra room");
+            var room = files.Room(row.Rooms[0]) ?? throw new FileNotFoundException(row.Rooms[0]);
+            foreach (var group in groups)
+                if (room.Width <= group.Key && room.Height <= group.Key
+                    && PlaceSpecial(group.Select(r => (r, 0xff)).ToList()) != null) break;
+        }
+    }
+
+    // 0x142105a40: an injector with a suffix can only replace a single room of that tag.
+    static string? InjectorTarget(DungeonRoom room)
+    {
+        if (!room.Tag.StartsWith(RoomInjector, StringComparison.Ordinal)) return null;
+        int at = room.Tag.IndexOf('_', RoomInjector.Length);
+        return at < 0 ? null : room.Tag[(at + 1)..];
     }
 
     /// <summary><c>0x142108a70</c>: the pool's rows (not oversize) while the subgraph's share lasts. A row's room (one of
@@ -578,11 +603,14 @@ sealed class DungeonLayout(TerrainCache files, LevelRandom rng, List<string> not
         var candidates = new SortedDictionary<int, List<(DungeonRoom Room, int Orientation)>>();
         foreach (var (r, mask) in rooms)
         {
-            if (r.Tag.Contains("injector", StringComparison.Ordinal)) throw new NotSupportedException($"{r.Path}: injector special rooms are not ported");
+            if (r.Tag.Contains("injector", StringComparison.Ordinal) && !r.Tag.StartsWith(RoomInjector, StringComparison.Ordinal))
+                throw new NotSupportedException($"{r.Path}: unsupported injector special room");
+            var target = InjectorTarget(r);
             for (int i = 0; i < map.Rooms.Count; i++)
             {
                 var p = map.Rooms[i];
-                if ((p.Flags & 1) == 0 || p.Room is null || p.Room.Special || p.Room.Tag.Length != 0) continue;
+                if ((p.Flags & 1) == 0 || p.Room is null) continue;
+                if (target is null ? p.Room.Special || p.Room.Tag.Length != 0 : p.Room.Tag != target) continue;
                 for (int o = 0; o < 8; o++)
                 {
                     if (mask != 0 && (mask >> o & 1) == 0) continue;
@@ -616,7 +644,7 @@ sealed class DungeonLayout(TerrainCache files, LevelRandom rng, List<string> not
     DungeonPlacement? PlaceOver(IReadOnlyList<(DungeonRoom Room, int Mask)> rooms)
     {
         var spots = new SortedDictionary<int, (int X, int Y, List<(DungeonRoom Room, int Orientation, int W, int H)> Rooms)>();
-        foreach (var (r, mask) in rooms)
+        foreach (var (r, mask) in rooms.Where(entry => InjectorTarget(entry.Room) == null))
             for (int i = 0; i < map.Rooms.Count; i++)
             {
                 var p = map.Rooms[i];

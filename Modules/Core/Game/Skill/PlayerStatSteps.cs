@@ -122,9 +122,6 @@ public static partial class Game
             if (GetIn(stats, Stat.MinionDamagePlusPctIfEnemyHitRecently) is int minionHitDamage and not 0
                 && player.RecentEvents.Happened(OwnedEnemyHitRecently, now))
                 AddTo(stats, Stat.MinionDamagePlusPct, minionHitDamage);
-            int minionDamageShare = PlayerMinionDamageShare(sources);
-            if (minionDamageShare > 0)
-                AddTo(stats, Stat.DamagePlusPct, (long)GetIn(stats, Stat.MinionDamagePlusPct) * minionDamageShare / 100);
             if (GetIn(stats, Stat.TwoHandedMeleeAreaDamagePlusPct) is int twoHandArea and not 0
                 && WeaponProfileFor(player, activeSet: true).TwoHandMelee)
                 AddTo(stats, Stat.AreaDamagePlusPct, twoHandArea);
@@ -212,6 +209,10 @@ public static partial class Game
                 }
             }
             MasteryMechanics.ApplyManaModifiersToShockEffect(stats);
+            ApplyUniqueTriggerPlayerStats(player, stats, now);
+            ApplyUniqueHitPlayerStats(player, stats, now);
+            if (TauntedKillDefence(player, stats, now) is not 0 and var taunted)
+                AddTo(stats, Stat.EvasionAndPhysicalDamageReductionRatingPlusPct, taunted);
             if (GetIn(stats, Stat.EsRegenerationPerMinutePctWhileStationary) is int stationaryRegen and not 0
                 && !player.Walk.Moving(now))
                 AddTo(stats, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, stationaryRegen);
@@ -291,6 +292,8 @@ public static partial class Game
                     stats[NonInstantAttackMore] = (int)Math.Clamp((long)attackMorePerCast * casts.Total, -100, 30);
                 if (casts.Expiry is double pastCast) StatsChangeIn(pastCast - now);
             }
+            ApplyCombatNotablePlayerStats(player, stats, now);
+            ApplyUniqueKeystonePlayerStats(player, stats, now);
             // The pools carry these two bonuses (BuildPoolsFor), and ClassAttributes overwrites both increases with the
             // pools' own. When a window opens or closes, ClassAttributes rebuilds the pools (PlayerEvasion reaches
             // EnsureConditionalItemPools); the new pools mark the Pools input, so the panel follows on the next stat step.
@@ -512,6 +515,9 @@ public static partial class Game
             if (attributeCritical != 0)
                 AddTo(stats, Stat.CriticalStrikeChancePlusPct, attributeCritical);
             DynamicScalingStats.ApplyAttributeAndPoolStats(stats);
+            int minionDamageShare = PlayerMinionDamageShare(stats);
+            if (minionDamageShare > 0)
+                AddTo(stats, Stat.DamagePlusPct, (long)GetIn(stats, Stat.MinionDamagePlusPct) * minionDamageShare / 100);
             if (GetIn(stats, Stat.PhysicalDamageTakenPlusPerLevel) is int takenPerLevel and not 0)
                 AddTo(stats, Stat.PhysicalDamageTakenPlus, (long)takenPerLevel * player.Pools.Level);
         });
@@ -550,13 +556,17 @@ public static partial class Game
         // "#% increased Damage per 1% Chance to Block Attack Damage": the capped attack block chance in Pools.
         Step(PlayerStatStep.BlockDamage, (player, stats, _) =>
         {
-            int block = Math.Clamp(player.Pools.BlockChance, 0, player.Pools.BlockChanceMax);
+            double now = AreaTime(player);
+            int block = RecentFireBlock(player, stats, Math.Clamp(player.Pools.BlockChance, 0, player.Pools.BlockChanceMax), now);
+            if (GetIn(stats, Stat.AttackBlockPctPer200FireHitDamageTakenRecently) != 0
+                && player.RecentEvents.NextExpiry(now) is double expiry) StatsChangeIn(expiry - now);
             if (GetIn(stats, Stat.DamagePlusPctPer1PctBlockChance) is int perBlock and not 0)
                 AddTo(stats, Stat.DamagePlusPct, (long)perBlock * block);
             if (GetIn(stats, Stat.SpellDamagePlusPctPer5PctBlockChance) is int spellPerBlock and not 0)
                 AddTo(stats, Stat.SpellDamagePlusPct, (long)spellPerBlock * (block / 5));
             if (GetIn(stats, Stat.CriticalStrikeMultiplierPlusPer1PctBlockChance) is int critPerBlock and not 0)
                 AddTo(stats, Stat.BaseCriticalStrikeMultiplierPlus, (long)critPerBlock * block);
+            ApplyExtendedResistanceAndBlockStats(player, stats, block);
         });
         // The passives' conditional attack speed is already one final value in Pools. main_hand_attack_speed_+% is the
         // total the client swings with, so Unarmed reads only it.
@@ -621,7 +631,17 @@ public static partial class Game
         Step(PlayerStatStep.VaalPrevention, (player, stats, _) => WithVaalPrevention(player, stats));
         Step(PlayerStatStep.VaalAura, (player, stats, _) => WithTemporaryAuraStats(player, stats));
         Step(PlayerStatStep.SpiritLeadership, (player, stats, _) => AddSpiritLeadershipStats(player, stats));
-        Step(PlayerStatStep.TotemAura, (player, stats, _) => AddTotemAuraStats(player, stats));
+        Step(PlayerStatStep.TotemAura, (player, stats, _) =>
+        {
+            AddTotemAuraStats(player, stats);
+            int perTotem = GetIn(stats, Stat.DamageTakenPlusPctFinalPerTotem);
+            if (perTotem == 0) return;
+            double now = AreaTime(player);
+            int active = 0;
+            foreach (var totem in player.Totems.All)
+                if (totem.Alive(now)) active++;
+            if (active > 0) AddTo(stats, Stat.DamageTakenPlusPctFinal, (long)perTotem * active);
+        });
         Step(PlayerStatStep.Rage, (player, stats, _) => WithRage(player, stats));
         Step(PlayerStatStep.Blind, (player, stats, _) => WithBlind(player, stats));
         Step(PlayerStatStep.UsingFlask, (player, stats, _) => WithUsingFlask(player, stats));
@@ -670,6 +690,11 @@ public static partial class Game
                 if (evasion > 0) AddTo(stats, Stat.BaseLifeRegenerationRatePerMinute, (long)evasion * evaRegenPct / 100);
             }
             WithLeechConditions(player, stats);
+            if (player.Lifetap.ActiveAt(statsAt))
+            {
+                stats[Stat.HasLifetapBuff] = 1;
+                StatsChangeIn(player.Lifetap.Until - statsAt);
+            }
             // The low-life flag the damage pipeline reads (Pain Attunement's "30% more Spell Damage when on Low Life"), kept
             // here with the other live state flags so it cannot go stale with the cached stat head.
             stats[Stat.OnLowLife] = CriticalOnLowLife(player, stats) ? 1 : 0;

@@ -258,7 +258,12 @@ public static partial class Game
         var ranged = SkillsFor(player).Projectile(projectileId);
         double speed = ProjectileSpeed.CellsPerSecond(ranged?.Speed ?? 3260, get, _ => 0,
             Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED"));
-        int Get(uint key) => key == Stat.SkillCanFireWandProjectiles && projectileId == OrdinaryRangedAttack.Wand ? 1 : get(key);
+        int Get(uint key) => key switch
+        {
+            Stat.SkillCanFireArrows when bow => 1,
+            Stat.SkillCanFireWandProjectiles when projectileId == OrdinaryRangedAttack.Wand => 1,
+            _ => get(key),
+        };
         return GatewayProjectileDefaults.Resolve(ranged?.Id ?? projectileId, Get, speed, attack: true, arrows: bow);
     }
 
@@ -301,7 +306,8 @@ public static partial class Game
             overrides[Stat.MeleeStrikeSkillNumberOfPreviousLocationsToStrike] = 1;
         if (character.GetValueOrDefault(Stat.ModifiersToClawAttackSpeedAlsoAffectUnarmedMeleeAttackSpeed) != 0
             || character.GetValueOrDefault(Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal) != 0
-            || character.GetValueOrDefault(Stat.HollowPalmTechniqueMeleeSkillAttackSpeedPlusPctFinalFromKeystone) != 0)
+            || character.GetValueOrDefault(Stat.HollowPalmTechniqueMeleeSkillAttackSpeedPlusPctFinalFromKeystone) != 0
+            || character.GetValueOrDefault(Stat.SuppressingFireDebuffNonMeleeAttackSpeedPlusPctFinal) != 0)
         {
             var weapon = WeaponFor(player);
             int speed = weapon.IncreasedAttackSpeed(character);
@@ -312,8 +318,10 @@ public static partial class Game
             {
                 // This projection is for the default attack record. Gem skills start with the shared character speed
                 // and apply their own melee and weapon conditions.
-                var defaultStats = new Dictionary<uint, int>(character) { [Stat.MainHandAttackSpeedPlusPct] = defaultSpeed };
-                foreach (var (key, value) in WeaponStats(player, weapon, defaultStats))
+                var weaponStats = weapon.Melee
+                    ? WeaponStats(player, weapon, new Dictionary<uint, int>(character) { [Stat.MainHandAttackSpeedPlusPct] = defaultSpeed })
+                    : WeaponStats(player, weapon, character, defaultMainHandSpeed: defaultSpeed);
+                foreach (var (key, value) in weaponStats)
                     if (key is Stat.MainHandAttackSpeedPlusPct or Stat.HundredTimesAttacksPerSecond or Stat.HundredTimesDamagePerSecond)
                         overrides[key] = value;
             }

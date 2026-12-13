@@ -4,7 +4,7 @@ namespace GameServer.Data.Terrain.Generation;
 /// initialisation, then eight steps) and <c>0x140485560</c> draws a uniform index (32-bit outputs, the last
 /// incomplete bucket rejected). Its step keeps the client's order, which differs from TinyMT32's in which word
 /// gets which shift.</summary>
-struct TinyMt
+public struct TinyMt
 {
     const uint Mat1 = 0x8f7011ee, Mat2 = 0xfc78ff1f, TMat = 0x3793fdff;
     uint _s0, _s1, _s2, _s3;
@@ -19,7 +19,12 @@ struct TinyMt
     }
 
     // 0x1413ce240, init_by_array with the two-word key used for individual Heist wings.
-    public TinyMt(uint seed, uint index)
+    public TinyMt(uint seed, uint index) : this([seed, index]) { }
+
+    // 0x14146fcd0 uses the same initialisation with a four-word key.
+    public TinyMt(uint a, uint b, uint c, uint d) : this([a, b, c, d]) { }
+
+    TinyMt(ReadOnlySpan<uint> key)
     {
         Span<uint> state = stackalloc uint[] { 0, Mat1, Mat2, TMat };
         for (int step = 0; step < 12; step++)
@@ -30,7 +35,7 @@ struct TinyMt
                 uint x = state[i] ^ state[j] ^ state[l];
                 uint mix = unchecked((x ^ (x >> 27)) * 0x19660du);
                 state[j] += mix;
-                mix += (uint)i + (step switch { 0 => 2u, 1 => seed, 2 => index, _ => 0u });
+                mix += (uint)i + (step == 0 ? (uint)key.Length : step <= key.Length ? key[step - 1] : 0u);
                 state[k] += mix;
                 state[i] = mix;
             }

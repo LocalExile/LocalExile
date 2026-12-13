@@ -642,20 +642,29 @@ public static partial class Game
     /// Freeze stops actions, while Unstoppable floors the final factor at the base value without discarding haste.</summary>
     public static double MonsterActionFactor(SpawnedMonster m, double now) => MonsterActionFactor(m, now, freeze: true);
 
+    static readonly string[] MonsterActionSpeedInputs = ["frozen", "slow_pct", "received_factor", "cap_90", "floor"];
+
     static double MonsterActionFactor(SpawnedMonster m, double now, bool freeze)
     {
         if (freeze && MonsterPetrifiedByStatue(m, now)) return 0;
-        double factor = freeze && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0 ? 0
-            : (1 - (m.Effects[Stat.ActionSpeedMinusPct] + PetrificationStatueGazeSlowPct(m, now)
-                + GlimpseOfEternityActionSlowPct(m, now)
-                + m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now)) / 100.0)
-                * (now < m.ReceivedActionUntil ? m.ReceivedActionFactor : 1);
-        if (m.Effects[Stat.ActionSpeedIsAtMost90Pct] > 0) factor = Math.Min(factor, 0.9);
+        bool isFrozen = freeze && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0;
+        double slowPct = isFrozen ? 0 : m.Effects[Stat.ActionSpeedMinusPct] + PetrificationStatueGazeSlowPct(m, now)
+            + GlimpseOfEternityActionSlowPct(m, now)
+            + m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now);
+        double received = now < m.ReceivedActionUntil ? m.ReceivedActionFactor : 1;
+        double factor = isFrozen ? 0 : (1 - slowPct / 100.0) * received;
+        bool cap90 = m.Effects[Stat.ActionSpeedIsAtMost90Pct] > 0;
+        if (cap90) factor = Math.Min(factor, 0.9);
         // A row-stated floor (CannotBeSlowedBelowValueBosses: "Action Speed cannot be modified to below 50% of base
         // value") holds against freeze, chill, and every other slow (except petrification statues above).
         // Looked up only when slowed below base, so unslowed monsters pay nothing.
-        if (factor < 1 && BossMods.ActionFloor(m.Variety) is double floor) factor = Math.Max(factor, floor);
-        return Math.Max(m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1 : 0, factor);
+        double floor = m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1 : 0;
+        if (factor < 1 && BossMods.ActionFloor(m.Variety) is double actionFloor) floor = Math.Max(floor, actionFloor);
+        double code = Math.Max(floor, factor);
+        if (!Quantities.HasOverrides) return code;
+        double result = Quantities.OfDouble("monster_action_speed_factor", code, MonsterActionSpeedInputs,
+            [isFrozen ? 1 : 0, slowPct, received, cap90 ? 1 : 0, floor]);
+        return Math.Max(floor, cap90 ? Math.Min(result, 0.9) : result);
     }
 
     /// <summary>Maim's relative walk factor and the movement_velocity_+% the client should hold. Maim adds -30 into the
@@ -683,6 +692,9 @@ public static partial class Game
         double Movement(double pct) => m.Variety is { } variety
             ? MonsterSpeedRoll.Factor(m.SpeedRoll) * Math.Max(1, variety.MovementSpeed * (100 + pct) / 100.0)
             : Math.Max(.01, 1 + pct / 100.0);
+        int run = MonsterSkills.BramblebackRunningPct(m, now);
+        if (run != 0)
+            totalPct = ActorScale.Saturate((100L + totalPct) * (100 + run) / 100 - 100);
         double before = Movement(m.Mods.Effects.MovementPct);
         double after = Movement(totalPct);
         return (after / before, totalPct);
@@ -1043,6 +1055,23 @@ public static partial class Game
             added.Add(weaponChill);
         // Scorch, Brittle and Sap (MonsterAlternateAilments): only from a source, after chill, freeze and shock's draws.
         var alternate = AlternateAilmentsOnHitLocked(m, taken, critical, now, Attacker, random, attack: !spell, source: playerAilmentOwned ? player.Id : 0);
+        if (owned && Player(Stat.KeystoneSharedSuffering) != 0)
+        {
+            foreach (var effect in added)
+                player.ElementalAilments.Remove(now, effect.Kind switch
+                {
+                    Kind.Chill => PlayerElementalAilments.Kind.Chill,
+                    Kind.Freeze => PlayerElementalAilments.Kind.Freeze,
+                    _ => PlayerElementalAilments.Kind.Shock,
+                });
+            foreach (var (ailment, _) in alternate)
+                if (player.RuleAilments.RemoveActive((int)ailment.Kind, now))
+                    MarkPlayerAlternateAilmentStats(player, ailment.Kind);
+        }
+        if (owned && (!spell && playerStats.GetValueOrDefault(Stat.AttacksCorrosionOnHitPct) > 0
+            || critical && playerStats.GetValueOrDefault(Stat.InflictMalignantMadnessOnCriticalStrikePct) > 0))
+            UniqueEffectsOnHit(player, m, playerStats, !spell && (defaultWeaponAttack
+                || sourceEffect >= 0 && SkillsFor(player).IsAttack(sourceEffect)), critical, now, random);
         if (playerAilmentOwned && alternate.Count != 0) GainHeraldHivePressureLocked(player, alternate.Count);
         if (playerHit)
         {
@@ -1437,7 +1466,8 @@ public static partial class Game
         int tarSlow = BlockTarSlowPct(player.Area, m, now);
         bool elementalIdle = a.Idle && now >= m.ReceivedActionUntil;
         bool lowLifeMove = MonsterOnLowLife(m) && m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] != 0;
-        bool temporaryMove = m.Effects.MovementPct != m.Mods.Effects.MovementPct;
+        bool temporaryMove = m.Effects.MovementPct != m.Mods.Effects.MovementPct
+            || MonsterSkills.BramblebackRunningPct(m, now) != 0;
         bool onslaught = m.TemporaryStats.ContainsKey(EnemyOnslaughtKey);
         if (elementalIdle && groundHinder == 0 && tarSlow == 0 && !onslaught && !TimedWalkDebuff(now, m) && SpiderHinder(m, now) == 0
             && vines == 1 && grasping == 1 && trap == 1 && snare == 1

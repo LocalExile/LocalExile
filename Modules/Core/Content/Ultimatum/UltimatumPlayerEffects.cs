@@ -62,6 +62,7 @@ public sealed partial class UltimatumModule
             }
         }
         if (view.Effects.SequenceEqual(hashes) && view.DynamicPhase == dynamicPhase) return;
+        if (enabled) ShowRuin(p, live); // A replacement module restores the count even before the next hit.
         var stats = new Dictionary<uint, int>();
         foreach (var buff in buffs) AddPlayerBuff(p, stats, buff);
         if (disabled) { stats[Stat.BaseDealNoDamage] = 1; stats[Stat.MinionsDealNoDamage] = 1; }

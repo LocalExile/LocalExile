@@ -1,8 +1,8 @@
 /// <summary>Native actor cues for specific skills whose independent cast has no client animation.</summary>
 public static class MonsterCandidateCues
 {
-    const int ChaosArchitectProjectileNova = 8531;
     const int AvariusHolySpark = 910;
+    internal const int ViperCausticSpark = 913;
     const int SpellNovaKitava = 6900;
     const byte SpellProjectile = 20;
     const byte SpellProjectileChaos = 27;
@@ -14,6 +14,7 @@ public static class MonsterCandidateCues
     const int VividVolley = 8150;
     const int VividMortar = 4505;
     const int VividMortarVariation = 125;
+    internal const int LyciaDashSlam = 10561, LyciaSlamImpact = 7430;
     const int RikerJump = 7972;
     internal const int RikerCarrier = 9979, RikerExplosion = 9980;
     const string Disgust = "Metadata/Monsters/LeagueAffliction/AfflictionMinion3";
@@ -23,8 +24,20 @@ public static class MonsterCandidateCues
     internal const byte DisgustVomitAnimation = 45; // Snipe in AfflictionMinion3.act.
     internal const byte MaliceDeathStance = 1; // AfflictionMinion4.act's second stance overrides only the death clips.
 
+    internal const int SewerCascade = 8434, SewerNova = 6896, SewerBurst = 6444;
+    static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> LightningSlam =
+        [
+            new("contact", Game.LightningCascade, MonsterComboDispatch.TriggeredAction) { AlsoTrigger = [Game.LightningTrigger, Game.SparkDaemon] },
+            new("lightning", Game.LightningCascade, MonsterComboDispatch.TriggeredAction) { AlsoTrigger = [Game.LightningTrigger, Game.SparkDaemon] },
+        ];
+    static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> SewerSlam =
+        [new("contact", SewerNova) { AlsoTrigger = [SewerBurst], AreaHitsAllPlayers = true }];
+
     static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> VividVolleyBindings =
         [new("contact", VividMortar, MonsterComboDispatch.Projectile)];
+    // Lycia's special_01 uses windtunnel and endtunnel to bracket the damage events.
+    static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> LyciaWindTunnel =
+        [new("small_wind", 7451) { AreaHitsAllPlayers = true }, new("big_wind", 7452) { AreaHitsAllPlayers = true }];
     static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> RikerJumpBindings =
         [new("arrow_shot", RikerCarrier, MonsterComboDispatch.Projectile)];
     static readonly IReadOnlyList<MonsterKitHooks.ComboEventBinding> DisgustVomitBindings =
@@ -36,7 +49,9 @@ public static class MonsterCandidateCues
     {
         (byte Animation, string Key, string Clip)? configured = effect switch
         {
-            ChaosArchitectProjectileNova when IsChaosArchitect(variety.Id) =>
+            // LegionVaalSparkSnake.act has no SpellProjectileLightning. Its only attack clip contacts at 533/1066.
+            ViperCausticSpark when variety.Row == 7817 => (1, "Melee", "low_attack"),
+            ArchitectProjectiles.Nova when IsChaosArchitect(variety.Id) =>
                 (SpellProjectileChaos, "SpellProjectileChaos", "spellcast_aoe_02"),
             AvariusHolySpark when variety.Id is Innocence or Innocence + "Map" or Innocence + "Standalone" or Innocence + "MapStandalone" =>
                 (SpellProjectileUpwardLightning, "SpellProjectileUpwardLightning", "spellcast"),
@@ -65,8 +80,19 @@ public static class MonsterCandidateCues
 
     public static IReadOnlyList<MonsterKitHooks.ComboEventBinding>? ComboBindings(MonsterCatalog.Variety variety, int parentEffect) =>
         (variety.Id == VividSapsucker && parentEffect == VividVolley) ? VividVolleyBindings
+        : parentEffect == ArchitectProjectiles.Ruckus && variety.GrantedEffects?.Contains(Game.ChaosCascade) == true
+            ? ArchitectProjectiles.Bindings(variety, new("cascade", Game.ChaosCascade, MonsterComboDispatch.TriggeredAction)
+                { AlsoTrigger = [Game.ChaosUpheaval] })
+        : parentEffect == Game.ArchitectLightning && variety.GrantedEffects?.Contains(Game.LightningCascade) == true
+            ? LightningSlam
+        : parentEffect == SewerCascade ? SewerSlam
+        : parentEffect == 8287 && IsLycia(variety) ? LyciaWindTunnel
         : parentEffect == RikerJump && IsRiker(variety) ? RikerJumpBindings
-        : IsDisgustVomit(variety, parentEffect) ? DisgustVomitBindings : null;
+        : IsDisgustVomit(variety, parentEffect) ? DisgustVomitBindings
+        : Game.ArchitectStomps.Bindings(variety, parentEffect);
+
+    internal static bool IsDirectCombo(MonsterCatalog.Variety? variety, int effect) =>
+        effect == SewerCascade || IsDisgustVomit(variety, effect);
 
     internal static bool IsDisgustVomit(MonsterCatalog.Variety? variety, int? effect) =>
         effect == DisgustVomit && variety?.Id == Disgust;
@@ -79,9 +105,27 @@ public static class MonsterCandidateCues
     internal static bool IsMaliceDeathPayload(MonsterCatalog.Variety? variety, int? effect) =>
         effect == 4503 && IsMalice(variety);
 
+    internal static bool IsLycia(MonsterCatalog.Variety? variety) => variety?.Row is 9780 or 9782 or 9783;
+
     internal static bool IsInternalPayload(MonsterCatalog.Variety? variety, int? effect) =>
-        IsDisgustMortar(variety, effect) || IsMaliceDeathPayload(variety, effect)
+        // These contacts have no independent cast: the parent owns their timing and aim.
+        (variety?.Row, effect) is (7696, 1906 or 1907 or 4480 or 9130 or 9266 or 9267)
+            or (7699, 9249 or 9666) or (7726, 10423) or (7754, 10738) or (7783, 8993 or 6987)
+            or (7816, NapuatziSpectralVipers.Summon or (>= 8606 and <= 8611) or 9667)
+        || variety?.Row == 7738 && effect is int sand && ScoutQuicksand.IsPayload(sand)
+        || variety?.Row == 7750 && effect is int arrow && RocMortarMarker.IsPayload(arrow)
+        || variety?.Row == 7777 && effect is int beam && SinPurgerGroundBeams.IsPayload(beam)
+        || IsDisgustMortar(variety, effect) || IsMaliceDeathPayload(variety, effect)
         || (effect == 11093 && IsMalice(variety)) // GeometryTrigger 166 dispatches the same death spike.
+        // GASanctumVortexImpact and GASanctumVortexDash belong to the vortex.
+        // An independent GeometryAttack would request GroundSlam, absent on Lycia.
+        || (effect is 7432 or 7433 && IsLycia(variety))
+        // CastOnTriggerCascadeEventPct = 100. Neither child is a second cast.
+        || ArchitectProjectiles.Child(variety, effect ?? -1)
+        || (effect is Game.ChaosCascade or Game.ChaosUpheaval && variety?.GrantedEffects?.Contains(ArchitectProjectiles.Ruckus) == true)
+        || (effect is Game.LightningCascade or Game.LightningTrigger or Game.SparkDaemon
+            && variety?.GrantedEffects?.Contains(Game.ArchitectLightning) == true)
+        || (effect is SewerNova or SewerBurst && variety?.GrantedEffects?.Contains(SewerCascade) == true)
         || (effect == RikerCarrier && IsRiker(variety))
         || (effect == VividMortar && variety?.Id == VividSapsucker)
         || BetrayalCombatCues.IsStandaloneForbidden(variety, effect);
@@ -90,6 +134,7 @@ public static class MonsterCandidateCues
     /// even when filtering for actions the rig can play independently.</summary>
     public static bool RequiresLandingPayload(MonsterCatalog.Variety? variety, int? effect) =>
         MonsterNativeCombatCues.IsHillockLeapPayload(variety, effect)
+        || (effect == LyciaSlamImpact && IsLycia(variety))
         || (effect == RikerExplosion && IsRiker(variety));
 
     internal static bool IsPayloadOnly(MonsterCatalog.Variety? variety, int? effect) =>

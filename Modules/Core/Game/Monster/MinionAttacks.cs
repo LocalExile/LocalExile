@@ -218,12 +218,12 @@ public static partial class Game
         rolled = default(HitRollModifiers).Against(t, now).ApplyDamageMultiplier(rolled, random);
         if (!blocked && !a.Spell && !a.Secondary)
             TryConsumeHallowingFlameLocked(player, t, ref rolled, now, isMinion: true);
-        bool coldOnly = (beast is not null || player.Minions.Owns(id, m))
-            && CharacterPlayerStats(player).GetValueOrDefault(Stat.MinionDealNoNonColdDamage) != 0;
+        var ownerStats = beast is not null || player.Minions.Owns(id, m) ? CharacterPlayerStats(player) : null;
+        bool coldOnly = ownerStats is not null && ownerStats.GetValueOrDefault(Stat.MinionDealNoNonColdDamage) != 0;
         if (coldOnly) rolled = ColdOnlyMinionHit(rolled);
         var mitigated = MitigateMonsterHit(t, rolled, now, profile?.Penetration ?? default,
             cannotPenetrateOrIgnore: m.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random);
-        bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, random, supported?.Stats);
+        bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, random, supported?.Stats, ownerStats);
         int damage = MonsterTakesMitigated(t, mitigated, spell: a.Spell, now: now, ignorePhysicalReduction: ignorePhysical);
         bool melee = !a.Spell && !a.Ranged && !a.Secondary;
         double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
@@ -238,7 +238,7 @@ public static partial class Game
         if (blocked)
         {
             TryBlockedMonsterFlinchLocked(player, targetId, t, stun, now, random);
-            return null;
+            if (MonsterBlockedDamagePct(t) == 0) return null;
         }
         var cull = supported is null ? default : Cull.Of(effects.Stats, supported.Stats, critical, a.Spell);
         cull = cull with
@@ -249,6 +249,12 @@ public static partial class Game
                 && MinionIgniteKillRule(PlayerStatValues(player), t, now).CannotKill,
         };
         int chaosDamage = MonsterHitChaosDamage(t, mitigated, spell: a.Spell, now, damage, ignorePhysicalReduction: ignorePhysical);
+        int blockedPct = blocked ? MonsterBlockedDamagePct(t) : 0;
+        if (blockedPct > 0)
+        {
+            ApplyMonsterBlockedDamageLocked(player, t, blockedPct, damage, chaosDamage, now, allyAt: at, cannotKill: cull.CannotKill, byMinion: true);
+            return null;
+        }
         bool physicalAttack = !a.Spell && !a.Secondary && rolled[DamageType.Physical].Min > 0;
         var impaleRules = physicalAttack && supported is not null
             ? WeaponImpaleRules(effects.Stats, Stats, attack: true, supported.Stats, null, critical, melee: !a.Ranged)

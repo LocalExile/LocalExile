@@ -759,8 +759,8 @@ public static partial class Game
                 session.Enqueue(() => EnemyDebuffsTick(player, waveAt));
             });
         }
-        ScheduleWave(primaryWave, 0.10);
-        ScheduleWave(sidewaysWave, 0.20);
+        ScheduleWave(primaryWave, CascadeDelay(gem.Stats, 0));
+        ScheduleWave(sidewaysWave, CascadeDelay(gem.Stats, 2));
     }
 
     static bool IsHexblastEffect(string? effect) => effect is "Hexblast" or "HexblastAltX" or "HexblastAltY";

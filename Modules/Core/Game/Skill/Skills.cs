@@ -121,6 +121,18 @@ public static partial class Game
     public static SkillBuildScope? BuildScopeOf(Player player) =>
         StatsScope.Value is { Active: true } scope && ReferenceEquals(scope.Player, player) ? scope : null;
 
+    internal static void RemoveLocalThresholdBonuses(List<(uint Key, int Value)> stats, IReadOnlyDictionary<uint, int> bonuses)
+    {
+        // Only full wire snapshots need this adjustment. Skill calculations retain the entire projection.
+        for (int i = stats.Count - 1; i >= 0; i--)
+        {
+            var (key, value) = stats[i];
+            if (!bonuses.TryGetValue(key, out int local)) continue;
+            if (value == local) stats.RemoveAt(i);
+            else stats[i] = (key, value - local);
+        }
+    }
+
     // The player's stats as the server sets them: what /set_stat set, then the attack's final values computed from them
     // (the client derives nothing itself: 11-skills.md §4). They are the player's whole list in the Stats component
     // (AreaStats), which writes what changed at the frame's start; nothing is sent here.
@@ -128,6 +140,7 @@ public static partial class Game
     {
         RefreshSingleUseCooldowns(player);
         var stats = ClientStats(player, FinalPlayerStats(player).ToList());
+        if (player.StatSourcesCache?.ThresholdBonuses is { } bonuses) RemoveLocalThresholdBonuses(stats, bonuses);
         if (RecoveryFlaskWaivesManaCost(player)) PublishFlag(Stat.NoManaCost);
         if (KiaraImmunityAt(player, AreaTime(player)))
             foreach (uint flag in KiaraClientImmunities) PublishFlag(flag);
@@ -197,7 +210,11 @@ public static partial class Game
     // with a null animation set and the next action crashed (0x141c9b351, AnimationController+0x180 = 0). Frida 2026-10-25:
     // while it creates the attack action the client reads off_hand_minimum/maximum_attack_distance.
     // Each hand's local speed is already in its own duration; both receive only the character's shared speed bucket.
-    public static List<(uint, int)> WeaponStats(Player player, SkillCatalog.Unarmed weapon, IReadOnlyDictionary<uint, int> stats)
+    public static List<(uint, int)> WeaponStats(Player player, SkillCatalog.Unarmed weapon,
+        IReadOnlyDictionary<uint, int> stats) => WeaponStats(player, weapon, stats, null);
+
+    static List<(uint, int)> WeaponStats(Player player, SkillCatalog.Unarmed weapon,
+        IReadOnlyDictionary<uint, int> stats, int? defaultMainHandSpeed)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         var conversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), weapon, Get);
@@ -206,7 +223,9 @@ public static partial class Game
         double damageFactor = CriticalStrikePolicy.DamageFactor(stats, CriticalProhibitedBy(stats, attack: true, own: null)
             ? 0 : player.Pools.AttackCriticalStrikeChance, AttackCriticalMultiplier(player, stats), CriticalExtraRollsFor(player, stats),
             accuracy.Chance(Monsters.BaseEvasion(player.Pools.Level) ?? 0, false, false));
-        var list = weapon.Stats(stats, mainHit, damageFactor).ToList();
+        var mainStats = defaultMainHandSpeed is int speed
+            ? new Dictionary<uint, int>(stats) { [Stat.MainHandAttackSpeedPlusPct] = speed } : stats;
+        var list = weapon.Stats(mainStats, mainHit, damageFactor).ToList();
         AddHand(mainHit, "main_hand");
         if (EquippedOffhandWeaponFor(player) is { } off)
         {
@@ -221,7 +240,7 @@ public static partial class Game
             {
                 // The hands alternate: the panel's per-use, per-second and attacks-per-second rows average both, each hand
                 // weighted by its own critical chance and chance to hit (the Off Hand rows, OffHandPanelStats).
-                var (perUse, perSecond, attacksPerSecond) = DualWieldPanel.Average(mainHit, weapon.AttackSeconds(stats),
+                var (perUse, perSecond, attacksPerSecond) = DualWieldPanel.Average(mainHit, weapon.AttackSeconds(mainStats),
                     offHit, DualWieldPanel.OffHandSeconds(off, offSpeed), damageFactor,
                     OffHandDamageFactor(player, stats, n => n is var key ? stats.GetValueOrDefault(key) : 0, own: null));
                 Put(Stat.DisplayHundredTimesDamagePerSkillUse, perUse);
@@ -966,12 +985,15 @@ public static partial class Game
                 stats[Stat.ProjectileSpeedPlusPct] = OrbitingBallLightningSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
             else if (GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(skills.EffectId(effect)))
                 stats[Stat.ProjectileSpeedPlusPct] = SpectralThrowSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
-            ApplyProjectilePanelStats(effect, stats);
+            ApplyProjectilePanelStats(effect, stats, playerStats.GetValueOrDefault(Stat.MainHandWeaponType));
             // These native actions read the derived fall speed directly from the network skill record.
             var summon = SummonData.Find(effectId);
-            if (IsRainOfArrowsVariant(effectId) || effectId is TrarthusBlastRain or ConflagrationEffect
+            bool directBlastRain = DirectBlastRain(player, effectId, supported);
+            if (directBlastRain || IsRainOfArrowsVariant(effectId) || effectId is TrarthusBlastRain or ConflagrationEffect
                 || IsStormRain(effectId) || summon is { Family: "Clone" })
                 stats[Stat.ArrowRainFallSpeedPlusPct] = RainOfArrowsFallSpeed(player, id, characterInputs, supported.Stats);
+            if (directBlastRain)
+                stats[Stat.TotalNumberOfArrowsToFire] = GroundArrow.Parameters.Resolve(stats.GetValueOrDefault, 1, true).Count;
             if (effectId == ConflagrationEffect)
                 stats[Stat.TotalNumberOfArrowsToFire] = ConflagrationArrowCount(stats.GetValueOrDefault);
             if (IsStormRain(effectId))
@@ -1222,24 +1244,35 @@ public static partial class Game
             pending.Force |= force;
             gen = Interlocked.Increment(ref player.SkillBarRestoreGeneration);
         }
-        if (player.Connection.LockstepClient)
+        var area = player.Area;
+        Task Restore()
         {
-            _ = Task.Delay(2 * FrameMs + 16).ContinueWith(_ =>
+            bool forced;
+            lock (pending)
             {
-                bool forced;
-                lock (pending)
-                {
-                    if (player.Closed || player.LeavingArea || player.SkillBarRestoreGeneration != gen) return;
-                    forced = pending.Force;
-                    pending.Force = false;
-                }
-                _ = player.Frames.Run(() => SendSkillBarHoldingGuard(player, forced));
-            });
-            return Task.CompletedTask;
+                if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)
+                    || player.SkillBarRestoreGeneration != gen) return Task.CompletedTask;
+                forced = pending.Force;
+                pending.Force = false;
+            }
+            return SendSkillBarHoldingGuard(player, forced);
         }
-        bool immediate;
-        lock (pending) { immediate = pending.Force; pending.Force = false; }
-        return SendSkillBarHoldingGuard(player, immediate);
+        if (player.Connection.LockstepClient)
+            _ = Task.Delay(2 * FrameMs + 16).ContinueWith(_ => player.Frames.Run(Restore));
+        else if (area.Driven && InAreaFrame(player))
+        {
+            // Predictive writes the bar immediately, but the Actor update is still in this frame's AreaDelta.
+            // A restore requested by another deferred callback can be drained in the very same Step.
+            long frame = area.Frame;
+            area.Defer(a =>
+            {
+                if (!ReferenceEquals(player.Area, a)) return;
+                if (a.Frame == frame) a.Timers.After(frame, 1, timer => _ = Restore(), source: CombatLifetime);
+                else _ = Restore();
+            });
+        }
+        else return Restore();
+        return Task.CompletedTask;
     }
 
     // The bar re-creates every slot's cooldown entry, so a held guard's frozen entry goes out again behind it, or its
@@ -1556,7 +1589,8 @@ public static partial class Game
     // The value the client's requirement checks compare (virtual_*_for_requirements, 13-items.md §2d): what /set_stat set,
     // else the character's attribute, overridable via GameEvents.RequirementAttribute.
     public static int RequirementAttribute(Player player, uint attribute, int value) =>
-        GameEvents.ResolveRequirementAttribute(player, attribute, value);
+        GameEvents.ResolveRequirementAttribute(player, attribute, Math.Max(value,
+            player.StatSourcesCache?.Sources.GetValueOrDefault(Stat.OmniscienceForAttributeRequirements) ?? 0));
 
     // Actor restrictions use the actual caster's current sources, never a skill overlay (which may replace a key).
     // CharacterPlayerStats does not build PlayerSkills or call GemDisabled, so this cannot recurse through admission.
@@ -2079,6 +2113,9 @@ public static partial class Game
     {
         if (!CurrentGameRules) return;
         ReconcileBeastCompanionsLocked(player);
+        // A support can change while the active gem keeps its skill id and source lease.
+        if (player.RighteousFire is not null)
+            using (ProjectileMutation(player, advance: false)) RefreshRighteousFireProfileLocked(player);
         RefreshVaalSouls(player);
         // Named, because it is a large block (auras, pools, cooldowns) that runs on every skill refresh, and a waiter that
         // found the combat lock busy here had no name to show for it.

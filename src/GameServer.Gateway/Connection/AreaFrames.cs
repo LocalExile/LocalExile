@@ -480,7 +480,9 @@ public sealed class AreaFrames
         OnFrame(() =>
         {
             foreach (var m in Snapshot())
-                while (m.Handling.IsCompleted && !m.Player.Closed && m.Inbox is { } inbox && inbox.TryTake(out var batch))
+                // Leave input in order until hooks are registered again. Reads and the frame pump continue.
+                while (m.Handling.IsCompleted && !m.Player.Closed && m.Inbox is { } inbox
+                    && !Program.ServerModules.ReplacingRules && inbox.TryTake(out var batch))
                 {
                     inputs++;
                     m.Handling = Program.Handle(m.Player, inbox, batch, m.Reading!);

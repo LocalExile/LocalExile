@@ -75,7 +75,7 @@ public static partial class Game
                     session.Enqueue(() => SendPlayerMana(player, "Ambush: target or cost unavailable at release"));
                     return;
                 }
-                RecordAcceptedGemUse(player, effect, to, manualSkill: skill);
+                RecordAcceptedGemUse(player, effect, to, manualSkill: skill, manaCost: use.Paid?.Mana ?? 0);
                 RecordNonInstantSpellUseLocked(player, effect, now);
                 PhaseRunOnSkillUse(player, skill);
                 WitheringStepOnSkillUse(player, skill);

@@ -320,7 +320,7 @@ public static class DominusEncounter
             finally { Program.ViewOf.Value = previousView; }
             ushort scionRow = Npcs.Find(ScionNpcType) is { } npc ? (ushort)npc.Row : ScionFallbackNpcRow;
             await Send(player, InstanceNpcs.TextAudio(0, scionRow, ScionUnlockedAudioRow), "0x01c7 Scion unlocked dialogue");
-            await Send(player, InstanceChat.ChatLine("You have freed the Scion! The Scion class is now unlocked."), null);
+            await Send(player, InstanceChat.ChatLine("You have freed the Scion!"), null);
         }
 
         public async Task Step(Player runner, double now)

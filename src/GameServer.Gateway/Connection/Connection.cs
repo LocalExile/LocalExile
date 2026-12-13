@@ -56,6 +56,20 @@ public sealed partial class Connection(Player player)
     public HashSet<uint> ScriptShownTransitions = [];
     public readonly WorldOutput WorldOutput = new();
     internal ClientInbox? Inbox;
+
+    // Apply visibility in delivery order under the connection's send gate. A hidden object can still
+    // change for other viewers. Its real removal forgets the id without a second remove on this wire.
+    HashSet<uint>? hiddenObjects;
+    internal bool TakeAreaRecord(AreaDelta.Record record)
+    {
+        if (!record.For(player)) return false;
+        if (record.Kind == AreaDelta.Kind.NpcTalk) return TakeTalk(record.Bytes);
+        if (record.Kind == AreaDelta.Kind.Hide) return (hiddenObjects ??= []).Add(record.Entity);
+        if (hiddenObjects is not { Count: > 0 } || !hiddenObjects.Contains(record.Entity)) return true;
+        if (record.Kind is AreaDelta.Kind.Create or AreaDelta.Kind.Remove) hiddenObjects.Remove(record.Entity);
+        return record.Kind == AreaDelta.Kind.Create;
+    }
+
     // A direct Talk (closing a panel, for example) supersedes older Talks still waiting for a world frame.
     List<byte[]>? pendingTalks;
     int supersededTalks;

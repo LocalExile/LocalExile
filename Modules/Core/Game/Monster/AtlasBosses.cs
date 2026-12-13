@@ -69,8 +69,9 @@ static class AtlasBosses
 
     // GrantedEffects rows (verified against MonsterVarieties.GrantedEffectsKeys in data/client.db).
     internal const int ShaperMeleeEffect = 481;
+    internal const int ShaperSummonFragmentEffect = 3429;
     internal const int CelestialBeamEffect = 6093;
-    internal const int AcceleratingProjectilesEffect = 6106;
+    internal const int AcceleratingProjectilesEffect = 6106, FragmentProjectilesEffect = 6107;
     internal const int FlickerSlamEffect = 6091;
     internal const int RetreatEffect = 6089;
     internal const int BanishPlayerEffect = 6092, PortalEffect = 6090, VortexEffect = 3429;
@@ -473,6 +474,7 @@ static class AtlasBosses
     internal static readonly int[] ShaperEffects = [ShaperMeleeEffect, CelestialBeamEffect, AcceleratingProjectilesEffect,
         RetreatEffect, BanishPlayerEffect, FlickerSlamEffect, PortalEffect, BulletHellEffect, VortexEffect,
         UberBulletHellFirst, 6113, UberBulletHellLast];
+    static readonly int[] RealmShaperEffects = [.. ShaperEffects, ShaperSummonFragmentEffect];
     static readonly int[] UberElderShaperEffects = [ShaperMeleeEffect, CelestialBeamEffect, AcceleratingProjectilesEffect,
         FlickerSlamEffect, PortalEffect, BulletHellEffect];
     internal static readonly int[] ElderEffects = [ElderMeleeEffect, SiphonEffect, SuperSiphonEffect, SlammingTentaclesEffect,
@@ -567,6 +569,7 @@ static class AtlasBosses
         IsSirus(variety) ? SirusKit(variety)
         : IsElder(variety) ? ElderEffects
         : variety.Id == ShaperUberElder ? UberElderShaperEffects
+        : variety.Id == Shaper ? RealmShaperEffects
         : IsShaper(variety) ? ShaperEffects
         : IsInfiniteHunger(variety) ? HungerEffects
         : IsBlackStar(variety) ? BlackStarEffects
@@ -628,7 +631,8 @@ static class AtlasBosses
             var use = Attack(player, variety, level, effect, attack);
             int rank = IsShaper(variety) ? catalog.MonsterEffectLevel(effect, level) : level;
             return catalog.FindByRow(Skill(variety, effect), effect, rank,
-                WithBehaviourVariation(player, effect, use.SkillStats()));
+                effect == ShaperSummonFragmentEffect ? MonsterActionSkillStats(player, effect, level, use)
+                    : WithBehaviourVariation(player, effect, use.SkillStats()));
         }).OfType<GrantedSkill>()];
     }
 
@@ -716,10 +720,13 @@ static class AtlasBosses
             seconds = pool.Max(clip => clip.LengthMs) / 1000.0;
         if (Get(Stat.BasePhysicalDamagePctToConvertToFire) is > 0 and var toFire)
             damage = damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, toFire));
+        if (effect is AcceleratingProjectilesEffect or FragmentProjectilesEffect && projectile is not null)
+            projectile = projectile with { Count = 1 + Get(Stat.NumberOfAdditionalProjectiles) };
         if (effect is BulletHellEffect or >= UberBulletHellFirst and <= UberBulletHellLast)
             projectile = BulletHellShot with { Count = 1 + Get(Stat.NumberOfAdditionalProjectiles) };
         return new MonsterAttack(Skill(variety, effect), seconds, reach, damage)
         {
+            Effect = effect is AcceleratingProjectilesEffect or FragmentProjectilesEffect ? effect : null,
             Spell = catalog.IsSpell(effect),
             Scripted = true,
             Ranged = projectile is not null,
@@ -756,6 +763,8 @@ static class AtlasBosses
 
     internal static SkillCatalog.MonsterProjectileInfo? ProjectileFor(Player player, int effect) => effect switch
     {
+        AcceleratingProjectilesEffect or FragmentProjectilesEffect =>
+            new("Metadata/Projectiles/ShaperProjectile", 5, false, 4) { SpreadRadians = Math.PI / 6 },
         BulletHellEffect => BulletHellShot,
         DoomProjectileEffect => DoomShot,
         BlackStarCometBarrageEffect => BlackStarCometShot,

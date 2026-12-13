@@ -215,10 +215,6 @@ public static partial class Game
         state.SwingCritical = state.Hand == AttackHand.Off ? state.OffCritical : null;
         int? castDuration = state.Spell && !context.Immediate ? CastMs(player, gem.Effect, skillId) : 0;
         if (castDuration is null) return false;
-        state.Ruthless = (overlay.RuthlessUse ?? (state.Spell || overlay.Hammer is not null
-            ? RuthlessUse.None : CaptureRuthlessUse(player, skillId, state.SkillStat)));
-        state.RuthlessMelee = !state.Spell && overlay.InfernalBlast is null && SkillsFor(player).IsMelee(gem.Effect);
-        state.RuthlessAilmentMore = state.RuthlessMelee ? state.Ruthless.AilmentMore : 1;
         state.AreaAction = SkillsFor(player).ActionHash(gem.Effect);
         state.EffectId = SkillsFor(player).EffectId(gem.Effect);
         state.Bladestorm = !state.Spell && IsBladestorm(state.EffectId);
@@ -407,6 +403,12 @@ public static partial class Game
             await WhilePaused(player);
             if (state.Replaced() || player.Closed || !state.Current()) return false;
         }
+        else if (state.Spell && context.RepeatDelay > 0 && state.SkillStat(global::Stat.SupportSpellCascadeNumberOfCascadesPerSide) > 0)
+        {
+            // A repeat which has already reached its landing waits only for its own cascade wave.
+            await AreaDelay(player, context.RepeatDelay);
+            if (state.Replaced() || player.Closed || !state.Current()) return false;
+        }
         if (state.HolyPath && state.HolyPathUse.Landing != state.From
             && await CommitTravelLanding(player, state.HolyPathUse.Landing, state.Current) is null)
             return false;
@@ -459,6 +461,10 @@ public static partial class Game
             // A freeze or stun that landed after this stage was paid interrupts it before the sweep.
             if (context.ChannelGeneration is not null
                 && PlayerActionBlocked(player, AreaTime(player), AreaTime(player))) return false;
+            state.Ruthless = (overlay.RuthlessUse ?? (state.Spell || overlay.Hammer is not null
+                ? RuthlessUse.None : CaptureRuthlessUse(player, skillId, state.SkillStat))).Release();
+            state.RuthlessMelee = !state.Spell && overlay.InfernalBlast is null && SkillsFor(player).IsMelee(gem.Effect);
+            state.RuthlessAilmentMore = state.RuthlessMelee ? state.Ruthless.AilmentMore : 1;
             CastingIntensity(player, skillId)?.Complete();
             if (!state.Spell && state.AreaAction == IceCrashUse.Action && IceCrashUse.Handles(state.EffectId) && overlay.ScheduledSession is null)
             {
@@ -931,6 +937,13 @@ public static partial class Game
                 var merged = SkillAreaStats(player, SupportedSkill(player, skillId).Stats, gem.Effect);
                 int SplashStat(uint key) => merged.GetValueOrDefault(key);
                 var ordinarySplash = MeleeSplash.Settings(SplashStat);
+                if (ordinarySplash is null && IsDualStrike(state.EffectId)
+                    && (SplashStat(global::Stat.DualStrikeMeleeSplashWhileWieldingMace) != 0 && WeaponProfileFor(player).Mace
+                        || SplashStat(global::Stat.DualStrikeMeleeSplashWithOffHandWeapon) != 0 && state.Hand == AttackHand.Both))
+                {
+                    state.OffHandSplash = SplashStat(global::Stat.DualStrikeMeleeSplashWithOffHandWeapon) != 0;
+                    ordinarySplash = MeleeSplash.Settings(SplashStat, inherentDamagePct: 0);
+                }
                 if (state.ElementalHit) state.ElementalHitSplash = ordinarySplash;
                 else if (ordinarySplash is { } splash)
                     SetPendingMeleeSplash(state, splash);

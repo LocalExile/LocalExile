@@ -115,6 +115,9 @@ public sealed class PlayerWalk
     /// the traced fights of 2026-11-10, each for one frame).</remarks>
     public Func<double, (double Start, double End)?>? FrameOf { get; init; }
 
+    /// <summary>Allow Position to skip a side-effect-free FrameOf while there is no path to sample.</summary>
+    public bool SkipFrameAtRest { get; init; }
+
     private double Frame(double now) => FrameOf?.Invoke(now)?.Start ?? now;
 
     /// <summary>The mover's Positioned size.</summary>
@@ -370,7 +373,8 @@ public sealed class PlayerWalk
     public void Relay(double now) => SetSpeed(_speed, now);
 
     /// <summary>The walker's cell at <paramref name="now"/> (seconds, any monotonic clock).</summary>
-    public (int X, int Y) Position(double now) => At(Frame(now), out _);
+    public (int X, int Y) Position(double now) =>
+        SkipFrameAtRest && _segments.Count == 0 ? _rest : At(Frame(now), out _);
 
     /// <summary>Whether positions between these instants stay inside their endpoints' box.
     /// A path can turn back, so check the intermediate walked cells as well as segment boundaries.</summary>
@@ -496,6 +500,9 @@ public sealed class PlayerWalk
     /// <summary>A new walk order at <paramref name="now"/> (a Move click, C→S 0x25). Returns where the walker is now
     /// (what the echo must report).</summary>
     public (int X, int Y) Order(int targetX, int targetY, double now) => Walk((targetX, targetY), 0, -1, now);
+
+    public (int X, int Y) Order(int targetX, int targetY, double now, IReadOnlyList<ClientPathfinder.Blocker> bodies) =>
+        Walk((targetX, targetY), 0, -1, now, snapshot: bodies);
 
     /// <summary>Puts the walker at a cell (a teleport, e.g. S→C 0x1b7): no walk in progress.</summary>
     public void Teleport(int x, int y, double now) => Put(x, y, now, displaced: true);
@@ -737,7 +744,7 @@ public sealed class PlayerWalk
     }
 
     private (int X, int Y) Walk((int X, int Y) target, int maxRange, int tolerance, double now, int precision = 1,
-        bool walkGrid = false)
+        bool walkGrid = false, IReadOnlyList<ClientPathfinder.Blocker>? snapshot = null)
     {
         now = Frame(now);
         var here = At(now, out double fraction);
@@ -746,7 +753,7 @@ public sealed class PlayerWalk
             Teleport(here.X, here.Y, now);
             return here;
         }
-        var bodies = _blockers();
+        var bodies = snapshot ?? _blockers();
         _precision = precision;
         _onGround = walkGrid;
         var grid = Grid;

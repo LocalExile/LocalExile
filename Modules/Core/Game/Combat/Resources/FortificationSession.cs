@@ -139,6 +139,16 @@ public sealed class FortificationSession
         return State.TakeExpiredStacks();
     }
 
+    internal bool GrantFromAlly(double now, double duration, Func<uint, int> get)
+    {
+        Observe(now, get);
+        if (get(CannotGain) != 0 || !State.GrantExplicitStacks(now, FortificationState.BaseMaximum,
+            get(FortificationState.DurationStat), duration)) return false;
+        Bump();
+        Read(now);
+        return true;
+    }
+
     public bool Hit(double now, decimal rawDamage, decimal maximumLife,
         GameServer.Core.Protocol.Instance.MonsterRarity rarity, Func<uint, int> get, Random random)
     {

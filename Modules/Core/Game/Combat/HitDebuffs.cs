@@ -772,6 +772,7 @@ public static partial class Game
     public const double WitheredPct = 6;
     public const int WitheredMaxStacks = 15;
     public const ushort WitheredBuffRow = 506;
+    static readonly string[] WitheredStackChaosInputs = ["base_pct", "effect_inc_pct"];
 
     public static double WitherDurationSeconds(double baseSeconds, Func<uint, int> get) =>
         baseSeconds / Math.Max(0.01, 1 + get(Stat.WitherExpireSpeedPlusPct) / 100.0);
@@ -905,7 +906,11 @@ public static partial class Game
         if (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) != 0 && m.MaxLife > 0 && m.Life < m.MaxLife) return;
         seconds *= Math.Max(0, 1 + m.Effects[Stat.SelfWitherDurationPlusPct] / 100d);
         if (seconds <= 0) return;
-        double pct = WitheredPct * Math.Max(0, 1 + get(Stat.WitheredEffectPlusPct) / 100.0);
+        int effectIncPct = get(Stat.WitheredEffectPlusPct);
+        double pct = WitheredPct * Math.Max(0, 1 + effectIncPct / 100.0);
+        if (Quantities.HasOverrides)
+            pct = Quantities.OfDouble("withered_stack_chaos_taken_pct", pct, WitheredStackChaosInputs,
+                [WitheredPct, effectIncPct]);
         int resistances = applyResistances ? Math.Min(0, get(Stat.EnemiesYouWitherHaveAllResistancesPct)) : 0;
         PruneTimedWitherLocked(m, now);
         if (random is not null && RandomRolls.Chance(get(Stat.ApplyMaximumWitherStacksPctChanceWhenYouApplyWithered), 100, random))

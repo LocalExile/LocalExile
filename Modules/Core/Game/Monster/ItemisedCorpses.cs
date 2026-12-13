@@ -69,13 +69,12 @@ public static partial class Game
         // The item creates a corpse directly. Its Life flag must allow corpse selection even when the living
         // monster type (such as Shadow Berserker) normally produces no usable body.
         var corpseType = variety with { LifeData = variety.LifeData with { CorpseUsable = true } };
-        return SpawnMonster(player, corpseType, level, MonsterRarity.Normal, at.X, at.Y, damagedLife: 1,
+        return SpawnMonster(player, corpseType, level, MonsterRarity.Normal, at.X, at.Y, damagedLife: 0,
             mods: mods, unrisen: false, extraStats: [(Stat.IsSpectreCorpse, 1)], ownedInitialDeath: true,
             ownedCurrent: current, ownedAdmission: admission, placement: MonsterPlacement.Established, nonBlocking: true,
             owned: (_, corpse) =>
             {
                 corpse.CreatedAsCorpse = corpse.Dead = corpse.NoRewards = true;
-                corpse.Life = 0;
             });
     }
 

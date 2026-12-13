@@ -55,15 +55,19 @@ public static class MapWisps
             ? original.Mods.Where(mod => !Kinds.Any(kind => kind.Hash == mod.Hash)).ToArray() : original.Mods;
 
     public static MonsterModSet Apply(Player player, MonsterCatalog.Variety variety, MonsterModSet mods, int pack, int x, int y,
-        MonsterModSet? revivedFrom = null)
+        MonsterModSet? revivedFrom = null) => ApplyForSpawn(player, variety, mods, pack, x, y, revivedFrom, null);
+
+    internal static MonsterModSet ApplyForSpawn(Player player, MonsterCatalog.Variety variety, MonsterModSet mods,
+        int pack, int x, int y, MonsterModSet? revivedFrom, int? cellWisps)
     {
-        int wisps = MapModsOf(player)?.Get(CountStat) ?? 0;
-        if (wisps <= 0 || Kinds.Count != 3 || mods.AppliedSources.Contains(Content, StringComparer.Ordinal)
+        int wisps = cellWisps ?? MapModsOf(player)?.Get(CountStat) ?? 0;
+        bool restore = revivedFrom?.AppliedSources.Contains(Content, StringComparer.Ordinal) == true;
+        if ((!restore && wisps <= 0) || Kinds.Count != 3 || mods.AppliedSources.Contains(Content, StringComparer.Ordinal)
             || mods.Effects[Stat.CannotHaveAzmeriDust] > 0 || mods.Effects[Stat.NumberOfWispTypesOnMonster] > 0
             || variety.Id.StartsWith("Metadata/Monsters/Daemon/", StringComparison.Ordinal)) return mods;
         int identity = pack > 0 ? pack * 397 : unchecked(x * 397 ^ y * 31 ^ variety.Row);
-        var amounts = revivedFrom is not null && revivedFrom.AppliedSources.Contains(Content, StringComparer.Ordinal)
-            ? Kinds.Select(kind => revivedFrom.Effects[kind.Amount]).ToArray()
+        var amounts = restore
+            ? Kinds.Select(kind => revivedFrom!.Effects[kind.Amount]).ToArray()
             : Amounts(wisps, new Random(unchecked((int)player.Seed ^ identity ^ 0x57495350)));
         return ApplyAmounts(mods, amounts, Content);
     }

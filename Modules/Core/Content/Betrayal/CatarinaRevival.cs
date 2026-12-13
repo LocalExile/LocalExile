@@ -11,15 +11,15 @@ public sealed partial class BetrayalEncounter
 
     // entrance.arm has eight named corpses and six fire pits. The two ExecuteGEAL
     // effects on the first form select the revival targets and the size of the wave.
-    static ClientRow Revive(SkillCatalog catalog, string effect) => ClientTables.Table("ExecuteGEAL")
+    static ClientRow CatarinaScript(SkillCatalog catalog, string effect) => ClientTables.Table("ExecuteGEAL")
         .First("Id", catalog.BehaviourVariation(catalog.EffectRow(effect)).ToString())!.Value;
 
     static async Task PlaceDjinn(Player player, Live live)
     {
         if (player.Layout.Level?.RoomObjects is not { } objects) return;
         var catalog = SkillsFor(player);
-        var wave = Revive(catalog, "BetrayalCatarinaRevive");
-        var targets = Revive(catalog, "BetrayalCatarinaRevive2").Texts("MetadataIDs");
+        var wave = CatarinaScript(catalog, "BetrayalCatarinaRevive");
+        var targets = CatarinaScript(catalog, "BetrayalCatarinaRevive2").Texts("MetadataIDs");
         var djinn = new List<uint>();
         var fires = new List<uint>();
         foreach (var point in objects)
@@ -77,7 +77,7 @@ public sealed partial class BetrayalEncounter
 
     async Task RevivalWave(Player player, Live live, Revival rite, double contact)
     {
-        var row = Revive(SkillsFor(player), "BetrayalCatarinaRevive");
+        var row = CatarinaScript(SkillsFor(player), "BetrayalCatarinaRevive");
         var art = ClientTables.Table("MiscAnimated")[row.Ints("MiscAnimated").Single()];
         var at = live.Run.Plan.MemberCell;
         uint wave = player.Instance.World.TakeObjectId();

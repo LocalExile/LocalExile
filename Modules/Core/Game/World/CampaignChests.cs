@@ -638,6 +638,11 @@ public static class CampaignChests
         shown.Add(chest.Id);
     }
 
+    internal static bool Contains(Player player, uint target, bool breakableOnly = false) =>
+        player.Instance is { } instance && Areas.TryGetValue(instance, out var area)
+        && area.Chests?.FirstOrDefault(c => c.Id == target) is { } chest
+        && (!breakableOnly || Catalog.GetValueOrDefault(chest.Type)?.Tier == ChestTier.Breakable);
+
     public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         if (player.Instance is null || !Areas.TryGetValue(player.Instance, out var area)
@@ -651,7 +656,9 @@ public static class CampaignChests
                 still: () => PlayerActionCurrent(player, current));
             return true;
         }
+        if (!use.InitialPress && RepeatedInteraction(player, use.TargetId)) return true;
         if (!TryBeginObjectWalk(player, requestedAt, chest.X, chest.Y, 1, out var walk)) return true;
+        using var interaction = new ObjectInteraction(player, use.TargetId, walk.Action);
         var (action, now, here, _, arrive) = walk;
         if (!use.Started)
             await SendWorldRecord(player, player.Id,

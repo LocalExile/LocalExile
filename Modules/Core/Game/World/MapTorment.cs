@@ -35,6 +35,8 @@ public static partial class MapTorment
     // cooldown 5000 ms).
     const double TaperSeconds = 15, PauseEvery = 5;
     const int TouchLimit = 50, TaperPct = 90, PerTouchPct = 5;
+    static readonly string[] TormentTaperInputs = ["taper_pct", "left"];
+    static readonly string[] TormentTouchInputs = ["per_touch", "touches"];
     // Our own values: neither the client's tables nor poewiki give them (the spirits' AI is a server file, .ais).
     const double ActiveSeconds = 20, PauseSeconds = 1, SeekRange = 45, ContactRange = 6, ReorderSeconds = 0.75;
 
@@ -58,6 +60,7 @@ public static partial class MapTorment
         /// <summary>Where it was at the last tick: it touches what its path since passed (it walks ~35 cells a second).</summary>
         [System.Text.Json.Serialization.JsonIgnore] public (int X, int Y)? PreviousAt;
         [System.Text.Json.Serialization.JsonIgnore] public int Taper = int.MinValue;
+        internal int? AppliedTouchPct;
     }
 
     /// <summary>A touched or possessed monster: what every client is shown of it, and what its death drops. Kept with
@@ -69,6 +72,7 @@ public static partial class MapTorment
         public int Version { get; set; }
         public byte[] Magic { get; set; } = [];
         public byte[] Stats { get; set; } = [];
+        public byte[][] Actor { get; set; } = [];
         public List<int> Spirits { get; set; } = [];
         public Dictionary<uint, int> DropStats { get; set; } = [];
     }
@@ -298,6 +302,7 @@ public static partial class MapTorment
         if (id == 0) return;
         s.Monster = id;
         s.Taper = int.MinValue;
+        s.AppliedTouchPct = null;
         lock (area.Marks) area.SpiritMonsters.Add(id);
         if (player.Area.Monsters.TryGetValue(id, out var m)) SetTaper(m, s);
     }
@@ -308,9 +313,18 @@ public static partial class MapTorment
     {
         double left = s.State == SpiritState.Waiting ? 1 : Math.Max(0, 1 - s.Active / TaperSeconds);
         int less = -(int)Math.Round(TaperPct * left);
-        if (less * 1000 + s.Touches == s.Taper) return;
-        s.Taper = less * 1000 + s.Touches;
-        m.SetTemporaryStats(TaperKey, new Dictionary<uint, int> { [TaperStat] = less, [Stat.BaseDamageTakenPlusPct] = PerTouchPct * s.Touches });
+        int touchPct = PerTouchPct * s.Touches;
+        if (Quantities.HasOverrides)
+        {
+            less = (int)Math.Clamp(Math.Round(Quantities.OfDouble("torment_spirit_taper_less_pct", less,
+                TormentTaperInputs, [TaperPct, left])), int.MinValue, int.MaxValue);
+            touchPct = (int)Math.Clamp(Quantities.Of("torment_spirit_touch_damage_taken_pct", touchPct,
+                TormentTouchInputs, [PerTouchPct, s.Touches]), int.MinValue, int.MaxValue);
+        }
+        if (s.Taper == less && s.AppliedTouchPct == touchPct) return;
+        s.Taper = less;
+        s.AppliedTouchPct = touchPct;
+        m.SetTemporaryStats(TaperKey, new Dictionary<uint, int> { [TaperStat] = less, [Stat.BaseDamageTakenPlusPct] = touchPct });
     }
 
     public static async Task Tick(Player player, double seconds)
@@ -343,6 +357,7 @@ public static partial class MapTorment
         {
             await SendWorldRecord(player, id, mark.Magic, null);
             await SendWorldRecord(player, id, mark.Stats, null);
+            foreach (var record in mark.Actor) await SendWorldRecord(player, id, record, null);
             if (buff)
             {
                 ushort buffId = NextBuffId(player);
@@ -516,12 +531,7 @@ public static partial class MapTorment
             stats[Stat.BaseDamageTakenPlusPct] = stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPct) + taken;
         var before = m.Effects;
         m.Mods = m.Mods with { Mods = [.. m.Mods.Mods, .. mods], Effects = m.Mods.Effects.Combine(stats) };
-        if (!RefreshTormentKit(player, m) && m.Attack is { } attack)
-            m.Attack = attack with
-            {
-                Damage = MonsterModEffects.AddedTo(attack.Damage, stats),
-                Seconds = before.AttackSeconds(attack.Seconds, stats.GetValueOrDefault(Stat.AttackSpeedPlusPct)),
-            };
+        RefreshTormentKit(player, m);
         Show(player, area, id, m, mark =>
         {
             mark.Grip |= grip;
@@ -591,14 +601,16 @@ public static partial class MapTorment
         if (m.Attack is { } a) client.AddRange(a.Stats());
         // The record a client that comes later is created from (SyncInstanceMonsters).
         string? name = null;
+        IReadOnlyList<GrantedSkill>? skills = null;
         if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
         {
+            skills = TormentSkills(player, m, origin.Object.Skills);
             var keys = client.Select(c => c.Key).ToHashSet();
             player.Instance.World.MonsterOrigins[id] = origin with
             {
                 Object = origin.Object with
                 {
-                    Mods = m.Mods.Mods,
+                    Mods = m.Mods.Mods, Skills = skills,
                     Stats = [.. (origin.Object.Stats ?? []).Where(s => !keys.Contains(s.Key)), .. client],
                 },
             };
@@ -614,6 +626,7 @@ public static partial class MapTorment
             mark.Version = ++area.Version;
             mark.Magic = InstanceEntities.ComponentUpdate(id, 2, magic.ToArray());
             mark.Stats = InstanceEntities.StatsUpdate(id, client);
+            if (skills is { Count: > 0 }) mark.Actor = InstanceEntities.PlayerSkillsChangeBatches(id, skills, []);
             KeepMarks(player, area);
         }
     }

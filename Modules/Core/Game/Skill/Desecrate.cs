@@ -90,7 +90,7 @@ public static partial class Game
             double multiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
                 + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d);
             double dps = Own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d) * more * multiplier
-                * DamageStats.SkillDotMore(DamageType.Chaos, Get);
+                * Game.SupportedDotMore(DamageType.Chaos, Get);
             double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Caster, Own);
             var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds));
             int radius = SkillRadius(Player, 20, gem.Stats, spell: true, gem.Effect, caster);
@@ -127,12 +127,11 @@ public static partial class Game
         if (lifePlusPct != 0)
             corpseMods = corpseMods with { Effects = corpseMods.Effects.Plus(Stat.MaximumLifePlusPct, lifePlusPct) };
         return SpawnMonster(player, variety, level, MonsterRarity.Normal, at.X, at.Y,
-            damagedLife: 1, mods: corpseMods, unrisen: false,
+            damagedLife: 0, mods: corpseMods, unrisen: false,
             extraStats: spectral ? [(Stat.IsSpectreCorpse, 1)] : null, ownedInitialDeath: true, placement: placement,
             ownedCurrent: current, owned: (id, corpse) =>
             {
                 corpse.CreatedAsCorpse = corpse.Dead = true;
-                corpse.Life = 0;
                 corpse.NoRewards = true;
                 double now = AreaTime(player);
                 NotePlayerSpawnedCorpseLocked(player, id, corpse.Walk.Position(now), now);

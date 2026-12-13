@@ -48,6 +48,7 @@ public static partial class Game
         // The half-second source cadence is too slow for an exact eight-second window. Re-evaluate only this golem's
         // timed modifier; the input hash leaves an unchanged actor and its ability objects untouched.
         ExpireMinionChargesLocked(player, g, now);
+        ExpireMinionLifetap(player, g, now);
         RefreshGolemLocked(player, g, currentPlayer, now);
         if (m.Dead || m.Life == 0) return;
         // BuffDefinitions#6 (grace_period): minions_take_no_actions, minions_deal_no_damage, minions_cannot_be_damaged.
@@ -183,7 +184,8 @@ public static partial class Game
         follows |= defensive && summon?.Family != "Clone";
         bool whispers = HearsWhispers(g, now);
         if (whispers) (aggressive, defensive, follows) = (true, false, false);
-        if (follows && Dist(here, owner) > 150)
+        const int recallDistance = 150;
+        if (follows && Dist(here, owner) > recallDistance)
         {
             var at = NextToPlayer(player, LivingCollision.Size(m), g.Id);
             m.Walk = player.NewMonsterWalk(g.Id, at.X, at.Y, walkSpeed, LivingCollision.Size(m), false);
@@ -228,7 +230,10 @@ public static partial class Game
             }
         }
         double aggroRange = aggressive ? Math.Max(m.AggroRange, AggressiveMinionMinimumRange) : m.AggroRange;
-        double ownerRange = defensive ? Math.Min(DefensiveMinionMaximumRange, aggroRange) : 100;
+        // A kill can put a Guardian's weapon beyond the ordinary follow radius, right beside its next
+        // target. Let it fight there up to the same distance at which we recall it to its owner.
+        double ownerRange = defensive ? Math.Min(DefensiveMinionMaximumRange, aggroRange)
+            : g.Definition.Id == GuardianWeaponEffect ? recallDistance : 100;
         var target = player.Area.Monsters.Where(p => ValidMinionCombatTarget(player, p.Value)
                 && (g.Definition.Kind != "HolyArmament" || IsHolyArmamentTarget(player, g, p.Key, p.Value)))
             .Select(p => (p.Key, M: p.Value, At: p.Value.Walk.Position(now)))
@@ -258,7 +263,10 @@ public static partial class Game
         bool clearShot = MinionHasClearShot(player, here, target.At, targetRadius);
         static bool CanHitFromHere(GolemState.Ability a, bool clearShot) =>
             clearShot || a.Attack.Ranged && a.Projectile is not { Lobbed: false } || !a.Attack.Ranged && a.Attack.Damage.MaxTotal == 0;
+        // Conversion followed by Brutality can leave a real weapon with no legal damage types.
+        // It still has its basic strike. Do not manufacture physical damage or bypass line of sight.
         var ability = g.Abilities.Where(a => (g.Definition.IsGolem || a.Attack.Damage.MaxTotal > 0
+                || g.Definition.Kind == "AnimatedWeapon" && a.Effect == 406 && clearShot
                 || spectre && SpectreUtilityAction(a.Effect) || AscendedSentinelTrigger(a.Effect))
                 && (!AscendedDominanceTeleport(a.Effect)
                     || distance > GolemStat(a.Stats, Stat.TeleportAdditionalDistanceBetweenSelfAndTarget) + targetRadius)
@@ -377,14 +385,23 @@ public static partial class Game
 
     static byte[][]? GolemActionRecords(Player player, PlayerMinions.Output output)
     {
-        if (InGracePeriod(player)) return null;
         if (output.TargetId is not uint id || OwnedFighter(player, id) is not { } g || !GolemCurrent(player, g)
             || g.Monster.Dead || g.Pending is not { Started: false } pending || pending.Generation != output.Action
             || pending.Generation != g.Monster.ActionGeneration) return null;
         double now = LockstepOrderStart(player, AreaTime(player));
-        if (!MinionPowered(player, g, now)) return null;
         double rate = MonsterActionFactor(g.Monster, now);
-        if (rate == 0 || !MinionEchoCurrent(player, g, pending))
+        // A strike is reserved before the output gate. Another fighter may already have killed or
+        // removed its victim. Never start a targeted action with a stale link or leave it reserved.
+        bool staleTarget = pending.Victim is { } victim && pending.Ability.Effect is 406 or 9638
+            && (victim.Dead || victim.Life == 0 || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(pending.Target), victim)
+                || player.Area.Owned && player.Area.Delta.HasCreateFor(pending.Target, player));
+        if (staleTarget || InGracePeriod(player) || !MinionPowered(player, g, now) || rate == 0 || !MinionEchoCurrent(player, g, pending))
+        {
+            g.Pending = null;
+            g.Monster.BusyUntil = now;
+            return null;
+        }
+        if (pending.RepeatIndex == 0 && Lifetap.Supported(g.Own) && !PayMinionLifetap(player, g, pending.Ability, now))
         {
             g.Pending = null;
             g.Monster.BusyUntil = now;
@@ -900,6 +917,7 @@ public static partial class Game
             + (area ? g.Monster.Mods.Effects[Stat.AreaDamagePlusPct] : 0);
         double more = MinionTacticsBaseDamage(player, g, now, ownerStats) * Math.Max(0, 1 + GolemStat(g.Own, Stat.ActiveSkillMinionDamagePlusPctFinal) / 100.0)
             * Math.Max(0, 1 + GolemStat(g.Own, Stat.SupportMinionDamagePlusPctFinal) / 100.0)
+            * (1 + GolemStat(g.Auras, RadiantDamage) / 100d)
             * MindlessAggressionDamage(ownerStats)
             * MinionNecromancerCorpseDamage(g.Monster.Effects)
             * Math.Max(0, 1 + GolemTether(g.Player, "damage") / 100.0)
@@ -969,6 +987,9 @@ public static partial class Game
                 prismatic: element).Single(ability => ability.Effect == a.Effect);
         }
         if (MinionHitProfiles.TryGetValue(current, out var baseProfile)
+            && baseProfile.AgainstAbyssal is { } againstAbyssal && IsAbyssalMonster(target))
+            current = againstAbyssal;
+        if (MinionHitProfiles.TryGetValue(current, out baseProfile)
             && baseProfile.AgainstIgnited is { } againstIgnited && target.Ignites.IgnitedAt(now))
             current = againstIgnited;
         a = CurrentMinionHit(a, current);
@@ -991,6 +1012,9 @@ public static partial class Game
         bool controlledBlaze = supported.Stats.ContainsKey(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal)
             && MinionMelee(player, a);
         int recentIgnites = controlledBlaze ? RecentMinionSkillIgnites(g, a.Effect, now) : 0;
+        if (supported.Stats.GetValueOrDefault(Lifetap.DamageStat) is int lifeMore and not 0
+            && MinionLifetaps.TryGetValue(g, out var tap) && tap.ActiveAt(now))
+            ailmentFactor *= Math.Max(0, 1 + lifeMore / 100d);
         ailmentFactor *= ControlledBlazeDamageFactor(supported.Stats, recentIgnites);
         double factor = ailmentFactor * SappedDamageFactor(g.Monster, now);
         if (supported.Stats.ContainsKey(Stat.SupportDamageWhileOnFullLifePlusPctFinal)
@@ -1083,7 +1107,7 @@ public static partial class Game
             double effective = HitResistances.FinalValue(type, resistance, strike, resistanceMods, invert);
             return range.Scale(Math.Max(0, 1 - effective / 100));
         });
-        bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, effects, target, random, a.Stats);
+        bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, effects, target, random, a.Stats, currentPlayer);
         int projectileTaken = projectile ? ProjectileCurseStat(target, Stat.ProjectileDamageTakenPlusPct, now) : 0;
         int damage = MonsterTakesMitigatedCore(target, mitigated, a.Attack.Spell, now, projectileTaken, ignorePhysical, random);
         bool melee = MinionMelee(player, a);
@@ -1103,7 +1127,7 @@ public static partial class Game
                 };
                 TryBlockedMonsterFlinchLocked(player, id, target, blockStun, now, random);
             }
-            return false;
+            if (MonsterBlockedDamagePct(target) == 0) return false;
         }
         bool targetHadEs = MonsterEnergyShieldOf(target).Current > 0;
         var from = g.Monster.Walk.Position(now);
@@ -1116,6 +1140,12 @@ public static partial class Game
             CannotKill = cull.CannotKill || MinionIgniteKillRule(currentPlayer, target, now).CannotKill,
         };
         int chaosDamage = MonsterHitChaosDamage(target, mitigated, a.Attack.Spell, now, damage, projectileTaken, ignorePhysical);
+        if (blocked)
+        {
+            ApplyMonsterBlockedDamageLocked(player, target, MonsterBlockedDamagePct(target), damage, chaosDamage, now,
+                allyAt: from, cannotKill: cull.CannotKill, byMinion: true);
+            return false;
+        }
         bool physicalAttack = !a.Attack.Spell && !a.Attack.Secondary && !target.Effects.IsImmuneTo(DamageType.Physical) && rolled[DamageType.Physical].Min > 0;
         var settings = physicalAttack ? WeaponImpaleRules(effects.Stats, Stats, attack: true, a.Stats, g.Weapon) : default;
         ImpaleContact? impale = settings.Base.Chance > 0 || target.Impale.Stacks > 0
@@ -1271,13 +1301,15 @@ public static partial class Game
     }
 
     static bool MinionIgnoresPhysicalReduction(DamagePacket hit, MonsterModEffects effects, SpawnedMonster target, Random random,
-        IReadOnlyDictionary<uint, int>? skill = null)
+        IReadOnlyDictionary<uint, int>? skill = null, IReadOnlyDictionary<uint, int>? ownerStats = null)
     {
         if (hit[DamageType.Physical].Min <= 0 || target.Effects.PhysicalReduction <= 0) return false;
         uint chance = Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance;
+        int ownerMinionIgnore = ownerStats is not null
+            ? GolemStat(ownerStats, Stat.MinionHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance) : 0;
         return effects[Stat.HitsIgnoreEnemyMonsterPhysicalDamageReduction] != 0
             || skill?.GetValueOrDefault(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReduction) > 0
-            || RandomRolls.Chance(ActorScale.Saturate((long)effects[chance] + (skill?.GetValueOrDefault(chance) ?? 0)), 100, random);
+            || RandomRolls.Chance(ActorScale.Saturate((long)effects[chance] + (skill?.GetValueOrDefault(chance) ?? 0) + ownerMinionIgnore), 100, random);
     }
 
     internal static void MinionHitChargesLocked(Player owner, GolemState.Golem fighter, SpawnedMonster target,
@@ -1391,7 +1423,8 @@ public static partial class Game
         double speed = ProjectileSpeed.CellsPerSecond(p.Speed,
             key => key == Stat.ProjectileSpeedPlusPct ? mods[Stat.ProjectileSpeedPlusPct] + mods[Stat.BaseProjectileSpeedPlusPct] : 0, SpeedStat);
         double maxRange = p.Lobbed ? distance : Math.Max(SystemSettings.Default.ProjectileMaximumRangeCells, distance + 10);
-        var profile = GatewayProjectileDefaults.Create(p.Metadata, k => mods[k], speed, arrows: g.Weapon is { Bow: true }) with
+        bool arrows = !a.Attack.Spell && g.Weapon is { Bow: true } && GolemStat(a.Stats, Stat.SkillCanFireArrows) != 0;
+        var profile = GatewayProjectileDefaults.Create(p.Metadata, k => mods[k], speed, arrows) with
         {
             Radius = p.CollisionRadius,
             Range = maxRange,
@@ -1406,8 +1439,15 @@ public static partial class Game
         };
         // The profile already contains the native skill's quantity; the minion's own modifiers add to it once,
         // including ProjectileNumberOfTargetsToPierce / ProjectileBaseNumberOfTargetsToPierce inside Resolve.
-        profile = GatewayProjectileModifiers.Resolve(profile, name => mods[name], attack: !a.Attack.Spell,
-            arrows: g.Weapon is { Bow: true },
+        int Modifier(uint key) => key switch
+        {
+            Stat.MainHandWeaponType when g.Weapon is { Bow: true } => WeaponTypeStats.Bow,
+            Stat.MainHandWeaponType when g.Weapon is { WieldingWand: true } => WeaponTypeStats.Of("Wand"),
+            Stat.SkillCanFireArrows or Stat.SkillCanFireWandProjectiles => GolemStat(a.Stats, key),
+            _ => mods[key],
+        };
+        profile = GatewayProjectileModifiers.Resolve(profile, Modifier, attack: !a.Attack.Spell,
+            arrows: arrows,
             skillPierce: Math.Max(GolemStat(a.Stats, Stat.ProjectileNumberOfTargetsToPierce),
                 GolemStat(a.Stats, Stat.ProjectileBaseNumberOfTargetsToPierce)));
         if (!nova && !p.Lobbed && mods[Stat.SupportParallelProjectileNumberOfPointsPerSide] is > 0 and var points)

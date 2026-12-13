@@ -181,6 +181,7 @@ public static partial class Game
             || CatOnslaughtActiveLocked(player)
             || DancingDervishManifested(player)
             || HasSpectreOnslaught(player)
+            || HasRadiantOnslaught(player)
             || HasLinkedPeerOnslaught(player);
     }
 

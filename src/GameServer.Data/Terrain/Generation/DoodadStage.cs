@@ -322,6 +322,25 @@ public sealed record DoodadRecord(int X, int Y, int W, int H, Dictionary<string,
 public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid grid, Walkability walk, List<string> notes)
 {
     public List<PlacedDoodad> Placed { get; } = [];
+    readonly List<(PlacedDoodad Placement, DoodadHull Hull, float WorldZ)> _surfaces = [];
+
+    /// <summary>Resolve every terrain-following base against the original tiles, before layering any platforms.</summary>
+    public short[] BuildHeights(out HeightRectangle[] rectangles)
+    {
+        var heights = CellHeights.Build(grid, tile => files.Walk(tile.Path));
+        rectangles = [];
+        if (_surfaces.Count == 0) return heights;
+        int width = grid.Width * 23;
+        var placed = new List<HeightRectangle>();
+        foreach (var (d, hull, z) in _surfaces)
+        {
+            int steps = float.IsFinite(z) ? (int)MathF.Round(-z / 7.8125f) : heights[d.Y * width + d.X];
+            if (HeightRectangle.FromHull(hull, d, steps) is { } r) placed.Add(r);
+        }
+        rectangles = [.. placed];
+        CellHeights.Apply(heights, width, rectangles);
+        return heights;
+    }
 
     readonly Dictionary<string, DoodadHull?> _hulls = new(StringComparer.OrdinalIgnoreCase);
 
@@ -398,7 +417,7 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
     {
         // 0x142048e20's first loop: every record's rooms, in order.
         foreach (var rec in records)
-            foreach (var room in rec.Rooms) RoomDoodads(room);
+            foreach (var room in rec.Rooms) RoomDoodads(room, rec, records);
         for (int index = 0; index < records.Count; index++)
         {
             var rec = records[index];
@@ -439,7 +458,7 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
 
                 // 0x142047e30: the .ao is resolved (AOSet draws) before the type filters. The line's angle and mirror
                 // are in the tile's frame.
-                void Line(TileObject o, int cellX, int cellY, float lineAngle, bool lineMirror)
+                void Line(TileObject o, int cellX, int cellY, float lineAngle, bool lineMirror, int slotHeight = 0)
                 {
                     if (Resolve(o.Animation ?? o.VirtualModel(tile.Path), false) is not { } def) return;
                     var (created, isStatic, _) = ClientType(o.Type);
@@ -458,7 +477,8 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
                         while (f >= 6.2831855f) f -= 6.2831855f;
                         if ((f >= 3.1915927f) != wantFar) return;
                     }
-                    Create(new PlacedDoodad(def.Model, x * 23 + cx + def.Dx, y * 23 + cy + def.Dy, angle, def.Scale, mirrors ^ lineMirror ^ o.Mirror ^ def.Mirrored), isStatic);
+                    Create(new PlacedDoodad(def.Model, x * 23 + cx + def.Dx, y * 23 + cy + def.Dy, angle, def.Scale, mirrors ^ lineMirror ^ o.Mirror ^ def.Mirrored),
+                        isStatic, o.Z - (e.HeightOffset + slotHeight) * 7.8125f);
                 }
 
                 if (objects.Count != 0 && (files.TileFlags(tile.Path) & 0x200) != 0) SubTileDoodads(tile, reskin, Line);
@@ -475,9 +495,9 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
     /// bits 2, 4, 8) takes its mesh's objects (<c>0x141d82ac0</c>, from the Reskin copy when there is one), turned by the
     /// slot's code inside the sub-tile's span (<c>0x141d822a0</c>, 250 units per slot: a = [w − x, x, h − y, y] read
     /// like <see cref="TilePlacement.Cell"/>), moved to the slot and floored to cells (× 0.092); the angle is turned by
-    /// the code and codes 4–7 mirror. Heights (the slot's step × tile +0x177 × 7.8125) and the line's orientation mask
-    /// (+0x1e through <c>0x143650f00</c>) are not carried, as for the other tile lines.</summary>
-    void SubTileDoodads(TileDef tile, string? reskin, Action<TileObject, int, int, float, bool> line)
+    /// the code and codes 4–7 mirror. The slot's step × tile +0x177 shifts the object's base. The line's orientation
+    /// mask (+0x1e through <c>0x143650f00</c>) is not carried, as for the other tile lines.</summary>
+    void SubTileDoodads(TileDef tile, string? reskin, Action<TileObject, int, int, float, bool, int> line)
     {
         if (files.Walk(tile.Path) is not { } walkData || walkData.SubTiles.Length < tile.Width * tile.Height) return;
         SubTileWalk Slot(int u, int v) => walkData.SubTiles[v * tile.Width + u];
@@ -498,7 +518,7 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
                 {
                     Span<float> a = [w * 250 - o.X, o.X, h * 250 - o.Y, o.Y];
                     float px = u * 250f + a[t1 + 2 * t0], py = v * 250f + a[(t0 == 0 ? 2 : 0) + t2];
-                    line(o, (int)MathF.Floor(px * 0.092f), (int)MathF.Floor(py * 0.092f), TilePlacement.Angle(code, o.Angle), code >= 4);
+                    line(o, (int)MathF.Floor(px * 0.092f), (int)MathF.Floor(py * 0.092f), TilePlacement.Angle(code, o.Angle), code >= 4, slot.ObjectHeight);
                 }
             }
     }
@@ -687,8 +707,9 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
     /// random angle: no draw for an .ao without AOSet) and is placed by <c>0x142035a10</c>: the cell turned with the
     /// room's code inside its untouched w·23 × h·23 cells, plus the room's origin; the angle mirrored (2π − a) for codes
     /// 4–7, plus (code &amp; 3)·π/2; the scale; mirrored when the code mirrors xor the line's flip.</summary>
-    void RoomDoodads(PlacedRoom room)
+    void RoomDoodads(PlacedRoom room, DoodadRecord record, IReadOnlyList<DoodadRecord> records)
     {
+        short? roomHeight = null;
         int code = room.Orientation;
         foreach (var d in room.Room.Doodads)
         {
@@ -706,7 +727,10 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
             var placed = new PlacedDoodad(def.Model, room.X * 23 + cx + def.Dx, room.Y * 23 + cy + def.Dy, angle + def.Angle,
                 d.Scale * def.Scale, mirrors ^ d.Flip ^ def.Mirrored);
             int before = Placed.Count;
-            Create(placed, isStatic);
+            float z = d.FixedHeight is float fixedZ
+                ? fixedZ - (roomHeight ??= AreaObjects.RoomHeight(grid, records, record, room)) * 7.8125f
+                : float.NaN;
+            Create(placed, isStatic, z);
             if (size is int sz && Placed.Count > before) _blockers.Add((placed.X, placed.Y, sz));
         }
     }
@@ -725,12 +749,13 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
 
     /// <summary><c>0x142048bb0</c> (nothing outside the map) and the world add: the doodad and, for a static type
     /// (random and vertex doodads are <c>Doodad</c>s), its collision (<c>0x141d8ad70</c>).</summary>
-    void Create(PlacedDoodad d, bool isStatic = true)
+    void Create(PlacedDoodad d, bool isStatic = true, float worldZ = float.NaN)
     {
         if (d.X < 0 || d.Y < 0 || d.X >= grid.Width * 23 || d.Y >= grid.Height * 23) return;
         Placed.Add(d);
         if (!isStatic) return;
         if (!_hulls.TryGetValue(d.Model, out var hull)) _hulls[d.Model] = hull = DoodadHull.Load(files.Text, d.Model);
+        if (hull is { HasHeight: true }) _surfaces.Add((d, hull, worldZ));
         if (hull is { IsEmpty: false }) walk.Stamp(hull, d);
     }
 

@@ -525,7 +525,7 @@ public static partial class Game
             player.ElementalAilments.RemoveOrProtectIgnite(ailmentNow, 0);
         }
         if (Get(CorpseExplosionStat) is int percent and > 0)
-            await ExplodeCorpses(player, at, radius, epoch, percent, stats);
+            await ExplodeCorpses(player, at, radius, epoch, percent, stats, own);
         bool current;
         current = player.ProjectileActive(epoch) && player.PlayerLife > 0;
         if (current && Get(OpenChestsStat) != 0) await OpenChestsInRadius(player, at, radius);
@@ -618,7 +618,8 @@ public static partial class Game
 
     // Deathrattle consumes nearby corpses and deals secondary area hits centred on each corpse.
     static async Task ExplodeCorpses(Player player,
-        (int X, int Y) at, int radius, int epoch, int percent, IReadOnlyDictionary<uint, int> stats)
+        (int X, int Y) at, int radius, int epoch, int percent, IReadOnlyDictionary<uint, int> stats,
+        IReadOnlyDictionary<uint, int>? own)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         int blast = SkillArea.Radius(CorpseExplosionRadius, Get, spell: false);
@@ -676,7 +677,7 @@ public static partial class Game
                     int chaosDamage = MonsterHitChaosDamage(m, resisted, false, now, damage, taken);
                     void LeechFromExplosion() => LeechOnHitTargetLocked(player, m,
                         MonsterTakenComponents(m, resisted, spell: false, now, taken), damage, leech!, targetId, critical: critical);
-                    var cull = Cull.Of(stats, null, critical, spell: false, weaponHit: false);
+                    var cull = Cull.Of(stats, own, critical, spell: false, weaponHit: false);
                     if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, playerStats: stats, cull: cull, critical: critical,
                         onAccepted: leech is null ? null : LeechFromExplosion, breakdown: resisted) is not { } applied) continue;
                     if (applied.Life > 0 && damage > 0)

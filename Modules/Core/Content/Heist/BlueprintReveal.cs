@@ -5,6 +5,8 @@ namespace GameServer.Modules.Heist;
 
 sealed record BlueprintReveal(HeistWing Wing, int Markers, int Reveals)
 {
+    static readonly string[] HeistRevealCostInputs = ["base_cost", "discount"];
+
     // 0x141eb3ad0 applies a rogue's per-job stat to their listed primary skill, including equipped bonuses.
     // 0x141eb1900 then combines it with the revealer's own discount. Whakano has no HeistNPCs row.
     public static int Discount(Player player, HeistTables.RevealerInfo revealer)
@@ -54,7 +56,8 @@ sealed record BlueprintReveal(HeistWing Wing, int Markers, int Reveals)
         var reveals = scaling[balance.Int("HeistValueScalingKey7")];
         float multiplier = (100 - Math.Clamp(discount, -100, 100)) / 100f;
         float weight = Weight(bp);
-        int cost = 0, count = 0;
+        long cost = 0;
+        int count = 0;
 
         // 0x141eb1800. Even Reveal All (0x141eb1ed0) rolls and rounds each price separately, wing first.
         void Buy(uint index, string column, float added)
@@ -64,7 +67,12 @@ sealed record BlueprintReveal(HeistWing Wing, int Markers, int Reveals)
                 * (1 + MathF.Pow(weight * (float)reveals.Real("__col1"), (float)reveals.Real("__col2")));
             var rng = new AnimationVariantSelector.NativeRandom([bp.Seed, wingIndex, index]);
             float roll = rng.Uniform(balance.Int("__col3"), balance.Int("__col4")) / 100f;
-            cost += Math.Max(1, (int)(roll * price * multiplier + 0.5f));
+            float rolledPrice = roll * price;
+            int itemCost = Math.Max(1, (int)(rolledPrice * multiplier + 0.5f));
+            if (Quantities.HasOverrides)
+                itemCost = (int)Math.Clamp(Quantities.OfDouble("heist_reveal_marker_cost", itemCost,
+                    HeistRevealCostInputs, [rolledPrice, discount]), 1, int.MaxValue);
+            cost += itemCost;
             count++;
             weight += added;
         }
@@ -78,6 +86,6 @@ sealed record BlueprintReveal(HeistWing Wing, int Markers, int Reveals)
             Buy((uint)i, escape ? "__col15" : "__col14", escape ? 1 : 2.5f);
             rooms[i] = rooms[i] with { Revealed = true };
         }
-        return count == 0 ? null : new(wing with { Revealed = true, Rooms = rooms }, cost, count);
+        return count == 0 || cost > int.MaxValue ? null : new(wing with { Revealed = true, Rooms = rooms }, (int)cost, count);
     }
 }

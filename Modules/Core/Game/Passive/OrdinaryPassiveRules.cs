@@ -32,6 +32,12 @@ public sealed class OrdinaryPassiveRules
     public bool Loaded => _data is not null;
     public bool GraphLoaded => Loaded;
 
+    // A graph still referring to a missing table row is incomplete. It cannot prove a node was removed.
+    internal bool Removed(byte baseClass, AscendancyFamily family, ushort id) =>
+        _data is { } data && data.TryGraph(family, out var graph)
+        && data.Starts.TryGetValue(baseClass, out ushort start) && graph.ContainsKey(start)
+        && !graph.ContainsKey(id) && !data.Nodes.ContainsKey(id);
+
     /// <summary>The direct neighbours of an ordinary passive in the selected client graph, for tattoo adjacency
     /// requirements such as the Makanga tattoos' <c>RequiresAdjacent</c>/<c>MaxAdjacent</c>.</summary>
     public IReadOnlyCollection<ushort> Adjacent(ushort node, AscendancyFamily family) =>

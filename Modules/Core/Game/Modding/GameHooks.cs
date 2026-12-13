@@ -38,6 +38,14 @@ public static class GameHooks
     /// map run, the opener's allocated Atlas nodes, and the mutable composed Atlas stats dictionary.</summary>
     public static readonly GameEvent<Action<string?, MapDevice.Run, IReadOnlyList<AtlasPassives.Node>, Dictionary<uint, int>>> MapAtlas = new();
 
+    /// <summary>A reason to deny this entrant before a device portal is spent.
+    /// Refusing the subsequent transfer would instead close the entire run.</summary>
+    public static readonly GameEvent<Func<Player, MapDevice.OpenMap, string?>> MapPortalRefusal = new();
+
+    /// <summary>Plan the Syndicate roster for an Atlas invitation before terrain selection, using
+    /// the opener, the WorldAreas row and the area level. A missing roster refuses the opening.</summary>
+    public static readonly GameEvent<Func<Player, int, int, Dictionary<string, string>?>> PlanSafehouseAnomaly = new();
+
     /// <summary>Applies league-specific decisions after the area's map and Atlas stats have been composed.</summary>
     public static readonly GameEvent<Action<AreaStatsRequest, Dictionary<uint, int>>> AreaStatsComposed = new();
 
@@ -49,12 +57,13 @@ public static class GameHooks
             GameEventOwners.Guard(owner, nameof(AreaStatsComposed), () => run(request, stats));
     }
 
+    // Gem levels and quality can change on a formula reload with identical equipment and player stats.
     internal static long SkillHooksRevision =>
         SkillTypes.Revision + Supports.Revision + SkillStats.Revision
         + GameEvents.GemLevelStats.Revision + GameEvents.SpellRepeatCount.Revision
         + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision
         + GameEvents.ItemExtraMods.Revision + GameEvents.FinalStatsBuilding.Revision
-        + GameEvents.GrantedSkills.Revision + GameEvents.GrantedSkillExecutable.Revision;
+        + GameEvents.GrantedSkills.Revision + GameEvents.GrantedSkillExecutable.Revision + Quantities.Version;
 
     internal static IReadOnlyList<int>? ResolveSkillTypes(Player player, Item gem) =>
         SkillTypes.Any ? ResolveSkillTypesCore(player, gem) : null;

@@ -166,6 +166,7 @@ public static class ClientPackets
         P(InstanceNpcs.OptionId, InstanceNpcs.OptionLength),
         P(InstanceNpcs.BuyAndSocketId, InstanceNpcs.BuyAndSocketLength),
         P(InstanceNpcs.TakeAllRewardsId, InstanceNpcs.TakeAllRewardsLength),
+        P(InstanceNpcs.KiracRefreshId, InstanceNpcs.KiracRefreshLength),
         P(InstanceNpcs.TradeAnswerId, InstanceNpcs.TradeAnswerLength),
         P(InstanceNpcs.TradeOfferId, InstanceNpcs.TradeOfferLength),
         P(InstanceNpcs.TradeTakeBackId, InstanceNpcs.TradeTakeBackLength),
@@ -297,7 +298,7 @@ public static class ClientPackets
         // plaintext opening 0x000e/0x000f and 0x001a (ExitToLoginId above).
         .. new ushort[] { 0x013c, 0x013e, 0x0159, 0x0168, 0x0169, 0x016a, 0x016c,
             0x018a, 0x019b, 0x0224, 0x0243, 0x024c, 0x0257,
-            0x025d, 0x0260, 0x0264, 0x0296, 0x02a6, 0x02ce, 0x02d5 }.Select(id => P(id, 2, name: $"0x{id:x4}")),
+            0x025d, 0x0260, 0x0264, 0x0296, 0x02a6, 0x02ce }.Select(id => P(id, 2, name: $"0x{id:x4}")),
         .. new ushort[] { 0x0083, 0x0187,
             0x024f, 0x02a4 }.Select(id => P(id, 3, name: $"0x{id:x4}")),
         .. new ushort[] { 0x011d, 0x016b }.Select(id => P(id, 4, name: $"0x{id:x4}")),
