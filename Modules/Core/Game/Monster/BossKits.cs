@@ -1523,6 +1523,16 @@ public static class BossKits
     /// speed and collision radius; null for a class that names none.</summary>
     static (string Id, int Speed, int CollisionRadius)? ClassProjectile(SkillCatalog catalog, int effect, Func<uint, int> get)
     {
+        // Geometry actions select their projectile by SkillID. Sharing by action class
+        // can otherwise give a shield throw an unrelated spike.
+        if (SkillCatalog.ActionTypeId(effect) is "GeometryProjectiles" or "GeometryProjectilesAttack"
+            && ClientTables.TableOrNull("GeometryProjectiles") is { } shapes)
+            foreach (var shape in shapes.By("Id")[catalog.BehaviourVariation(effect)])
+                if (shape.IntOrNull("Projectile") is int index
+                    && ClientTables.TableOrNull("Projectiles")?.Row(index) is { } projectile
+                    && projectile.TextOrNull("Id") is { } id && catalog.Projectile(id) is { } typed)
+                    return (typed.Id, typed.Speed, projectile.IntOrNull("CollisionRadius") ?? 1);
+
         // skill_art_variation is the effect's own column (SkillCatalog.ArtVariation), not one of its stats.
         int Art(uint key) => key == Stat.SkillArtVariation && get(key) == 0 ? catalog.ArtVariation(effect) : get(key);
         if (ActionClasses.OfEffect(effect)?.Projectile is not { } pick || catalog.Projectile(pick(Art)) is not { } row) return null;
