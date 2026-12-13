@@ -293,6 +293,12 @@ public static class MonsterKits
                 primaries.Add((1, HarvestHoundBreath.Build(player, variety, level, effect)));
                 continue;
             }
+            if (HarvestSpikebackBarrage.Handles(variety, effect))
+            {
+                if (HarvestSpikebackBarrage.Build(player, variety, level, effect) is { } spike)
+                    primaries.Add((1, spike));
+                continue;
+            }
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
 
             if (DefiledExtractorSawblade.Handles(variety, effect))
