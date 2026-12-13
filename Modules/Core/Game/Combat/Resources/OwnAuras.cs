@@ -341,7 +341,7 @@ public static partial class Game
             var context = ReservationContext(player, aura.SkillId, input.Raw);
             string? stance = StanceCatalog.IsStance(aura.EffectId)
                 ? StanceCatalog.SelectionOf(aura, player.Stance) : null;
-            bool bannerFree = BannerReservesNoMana(aura.EffectId, input.Raw);
+            bool bannerFree = !context.Life && BannerReservesNoMana(aura.EffectId, input.Raw);
             var repriced = aura with
             {
                 ManaFlat = bannerFree ? 0 : reservation.Value.ManaFlat, ManaPercent = bannerFree ? 0 : reservation.Value.ManaPercent,

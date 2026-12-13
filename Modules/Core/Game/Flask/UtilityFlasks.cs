@@ -371,11 +371,9 @@ public static partial class Game
                 : rawMonsterIiq < 0 ? Math.Max(0.0, 100.0 + rawMonsterIiq) / 100.0 : 1.0;
             // Retail 3.20+ rare monster per-affix reward scaling beyond baseline 2 affixes (+15% IIQ / +30% IIR per extra mod).
             int extraRareMods = monster.Rarity == MonsterRarity.Rare ? Math.Max(0, monster.Mods.AffixCount - 2) : 0;
-            var (diffIiq, diffIir) = MonsterAreaDifficultyDropBonus(monster, areaLevel ?? monster.Level);
             double extraMonsterIiq = monster.Effects[Stat.BaseItemFoundQuantityPlusPct]
                 + monster.Effects[MapSulphite.EnragedQuantity] / 100.0
-                + extraRareMods * RareAffixIiqPct.Value
-                + diffIiq;
+                + extraRareMods * RareAffixIiqPct.Value;
             monsterIiq = innateIiq * Math.Max(0.0, 1.0 + extraMonsterIiq / 100.0);
 
             int rawMonsterIir = monster.Effects[Stat.MonsterDroppedItemRarityPlusPct];
@@ -393,8 +391,7 @@ public static partial class Game
             }
             double extraMonsterIir = monster.Effects[Stat.BaseItemFoundRarityPlusPct]
                 + monster.Effects[Stat.FromLeagueItemRarityPlusPctPermyriad] / 100.0
-                + extraRareMods * RareAffixIirPct.Value
-                + diffIir;
+                + extraRareMods * RareAffixIirPct.Value;
             monsterIir = innateIir * Math.Max(0.0, 100.0 + extraMonsterIir) / 100.0;
             if (monster.Rarity == MonsterRarity.Unique && mapMods is not null)
             {

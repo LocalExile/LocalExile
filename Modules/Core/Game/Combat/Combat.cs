@@ -2579,7 +2579,7 @@ public static partial class Game
             var (artVariation, hideVisual, sourceVisual, buffVisual) =
                 ReservationCosmeticVisuals(player, skillId, effectId, hasSource);
             var casterStats = CharacterStatSources(player).Stats;
-            bool bannerFree = BannerReservesNoMana(effectId, casterStats);
+            bool bannerFree = !context.Life && BannerReservesNoMana(effectId, casterStats);
             var aura = new AuraCatalog.Aura(skillId, effect, effectId, name, player.NextBuff++,
                 AuraCatalog.BuffRow(effectId, stance), bannerFree ? 0 : reservation.ManaFlat, bannerFree ? 0 : reservation.ManaPercent,
                 Level: level, Quality: quality, LifeFlat: reservation.LifeFlat, LifePercent: reservation.LifePercent,

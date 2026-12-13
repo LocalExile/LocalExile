@@ -500,6 +500,7 @@ public static partial class Game
             && !(critical && resisted[DamageType.Cold].Min > 0 && !defences.ElementalAilmentImmune))
             StunDecoyTotemLocked(player, totem, attacker, attack, damage, resisted, hadEnergyShield, clock, random);
         RecoupTotemHitLocked(player, (uint)Math.Min(uint.MaxValue, damage), clock);
+        if (attacker.Hostile) OnUniqueHitTotemHitLocked(player, totem, PlayerStatValues(player), clock);
         if (attacker.Hostile && totem.Life > 0 && FlamewoodTotems.TryGetValue(totem, out var flamewood))
         {
             if (attackerId == 0)

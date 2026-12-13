@@ -1389,13 +1389,15 @@ public static partial class Game
                     shot.VsGroundCriticalChance, applyTargetStateFactors: false);
             chance = TargetStateCriticalChance(Player, target, chance, player, shot.SkillStats, shot.Spell, includeFullLifeIncrease: true,
                 at: at, targetId: contact.Target.Id, melee: false);
-            if (player.GetValueOrDefault(Stat.PiercingProjectilesCriticalStrikeChancePlusPct) is int pierceCrit and not 0
-                && !contact.Projectile.Profile.CannotPierce && !contact.Projectile.Profile.StopOnEnemy
-                // Only a target this contact pierces: an earlier pierce does not make the next target a pierced one.
+            bool PiercesThisTarget() => !contact.IsArea && !contact.Projectile.Profile.CannotPierce
+                && !contact.Projectile.Profile.StopOnEnemy
                 && (contact.Projectile.PiercesRemaining != 0
                     || contact.Projectile.Phase > 0 && contact.Projectile.Profile.PierceAllOnReturn
                     || contact.Projectile.Use.TargetPierce?.Invoke(contact.Target) == true
-                    || (contact.Projectile.Profile.PierceAllNearbyDistance > 0 && contact.Projectile.Distance <= contact.Projectile.Profile.PierceAllNearbyDistance)))
+                    || contact.Projectile.Profile.PierceAllNearbyDistance > 0
+                        && contact.Projectile.Distance <= contact.Projectile.Profile.PierceAllNearbyDistance);
+            if (player.GetValueOrDefault(Stat.PiercingProjectilesCriticalStrikeChancePlusPct) is int pierceCrit and not 0
+                && PiercesThisTarget())
                 chance = (int)Math.Clamp((long)Math.Round(chance * Math.Max(0, 1 + pierceCrit / 100.0)), 0, 10000);
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
             var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
@@ -1662,7 +1664,7 @@ public static partial class Game
             if (!immune && hit.Value.Life > 0 && (physicalBleedHit
                     || !shot.Spell && CanAggravateBleed(shot.Bleed, target, at, attackHit: shot.DirectAttackContact)))
                 BleedOnHitLocked(this, contact.Target.Id, target,
-                    ApplyPiercingArrowBleedChance(shot.Bleed, player, !shot.Spell && shot.WeaponClass == "Bow", contact.Projectile.EnemiesPierced),
+                    ApplyPiercingArrowBleedChance(shot.Bleed, player, shot.WeaponAttack && shot.WeaponClass == "Bow" && PiercesThisTarget()),
                     critical, at,
                     BleedReflected(shot.ActualCaster is null ? player : CharacterPlayerStats(Player)), playerAilmentOwned,
                     playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,

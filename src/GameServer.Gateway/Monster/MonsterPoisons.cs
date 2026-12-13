@@ -130,9 +130,7 @@ public sealed class MonsterPoisons
             double seconds = duration.Seconds();
             return new(chance, Row("minimum", "non_critical"), Row("maximum", "non_critical"),
                 Row("minimum", "critical"), Row("maximum", "critical"), seconds,
-                (local?.GetValueOrDefault(Stat.LocalPoisonOnHit) is not (null or 0) ? 100 : 0)
-                    + (local?.GetValueOrDefault(Stat.LocalPoisonOnHitPct) ?? 0),
-                projectileChance, Secondary: hand == "secondary",
+                local?.GetValueOrDefault(Stat.LocalPoisonOnHitPct) ?? 0, projectileChance, Secondary: hand == "secondary",
                 NeverFromCrit: get(Stat.KeystoneElementalOverload) != 0,
                 OnlyFromCrit: get(Stat.KeystoneAilmentCrit) != 0)
             {

@@ -20,8 +20,8 @@ public static partial class Game
 
     internal static void ApplyExtendedResistanceAndBlockStats(Player player, StatMap stats, int blockChance)
     {
-        int fireRes = Math.Max(0, Resistance(player, DamageType.Fire));
-        int coldRes = Math.Max(0, Resistance(player, DamageType.Cold));
+        int fireRes = Math.Clamp(Resistance(player, DamageType.Fire), 0, MaxResistance(player, DamageType.Fire));
+        int coldRes = Math.Clamp(Resistance(player, DamageType.Cold), 0, MaxResistance(player, DamageType.Cold));
 
         if (stats.GetValueOrDefault(Stat.FireDamagePlusPctPerFireResistanceAbove75) is int fireAbove75 and not 0 && fireRes > 75)
             AddTo(stats, Stat.FireDamagePlusPct, (long)fireAbove75 * (fireRes - 75));
@@ -45,12 +45,12 @@ public static partial class Game
     }
 
     internal static int ExtraBannerReservationEfficiency(string effect, Func<uint, int> get, bool life) =>
-        !life && effect is "WarBanner" or "DefianceBanner" or "DreadBanner" or "BloodstainedBanner"
+        !life && effect is "WarBanner" or "DefianceBanner" or "DreadBanner"
             ? -get(Stat.BannerManaReservationPlusPct)
             : 0;
 
     internal static bool BannerReservesNoMana(string effect, IReadOnlyDictionary<uint, int> stats) =>
-        effect is "WarBanner" or "DefianceBanner" or "DreadBanner" or "BloodstainedBanner"
+        effect is "WarBanner" or "DefianceBanner" or "DreadBanner"
         && stats.GetValueOrDefault(Stat.BannerSkillsReserveNoMana) != 0;
 
     internal static int ExtraDominatedLimit(SummonCatalog.Definition definition, IReadOnlyDictionary<uint, int> playerStats) =>
@@ -62,7 +62,8 @@ public static partial class Game
         };
 
     internal static int AncestorTotemEsLeechPermyriad(string? effectId, IReadOnlyDictionary<uint, int> ownerStats) =>
-        effectId is "AncestorTotemSlash" or "AncestorTotemSlam" or "VaalAncestorTotemSlam"
+        effectId is "AncestralProtector" or "AncestralProtectorAltX" or "AncestralProtectorAltY"
+            or "AncestralWarchief" or "AncestralWarchiefAltX" or "AncestralWarchiefAltY" or VaalAncestralWarchiefEffect
             ? Math.Max(0, ownerStats.GetValueOrDefault(Stat.AncestorTotemDamageLeechedAsEnergyShieldToYouPermyriad))
             : 0;
 
@@ -73,23 +74,17 @@ public static partial class Game
         && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0;
 
     internal static MonsterIgnites.Settings ApplyPiercingArrowBleedChance(MonsterIgnites.Settings bleed,
-        IReadOnlyDictionary<uint, int> playerStats, bool bowAttack, int enemiesPierced)
+        IReadOnlyDictionary<uint, int> playerStats, bool piercingArrow)
     {
-        if (!bowAttack || enemiesPierced <= 0) return bleed;
+        if (!piercingArrow) return bleed;
         int stacks = playerStats.GetValueOrDefault(Stat.ArrowsThatPierceChanceToBleed25Pct);
         if (stacks <= 0) return bleed;
-        int bonus = Math.Clamp(stacks * 25, 0, 100);
+        int bonus = Math.Min(stacks, 4) * 25;
         return bleed with
         {
             Chance = Math.Clamp(bleed.Chance + bonus, 0, 100),
             CriticalChance = Math.Clamp(bleed.CriticalChance + bonus, 0, 100),
         };
-    }
-
-    internal static int AttachVinesOnHitCount(Func<uint, int> get, Random random)
-    {
-        int chance = Math.Clamp(get(Stat.AttachVinesToDefenderOnHitPctChance), 0, 100);
-        return chance > 0 && RandomRolls.Chance(chance, 100, random) ? 1 : 0;
     }
 
     internal static int BerserkerWarcryRageGrant(int power, int currentRage, Func<uint, int> get)

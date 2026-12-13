@@ -4246,8 +4246,10 @@ public static partial class Game
         if (!blocked)
         {
             ApplyEqualisingHitLocked(player, m);
-            if (m.Effects[Stat.AddXGraspingVinesOnHit] is > 0 and var hitVines)
-                AddHitGraspingVinesLocked(player, hitVines, now);
+            long hitVines = m.Effects[Stat.AddXGraspingVinesOnHit];
+            if (m.Effects[Stat.AttachVinesToDefenderOnHitPctChance] is > 0 and var vineChance
+                && GameServer.Core.World.RandomRolls.Chance(vineChance, 100, player.IncomingHitRandom)) hitVines++;
+            if (hitVines > 0) AddHitGraspingVinesLocked(player, (int)Math.Min(hitVines, 10), now);
             ApplyCurrentResourceLossOnHitLocked(player, m);
             if (player.PlayerLife > 0)
             {

@@ -672,6 +672,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             {
                 p.Chain--;
                 p.CompletedChains++;
+                if (p.Profile.PierceAllAfterChain && !p.Profile.CannotPierce) p.Pierce = -1;
                 p.TerrainLeg = null;
                 p.Position += c.Normal * .001;
                 p.Direction = (chainTarget.Position(Now) - p.Position).Unit;
@@ -781,8 +782,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             ApplyLegTurn(p, turn);
             return true;
         }
-        bool piercesWithoutSpending = p.Phase > 0 && profile.PierceAllOnReturn
-            || profile.PierceAllAfterChain && p.CompletedChains > 0 || targetPierces;
+        bool piercesWithoutSpending = p.Phase > 0 && profile.PierceAllOnReturn || targetPierces;
         if (!profile.CannotPierce && (piercesWithoutSpending || p.Pierce != 0))
         {
             if (!piercesWithoutSpending && p.Pierce > 0) p.Pierce--;
@@ -799,6 +799,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         {
             p.Chain--;
             p.CompletedChains++;
+            if (p.Profile.PierceAllAfterChain && !p.Profile.CannotPierce) p.Pierce = -1;
             p.Direction = (next.Position(Now) - p.Position).Unit;
             // A chain jump starts a new movement instance, so its 15 m cap is fresh; Distance stays total for Far Shot.
             p.Remaining = p.Profile.Range;

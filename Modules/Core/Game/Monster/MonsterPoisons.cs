@@ -54,6 +54,8 @@ public static partial class Game
             MeleeAttack = melee && !projectileAttack,
             WeaponDoubleDamageChance = hand is "main_hand" or "off_hand"
                 ? local?.GetValueOrDefault(Stat.LocalChanceForPoisonDamagePlus100PctFinalInflictedWithThisWeapon) ?? 0 : 0,
+            WeaponChance = hand is "main_hand" or "off_hand" && local?.GetValueOrDefault(Stat.LocalPoisonOnHit) is not (null or 0)
+                ? ActorScale.Saturate(100L + settings.WeaponChance) : settings.WeaponChance,
             WeaponCriticalChance = ActorScale.Saturate((long)settings.WeaponCriticalChance + daggerChance),
             Chance = alwaysPoisons ? 100 : settings.Chance,
             TriggeredSpellPoisonsOnHit = alwaysPoisons,
