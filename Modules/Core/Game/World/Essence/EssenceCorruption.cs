@@ -77,21 +77,52 @@ public static partial class MapEssences
             await AwardAchievementItem(player, "CorruptMonolith");
             Console.WriteLine(Log($"corrupted outcome={result.Outcome} essences=[{string.Join(',', monolith.Essences)}]"));
             // Show the corrupted essences first, so a forced release breaks the new list rather than recreating after it.
-            await PresentDirty(player, area);
-            if (monolith.ForcedRelease) await Release(player, area, monolith);
+            var live = Members(player).FirstOrDefault(m => !m.Closed && !m.LeavingArea);
+            if (live is not null)
+            {
+                await PresentDirty(live, area);
+                if (area.Monoliths[monolith.Index].ForcedRelease)
+                    await Release(live, area, area.Monoliths[monolith.Index]);
+            }
         }
         finally { area.Gate.Release(); }
         return true;
     }
 
-    static async Task Recreate(Player player, Area area, Monolith monolith)
+    // Monolith's component update reader (slot 20) is a no-op. Removal and creation can share the same
+    // lockstep frame, so reusing the awake crystal's id can replace it before the client retires it. Only
+    // the main crystal needs a fresh world id. Its encounter index, previews and minis stay the same.
+    static async Task<Monolith?> Recreate(Player player, Area area, Monolith monolith)
     {
-        var members = Members(player);
-        bool had = area.Shown.Remove(monolith.Id);
-        foreach (var member in members)
-            if (Presented.TryGetValue(member, out var shown)) had |= shown.Remove(monolith.Id);
-        if (had) await SendWorldRemoval(player, monolith.Id, null);
-        foreach (var member in members) await Present(member, monolith);
+        var members = Members(player).Where(m => !m.Closed && !m.LeavingArea).ToArray();
+        if (members.Length == 0) return null;
+        uint oldId = monolith.Id;
+        var anchor = members[0];
+        if (area.Shown.ContainsKey(oldId) || anchor.Area.Objects.Has(oldId))
+        {
+            bool sent = false;
+            await SendToAreaMembers(members, async member =>
+            {
+                if (await TrySendWorldRemoval(member, oldId, $"0x02bd remove essence monolith 0x{oldId:x}"))
+                    sent = true;
+            });
+            if (!sent) return null;
+            area.Shown.Remove(oldId);
+            foreach (var member in members)
+            {
+                if (Presented.TryGetValue(member, out var shown)) shown.Remove(oldId);
+                member.RemoveBlocker(oldId);
+            }
+            if (Presented.TryGetValue(player, out var callerShown)) callerShown.Remove(oldId);
+            player.RemoveBlocker(oldId);
+            uint id;
+            do id = anchor.TakeObjectId(); while (id == oldId || anchor.Area.Objects.Has(id));
+            monolith = monolith with { Id = id };
+            area.Monoliths![monolith.Index] = monolith;
+            Keep(anchor, area);
+        }
+        foreach (var member in Members(anchor)) await Present(member, monolith);
+        return monolith;
     }
 
     // The area gate owns release and its exact reward identity. A paid forced release survives a connection leaving.
@@ -178,10 +209,8 @@ public static partial class MapEssences
     static async Task PresentDirty(Player player, Area area)
     {
         foreach (int index in area.Dirty.ToArray())
-        {
-            await Recreate(player, area, area.Monoliths![index]);
-            area.Dirty.Remove(index);
-        }
+            if (await Recreate(player, area, area.Monoliths![index]) is not null)
+                area.Dirty.Remove(index);
     }
 
     public static async Task Tick(Player player, double now)
