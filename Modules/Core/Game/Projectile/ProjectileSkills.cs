@@ -151,8 +151,8 @@ public static partial class Game
     // from the client.
     static ProjectileUse AtNearbyTargets(ProjectileReleaseContext context, ProjectileUse use)
     {
-        int most = context.Get(Stat.PowerSiphonBaseFireAtXTargets);
-        if (most <= 0) return use;
+        if (context.Get(Stat.PowerSiphonBaseFireAtXTargets) <= 0) return use;
+        int most = use.Profile.Count;
         var player = context.Player;
         double now = context.Session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
         var caster = ProjectileSession.Vector(player.Walk.Position(now));

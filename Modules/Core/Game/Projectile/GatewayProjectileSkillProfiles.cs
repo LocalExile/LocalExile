@@ -86,6 +86,8 @@ public static class GatewayProjectileSkillProfiles
             "FrostBlades" => p with { Lifetime = ProjectileRuntime.Time(.25) },
             _ => p,
         };
+        if (get(Stat.PowerSiphonBaseFireAtXTargets) is > 0 and var siphonTargets)
+            p = p with { Count = siphonTargets };
         if (effect == Game.SpectrumHitEffect) p = p with { ContactArea = Game.ElementalHitBurst(0) };
         if (Game.VenomGyreEffect(effect)) p = p with { ReturnOvershoot = 0 };
         if (IsKineticBlast(effect))
