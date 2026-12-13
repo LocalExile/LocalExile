@@ -527,12 +527,18 @@ static partial class HeistWingGuards
         return CollisionEscape.Find(at, w, h, ally.Walk.Floor, [], 40, RogueSize(ally));
     }
 
-    // Moves the rogue on the server and the client together (0x1b7).
+    // Moves the rogue on the server and the client together (0x1b7). A rogue
+    // out of the wake zone is woken first, as the wake zone's own return sends
+    // 0x1a9 before the 0x1b7 (Agents/docs/protocol/07 §3 "The wake zone").
     internal static byte[] PlaceRecord(uint id, SpawnedMonster ally, (int X, int Y) to, double now)
     {
         ally.LastTarget = null;
         ally.Walk.Teleport(to.X, to.Y, now);
-        return InstanceProtocol.Teleport(id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+        var place = InstanceProtocol.Teleport(id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+        if (!ally.Asleep) return place;
+        ally.Asleep = false;
+        MonsterBrains.Wake(ally, now);
+        return [.. InstanceProtocol.EnterWakeZone(id), .. place];
     }
 
     static Task<bool> PlaceRogue(Player player, uint id, SpawnedMonster ally, (int X, int Y) to, double now, string why)
