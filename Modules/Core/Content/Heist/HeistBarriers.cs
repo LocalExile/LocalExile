@@ -275,7 +275,7 @@ static class HeistBarriers
         byte index = (byte)Array.IndexOf(site.Shape.Components, "StateMachine");
         await SendWorldRecord(p, site.Id, InstanceEntities.StateMachineUpdate(site.Id, index, Machine(site.Shape, alarm, closed, blasted)),
             $"Heist door {site.Id} {(closed ? "closed" : "opened")}{(delay > 0 ? $", doorway frees in {delay} ms" : "")}");
-        if (delay > 0) _ = FreeLater(p, p.Instance, site, delay);
+        if (delay > 0) FreeLater(p, p.Instance, site, delay);
     }
 
     static async Task Blockage(Player p, Site site, bool closed)
@@ -287,20 +287,21 @@ static class HeistBarriers
             await SendWorldRecord(p, site.LeavesId, InstanceEntities.BlockageUpdate(site.LeavesId, !closed), null);
     }
 
-    // The door state is already saved as open: whoever enters later gets the open blocking from Show. If the opener
-    // left meanwhile, a party member still in the instance sends it.
-    static async Task FreeLater(Player p, InstanceState instance, Site site, int delay)
-    {
-        try
+    // The door state is already saved as open: whoever enters later gets the open blocking from Show. The wait is the
+    // area's time (a pause holds it; the area's end or a module reload drops it). If the opener left meanwhile, a party
+    // member still in the instance sends it.
+    static void FreeLater(Player p, InstanceState instance, Site site, int delay) =>
+        _ = AreaFrames.Start(async () =>
         {
-            await Task.Delay(delay);
+            await AreaDelay(p, delay / 1000.0);
             static bool Here(Player m, InstanceState i) => m.Instance == i && !m.Closed && !m.LeavingArea;
             var sender = Here(p, instance) ? p : p.Frames.Players().FirstOrDefault(m => Here(m, instance));
-            if (sender is not null) await Blockage(sender, site, false);
-        }
-        // The player's connection closed meanwhile: nothing left to send to.
-        catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or ObjectDisposedException) { }
-    }
+            if (sender is null) return;
+            try { await Blockage(sender, site, false); }
+            // The connection closed meanwhile: nothing left to send to.
+            catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or ObjectDisposedException or InvalidOperationException) { }
+            catch (Exception e) { Console.WriteLine($"[heist] door {site.Id} could not free its doorway: {e}"); }
+        });
 
     // A vault opened from its demolition dial is blown open (Vault.ot: demolition = 1 plays detonate_01).
     const string Blasted = ".blasted";
