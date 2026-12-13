@@ -8,7 +8,7 @@ using PlayerWalk = GameServer.Core.World.PlayerWalk;
 namespace GameServer.Modules.Incursion;
 
 /// <summary>
-/// Alva's incursions in an area instance: up to three spots, the one she stands at, her dialogue, and the time-limited run
+/// Alva's incursions in an area instance: three spots plus additional map incursions, the one she stands at, her dialogue, and the time-limited run
 /// her portal opens, laid out on the past room's own room file around a floor cell by her.
 /// <list type="bullet">
 /// <item>The incursions belong to the instance (<see cref="IncursionRun"/> and its <see cref="Live"/> part): a new instance
@@ -253,7 +253,7 @@ public sealed class IncursionEncounter
     }
 
     /// <summary><see cref="InstanceEvents.TerrainPluginStates"/>: when a new map rolls Alva's master mission, declares
-    /// up to <see cref="IncursionTables.SpotsPerArea"/> <c>IncursionPastPlugin</c> states so both the client and
+    /// the requested number of <c>IncursionPastPlugin</c> states so both the client and
     /// <see cref="ServerLevels"/> generate each past room sub-area (<c>Incursion_Room*</c> / <c>roomsingle_1.dgr</c>)
     /// beside the map.</summary>
     public static IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request)
@@ -275,12 +275,13 @@ public sealed class IncursionEncounter
             ?? IncursionTemple.Create(templeOwner, level);
 
         var pickRng = new Random(unchecked((int)request.Seed) ^ 0x50617374);
-        var states = new List<(ushort Plugin, byte[] State)>(IncursionTables.SpotsPerArea);
+        int count = SpotCount(isMap ? request.AreaStats : null);
+        var states = new List<(ushort Plugin, byte[] State)>(count);
         var usedSlots = new HashSet<int>();
         var usedClientSlots = new HashSet<int>();
         var fillers = IncursionTables.FillerRooms.Where(r => r.Hash16 is > 0 and <= ushort.MaxValue && r.PastArm.Length > 0).ToList();
 
-        for (int i = 0; i < IncursionTables.SpotsPerArea; i++)
+        for (int i = 0; i < count; i++)
         {
             if (temple?.Pick(level, pickRng, usedSlots) is { } pick
                 && pick.Room >= 0 && pick.Room < IncursionTables.AllRooms.Count
@@ -311,6 +312,10 @@ public sealed class IncursionEncounter
                 list.Add(IncursionPastGeneration.DecodeState(state));
         return list;
     }
+
+    static int SpotCount(IReadOnlyDictionary<uint, int>? stats) =>
+        IncursionTables.SpotsPerArea + Math.Clamp(stats?.GetValueOrDefault(Stat.MapExtraIncursionPerArea) ?? 0,
+            0, IncursionTemple.RoomNodes - IncursionTables.SpotsPerArea);
 
     static List<DoodadRecord> PastRecordsOf(AreaLayout layout) =>
         layout.Level?.Records.Where(r => r.FeatureRow == IncursionPastGeneration.FeatureRow).ToList() ?? [];
@@ -353,7 +358,7 @@ public sealed class IncursionEncounter
 
     // ---- the area ------------------------------------------------------------------------------------------------
 
-    /// <summary>A new instance's incursion: up to three spots where a league encounter stands
+    /// <summary>A new instance's incursion: three spots plus additional map incursions where a league encounter stands
     /// (<see cref="AreaPopulation.EncounterSpot"/>), <see cref="IncursionTables.SpotSeparation"/> apart, each one reachable
     /// from where the character arrives.</summary>
     public Task Populated(AreaPopulated area)
@@ -368,12 +373,12 @@ public sealed class IncursionEncounter
             var pastRecords = PastRecordsOf(layout);
             if (pastRecords.Count == 0) return Task.CompletedTask;
             rng = new Random(area.Seed ^ 0x496e6375);
-            maxSpots = Math.Min(IncursionTables.SpotsPerArea, pastRecords.Count);
+            maxSpots = pastRecords.Count;
         }
         else
         {
             if (!RolledFor(player, area.Seed, out rng)) return Task.CompletedTask;
-            maxSpots = IncursionTables.SpotsPerArea;
+            maxSpots = SpotCount(MapDevices.IsMapArea(layout.Hash) ? AreaLeagueStats(player) : null);
         }
         var taken = area.Taken.ToList();
         var arrival = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY));
@@ -919,6 +924,9 @@ public sealed class IncursionEncounter
             if (Monsters.Find(architects[a].Path) is { Supported: true } variety)
                 chosen.Add((variety, MonsterRarity.Unique, spawns[Math.Min(a, spawns.Length - 1)], true, architects[a].Row));
         var mods = MapModsOf(player);
+        int quantity = mods?.Get(Stat.MapIncursionItemQuantityPlusPct) ?? 0;
+        MonsterModSet? rewards = quantity == 0 ? null : new([], [], new MonsterModEffects(
+            new Dictionary<uint, int> { [Stat.BaseItemFoundQuantityPlusPct] = quantity }));
         bool champions = new Random(run.Seed ^ 0x4348414d ^ run.Used * 7919).Next(100)
             < Math.Clamp(mods?.Get(Stat.MapIncursionAllMonsterPacksMagicAndAllowRareChancePct) ?? 0, 0, 100);
         int total = (int)Math.Clamp((long)rng.Next(IncursionTables.MonstersLo, IncursionTables.MonstersHi + 1)
@@ -982,7 +990,8 @@ public sealed class IncursionEncounter
         {
             async Task<uint> Spawn((MonsterCatalog.Variety Variety, MonsterRarity Rarity, (int X, int Y) Cell, bool Architect, int Row) m)
             {
-                uint id = await SpawnMonster(player, m.Variety, (byte)level, m.Rarity, m.Cell.X, m.Cell.Y, log: false, alone: false, bulk: true);
+                uint id = await SpawnMonster(player, m.Variety, (byte)level, m.Rarity, m.Cell.X, m.Cell.Y,
+                    log: false, alone: false, bulk: true, extraMods: rewards);
                 if (id != 0) lock (live.Spawned) live.Spawned.Add(id);
                 return id;
             }
@@ -1027,6 +1036,16 @@ public sealed class IncursionEncounter
 
     // ---- the kills -----------------------------------------------------------------------------------------------
 
+    static void ApplyRoom(Player player, IncursionRun run, IncursionTemple temple, IncursionTemple.PickedRoom pick,
+        IReadOnlyList<int> killed, int spot)
+    {
+        var mods = MapModsOf(player);
+        bool inheritTier = mods?.Get(Stat.MapIncursionAddRoomTierToOtherArchitectsRoomWhenKillingArchitect) > 0;
+        int chance = Math.Clamp(mods?.Get(Stat.MapIncursionChanceForAdditionalUpgradeWhenKillingNonResidentArchitectPct) ?? 0, 0, 100);
+        bool upgrade = chance > 0 && new Random(run.Seed ^ 0x524f4f4d ^ spot * 7919).Next(100) < chance;
+        temple.Apply(pick, killed, run.Level, inheritTier, upgrade);
+    }
+
     /// <summary>A kill (<see cref="GameEvents.Kill"/>, the character's or a minion's): a monster of the run adds its
     /// bracket's seconds and moves the progress bar; an architect's kill adds the unique rarity's (0 in every bracket) and is
     /// counted for the temple, not in the bar's denominator. The messages follow at the next tick.</summary>
@@ -1070,7 +1089,7 @@ public sealed class IncursionEncounter
         if (!kill.Player.Instance.ContentState.TryAdd(key, "1")) return;
         var copy = IncursionTemple.FromJson(live.Temple.ToJson());
         if (copy is null) { kill.Player.Instance.ContentState.TryRemove(key, out _); return; }
-        if (live.Pick is { } pick) copy.Apply(pick, live.Run.KilledArchitects, live.Run.Level);
+        if (live.Pick is { } pick) ApplyRoom(kill.Player, live.Run, copy, pick, live.Run.KilledArchitects, live.Run.Used);
         var rng = new Random(live.Run.Seed ^ 0x54494d45);
         var item = ItemCatalog.Create(type, random: rng) with
         {
@@ -1143,7 +1162,7 @@ public sealed class IncursionEncounter
         {
             if (live.Pick is { } pick && live.Owner is { } owner && Clients(player).Contains(owner))
             {
-                temple.Apply(pick, killed, run.Level);
+                ApplyRoom(player, run, temple, pick, killed, run.Used - 1);
                 await Save(owner, temple);
             }
             // The panel closes for everyone inside, whether or not the owner is still here to be given the outcome.

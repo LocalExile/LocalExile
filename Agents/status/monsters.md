@@ -5,8 +5,14 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Distant Memory guardians pause attacks until their reinforcement wave dies.
+- Liantra fires separate volleys from the ground and in the air in Tower.
+- Liantra empowers Bazur in Tower, enabling his stronger melee attack, hook and levitating slam.
+- The Master of the Blade channels and releases Blade Flurry in Strand.
+- Shavronne summons a spectral Brutus slam in Cells.
+- Jeinei uses Blink Arrow, Mirror Arrow and a clone trap in Iceberg.
 - Ordinary melee with resolved clip metadata follows native timing ([11](../docs/protocol/11-skills.md) §6).
-- Encounter phases and landings: Vinktar staff, Altered Synthete reinforcements, Silo sawblade and Matriarch mortar.
+- Encounter phases and landings: Vinktar staff, Silo sawblade and Matriarch mortar.
 - Breaker Toruul's spectral hammers return to their caster ([11](../docs/protocol/11-skills.md)).
 - Bearded Skycaller's Orb of Storms can hit party members who enter its range ([11](../docs/protocol/11-skills.md)).
 - Monsters belong to the area instance: re-entering it finds the living ones where they were, with their damage, and
@@ -176,20 +182,21 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) §6–7.
 - The Shaper (`MapWorldsShapersRealm`, TheShaperBoss; `TheShaperBossUberElder` in the Uber Elder arena), the Elder
   (`MapWorldsElderArena`, TheElder, TheElderUber) and the Gauntlet and standalone Sirus variants use scripted kits.
-  The shared Atlas controller uses 0x4000-0x4005 for Shaper, 0x4010-0x4015 for Elder and 0x4200-0x4223 for Sirus.
+  The shared Atlas controller uses 0x4000-0x400B for Shaper, 0x4010-0x4015 for Elder and 0x4200-0x4223 for Sirus.
   The Shaper uses melee (481), Celestial Beam (6093, a three-second degen whose fire/cold/lightning come from its
-  per-minute stats), accelerating projectiles (6106), flicker slam (6091), retreat (6089) and the bullet-hell ring (6111,
-  twelve in a circle) behind `immune_shield.ao` at 75/50/25%; the Elder's melee (406), siphon (9058, a physical degen
-  that heals him a quarter of what it takes), slamming tentacles (9062, five portals around the player), expanding nova
-  (9066), doom projectile (9351) and three-shot spellcast (9330) behind `eldershield` at the same thresholds.
+  per-minute stats), accelerating projectiles (6106), flicker slam (6091) and bullet hell (6111, Uber 6112-6114).
+  The realm has gauntlets at 50% and 25%, Volatile Anomalies, vortex pools, a monster portal and Zana's bubble.
+  The Elder uses melee (406), siphon (9058, a physical degen that heals him a quarter of what it takes), slamming
+  tentacles (9062, five portals around the player), expanding nova (9066), doom projectile (9351) and three-shot
+  spellcast (9330) behind `eldershield` at 75/50/25%.
   The Atlas variants of Sirus blink, cast beams, form a maze and leave burning ground.
   Damage comes from each effect’s stat set at the area level. A timed hit lands on every player
   standing in it, not only on the connection that owns the fight, and an intermission returns the boss to the arena's
   own `ArenaMiddle` marker. The Atlas variants of Sirus use a fraction of
   the variety's damage (0.8-2.4, read as a multiplier, not as the flat hit the rounded row would suggest); every `.ao`
-  path is checked against the client's metadata. Not yet: the Shaper's fragment summon (3429 names a GameObject, not a
-  monster variety), his teleport-the-player (6092) and portal warp (6090), the uber phase variants (6112-6114, 7905), the
-  Elder's super siphon (9061), the Uber Elder pairing's shared phases and the Atlas variants' death storms. Code:
+  path is checked against the client's metadata.
+  Missing mechanics include the Elder's super siphon (9061), the Uber Elder pairing's shared phases and the Atlas
+  variants' death storms.
   `Modules/Core/Game/Monster/AtlasBosses.cs`, `AtlasBossFight.cs`, `ShaperFight.cs`, `ElderFight.cs`, `SirusFight.cs`.
   The client's side of Sirus (his action classes and the rows that pick his art) is in
   [game/sirus-client](../docs/game/sirus-client.md).
@@ -207,6 +214,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
   Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.
   Minion attacks always hit, use ailment thresholds, keep +30% crit DoT multi, and carry across combat areas.
@@ -304,6 +312,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   animation seeds (`+0x21c`) reach ordinary monster inventories/creation; explicit equipment overrides remain
   authoritative. Native appearance references resolve; rendered model parity remains unverified.
 
+- Betrayal combos, Hillock's leap and Stitched Brute wheel attacks follow their clip contacts in automated checks.
 - Native ranged actions receive final projectile counts, including `MonsterProjectileSpell` and `rolling_magma`
   server-published projectiles; other than simulated mortars and spell projectiles, flight damage remains incomplete.
 - Weapon projectile attacks with a `monster_projectile_variation` fly their `MonsterProjectileAttack` projectile through
