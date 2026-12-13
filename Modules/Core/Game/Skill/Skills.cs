@@ -186,7 +186,7 @@ public static partial class Game
         // Both hands' weapon stats. A dual-wielded attack swings the off hand as well, and the client sets that strike's
         // weapon up from the off hand's own final stats (it derives nothing itself, 11-skills.md §4).
         foreach (var (k, v) in WeaponStats(player, WeaponOf(player, mainHand), stats)) stats[k] = v;
-        foreach (var (k, v) in CosmeticStats(player).Where(s => !ActorScale.IsInput(s.Stat))) stats.TryAdd(k, v);
+        AddClientCosmeticStats(player, stats);
         foreach (var build in GameEvents.FinalStatsBuilding.For(player)) build(player, stats);
         return stats.Select(kv => (kv.Key, kv.Value));
     }

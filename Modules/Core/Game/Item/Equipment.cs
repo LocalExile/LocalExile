@@ -424,16 +424,13 @@ public static partial class Game
     public static IEnumerable<(uint Stat, int Value)> CosmeticStats(Player player)
     {
         var equipped = WornCosmetics(player);
-        // The past leagues' challenge counts, which no character can raise here, so their cosmetics' tiers can be picked.
-        var challenges = CosmeticEffects.PastLeagueChallengeStats();
-        if (equipped.Count == 0) return challenges;
+        if (equipped.Count == 0) return [];
         Dictionary<uint, long>? sums = null;
         void Add(uint stat, int value)
         {
             sums ??= [];
             sums[stat] = sums.GetValueOrDefault(stat) + value;
         }
-        foreach (var (stat, value) in challenges) Add(stat, value);
         // A tiered cosmetic's tier stats (Effect.TierStats) at the worn tier join its own.
         foreach (var w in equipped)
         {
@@ -472,6 +469,14 @@ public static partial class Game
         }
         foreach (var derived in CosmeticDerivedStats(player, byStat)) result.Add(derived);
         return result;
+    }
+
+    // Challenge counts only unlock the client's past-league tiers. Keep them out of actor-scale and hit calculations.
+    static void AddClientCosmeticStats(Player player, Dictionary<uint, int> stats)
+    {
+        foreach (var (key, value) in CosmeticStats(player))
+            if (!ActorScale.IsInput(key)) stats.TryAdd(key, value);
+        foreach (var (key, value) in CosmeticEffects.PastLeagueChallengeStats()) stats.TryAdd(key, value);
     }
 
     public static IEnumerable<(uint Stat, int Value)> CosmeticScaleSources(Player player) =>
