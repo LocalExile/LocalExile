@@ -171,7 +171,7 @@ public static partial class Game
         return new SkillCatalog.Unarmed(local.AttackMs, (int)physical.Min, (int)physical.Max, Math.Max(range, unarmed.Range))
         {
             LocalDamage = local.Damage, LocalSources = sources, OffHand = offHand,
-            ItemClass = type.Class,
+            ItemClass = type.Class, UnlinkedSockets = SocketLayout.CountUnlinked(item),
             WieldingWand = type.Class == "Wand", Bow = type.Class == "Bow", Melee = type.Class is not ("Wand" or "Bow"),
         };
     }
