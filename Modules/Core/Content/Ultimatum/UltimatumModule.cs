@@ -129,6 +129,8 @@ public sealed partial class UltimatumModule : IModule
         GameEvents.AreaHeader.Add(id, TrialHeader);
         GameEvents.InventoryPlacementRefusal.Add(id, CheckSacrifice);
         GameEvents.Packet(0x0102).Add(id, MoveStake);
+        GameEvents.InventoryChanged.Add(id, (p, row) => row == PlayerInventories.MainInventory
+            ? RecoverStake(p) : Task.CompletedTask);
         GameEvents.AreaRuleset.Add(id, p => p.Instance.ContentState.ContainsKey(StateKey) || Inscription(p) is not null
             || CanPlace(p) && Rolls(p, AreaPopulation.PopulationSeed(p.Layout.Hash, p.Seed))
                 ? (InstanceUltimatum.RulesetRow, preload) : null);
@@ -167,7 +169,7 @@ public sealed partial class UltimatumModule : IModule
             // Withdraw the vote before a disconnected socket can interrupt effect cleanup.
             try
             {
-                if (p.Layout.Id == Arena) ReturnStake(p);
+                if (p.Connection.PlayerSent) ReturnStake(p);
                 await Fail(p);
             }
             finally
@@ -358,6 +360,12 @@ public sealed partial class UltimatumModule : IModule
 
     async Task Enter(Player p)
     {
+        if (p.Layout.Id != Arena && ItemsOf(p).Items(SacrificeSlot).Count > 0)
+        {
+            await RecoverStake(p);
+            if (ItemsOf(p).Items(SacrificeSlot).Count > 0)
+                await PlayerOf(p).Send(InstanceChat.ChatLine("Make room in your inventory and change areas to recover your Inscribed Ultimatum sacrifice."));
+        }
         // The Utzaal Arena has no ordinary packs. The population event may never fire.
         if (!stopped && p.Layout.Id == Arena && !p.Instance.ContentState.ContainsKey(StateKey)
             && Inscription(p) is { } trial && PlaceTrial(p, trial) is { } arena)

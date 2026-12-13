@@ -207,24 +207,36 @@ public sealed partial class UltimatumModule
         return [stake, stake];
     }
 
-    // Before confirmation the item belongs to the player, including on logout. Prefer its bag
-    // and fall back to the cursor when the player filled the bag after placing the stake.
+    // The unconfirmed stake belongs to the player. The bag and cursor can both be full
+    // on disconnect. Leave it in its saved slot then, and retry outside the arena.
     static void ReturnStake(Player p)
     {
         var items = ItemsOf(p);
         if (items.Items(SacrificeSlot).Count == 0) return;
         Saves.Atomically(() =>
         {
-            foreach (var stake in items.Items(SacrificeSlot))
-            {
-                if (ShapeOf(stake.Item) is not { } shape) continue;
-                var bag = items.FreeCell(PlayerInventories.MainInventory, shape.Width, shape.Height, ShapeOf);
-                byte row = bag is not null ? PlayerInventories.MainInventory : PlayerInventories.Cursor;
-                if (bag is null && items.Items(row).Count > 0) continue;
-                if (items.Remove(SacrificeSlot, stake.Id) is { } removed)
-                    items.Put(row, removed with { X = bag?.X ?? 0, Y = bag?.Y ?? 0 });
-            }
+            if (items.Items(SacrificeSlot) is not [var stake] || stake.Item.StackSize == 0 || ShapeOf(stake.Item) is null
+                || items.Remove(SacrificeSlot, stake.Id) is not { } removed) return;
+            // A split currency stack can fit back into its source even without a free cell.
+            if (items.TryReceive([removed.Item], ShapeOf) is not null) return;
+            if (items.Items(PlayerInventories.Cursor).Count == 0)
+                items.Put(PlayerInventories.Cursor, removed with { X = 0, Y = 0 });
+            else items.Put(SacrificeSlot, removed);
         });
+    }
+
+    // Never displace a live cursor, interrupt a trade or retract a new trial's sacrifice.
+    static async Task RecoverStake(Player p)
+    {
+        if (p.Layout.Id == Arena || p.Closed || p.LeavingArea || p.Trade is not null || p.Sale is not null) return;
+        var items = ItemsOf(p);
+        if (items.Items(SacrificeSlot) is not [var stake] || items.Items(PlayerInventories.Cursor).Count != 0
+            || ItemMoves.MoveToSlot(items, SacrificeSlot, stake.Id, false, ShapeOf) is not { } moved) return;
+        var channel = PlayerOf(p);
+        await channel.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(SacrificeSlot),
+            items.NextRevision(SacrificeSlot), [stake.Id], []));
+        await channel.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(moved.To),
+            items.NextRevision(moved.To), [], [moved.Placed]));
     }
 
     // The native fixed challenge sends 0x016b(0, true) directly (3.29.3d 0x1417609e0).
