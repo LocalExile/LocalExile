@@ -247,6 +247,12 @@ public sealed class DropRoll(Player player, MonsterInfo monster)
     /// <summary>Items to drop as well, each as /item takes it: a <c>BaseItemTypes</c> id or name, or a unique's name.</summary>
     public List<string> Items { get; } = [];
 
+    HashSet<string>? _excludedBossRewards;
+
+    /// <summary>Withhold a base type from the boss pool only. Other sources can still grant it on this kill.</summary>
+    public void ExcludeBossReward(string baseTypeId) => (_excludedBossRewards ??= new(StringComparer.Ordinal)).Add(baseTypeId);
+    public bool AllowsBossReward(string baseTypeId) => _excludedBossRewards?.Contains(baseTypeId) != true;
+
     /// <summary>Base types (a <c>BaseItemTypes</c> id or name) to drop as the kill's own items roll: its rarity chances
     /// (with <see cref="Rarity"/>) and the item level its rarity gives, so one may drop magic, rare or unique.</summary>
     public List<string> RolledItems { get; } = [];

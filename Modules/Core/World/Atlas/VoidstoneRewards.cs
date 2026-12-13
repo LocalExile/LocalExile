@@ -1,3 +1,4 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 using static Program;
@@ -13,7 +14,6 @@ internal static class VoidstoneRewards
     const int MemoryStrandsChancePct = 2;
 
     const string OriginatorKey = "Atlas.OriginatorDevice";
-    const string Communion = "Metadata/Items/Gems/SupportGemMinionPact";
     const string Mastermind = "BetrayalMastermindFight";
 
     static bool Temple(string id) => id.StartsWith("Incursion_Temple", StringComparison.Ordinal);
@@ -45,15 +45,47 @@ internal static class VoidstoneRewards
         return Task.CompletedTask;
     }
 
+    // These boss pools already roll their exceptional gems independently. Guard their
+    // delivery without removing another source's reward or rolling a second copy.
+    static void FilterExceptionalGems(DropRoll roll, bool originator)
+    {
+        if (!DropDataProvider.Default.Current.BossPoolsOrEmpty.TryGetValue(roll.Monster.VarietyId, out var pool)) return;
+        var items = ItemsFor(roll.Player);
+        var rules = LeagueFor(roll.Player).Rules;
+        foreach (var row in pool)
+        {
+            if (!row.Enabled || row.WeightOrChance <= 0 || row.ItemKind != "gem" || row.PoolGroup != "independent"
+                || items.ById(row.ItemId) is not { } gem || items.Gem(gem) is not { IsExceptional: true } exceptional) continue;
+            if (originator && gem.Supported && gem.DropLevel <= roll.Monster.Level && rules.AllowsGemBase(gem.Id)
+                && exceptional.Variants is [{ Creatable: true, Effect: var effect }, ..]
+                && ClientTables.TableOrEmpty("GrantedEffects").Row(effect)?.TextOrNull("Id") is { } id
+                && rules.AllowsGemEffect(id)) continue;
+            roll.ExcludeBossReward(gem.Id);
+        }
+    }
+
     // Only these encounter bosses. No map completion credit, final-map chance bonuses, Memory
     // rewards or Maven chisels. An in-map Trialmaster leaves the map's own boss roll intact.
     static void Encounter(DropRoll roll, Random random)
     {
         var p = roll.Player;
-        if (global::Game.MapRunOf(p) is not { } run) return;
+        var run = global::Game.MapRunOf(p);
+        if (DropDataProvider.Default.Current.Bosses.TryGetValue(roll.Monster.VarietyId, out var boss)
+            && boss.AreaId is { } area && AtlasProgress.OfArea(area) is { IsNightmareMap: true } node
+            && node.FinalBosses.Contains(boss.BossId))
+        {
+            FilterExceptionalGems(roll, run is { Atlas: true, Area.Tier: > 0 } && run.Area.Id == area
+                && !ValdoMaps.InValdoMap(p) && run.Mods.ContentFlags.Contains(MapInfluence.OriginatorVoidstoneRewards));
+            return;
+        }
         bool catarina = roll.Monster.VarietyId == "Metadata/Monsters/LeagueBetrayal/BetrayalCatarina2";
+        if (run is null || catarina && run.Area.Id != Mastermind)
+        {
+            if (catarina) FilterExceptionalGems(roll, false);
+            return;
+        }
         bool originator;
-        if ((catarina && run.Area.Id == Mastermind)
+        if (catarina
             || (Temple(run.Area.Id) && roll.Monster.VarietyId == "Metadata/Monsters/LeagueIncursion/VaalSaucerBoss"))
             originator = (run.ContentData?.GetValueOrDefault(OriginatorKey)
                 ?? p.Instance.ContentState.GetValueOrDefault(OriginatorKey)) == "1";
@@ -63,16 +95,7 @@ internal static class VoidstoneRewards
             originator = run.Mods.ContentFlags.Contains(MapInfluence.OriginatorVoidstoneRewards);
         else return;
 
-        // The Catarina pool already rolls Communion independently. Never roll a second support.
-        if (catarina && (!originator || !LeagueFor(p).Rules.AllowsGemBase(Communion)
-            || !LeagueFor(p).Rules.AllowsGemEffect("SupportMinionPact")
-            || ItemsFor(p).ById(Communion) is not { Supported: true } gem || roll.Monster.Level < gem.DropLevel))
-            roll.AddTransform(drops =>
-            {
-                int at = drops.FindIndex(d => d.Type.Id == Communion);
-                if (at >= 0) drops.RemoveAt(at);
-            });
-
+        if (catarina) FilterExceptionalGems(roll, originator);
         if (!originator || Shaped(run)) return;
         // Placement runs for committed kills only. Loot previews must not spend the area's roll.
         roll.AddPlacing(drops =>

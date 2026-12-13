@@ -299,8 +299,9 @@ public static partial class Game
                     var data = DropDataProvider.Default.Current;
                     bool isUber = IsUberBossDrop(dropBossId, map, data, player.Layout.Id, areaLevel);
                     double bossFragIiq = (mapMods?.Get(Stat.MapIsUberMap) ?? 0) > 0 ? loot.AreaQuantityFactor : 1.0;
-                    drops.AddRange(DropsFor(player).BossDrops(dropBossId, m.Level, rng, isUber: isUber,
-                        snapshot: data, fragmentQuantityFactor: bossFragIiq));
+                    foreach (var reward in DropsFor(player).BossDrops(dropBossId, m.Level, rng, isUber: isUber,
+                        snapshot: data, fragmentQuantityFactor: bossFragIiq))
+                        if (modded?.AllowsBossReward(reward.Type.Id) != false) drops.Add(reward);
                 }
                 if (IsTwilightStrandHillock(player.Layout.Id, boss.Id))
                 {
