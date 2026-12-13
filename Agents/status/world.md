@@ -219,6 +219,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   the leader's instance with the `GuildHideout` wire flag; the instance chooser lists and admits only your own and your
   party's instances; Labyrinth and Delve refuse Portal Scrolls and "Resurrect at Checkpoint".
   Code: `PortalsFeature.cs`, `GuildFeature.cs`, `InstanceRegistry.cs`, `Player.cs`, `DelveModule.cs`.
+- Solo Frostblink can correct a blocked exit in either mode ([07](../docs/protocol/07-latency-visibility-movement.md)).
 - **Predictive actor collision.** Player paths include living monsters and published players in the same instance.
   Monster paths use their `MonsterVarieties.ObjectSize` clearance and avoid other living bodies, including friendlies.
   A 50 ms pass steps the player's and the monsters' estimates in time order as the client does (no packets): a step

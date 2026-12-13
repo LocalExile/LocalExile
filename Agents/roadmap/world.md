@@ -231,8 +231,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 4. Server design
 
-- **Predictive desync:** Shield Charge and the map device's walk are not traced, and two monsters racing for one cell can
-  swap places between client and server ([07](../docs/protocol/07-latency-visibility-movement.md) §5, "Open").
+- **Predictive desync:** Shield Charge's first step and the map device walk need tracing. Two monsters can
+  swap places when racing for one cell ([07](../docs/protocol/07-latency-visibility-movement.md) §5, "Open").
 - **Lockstep network mode:** the server decides every action and the client plays it back by server frames, each
   action start putting the client on the server's cell, which ends the parted copies of a crowd.
   It is the default way of playing (a client is served in it until it sends predictive messages); network parity is not verified

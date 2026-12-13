@@ -88,7 +88,7 @@ public static partial class Game
             async Task RunGroundSpell()
             {
                 using var skillStats = new PlayerStatScope(player);
-                try { await StartLockstepGroundSpell(player, aim, skill, sequence, flags, up); }
+                try { await StartGroundSpellWalkUp(player, aim, skill, sequence, flags, up); }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
                 finally { ReleaseIfRejected(); }
             }
