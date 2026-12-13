@@ -122,7 +122,8 @@ public static partial class Game
             QueueGroundArtLocked(player, FlaskGrounds.Kind.ConsecratedGround, at, radius), enemyTaken)
         {
             AdditionalLingerMs = lingerMs,
-            MaximumChaosResistance = playerStats.GetValueOrDefault(Stat.YourConsecratedGroundGrantsMaxChaosResistancePlus),
+            MaximumChaosResistance = ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.YourConsecratedGroundGrantsMaxChaosResistancePlus)
+                * Math.Max(0L, 100L + playerStats.GetValueOrDefault(Stat.ConsecratedGroundEffectPlusPct)) / 100),
             GrantsShieldRegeneration = playerStats.GetValueOrDefault(Stat.ConsecratedGroundAlliesRecoverEsAsWellAsLifeFromLifeRegeneration) != 0,
             OwnerLingerMs = playerStats.GetValueOrDefault(FlaskGrounds.LingerStat),
         };
@@ -258,7 +259,7 @@ public static partial class Game
         IEnumerable<FlaskGrounds.Ground> covering, double now)
     {
         FlaskGrounds.Coverage coverage = default, curseCoverage = default, enhancedRegenCoverage = default, shieldRegenCoverage = default;
-        (FlaskGrounds.Coverage Coverage, int Value) chaos = default;
+        (int Value, Dictionary<int, FlaskGrounds.Coverage>? Lingers) chaos = default;
         int enhancedRegen = 0;
         int stateLingerMs = state.LingerMs;
         foreach (var ground in covering)
@@ -273,17 +274,21 @@ public static partial class Game
     static void AccumulateConsecratedGround(FlaskGrounds.Ground ground, int stateLingerMs,
         ref FlaskGrounds.Coverage coverage, ref FlaskGrounds.Coverage curseCoverage,
         ref FlaskGrounds.Coverage enhancedRegenCoverage, ref FlaskGrounds.Coverage shieldRegenCoverage,
-        ref int enhancedRegen, ref (FlaskGrounds.Coverage Coverage, int Value) chaos)
+        ref int enhancedRegen, ref (int Value, Dictionary<int, FlaskGrounds.Coverage>? Lingers) chaos)
     {
         if (ground.Kind != FlaskGrounds.Kind.ConsecratedGround) return;
         int linger = ActorScale.Saturate((long)ground.AdditionalLingerMs + Math.Max(0, ground.OwnerLingerMs - stateLingerMs));
         coverage = CoverWithGround(coverage, ground, linger);
         if (ground.GrantsCurseImmunity) curseCoverage = CoverWithGround(curseCoverage, ground, linger);
-        if (ground.MaximumChaosResistance > 0 && ground.MaximumChaosResistance >= chaos.Value)
+        if (ground.MaximumChaosResistance is > 0 and var bonus)
         {
-            var previous = ground.MaximumChaosResistance == chaos.Value ? chaos.Coverage : default;
-            chaos = (CoverWithGround(previous, ground, ActorScale.Saturate((long)ground.AdditionalLingerMs + ground.OwnerLingerMs)),
-                ground.MaximumChaosResistance);
+            chaos.Value = Math.Max(chaos.Value, bonus);
+            int duration = ActorScale.Saturate((long)ground.AdditionalLingerMs + ground.OwnerLingerMs);
+            if (duration > 0)
+            {
+                chaos.Lingers ??= [];
+                chaos.Lingers[bonus] = CoverWithGround(chaos.Lingers.GetValueOrDefault(bonus), ground, duration);
+            }
         }
         if (ground.GrantsShieldRegeneration)
             shieldRegenCoverage = CoverWithGround(shieldRegenCoverage, ground,
@@ -509,7 +514,7 @@ public static partial class Game
     {
         // The cells of a new patch are known before its zone publishes the members.
         FlaskGrounds.Coverage coverage = default, curseCoverage = default, enhancedRegenCoverage = default, shieldRegenCoverage = default;
-        (FlaskGrounds.Coverage Coverage, int Value) chaos = default;
+        (int Value, Dictionary<int, FlaskGrounds.Coverage>? Lingers) chaos = default;
         int enhancedRegen = 0;
         int stateLingerMs = state.LingerMs;
         foreach (var owner in AreaPlayers(player))
