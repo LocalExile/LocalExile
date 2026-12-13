@@ -15,6 +15,10 @@ static class HeistBarriers
     static readonly string[] Basic = ["Positioned", "BaseEvents", "Animated", "InteractionAction", "StateMachine", "TriggerableBlockage"];
     static readonly string[] Door = ["Positioned", "Animated", "StateMachine", "BaseEvents", "InteractionAction", "TriggerableBlockage", "MinimapIcon"];
     static readonly string[] Vault = ["Positioned", "BaseEvents", "Animated", "StateMachine", "TriggerableBlockage"];
+    // Metadata/MiscellaneousObjects/DoodadEventDrivenBlocking: server_only, so the server creates it; TriggerableBlockage
+    // start_blocked = false.
+    const string LeavesType = "Metadata/MiscellaneousObjects/DoodadEventDrivenBlocking";
+    static readonly string[] LeavesComponents = ["Positioned", "BaseEvents", "Animated", "TriggerableBlockage"];
     static readonly string[] Dial = ["Positioned", "BaseEvents", "Animated", "StateMachine", "InteractionAction", "MinimapIcon"];
 
     sealed record Shape(string[] Components, StateMachineData States, int Job, int TimeMs, bool Security = false);
@@ -23,8 +27,10 @@ static class HeistBarriers
         public bool Blocks => Shape.Components.Contains("TriggerableBlockage");
         public uint Seal;
         public int Variant;
-        // The tile's DoodadEventDrivenBlocking at the door's spot: the swung-open leaves an opened door keeps solid.
+        // The door tile's DoodadEventDrivenBlocking (at the door's spot; a vault's stands 23 cells in front of it): the
+        // swung-open leaves an opened door keeps solid, created on the client and blocked while the door is open.
         public PlacedTileObject? Leaves;
+        public uint LeavesId;
     }
     sealed class Area
     {
@@ -217,8 +223,23 @@ static class HeistBarriers
                 }
                 var site = area.Sites.GetOrAdd(id, new Site(id, tile, shape, key, plan.WingIndex, room)
                 {
-                    Leaves = layout.TileEventBlockers.FirstOrDefault(b => b.X == tile.X && b.Y == tile.Y),
+                    Leaves = layout.TileEventBlockers.Where(b => Math.Abs(b.X - tile.X) <= 30 && Math.Abs(b.Y - tile.Y) <= 30)
+                        .MinBy(b => (b.X - tile.X) * (b.X - tile.X) + (b.Y - tile.Y) * (b.Y - tile.Y)),
                 });
+                if (site.Blocks && site.Leaves is { } leaves)
+                {
+                    string leavesKey = key + ".leaves";
+                    if (!instance.ContentState.TryGetValue(leavesKey, out var oldLeaves) || !uint.TryParse(oldLeaves, out uint leavesId)
+                        || !p.Area.Objects.Has(leavesId))
+                    {
+                        var obj = new QuestObject(leaves.X, leaves.Y, LeavesComponents, leaves.Rotation, leaves.Z, leaves.Model, Blocked: !closed);
+                        leavesId = instance.World.TakeObjectId();
+                        if (await SendWorldCreate(p, leavesId, () => InstanceEntities.CreateObject(leavesId, InstanceEntities.ObjectTypeHash(LeavesType), obj.Blob()),
+                            $"Heist door leaves {leaves.Model} at ({leaves.X}, {leaves.Y}), blocked={!closed}, id=0x{leavesId:x}", wake: true, awaitBirth: false))
+                            instance.ContentState[leavesKey] = leavesId.ToString();
+                    }
+                    site.LeavesId = leavesId;
+                }
                 if (site.Blocks) Wall(p, site, closed);
                 await Seal(p, plan, site, closed);
             }
@@ -234,6 +255,8 @@ static class HeistBarriers
         {
             Wall(p, site, closed, party: true);
             await SendWorldRecord(p, site.Id, InstanceEntities.BlockageUpdate(site.Id, closed), null);
+            if (site.LeavesId != 0)
+                await SendWorldRecord(p, site.LeavesId, InstanceEntities.BlockageUpdate(site.LeavesId, !closed), null);
         }
         await UpdateSeal(p, site, closed ? 0 : 2);
         byte index = (byte)Array.IndexOf(site.Shape.Components, "StateMachine");
