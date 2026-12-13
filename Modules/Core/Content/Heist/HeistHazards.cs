@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
@@ -228,25 +229,9 @@ static partial class HeistHazards
         if (site.Shape.Block == 0) return;
         HeistBarriers.Block(p, site.Id, tile, site.Shape.Block, active, party);
         if (!ServerLevels.HasModelHull(tile.Model)) return;
-        var walk = ServerLevels.ModelWalkCells(tile.Model, tile.X, tile.Y, tile.Rotation, tile.Scale, tile.Flip);
-        var sight = ServerLevels.ModelSightCells(tile.Model, tile.X, tile.Y, tile.Rotation, tile.Scale, tile.Flip);
-        void Apply(Player member)
-        {
-            lock (member.DoorBarriers)
-            {
-                if (active)
-                {
-                    member.DoorBarriers[site.Id] = walk;
-                    member.SightDoorBarriers[site.Id] = sight;
-                }
-                else if (!member.DoorBarriers.Remove(site.Id) & !member.SightDoorBarriers.Remove(site.Id)) return;
-                member.UpdateBarrier();
-            }
-        }
-        Apply(p);
-        if (!party || p.Frames.MemberCount <= 1) return;
-        foreach (var peer in p.Frames.Players())
-            if (peer != p && peer.Instance == p.Instance && !peer.Closed && !peer.LeavingArea) Apply(peer);
+        if (!active) HeistBarriers.Stamp(p, site.Id, ImmutableHashSet<(int, int)>.Empty, ImmutableHashSet<(int, int)>.Empty, party);
+        else HeistBarriers.Stamp(p, site.Id, ServerLevels.ModelWalkCells(tile.Model, tile.X, tile.Y, tile.Rotation, tile.Scale, tile.Flip),
+            ServerLevels.ModelSightCells(tile.Model, tile.X, tile.Y, tile.Rotation, tile.Scale, tile.Flip), party);
     }
 
     static byte[] Create(Player p, HeistContractPlan plan, Site site, StateMachineData machine, bool active, bool cleared)

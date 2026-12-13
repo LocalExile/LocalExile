@@ -106,10 +106,33 @@ static class HeistBarriers
             if (closed) member.SetBlocker(id, tile.X, tile.Y, size);
             else member.RemoveBlocker(id);
         }
-        Apply(p);
-        if (!party || p.Frames.MemberCount <= 1) return;
+        foreach (var member in Members(p, party)) Apply(member);
+    }
+
+    // p, and with party every other member still in p's instance.
+    static IEnumerable<Player> Members(Player p, bool party)
+    {
+        yield return p;
+        if (!party || p.Frames.MemberCount <= 1) yield break;
         foreach (var peer in p.Frames.Players())
-            if (peer != p && peer.Instance == p.Instance && !peer.Closed && !peer.LeavingArea) Apply(peer);
+            if (peer != p && peer.Instance == p.Instance && !peer.Closed && !peer.LeavingArea) yield return peer;
+    }
+
+    /// <summary>Closes a barrier's hull cells to the members' walk and sight under <paramref name="id"/>, or with no
+    /// cells opens them again (a door, a hazard's blocker).</summary>
+    internal static void Stamp(Player p, uint id, IReadOnlySet<(int X, int Y)> walk, IReadOnlySet<(int X, int Y)> sight, bool party = false)
+    {
+        foreach (var member in Members(p, party))
+            lock (member.DoorBarriers)
+            {
+                if (walk.Count > 0)
+                {
+                    member.DoorBarriers[id] = walk;
+                    member.SightDoorBarriers[id] = sight;
+                }
+                else if (!member.DoorBarriers.Remove(id) & !member.SightDoorBarriers.Remove(id)) continue;
+                member.UpdateBarrier();
+            }
     }
 
     // The 5-cell blocker covers only the doorway's centre: a closed door also closes its model's Hull cells to every
@@ -124,26 +147,9 @@ static class HeistBarriers
 
     static void Wall(Player p, Site site, bool closed, bool party = false)
     {
-        var tile = site.Tile;
-        var (cells, sight) = Cells(site, closed);
-        void Apply(Player member)
-        {
-            lock (member.DoorBarriers)
-            {
-                if (cells.Count > 0)
-                {
-                    member.DoorBarriers[site.Id] = cells;
-                    member.SightDoorBarriers[site.Id] = sight;
-                }
-                else if (!member.DoorBarriers.Remove(site.Id) & !member.SightDoorBarriers.Remove(site.Id)) return;
-                member.UpdateBarrier();
-            }
-        }
-        Block(p, site.Id, tile, 5, closed, party);
-        Apply(p);
-        if (!party || p.Frames.MemberCount <= 1) return;
-        foreach (var peer in p.Frames.Players())
-            if (peer != p && peer.Instance == p.Instance && !peer.Closed && !peer.LeavingArea) Apply(peer);
+        var (walk, sight) = Cells(site, closed);
+        Block(p, site.Id, site.Tile, 5, closed, party);
+        Stamp(p, site.Id, walk, sight, party);
     }
 
     const string Runes = Prefix + "Door_NPCMagicComseticRunes";
