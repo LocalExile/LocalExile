@@ -413,9 +413,25 @@ static class TempleRewards
         }
         if (roll.Monster.VarietyId != Omnitect.Boss) return;
         IncursionRares.Omnitect(roll, run);
-        // Apply BaseItemTypes.DropLevel to the independent world boss pool as well as the room roll.
+        // At area level 80+ roughly one in 46 belts has two corrupted implicits.
+        // The first implicit also rolls for sources outside the Temple (unique_items).
+        if (level >= 80)
+            roll.AddTransform(drops =>
+            {
+                for (int i = 0; i < drops.Count; i++)
+                {
+                    var drop = drops[i];
+                    if (drop.Type.Id != "Metadata/Items/Belts/Belt4"
+                        || UniquesFor(roll.Player).NameOf(drop.Item) != "String of Servitude") continue;
+                    var rng = AreaRng(roll.Player);
+                    if (rng.Next(46) == 0)
+                        drops[i] = drop with { Item = VaalCorruption.TwoCorruptedImplicits(
+                            ItemsFor(roll.Player), RollsFor(roll.Player), drop.Type, drop.Item, rng) };
+                    break;
+                }
+            });
+
         const string prefix = "Metadata/Items/Currency/CurrencyIncursionVial";
-        roll.AddTransform(drops => drops.RemoveAll(d => d.Type.DropLevel > level && d.Type.Id.StartsWith(prefix, StringComparison.Ordinal)));
 
         // [ESTIMATE] One weighted room roll (all nine tier-three weights total 9932).
         // An ineligible Vial leaves its interval empty rather than inflating another room's odds.
