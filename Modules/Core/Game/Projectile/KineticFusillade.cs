@@ -85,6 +85,9 @@ public static partial class Game
             queue.Targets.Clear();
             int generation = ++queue.Generation;
             Runtime.Schedule(Runtime.Now + cast.Duration, Fire);
+            if (!cast.Detonates && use.Emitter.Id == Player.Id && shot.FiresWandProjectiles)
+                SpellslingerOnWandRelease(Player, this, ((int)Math.Round(use.Aim.X), (int)Math.Round(use.Aim.Y)),
+                    Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
             if (ServerTrace.Projectiles)
                 Console.WriteLine($"[gateway] {Player.Connection.Remote} fusillade hold effect={shot.Effect} "
                     + $"count={queue.Bolts.Count} time={Runtime.Now} due={Runtime.Now + cast.Duration}");
@@ -112,7 +115,7 @@ public static partial class Game
         {
             var cast = bolt.Shot.Fusillade!;
             double more = Math.Max(0, 1 + queue.Fired * (cast.DamageMorePerShot / 100d));
-            var shot = bolt.Shot.ScaleHitAndAilmentDamage(more) with { Fusillade = null };
+            var shot = bolt.Shot.ScaleHitAndAilmentDamage(more) with { Fusillade = null, FiresWandProjectiles = false };
             var use = bolt.Use with
             {
                 Origin = bolt.Position, Payload = shot, RadialLaunchOffset = 0,
