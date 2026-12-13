@@ -326,7 +326,14 @@ public static class MonsterKits
                 continue;
             }
             if (IsHayoxiGrenadeContinuation(variety, effect)) continue;
-            if (variety.Row == 9276 && effect is ExpeditionSnipePod or ExpeditionSnipeBurst) continue;
+            if (variety.Row == 9276 && effect is ExpeditionSnipePod or ExpeditionSnipeBurst or ExpeditionArrowFall or ExpeditionRainCircle) continue;
+            if (variety.Row == 9276 && effect == ExpeditionRain)
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                primaries.Add((2, new MonsterKitSkill(effect, BuildExpeditionRain(catalog, raw),
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                continue;
+            }
             if (variety.Row == 9276 && effect == ExpeditionSnipe)
             {
                 var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
