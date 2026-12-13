@@ -263,6 +263,11 @@ static class HeistJobs
             if (order.Acting) await SendWorldRecord(runner, id, InstanceProtocol.ActionEnded(id), $"Heist rogue 0x{id:x} ends job {order.Job}");
             if (order.Watch != null) await JobState(runner, id, ally, -1, -1);
             if (live) await order.Complete(p);
+            // No client text exists for a rogue that cannot reach its job
+            // (Estimated wording, in the style of the "is performing" line).
+            // The order is gone, so the same object can be ordered again.
+            if (stuck && !order.Progress.Started && p.Instance == runner.Instance && !p.Closed && !p.LeavingArea && p.PlayerLife != 0)
+                await PlayerOf(p).Tell($"{ally.Variety?.Name} cannot reach the job.");
             if (order.Job == 4 && order.Watch is not null) await HeistBarriers.Working(runner, order.Target, false);
         }
     }
