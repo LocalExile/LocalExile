@@ -193,11 +193,19 @@ public static class MercenaryTables
 
     /// <summary>One eligible class and one of its builds, drawn from <paramref name="rng"/>; null when no class is eligible.
     /// Classes are equally likely unless <paramref name="stats"/> (the map's) holds one of their
-    /// <see cref="Class.SpawnChanceStats"/>: each one present scales that class's weight by (100 + value)%.</summary>
-    public static (Class Kind, Build Build)? Pick(Random rng, bool infamous = false, IReadOnlyDictionary<uint, int>? stats = null)
+    /// <see cref="Class.SpawnChanceStats"/>: each one present scales that class's weight by (100 + value)%.
+    /// When <paramref name="excludedAttributeMasks"/> is provided, matching classes are omitted unless every eligible class
+    /// would be excluded (in which case selection falls back to the full eligible pool).</summary>
+    public static (Class Kind, Build Build)? Pick(Random rng, bool infamous = false, IReadOnlyDictionary<uint, int>? stats = null,
+        IReadOnlySet<byte>? excludedAttributeMasks = null)
     {
         var pool = Eligible(infamous);
         if (pool.Count == 0) return null;
+        if (excludedAttributeMasks is { Count: > 0 })
+        {
+            var filtered = pool.Where(c => !excludedAttributeMasks.Contains(MercenaryGear.Attributes(c))).ToArray();
+            if (filtered.Length > 0) pool = filtered;
+        }
         var weights = stats is null ? null : pool.Select(c => SpawnWeight(c, stats)).ToArray();
         Class kind;
         if (weights is null || weights.All(w => w == 1)) kind = pool[rng.Next(pool.Count)];

@@ -725,7 +725,6 @@ static class VendorsFeature
             Console.WriteLine($"[gateway] {player.Connection.Remote} sale accepted: {offered.Count} item(s), {paid.Count} reward stack(s): "
                 + string.Join(", ", paid.Select(i => $"{ItemsFor(player).ByHash(i.TypeHash)?.Name ?? $"0x{i.TypeHash:x8}"} x{i.StackSize}")));
             await GameEvents.RunVendorSaleCompleted(player, offered, paid);
-            await CheckVendorRecipeAchievements(player, paid);
             lock (player.Npcs) if (player.Sale == sale) player.Sale = null;
             // Retail accept sequence (3.30 capture): 0xb8 both-accepted (0x1d) -> 0xb8 cleared (0x11) -> 0x18 TradeAccepted
             // -> 0xb9 TradeClose -> 0xc1 RemoveInventory (mine, theirs) -> 0xbf removing locked offered items + adding rewards.
