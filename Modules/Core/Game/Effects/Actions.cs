@@ -5,7 +5,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     // Implementations for expanded effect actions:
-    //   count, drop, and expanded remove (buffs, charges, curses, ailments).
+    //   count, summon, drop, projectile, item, area, and expanded remove (buffs, charges, curses, ailments).
 
     // ---- 1. Stored actor counters (action: count) --------------------------------------------------------------------
 
@@ -67,7 +67,66 @@ public static partial class Game
         double max = 0, double seconds = 0, double now = 0) =>
         MutateCounter(MonsterRuleCounters.GetOrCreateValue(monster), name, change, amount, max, seconds, now);
 
-    // ---- 2. Drop items on the ground (action: drop) ------------------------------------------------------------------
+    // ---- 2. Summon minions (action: summon) --------------------------------------------------------------------------
+
+    /// <summary>Summons <paramref name="count"/> friendly minion(s) of <paramref name="which"/> at the resolved
+    /// <paramref name="points"/>, enforcing <paramref name="limit"/> (0 = unlimited) by retiring oldest matching minions.</summary>
+    public static List<PlayerMinions.Minion> SummonByRuleLocked(Player player, string which, (int X, int Y)[] points,
+        int count, int limit, double seconds, double now)
+    {
+        var created = new List<PlayerMinions.Minion>();
+        if (string.IsNullOrWhiteSpace(which) || count <= 0 || points.Length == 0 || player.Closed || player.LeavingArea)
+            return created;
+
+        var variety = Monsters.Find(which);
+        string kind = variety?.Name ?? which;
+        byte level = (byte)Math.Clamp(player.Pools.Level, 1, 100);
+        uint baseLife = variety is not null && Monsters.BaseLife(variety, level) is int vLife and > 0
+            ? (uint)Math.Max(100, vLife)
+            : (uint)Math.Max(100, player.Pools.Life / 2);
+
+        if (limit > 0)
+        {
+            var existing = player.Minions.All
+                .Where(m => !m.Monster.Dead && m.Monster.Life > 0 && m.Skill.Equals(which, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(m => m.Until)
+                .ToList();
+            int overflow = existing.Count + count - limit;
+            for (int i = 0; i < overflow && i < existing.Count; i++)
+            {
+                var retire = existing[i];
+                retire.Monster.Dead = true;
+                retire.Monster.Life = 0;
+                player.Minions.Remove(retire.Id);
+                player.Area.Monsters.Remove(retire.Id);
+            }
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            var at = points[i % points.Length];
+            uint id = player.TakeObjectId();
+            var body = new SpawnedMonster(kind, new(at.X, at.Y, 1), 60, 8, baseLife)
+            {
+                ObjectId = id,
+                Hostile = false,
+                SummonerId = player.Id,
+                Variety = variety,
+                Level = level,
+            };
+            player.Area.Monsters[id] = body;
+            var minion = new PlayerMinions.Minion(id, body, which, kind)
+            {
+                Until = seconds > 0 ? now + seconds : double.PositiveInfinity,
+                Fights = true,
+            };
+            player.Minions.Add(minion);
+            created.Add(minion);
+        }
+        return created;
+    }
+
+    // ---- 3. Drop items on the ground (action: drop) ------------------------------------------------------------------
 
     /// <summary>Creates and drops <paramref name="count"/> item(s) of base type <paramref name="what"/> on walkable
     /// ground at <paramref name="points"/>.</summary>
@@ -112,7 +171,267 @@ public static partial class Game
         }
     }
 
-    // ---- 3. Expanded remove (ailments, curses, charges, buffs) -------------------------------------------------------
+    // ---- 4. Fire projectiles (action: projectile) --------------------------------------------------------------------
+
+    public sealed record FiredRuleProjectile(uint Id, string Which, (int X, int Y) From, double AngleRad,
+        double Speed, double Range, DamageType DamageType, double Damage, double FiredAt, int Hits);
+
+    static readonly RuleTable<Player, List<FiredRuleProjectile>> RuleProjectiles = new();
+
+    public static IReadOnlyList<FiredRuleProjectile> RuleProjectilesOf(Player player) =>
+        RuleProjectiles.TryGetValue(player, out var list) ? list : [];
+
+    /// <summary>Fires <paramref name="count"/> projectile(s) in <paramref name="pattern"/> (<c>aim</c>, <c>fan</c>,
+    /// or <c>nova</c>) from <paramref name="player"/> and resolves hits along each ray when <paramref name="damage"/> &gt; 0.</summary>
+    public static List<FiredRuleProjectile> FireRuleProjectilesLocked(Player player, CombatEvent e, string which,
+        string pattern, int count, double spreadDegrees, double speed, double range, string damageTypeName,
+        double damage, double now)
+    {
+        var fired = new List<FiredRuleProjectile>();
+        if (count <= 0) return fired;
+        var from = player.Walk.Position(now);
+        double baseAngle = 0;
+        if (e.Monster is { } monster)
+        {
+            var to = monster.Walk.Position(now);
+            baseAngle = Math.Atan2(to.Y - from.Y, to.X - from.X);
+        }
+        else if (e is ChargeEvent.SkillUse { At: { } aim })
+            baseAngle = Math.Atan2(aim.Y - from.Y, aim.X - from.X);
+
+        double spreadRad = (spreadDegrees > 0 ? spreadDegrees : 45) * Math.PI / 180.0;
+        double effectiveSpeed = speed > 0 ? speed : 80;
+        double effectiveRange = range > 0 ? range : 60;
+        var dmgType = Enum.TryParse<DamageType>(damageTypeName, true, out var parsed) ? parsed : DamageType.Physical;
+
+        var store = RuleProjectiles.GetOrCreateValue(player);
+        for (int i = 0; i < count; i++)
+        {
+            double angle = pattern switch
+            {
+                "nova" => baseAngle + i * (Math.Tau / count),
+                "fan" => count == 1 ? baseAngle : baseAngle + (-0.5 + (double)i / (count - 1)) * spreadRad,
+                _ => count == 1 ? baseAngle : baseAngle + (-0.5 + (double)i / (count - 1)) * (spreadRad * 0.25),
+            };
+            int hits = 0;
+            if (damage > 0)
+            {
+                double dx = Math.Cos(angle), dy = Math.Sin(angle);
+                foreach (var (mid, m) in player.Area.Monsters)
+                {
+                    if (m.Dead || m.Life == 0 || !m.Hostile || m.Invulnerable) continue;
+                    var pos = m.Walk.Position(now);
+                    double rx = pos.X - from.X, ry = pos.Y - from.Y;
+                    double proj = rx * dx + ry * dy;
+                    if (proj < 0 || proj > effectiveRange) continue;
+                    double perp = Math.Abs(rx * dy - ry * dx);
+                    if (perp <= 4.0)
+                    {
+                        DamageAttackerLocked(player, mid, m, DamagePacket.Of(dmgType, damage, damage), now);
+                        hits++;
+                        break;
+                    }
+                }
+            }
+            var record = new FiredRuleProjectile(player.TakeObjectId(), which, from, angle, effectiveSpeed, effectiveRange, dmgType, damage, now, hits);
+            fired.Add(record);
+            lock (store)
+            {
+                if (store.Count >= 64) store.RemoveAt(0);
+                store.Add(record);
+            }
+        }
+        return fired;
+    }
+
+    // ---- 5. Modify item (action: item) -------------------------------------------------------------------------------
+
+    static readonly RuleTable<Item, StrongBox<Item>> ModifiedItems = new();
+
+    /// <summary>The latest item produced by an <c>item</c> rule action on <paramref name="original"/> (or
+    /// <paramref name="original"/> itself if unchanged).</summary>
+    public static Item ModifiedItemOf(Item original) =>
+        ModifiedItems.TryGetValue(original, out var box) ? box.Value! : original;
+
+    /// <summary>Applies an <c>item</c> rule action (<c>set_sockets</c>, <c>set_quality</c>, <c>add_quality</c>,
+    /// <c>corrupt</c>, <c>set_rarity</c>, <c>add_mod</c>, <c>remove_mod</c>, <c>clear_mods</c>, <c>reroll_mods</c>,
+    /// <c>use_up</c>) to the resolved <c>item_self</c> or <c>item_target</c>.</summary>
+    public static Item? ModifyItemByRuleLocked(Player player, EffectRules.Source? source, CombatEvent? e,
+        string to, string what, string param, double value)
+    {
+        if (ResolveItem(source, e, to) is not { } target) return null;
+        var original = target.Item;
+        var current = ModifiedItemOf(original);
+        if (current.Corrupted && what != "use_up") return current;
+        var rng = AreaRng(player);
+        var mods = ItemsFor(player).Mods;
+        Item updated = current;
+
+        switch (what)
+        {
+            case "set_sockets":
+            {
+                int count = Math.Clamp((int)Math.Round(value), 0, 6);
+                if (count == 0) updated = current with { Sockets = [] };
+                else
+                {
+                    var list = new ItemSocket[count];
+                    for (int i = 0; i < count; i++)
+                        list[i] = i < current.Sockets.Count ? current.Sockets[i] : new(SocketColour.White, null);
+                    updated = current with { Sockets = list };
+                }
+                break;
+            }
+            case "set_quality":
+                updated = current with { Quality = (byte)Math.Clamp((int)Math.Round(value), 0, 100) };
+                break;
+            case "add_quality":
+            {
+                int cap = Math.Max(20, (int)current.Quality);
+                updated = current with { Quality = (byte)Math.Clamp(current.Quality + (int)Math.Round(value), 0, cap) };
+                break;
+            }
+            case "corrupt":
+                updated = current with { Corrupted = true };
+                break;
+            case "set_rarity":
+                if (Enum.TryParse<ItemRarity>(param, true, out var rarity))
+                    updated = current with { Rarity = rarity };
+                break;
+            case "add_mod":
+                if (mods.ById(param) is { } modDef)
+                {
+                    var rolled = new int[modDef.Stats.Count];
+                    for (int i = 0; i < modDef.Stats.Count; i++)
+                    {
+                        var (min, max) = modDef.RangeAt(i);
+                        int lo = Math.Min(min, max), hi = Math.Max(min, max);
+                        rolled[i] = lo == hi ? lo : rng.Next(lo, hi + 1);
+                    }
+                    updated = current with { Mods = [.. current.Mods, new ItemMod(ModSection.Explicit, modDef.Hash, rolled)] };
+                }
+                break;
+            case "remove_mod":
+            {
+                var list = current.Mods.ToList();
+                if (!string.IsNullOrEmpty(param) && mods.ById(param) is { } named)
+                    list.RemoveAll(m => m.Hash == named.Hash);
+                else
+                {
+                    var explicitIdx = list.Select((m, i) => (m, i)).Where(p => p.m.Section == ModSection.Explicit).Select(p => p.i).ToList();
+                    if (explicitIdx.Count > 0) list.RemoveAt(explicitIdx[rng.Next(explicitIdx.Count)]);
+                }
+                updated = current with { Mods = list };
+                break;
+            }
+            case "clear_mods":
+                updated = current with { Mods = [.. current.Mods.Where(m => m.Section != ModSection.Explicit)] };
+                break;
+            case "reroll_mods":
+            {
+                var list = new List<ItemMod>(current.Mods.Count);
+                foreach (var m in current.Mods)
+                {
+                    if (m.Section != ModSection.Explicit || mods.ByHash(m.Hash) is not { } def) { list.Add(m); continue; }
+                    var vals = new int[m.Values.Count];
+                    for (int i = 0; i < vals.Length; i++)
+                    {
+                        if (i >= def.Stats.Count || ModScaling.Unscalable(def, i)) { vals[i] = m.Values[i]; continue; }
+                        var (min, max) = def.RangeAt(i);
+                        int lo = Math.Min(min, max), hi = Math.Max(min, max);
+                        vals[i] = lo == hi ? lo : rng.Next(lo, hi + 1);
+                    }
+                    list.Add(m with { Values = vals });
+                }
+                updated = current with { Mods = list };
+                break;
+            }
+            case "use_up":
+            {
+                int spend = Math.Max(1, (int)Math.Round(value <= 0 ? 1 : value));
+                updated = current with { StackSize = (ushort)Math.Max(0, current.StackSize - spend) };
+                break;
+            }
+        }
+        ModifiedItems.GetOrCreateValue(original).Value = updated;
+        return updated;
+    }
+
+    // ---- 6. Modify area (action: area) -------------------------------------------------------------------------------
+
+    /// <summary>Modifies the target area: <c>add_stat</c>/<c>change_drops</c>, <c>add_patches</c>, or <c>add_packs</c>.</summary>
+    public static void ModifyAreaByRuleLocked(Player player, string what, string param, double value, double radius,
+        double seconds, double now, Func<bool>? standingOn = null)
+    {
+        switch (what)
+        {
+            case "add_stat" or "change_drops":
+            {
+                uint? statKey = param switch
+                {
+                    "quantity" => Stat.MapItemDropQuantityPlusPct,
+                    "rarity" => Stat.MapItemDropRarityPlusPct,
+                    "pack_size" => Stat.MapPackSizePlusPct,
+                    _ => Program.Stats.Key(param),
+                };
+                if (statKey is not uint key) return;
+                int amount = (int)Math.Round(value);
+                if (amount == 0) return;
+                var set = GrantSets.GetOrCreateValue(player);
+                string grantKey;
+                lock (set) grantKey = $"fx:{player.Id}:{++set.Serial}:area:{key}";
+                var stats = new Dictionary<uint, int> { [key] = amount };
+                if (standingOn is not null)
+                    SetAreaRuleGrant(player.Area, grantKey, stats, () => standingOn() && !player.Closed && !player.LeavingArea);
+                else
+                {
+                    double until = seconds > 0 ? now + seconds : double.PositiveInfinity;
+                    SetAreaRuleGrant(player.Area, grantKey, stats, null, until);
+                    if (seconds > 0)
+                    {
+                        lock (set) set.TimedArea[grantKey] = until;
+                        StartGrantSteps(player, set);
+                    }
+                }
+                break;
+            }
+            case "add_patches":
+            {
+                int count = Math.Max(1, (int)Math.Round(value <= 0 ? 1 : value));
+                double spread = radius > 0 ? radius : 40;
+                double dur = seconds > 0 ? seconds : 8;
+                var points = GroundPointsLocked(player, DummyAreaEvent, "random", "self", count, spread, now);
+                string kind = string.IsNullOrEmpty(param) ? "consecrated_ground" : param;
+                foreach (var pt in points) PlaceRuleGroundLocked(player, kind, pt, 12, dur, now);
+                break;
+            }
+            case "add_packs":
+            {
+                int count = Math.Max(1, (int)Math.Round(value <= 0 ? 1 : value));
+                double spread = radius > 0 ? radius : 40;
+                var points = GroundPointsLocked(player, DummyAreaEvent, "random", "self", count, spread, now);
+                var variety = string.IsNullOrEmpty(param) ? null : Monsters.Find(param);
+                byte level = (byte)Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+                uint life = variety is not null && Monsters.BaseLife(variety, level) is int aLife and > 0 ? (uint)Math.Max(100, aLife) : 500u;
+                for (int i = 0; i < count; i++)
+                {
+                    var pt = points[i % points.Length];
+                    uint id = player.TakeObjectId();
+                    player.Area.Monsters[id] = new SpawnedMonster(variety?.Name ?? (string.IsNullOrEmpty(param) ? "Pack Monster" : param),
+                        new(pt.X, pt.Y, 1), 60, 8, life)
+                    {
+                        ObjectId = id,
+                        Hostile = true,
+                        Variety = variety,
+                        Level = level,
+                    };
+                }
+                break;
+            }
+        }
+    }
+
+    // ---- 7. Expanded remove (ailments, curses, charges, buffs) -------------------------------------------------------
 
     public static void RemoveExtendedByRuleLocked(Player player, CombatEvent e, string what, string buffName,
         string to, string of, double seconds, double radius, double count, string? flags, string? kinds, double now)

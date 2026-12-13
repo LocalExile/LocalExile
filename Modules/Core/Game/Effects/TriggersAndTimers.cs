@@ -356,6 +356,41 @@ public static partial class Game
         return now < window.From + seconds && now - window.From < seconds;
     }
 
+    /// <summary>Evaluates a named <c>fx_quantities</c> id for a rule value (<c>{"from":"quantity","id":"..."}</c>).</summary>
+    public static double RuleQuantityValue(Player player, string quantityId, Func<uint, int> get)
+    {
+        if (string.IsNullOrWhiteSpace(quantityId)) return 0;
+        switch (quantityId)
+        {
+            case "maximum_life": return player.Pools.Life;
+            case "maximum_mana": return player.Pools.Mana;
+            case "maximum_energy_shield": return player.EnergyShield.Maximum;
+            case "area_level": return ServerLevels.AreaLevel(player.Layout.Id);
+            case "level": return player.Pools.Level;
+            case "movement_speed": return 100 + get(Stat.BaseMovementVelocityPlusPct);
+            case "action_speed": return 100 + get(Stat.VirtualActionSpeedPlusPct);
+            case "item_quantity": return get(Stat.ItemFoundQuantityPlusPct);
+            case "item_rarity": return get(Stat.ItemFoundRarityPlusPct);
+            case "armour": return get(Stat.PhysicalDamageReductionRating);
+            case "evasion": return get(Stat.EvasionRating);
+            case "fire_resistance": return get(Stat.BaseFireDamageResistancePct);
+            case "cold_resistance": return get(Stat.BaseColdDamageResistancePct);
+            case "lightning_resistance": return get(Stat.BaseLightningDamageResistancePct);
+            case "chaos_resistance": return get(Stat.BaseChaosDamageResistancePct);
+            case "block_chance": return get(Stat.MonsterBaseBlockPct) + get(Stat.AdditionalBlockPct);
+            case "spell_block_chance": return get(Stat.BaseSpellBlockPct);
+            case "critical_strike_chance": return get(Stat.CriticalStrikeChancePlusPct);
+            case "critical_strike_multiplier": return 150 + get(Stat.BaseCriticalStrikeMultiplierPlus);
+        }
+        if (Quantities.Active(quantityId))
+        {
+            double constant = Quantities.Constant(quantityId, double.NaN);
+            if (!double.IsNaN(constant)) return constant;
+        }
+        if (Program.Stats.Key(quantityId) is uint statKey) return get(statKey);
+        return 0;
+    }
+
     // ---- 3. Delayed and repeating rule timers (fx_timers: delay, repeat) ---------------------------------------------
 
     sealed class ScheduledRuleEffect

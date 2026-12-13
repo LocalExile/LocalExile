@@ -98,6 +98,8 @@ public static partial class Game
     {
         public StandingGrant[] Standing = [];
         public readonly Dictionary<(SpawnedMonster Monster, string Key), (uint Id, double Until, ushort? Shows)> Timed = [];
+        public readonly Dictionary<(Item Item, string Key), double> TimedItems = [];
+        public readonly Dictionary<string, double> TimedArea = new(StringComparer.Ordinal);
         public int Serial;
         public bool Stepping;
     }
@@ -138,6 +140,25 @@ public static partial class Game
         {
             GainStandingStats(player, [.. stats.Select(s => (s.Key, s.Value))], standing.On);
             Console.WriteLine($"[gateway] {player.Connection.Remote} has \"{bundle.Name}\" ({stats.Count} stat(s)) while its line is there");
+            return;
+        }
+        if (to == "item_self")
+        {
+            if (ResolveItem(standing.Source, null, to) is not { } itemTarget) return;
+            var itemSet = GrantSets.GetOrCreateValue(player);
+            string itemKey;
+            lock (itemSet) itemKey = $"fx:{player.Id}:{++itemSet.Serial}:{bundle.Name}";
+            SetItemRuleGrant(itemTarget.Item, itemKey, stats, standing.On);
+            Console.WriteLine($"[gateway] {player.Connection.Remote} gives \"{bundle.Name}\" ({stats.Count} stat(s)) to item_self while its line is there");
+            return;
+        }
+        if (to == "area")
+        {
+            var areaSet = GrantSets.GetOrCreateValue(player);
+            string areaKey;
+            lock (areaSet) areaKey = $"fx:{player.Id}:{++areaSet.Serial}:{bundle.Name}";
+            SetAreaRuleGrant(player.Area, areaKey, stats, () => standing.On() && !player.Closed && !player.LeavingArea);
+            Console.WriteLine($"[gateway] {player.Connection.Remote} gives \"{bundle.Name}\" ({stats.Count} stat(s)) to the area while its line is there");
             return;
         }
         if (to is not ("enemies_area" or "enemies_near" or "players_area" or "allies_near" or "minions")) return;
@@ -189,7 +210,8 @@ public static partial class Game
     {
         string to = fire.Word("to") ?? "";
         double seconds = fire.Number("seconds");
-        if (seconds <= 0) return;
+        bool allowsPermanent = to is "item_self" or "item_target";
+        if (seconds <= 0 && !allowsPermanent) return;
         var player = fire.Conn;
         var bundle = (StatBundle)fire.Data!;
         if (bundle.OfLine)
@@ -204,6 +226,32 @@ public static partial class Game
         var taken = fire.Event as ChargeEvent;
         double now = hit?.At ?? taken?.HitAt ?? ProjectileWorldTime(player);
         var league = LeagueFor(player);
+
+        if (to is "item_self" or "item_target")
+        {
+            if (ResolveItem(fire.Source, fire.Event, to) is not { } itemTarget) return;
+            string key = $"fx:{player.Id}:hit:{bundle.Name}";
+            double until = seconds > 0 ? now + seconds : double.PositiveInfinity;
+            SetItemRuleGrant(itemTarget.Item, key, stats, null, until);
+            if (seconds > 0)
+            {
+                var set = GrantSets.GetOrCreateValue(player);
+                lock (set) set.TimedItems[(itemTarget.Item, key)] = until;
+                StartGrantSteps(player, set);
+            }
+            return;
+        }
+
+        if (to == "area")
+        {
+            string key = $"fx:{player.Id}:hit:{bundle.Name}";
+            double until = now + seconds;
+            SetAreaRuleGrant(player.Area, key, stats, null, until);
+            var set = GrantSets.GetOrCreateValue(player);
+            lock (set) set.TimedArea[key] = until;
+            StartGrantSteps(player, set);
+            return;
+        }
 
         if (to is "self" or "players_area" or "allies_near")
         {
@@ -272,7 +320,7 @@ public static partial class Game
         {
             lock (set)
             {
-                if (set.Standing.Length > 0 || set.Timed.Count > 0 || HasPendingRuleTimers(player)) return true;
+                if (set.Standing.Length > 0 || set.Timed.Count > 0 || set.TimedItems.Count > 0 || set.TimedArea.Count > 0 || HasPendingRuleTimers(player)) return true;
                 set.Stepping = false;
                 return false;
             }
@@ -483,6 +531,24 @@ public static partial class Game
                     if (!key.Monster.Dead) ChangeGrantLocked(player, id, key.Monster, key.Key, null, shows);
                 }
             }
+            if (set.TimedItems.Count > 0)
+            {
+                foreach (var (key, until) in set.TimedItems.ToArray())
+                {
+                    if (now < until && EffectRules.Enabled) continue;
+                    set.TimedItems.Remove(key);
+                    SetItemRuleGrant(key.Item, key.Key, null);
+                }
+            }
+            if (set.TimedArea.Count > 0)
+            {
+                foreach (var (key, until) in set.TimedArea.ToArray())
+                {
+                    if (now < until && EffectRules.Enabled) continue;
+                    set.TimedArea.Remove(key);
+                    SetAreaRuleGrant(player.Area, key, null);
+                }
+            }
         }
         StepRuleTimersLocked(player, timerNow ?? now);
     }
@@ -553,6 +619,10 @@ public static partial class Game
                     if (entry.Shows is ushort row) showsByKey[key.Key] = row;
                 set.Standing = [];
                 set.Timed.Clear();
+                foreach (var (itemKey, _) in set.TimedItems) SetItemRuleGrant(itemKey.Item, itemKey.Key, null);
+                set.TimedItems.Clear();
+                foreach (string areaKey in set.TimedArea.Keys) SetAreaRuleGrant(player.Area, areaKey, null);
+                set.TimedArea.Clear();
             }
             foreach (var grant in standing)
             {
@@ -571,6 +641,7 @@ public static partial class Game
             GrantSets.Remove(player);
         }
         string prefix = $"fx:{player.Id}:";
+        if (player.Area is { } clearArea) ClearAreaRuleGrantsByPrefix(clearArea, prefix);
         ushort? ShowsOf(string key) => showsByKey.TryGetValue(key, out var row) ? row : null;
         void Forget(IEnumerable<KeyValuePair<uint, SpawnedMonster>> monsters, bool followLife)
         {

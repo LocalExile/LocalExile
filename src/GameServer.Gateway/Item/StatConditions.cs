@@ -1043,11 +1043,14 @@ public static class StatConditions
         }
         return parts.Length == 1 ? TableConditionPart(parts[0]) : CompileAndParts(parts);
 
-        Func<Subject, State> CompileAndParts(System.Text.Json.JsonElement[] items)
+        Func<Subject, State>? CompileAndParts(System.Text.Json.JsonElement[] items)
         {
             var predicates = new Func<Subject, State>[items.Length];
             for (int i = 0; i < items.Length; i++)
-                predicates[i] = TableConditionPart(items[i]);
+            {
+                if (TableConditionPart(items[i]) is not { } pred) return null;
+                predicates[i] = pred;
+            }
             return subject =>
             {
                 var combined = State.None;
@@ -1061,7 +1064,7 @@ public static class StatConditions
             };
         }
 
-        Func<Subject, State> TableConditionPart(System.Text.Json.JsonElement part)
+        Func<Subject, State>? TableConditionPart(System.Text.Json.JsonElement part)
         {
             bool negated = Not(part);
             string kind = Word(part, "if");
@@ -1112,6 +1115,13 @@ public static class StatConditions
                         "empty off hand" => subject => subject.OffHandEmpty is bool e ? ((e != negated) ? State.Holds : State.Fails) : State.NotModelled,
                         _ => throw new FormatException($"unknown weapon condition \"{weapon}\""),
                     };
+                case "count":
+                case "amount":
+                case "enemy_state":
+                case "named":
+                case "recent":
+                    // Evaluated by dedicated C# consumers or ParseCondition(statId); keep CountsAs/Scale in the table with null condition.
+                    return null;
                 default:
                     throw new FormatException($"unknown condition type \"{kind}\"");
             }

@@ -1,10 +1,30 @@
 using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 
+/// <summary>An item was used on another item (currency, crafting, or an item-target rule). Carries the target item via
+/// <see cref="CombatEvent.TargetItem"/> and optionally the used item itself.</summary>
+public sealed record ItemUseEvent : CombatEvent
+{
+    public ItemUseEvent(Item targetItem, uint targetItemId = 0, Item? usedItem = null, uint usedItemId = 0, string? usedCurrency = null)
+    {
+        TargetItem = targetItem;
+        TargetItemId = targetItemId;
+        UsedItem = usedItem;
+        UsedItemId = usedItemId;
+        UsedCurrency = usedCurrency;
+    }
+
+    public Item? UsedItem { get; init; }
+    public uint UsedItemId { get; init; }
+    /// <summary>Optional currency name/metadata when not read from <see cref="UsedItem"/>.</summary>
+    public string? UsedCurrency { get; init; }
+}
+
 public static partial class Game
 {
-    // Target resolution for fx_targets:
-    //   self, enemy, enemies_near, enemies_area, players_area, allies_near, minions, ground.
+    // Target resolution for all 11 fx_targets:
+    //   self, enemy, enemies_near, enemies_area, players_area, allies_near, minions,
+    //   item_self, item_target, area, ground.
 
     /// <summary>One living minion of a player across both <see cref="UtilityFighters"/> (golems, summons, reservations)
     /// and <see cref="PlayerMinions.All"/> (relics, spirit chieftains, other player-owned minions).</summary>
@@ -12,6 +32,9 @@ public static partial class Game
 
     /// <summary>One living enemy monster with its area object id.</summary>
     public readonly record struct RuleEnemyTarget(uint Id, SpawnedMonster Monster);
+
+    /// <summary>An item resolved by <c>item_self</c> or <c>item_target</c>.</summary>
+    public readonly record struct RuleItemTarget(Item Item, uint ItemId);
 
     // Flags encoded in the "flags" name parameter for target options (e.g. "players_only", "exclude_self").
     internal static bool TargetFlag(string? flags, string name)
@@ -189,6 +212,16 @@ public static partial class Game
         return result;
     }
 
+    /// <summary>Resolves an item target (<c>item_self</c> from the rule's carrier, or <c>item_target</c> from the
+    /// event's <see cref="CombatEvent.TargetItem"/>).</summary>
+    public static RuleItemTarget? ResolveItem(EffectRules.Source? source, CombatEvent? e, string to) => to switch
+    {
+        "item_self" when source?.Thing is Item own => new(own, source.ItemId),
+        "item_self" when e is ItemUseEvent { UsedItem: { } used } => new(used, e is ItemUseEvent u ? u.UsedItemId : 0),
+        "item_target" when e?.TargetItem is { } target => new(target, e.TargetItemId),
+        _ => null,
+    };
+
     /// <summary>Resolves walkable ground point(s) for <c>ground</c> (<paramref name="at"/>: <c>self</c>, <c>enemy</c>,
     /// or <c>random</c>; <paramref name="of"/>: <c>self</c> or <c>enemy</c> for random scatter; <paramref name="count"/>
     /// points within <paramref name="radius"/> cells).</summary>
@@ -363,4 +396,122 @@ public static partial class Game
         player.FlaskGrounds.Add(ground);
         PresentNearby(player);
     }
+
+    // ---- Item-level rule stat layers (targets: item_self, item_target) -----------------------------------------------
+
+    sealed class ItemGrantStore
+    {
+        public readonly Dictionary<string, (IReadOnlyDictionary<uint, int> Stats, Func<bool>? On, double Until)> Layers = new(StringComparer.Ordinal);
+    }
+
+    static readonly RuleTable<Item, ItemGrantStore> ItemRuleGrants = new();
+
+    internal static void SetItemRuleGrant(Item item, string key, IReadOnlyDictionary<uint, int>? stats,
+        Func<bool>? on = null, double until = double.PositiveInfinity)
+    {
+        if (stats is null)
+        {
+            if (ItemRuleGrants.TryGetValue(item, out var existing))
+                lock (existing) existing.Layers.Remove(key);
+            return;
+        }
+        var store = ItemRuleGrants.GetOrCreateValue(item);
+        lock (store) store.Layers[key] = (stats, on, until);
+    }
+
+    /// <summary>Active stats granted to <paramref name="item"/> by <c>item_self</c> or <c>item_target</c> rules.</summary>
+    public static Dictionary<uint, int> ItemRuleStats(Item item, double now = 0)
+    {
+        var result = new Dictionary<uint, int>();
+        if (!ItemRuleGrants.TryGetValue(item, out var store)) return result;
+        lock (store)
+        {
+            List<string>? stale = null;
+            foreach (var (key, (stats, on, until)) in store.Layers)
+            {
+                if ((on is not null && !on()) || (now > 0 && now >= until))
+                {
+                    (stale ??= []).Add(key);
+                    continue;
+                }
+                foreach (var (stat, value) in stats)
+                    result[stat] = ActorScale.Saturate((long)result.GetValueOrDefault(stat) + value);
+            }
+            if (stale is not null)
+                foreach (string key in stale) store.Layers.Remove(key);
+        }
+        return result;
+    }
+
+    /// <summary>One active stat granted to <paramref name="item"/> by <c>item_self</c> or <c>item_target</c> rules.</summary>
+    public static int ItemRuleStat(Item item, uint stat, double now = 0) =>
+        ItemRuleStats(item, now).GetValueOrDefault(stat);
+
+    // ---- Area-level rule stat layers (target: area) ------------------------------------------------------------------
+
+    sealed class AreaGrantStore
+    {
+        public readonly Dictionary<string, (IReadOnlyDictionary<uint, int> Stats, Func<bool>? On, double Until)> Layers = new(StringComparer.Ordinal);
+    }
+
+    static readonly RuleTable<GameArea, AreaGrantStore> AreaRuleGrants = new();
+
+    internal static void SetAreaRuleGrant(GameArea area, string key, IReadOnlyDictionary<uint, int>? stats,
+        Func<bool>? on = null, double until = double.PositiveInfinity)
+    {
+        if (stats is null)
+        {
+            if (AreaRuleGrants.TryGetValue(area, out var existing))
+                lock (existing) existing.Layers.Remove(key);
+            return;
+        }
+        var store = AreaRuleGrants.GetOrCreateValue(area);
+        lock (store) store.Layers[key] = (stats, on, until);
+    }
+
+    internal static void ClearAreaRuleGrantsByPrefix(GameArea area, string prefix)
+    {
+        if (!AreaRuleGrants.TryGetValue(area, out var store)) return;
+        lock (store)
+            foreach (string key in store.Layers.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
+                store.Layers.Remove(key);
+    }
+
+    /// <summary>Active stats granted to <paramref name="player"/>'s area itself by <c>area</c>-targeted rules
+    /// (both <see cref="FxRules.AreaGrants"/> from map modifiers and player standing/timed grants).</summary>
+    public static Dictionary<uint, int> AreaRuleStats(Player player, double now = 0)
+    {
+        var result = new Dictionary<uint, int>();
+        if (!EffectRules.Enabled) return result;
+        if (MapModsOf(player) is { } mods)
+            foreach (var grant in EffectRules.AreaGrants)
+                if (grant.Target == "area" && mods.Get(grant.Stat) is int has and not 0)
+                    foreach (var (stat, value) in BundleAt(grant.Bundle, grant.Roll + grant.RollPerPoint * has, grant.Effect + grant.EffectPerPoint * has, has))
+                        result[stat] = ActorScale.Saturate((long)result.GetValueOrDefault(stat) + value);
+        if (AreaRuleGrants.TryGetValue(player.Area, out var store))
+        {
+            double time = now > 0 ? now : AreaTime(player);
+            lock (store)
+            {
+                List<string>? stale = null;
+                foreach (var (key, (stats, on, until)) in store.Layers)
+                {
+                    if ((on is not null && !on()) || time >= until)
+                    {
+                        (stale ??= []).Add(key);
+                        continue;
+                    }
+                    foreach (var (stat, value) in stats)
+                        result[stat] = ActorScale.Saturate((long)result.GetValueOrDefault(stat) + value);
+                }
+                if (stale is not null)
+                    foreach (string key in stale) store.Layers.Remove(key);
+            }
+        }
+        return result;
+    }
+
+    /// <summary>One active stat granted to <paramref name="player"/>'s area itself by <c>area</c>-targeted rules.</summary>
+    public static int AreaRuleStat(Player player, uint stat, double now = 0) =>
+        AreaRuleStats(player, now).GetValueOrDefault(stat);
 }

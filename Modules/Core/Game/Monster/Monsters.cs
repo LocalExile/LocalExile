@@ -4093,6 +4093,8 @@ public static partial class Game
         RecordIncomingHitLocked(player, stats, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
             projectile: projectile, attack: attackHit, attacker: m, fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)),
             physicalDamage: Math.Max(0, physicalDamage));
+        if (fireDamage > 0) RecordUniqueTriggerFireHitTakenLocked(player, fireDamage, now);
+        if (monsterCritical) RecordUniqueTriggerCritHitLocked(player, stats, now);
         BarkskinOnEnemyHitLocked(player, attackHit, spellHit, now, stats);
         if (!ItemEffectRules.Enabled)
         {
@@ -4278,6 +4280,9 @@ public static partial class Game
                 Get(WardBreakEffects.StunRecoverySource));
             if (Get(Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou) is > 0 and var adrenalinePer100)
                 AdrenalineOnStunnedLocked(player, now, seconds, adrenalinePer100);
+            RecordUniqueTriggerStunnedLocked(player, stats, now);
+            if (player.RecentEvents.Happened(StatConditions.CastSpell, now))
+                RecordUniqueHitPlayerStunnedWhileCastingLocked(player, now);
             stunnedNearby = StunNearbyEnemiesWhenStunnedLocked(player, now, Get(Stat.StunNearbyEnemiesWhenStunnedChancePct));
         }
         bool uninterruptible = ActiveSkillCannotBeInterrupted(player, now);
