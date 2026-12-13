@@ -86,8 +86,7 @@ public static partial class AtlasAnomalies
             await PlayerOf(p).Tell("Not enough room in your inventory for this item.");
             return true;
         }
-        if (!p.Instance.SetState(BenchKey)) return true;
-        var received = items.Add(row, at.X, at.Y, pick.Item);
+        if (SpendBench(p.Instance, () => items.Add(row, at.X, at.Y, pick.Item)) is not { } received) return true;
         p.Instance.ContentState.TryRemove(ReflectionKey, out _);
         // The native window holds its inventory after 0xc1. Empty both cells first so it
         // cannot display or request the other reflection after the choice is spent.

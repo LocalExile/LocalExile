@@ -29,7 +29,7 @@ public static partial class AtlasAnomalies
             return true;
         var items = ItemsOf(p);
         var input = items.Items(row).FirstOrDefault(i => i.Id == item);
-        if (input?.Item is not { Rarity: ItemRarity.Unique, Identified: true, MercenaryLocked: false,
+        if (items.IsOffered(item) || input?.Item is not { Rarity: ItemRarity.Unique, Identified: true, MercenaryLocked: false,
             SkinTransferSource: null, Mirrored: false, Vestigial: false, Stolen: false, Reservation: null, StackSize: 1 } unique
             || unique.Sockets.Any(s => s.Gem != null) || !unique.Components.Contains("Mods"))
         {
@@ -48,12 +48,9 @@ public static partial class AtlasAnomalies
             await PlayerOf(p).Tell("The troves are unavailable. Your item was not sacrificed.");
             return true;
         }
-        if (!AtBench(p, altar) || !instance.SetState(BenchKey)) return true;
-        if (!ReferenceEquals(input, items.Items(row).FirstOrDefault(i => i.Id == item)) || items.Remove(row, item) is null)
-        {
-            instance.ClearState(BenchKey);
-            return true;
-        }
+        if (!AtBench(p, altar) || SpendBench(instance, () =>
+            ReferenceEquals(input, items.Items(row).FirstOrDefault(i => i.Id == item))
+                ? items.Remove(row, item) : null) is null) return true;
         for (int i = 0; i < count; i++)
             instance.ContentState[TroveKey + spinners[i].Id] = troves[i];
         await CloseAnomalyBench(p);
@@ -143,9 +140,8 @@ public static partial class AtlasAnomalies
         {
             var (x, y) = p.Layout.Near((at.X, at.Y + i));
             var ground = new WorldItemObject(x, y, reward);
-            return (Id: p.Instance.Ground.Add(ground, p), Ground: ground);
-        }).ToArray();
-        await UpdateFixture(p, at, "active", 2);
-        foreach (var drop in placed) await SendGroundItem(p, drop.Id, drop.Ground, trove.Chest, justDropped: true);
+            return (p.Instance.Ground.Add(ground, p), ground, trove.Chest);
+        }).ToList();
+        await PresentDrops(p, placed, 0, () => UpdateFixture(p, at, "active", 2));
     }
 }

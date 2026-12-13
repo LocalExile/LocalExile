@@ -80,7 +80,19 @@ public static partial class AtlasAnomalies
             $"0x02bc {at.Type.Split('/')[^1]} 0x{at.Id:x} {state}={value}");
     }
 
-    static bool CanUseBench(Player p) => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && OwnsAnomalyRun(p) && GameEvents.AllowsLoot(p);
+    static bool CanUseBench(Player p) => !p.Closed && !p.LeavingArea && p.PendingTransfer is null
+        && p.PlayerLife > 0 && OwnsAnomalyRun(p) && GameEvents.AllowsLoot(p);
+
+    // A failed inventory save must leave the same reflection pair or altar available for retry.
+    static InventoryItem? SpendBench(InstanceState instance, Func<InventoryItem?> exchange) =>
+        Saves.Atomically<InventoryItem?>(() =>
+        {
+            if (!instance.SetState(BenchKey)) return null;
+            Saves.Db.OnRollback(() => instance.ClearState(BenchKey));
+            var item = exchange();
+            if (item is null) instance.ClearState(BenchKey);
+            return item;
+        });
 
     static bool AtBench(Player p, Fixture at) => p.ModuleWindow == BenchKey && CanUseBench(p)
         && PlayerWalk.InWalkUpRange(p.Walk.Position(AreaTime(p)), (at.X, at.Y), QuestObjectTypes.Find(at.Type)!.Size);
