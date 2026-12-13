@@ -67,7 +67,10 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
     }
 
     /// <summary>The subscribers for this connection's league, with their owners (for <see cref="GameEventOwners.Guard"/>).</summary>
-    public IEnumerable<(string Owner, T Run)> Subscribers(Player player)
+    public IEnumerable<(string Owner, T Run)> Subscribers(Player player) =>
+        GameEventOwners.HasLeagueModOverrides ? PlayerSubscribers(player) : Subscribers(Program.LeagueFor(player));
+
+    IEnumerable<(string Owner, T Run)> PlayerSubscribers(Player player)
     {
         var subscribers = Snapshot;
         if (subscribers.IsEmpty) yield break;
@@ -86,7 +89,13 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
     }
 
     /// <summary>The subscribers for a league, with their owners, before a connection exists.</summary>
-    public IEnumerable<(string Owner, T Run)> Subscribers(LeagueRuntime league) => Subscribers(league, null);
+    public IEnumerable<(string Owner, T Run)> Subscribers(LeagueRuntime league)
+    {
+        var subscribers = Snapshot;
+        if (subscribers.IsEmpty) yield break;
+        foreach (var subscriber in subscribers)
+            if (subscriber.AppliesTo(league)) yield return (subscriber.Owner, subscriber.Run);
+    }
 
     /// <summary>The subscribers for a league with optional area-request context, with their owners.</summary>
     public IEnumerable<(string Owner, T Run)> Subscribers(LeagueRuntime league, AreaStatsRequest? request)
@@ -146,6 +155,8 @@ public static class GameEventOwners
     /// automatically released when <paramref name="owner"/> unloads.</summary>
     public static IDisposable RegisterLeagueModOverride(string owner, string modId, Func<LeagueRuntime, Player?, AreaStatsRequest?, bool> predicate) =>
         Own(owner, RegisterLeagueModOverride(modId, predicate));
+
+    internal static bool HasLeagueModOverrides => !_leagueModOverrides.IsEmpty;
 
     static bool IsLeagueModAllowed(string modId, LeagueRuntime league, Player? player, AreaStatsRequest? request)
     {
