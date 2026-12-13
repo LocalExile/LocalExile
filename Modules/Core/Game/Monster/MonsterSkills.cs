@@ -78,12 +78,13 @@ public static partial class MonsterSkills
         };
 
     internal static bool TemporaryExileAura(int effect) => effect is 1964 or 1965 or 1966 or 1995 or 1996;
-    internal const int ProximityShieldEffect = 2830;
+    internal const int ProximityShieldEffect = 2830, LegionProximityShieldEffect = 2831;
+    internal static bool IsCastProximityShield(int? effect) => effect is ProximityShieldEffect or LegionProximityShieldEffect;
 
     /// <summary>What the skill does beyond a hit; null for a plain hit or a permanent spawn aura.</summary>
     public static MonsterSkillShape? ShapeOf(SkillCatalog skills, int effect)
     {
-        if (TemporaryExileAura(effect) || effect == ProximityShieldEffect) return MonsterSkillShape.Self;
+        if (TemporaryExileAura(effect) || IsCastProximityShield(effect)) return MonsterSkillShape.Self;
         if (IsFleshrendRaise(effect)) return MonsterSkillShape.Corpse;
         if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield)
             return MonsterSkillShape.Self;
@@ -151,7 +152,7 @@ public static partial class MonsterSkills
             if (stats.Remove(Stat.CastSpeedPlusPct, out int cast))
                 stats[Stat.BaseCastSpeedPlusPct] = cast;
         }
-        if (effect == ProximityShieldEffect)
+        if (IsCastProximityShield(effect))
             row = BuffRows.GetValueOrDefault("proximity_shield_aura");
         if (effect == 6824) row = BuffRows.GetValueOrDefault("abberath_minion_buff");
         if (shape == MonsterSkillShape.Self && row != 0 && BuffRows.GetValueOrDefault("immortal_call") == row)
@@ -807,7 +808,7 @@ public static partial class MonsterSkills
                 }
                 else if (a.Effect == 4885)
                     await AbyssalCry(player, id, m, use);
-                else if (a.Effect == ProximityShieldEffect)
+                else if (IsCastProximityShield(a.Effect))
                     await SendMonsterAction(player, id, m, action, () =>
                     {
                         StartMonsterCastProximityShieldLocked(player.Area, id, m, AreaTime(player), use.Seconds);

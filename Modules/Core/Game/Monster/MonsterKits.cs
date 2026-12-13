@@ -64,6 +64,7 @@ public static class MonsterKits
         if (effect < 0 || string.IsNullOrEmpty(id)) return true;
         // AbyssTwoCollector.act has Melee and OffMelee, no SpellAreaOfEffect for an active ground cast.
         if (effect == CollectorLivingBlood && variety.Id == Collector) return true;
+        if (effect == MonsterSkills.LegionProximityShieldEffect) return false;
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id))
             return true;
         if (MonsterCandidateCues.IsInternalPayload(variety, effect)) return true;
