@@ -2331,8 +2331,7 @@ public static partial class Game
             });
         if (accepted)
         {
-            if (!player.Connection.LockstepClient)
-                await SyncBlinkBlockers(player, epoch);
+            SyncLandingBlockers(player, "Frostblink", epoch, blink: true);
             var paid = cooldownUse?.Paid ?? directPaid;
             if (paid is { } spent && (spent.Mana > 0 || spent.Life > 0))
                 await SendSkillCost(player, spent.Life,

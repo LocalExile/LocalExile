@@ -524,8 +524,7 @@ public static partial class Game
                 // delivered the arrival hit (0x141a70910); when run.Arrived is true, still land Kind 1 at the arrival cell.
                 await Hit(endAt, run.EndRadius, endHit, run.Arrived ? null : actionToken, distForScale: endDist);
 
-                if (!player.Connection.LockstepClient)
-                    ResyncAfter(player, 0.05, gem.Name ?? "Shield Charge");
+                SyncLandingBlockers(player, gem.Name ?? "Shield Charge", epoch, blink: false);
                 if (!player.Frames.Running)
                     await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player),
                         $"0x01b3 player stats (Shield Charge ends: movement_velocity_+% {player.Pools.MovementVelocityPct})");

@@ -23,15 +23,19 @@ public static partial class Game
         if (player.Connection.LockstepClient) return [];
         var playerAt = player.Walk.Position(now);
         var bytes = new List<byte>();
-        var candidates = landing ? player.Area.MonstersNear(playerAt, ResyncRadius) : player.Area.Monsters;
+        // The next path queries beyond each step by the player's collision search radius
+        // (see Step). A monster centred just outside the landing region can close its exit.
+        int radius = landing ? ResyncRadius + player.Walk.Size + 4 : ResyncRadius;
+        var candidates = landing ? player.Area.MonstersNear(playerAt, radius) : player.Area.Monsters;
         foreach (var (id, m) in candidates)
         {
             if (m.Dead || m.Life <= 0 || m.Asleep) continue;
             var at = m.Walk.Position(now);
-            if (Dist(at, playerAt) > ResyncRadius) continue;
+            if (Dist(at, playerAt) > radius) continue;
             if (landing)
             {
-                if (!m.Hostile || m.WorldHidden || LivingCollision.PlayerPassesThrough(m) || m.Walk.Slides || m.Walk.ChargesThrough) continue;
+                if (!m.Hostile || !LivingCollision.Blocks(m) || LivingCollision.PlayerPassesThrough(m)
+                    || m.Walk.Slides || m.Walk.ChargesThrough) continue;
                 // A Positioned correction clears the client's current walk and partial step.
                 // Keep the estimate on that same cell until the next monster order.
                 m.Walk.Teleport(at.X, at.Y, now);
@@ -348,18 +352,24 @@ public static partial class Game
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
         });
 
-    // On the first move out of a pack, a blocker a cell away from its predicted position
-    // can send the two path searches around opposite sides. Never restart shared walks
-    // for one observer, or include the player in this correction.
-    static Task SyncBlinkBlockers(Player player, int epoch) =>
-        Send(player, [], "Frostblink landing blockers", atGate: () =>
+    // Let the first movement update settle, as for the Shield Charge arrival hit. A
+    // blocker one cell out of place can divert the next walk around the whole pack.
+    static void SyncLandingBlockers(Player player, string why, int epoch, bool blink)
+    {
+        const double delay = 0.05;
+        if (player.Connection.LockstepClient || (blink && player.Instance?.PlayersSnapshot.Length > 1)) return;
+        if (!blink) player.LandingUntil = Math.Max(player.LandingUntil, AreaTime(player) + delay);
+        SendAfter(player, delay, () => Send(player, [], $"Landing blockers ({why})", atGate: () =>
         {
-            if (!player.ProjectileActive(epoch) || player.Connection.LockstepClient
-                || player.Instance?.PlayersSnapshot.Length > 1) return null;
             double now = AreaTime(player);
+            if (!player.ProjectileActive(epoch) || player.Connection.LockstepClient
+                || now < Math.BitDecrement(player.LandingUntil)) return null;
+            // Never restart shared walks for one observer. Preserve the ordinary charge resync.
+            if (player.Instance?.PlayersSnapshot.Length > 1) return blink ? null : ResyncPacketLocked(player, now);
             StepWalkers(player, now);
             return ResyncPacketLocked(player, now, landing: true);
-        });
+        }));
+    }
 
     public static Task SendResync(Player player, string why) =>
         Send(player, [], $"0x0128 resync ({why})", atGate: () =>
