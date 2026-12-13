@@ -131,8 +131,9 @@ static partial class HeistQuest
     {
         if (plan.Quest is not { } q) return null;
         var flags = p.Character.LeagueQuestFlags;
-        if (q.Int("__col5") is int required and > 1 && !flags.Contains(required))
-            return "Complete the preceding contract for this client first.";
+        // The preceding contract (__col5) only gates the drop (Cache). The client's own checks are
+        // the briefing and the plant (ItemErrorHeistQuestNotStarted, ItemErrorHeistQuestMissingItem),
+        // and a briefing row needs only the carried contract, so a held contract runs once briefed.
         bool done = flags.Contains(q.Int("__col4"));
         if (done && q.IntOrNull("WorldAreasKey") == null) return "You have already completed this contract.";
         if (!done && (!flags.Contains(q.Int("__col12")) || q.Index == 0 && !flags.Contains(866)))
