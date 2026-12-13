@@ -234,14 +234,17 @@ public static partial class Game
             // Undeniable's off-hand accuracy too, as the default attack's timing (DefaultAttackSeconds) counts it.
             int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, WeaponProfileFor(player, activeSet: true),
                 stats, weapon.IncreasedAttackSpeed(stats), AccuracyAttackSpeedDelta(player, stats, off, null, effect: -1));
-            list.AddRange(off.OffStats(stats, offHit, offHandAttackSpeedPct: offSpeed));
+            double offMultiplier = OffHandRunegraftSpeedMultiplier(stats);
+            double offSeconds = DualWieldPanel.OffHandSeconds(off, offSpeed) / offMultiplier;
+            list.AddRange(off.OffStats(stats, offHit,
+                offHandAttackSpeedPct: SkillAttackTiming.FinalSpeedPercent(offSpeed, offMultiplier)));
             AddHand(offHit, "off_hand");
             if (OffhandWeaponFor(player) is not null)
             {
                 // The hands alternate: the panel's per-use, per-second and attacks-per-second rows average both, each hand
                 // weighted by its own critical chance and chance to hit (the Off Hand rows, OffHandPanelStats).
                 var (perUse, perSecond, attacksPerSecond) = DualWieldPanel.Average(mainHit, weapon.AttackSeconds(mainStats),
-                    offHit, DualWieldPanel.OffHandSeconds(off, offSpeed), damageFactor,
+                    offHit, offSeconds, damageFactor,
                     OffHandDamageFactor(player, stats, n => n is var key ? stats.GetValueOrDefault(key) : 0, own: null));
                 Put(Stat.DisplayHundredTimesDamagePerSkillUse, perUse);
                 Put(Stat.HundredTimesDamagePerSecond, perSecond);
