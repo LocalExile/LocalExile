@@ -909,7 +909,11 @@ public static partial class Game
                 if (!monsterBlocked && (damage > 0 || m.Impale.Stacks > 0) && AvoidsMonsterHit(m)) return true;
                 if (!monsterBlocked && !isSplash) splashOrigins?.Add((targetId, m.Walk.Position(contactAt)));
                 if (!monsterBlocked && hallowingFlame is not null) ConsumeHallowingFlameLocked(player, m, hallowingFlame, contactAt);
-                if (!monsterBlocked && m.Hostile && !m.Invulnerable) QueueMonsterColdThornsLocked(player, m, contactAt);
+                if (!monsterBlocked && m.Hostile && !m.Invulnerable)
+                {
+                    QueueMonsterColdThornsLocked(player, m, contactAt);
+                    ApplyCorruptingRetaliationLocked(player, m, contactAt);
+                }
                 hitCode = HitCode(mitigated);
                 if (critical) damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
                 if (splashDamageMore != 1) damage = (int)Math.Floor(damage * Math.Max(0, splashDamageMore));
@@ -4368,7 +4372,10 @@ public static partial class Game
         onAccepted?.Invoke();
         double hitNow = ProjectileWorldTime(player);
         if (!dot && hitContact && damage >= 0 && m.Hostile && !m.Invulnerable && (ownHit ?? (allyAt is null)))
+        {
             QueueMonsterColdThornsLocked(player, m, AreaTime(player));
+            if (!reflected) ApplyCorruptingRetaliationLocked(player, m, hitNow);
+        }
         int totalImpaleBonus = impaleBonus;
         if (!dot && impale is { } contact)
         {

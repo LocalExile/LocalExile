@@ -34,9 +34,13 @@ public static partial class Game
     }
 
     public static void ApplyCorruptedBloodOnHit(Player player, MonsterAttack attack, DamagePacket hit,
+        bool blocked, double now, IReadOnlyDictionary<uint, int> stats) =>
+        ApplyCorruptedBloodOnHit(player, attack.CorruptedBlood, hit, blocked, now, stats);
+
+    static void ApplyCorruptedBloodOnHit(Player player, CorruptedBloodOnHit? blood, DamagePacket hit,
         bool blocked, double now, IReadOnlyDictionary<uint, int> stats)
     {
-        if (attack.CorruptedBlood is not { Seconds: > 0 } skill || blocked || player.Immune || player.PlayerLife == 0
+        if (blood is not { Seconds: > 0 } skill || blocked || player.Immune || player.PlayerLife == 0
             || player.Closed || player.LeavingArea || InGracePeriod(player)) return;
         int Get(uint key) => stats.GetValueOrDefault(key);
         if (Get(Stat.CannotBeInflictedByCorruptedBlood) != 0 || Get(Stat.ImmuneToCorruptedBlood) != 0
@@ -61,6 +65,15 @@ public static partial class Game
         state.ExpiryRate = RecipientEffectTime.Rate(2, Get);
         state.Until = now + skill.Seconds / state.ExpiryRate;
         BloodIcon(player, state, now);
+    }
+
+    static void ApplyCorruptingRetaliationLocked(Player player, SpawnedMonster monster, double now)
+    {
+        if (monster.Effects[Stat.BaseCorruptBloodWhenHitPctAverageDamageToDealPerMinutePerStack] is not (> 0 and var power)
+            || monster.Effects[Stat.CorruptedBloodOnHitDuration] is not (> 0 and var duration)
+            || monster.Variety is not { } variety || Monsters.BaseDamage(variety, monster.Level) is not { } damage) return;
+        ApplyCorruptedBloodOnHit(player, new CorruptedBloodOnHit(1, duration / 1000d, 0, power),
+            DamagePacket.Of(DamageType.Physical, damage.Min, damage.Max), false, now, CharacterPlayerStats(player));
     }
 
     static void BloodIcon(Player player, BloodState state, double now)

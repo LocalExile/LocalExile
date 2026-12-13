@@ -337,6 +337,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(MapTorment.Tick));
         GameEvents.Drops.Add(module.Manifest.Id, MapTorment.Drops);
         GameEvents.Kill.Add(module.Manifest.Id, MapTorment.Kill);
+        GameEvents.Kill.Add(module.Manifest.Id, Rules.QueueSoulConduit);
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.TickSoulConduit(player)));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (conn, _) => { MapTorment.Leave(conn); return Task.CompletedTask; });
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, MapTorment.PlayerStats);
         GameEvents.BuffCancel.Add(module.Manifest.Id, MapTorment.CancelBuff);

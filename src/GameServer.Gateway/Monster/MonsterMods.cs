@@ -837,7 +837,7 @@ public sealed class MonsterModCatalog
         "MonsterModPreventRecoveryAura", "MonsterModRemoveFlaskChargeAura", "MonsterModChilledGroundTrail",
         "MonsterModMagmaBarrier", "MonsterModEnergyShieldStunNova", "MonsterModBenevolentGuardian",
         "MonsterModLightningMirage", "MonsterModInfernoBolt", "MonsterModSnowBolt",
-        "MonsterModExplodingCrystals", "MonsterModGraspingVines", "MonsterModCorruptedBlood",
+        "MonsterModExplodingCrystals", "MonsterModGraspingVines", "MonsterModCorruptedBlood", "MonsterModSoulConduit",
         "MonsterModLunarisTouched", "MonsterModSolarisTouched", "MonsterModArakaaliTouched",
         "MonsterModBrineKingTouched", "MonsterModTukohamaTouched", "MonsterModAbberathTouched",
         "MonsterModShakariTouched", "MonsterModInnocenceTouched", "MonsterModKitavaTouched",
