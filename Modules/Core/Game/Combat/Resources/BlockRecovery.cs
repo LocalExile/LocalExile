@@ -8,9 +8,10 @@ public static partial class Game
         long Pct(uint key, long maximum) => maximum * Math.Max(0, stats.GetValueOrDefault(key)) / 100;
         long FromEvasion(uint key) => stats.GetValueOrDefault(key) is > 0 and var pct
             ? (long)PlayerEvasion(player, stats) * pct / 100 : 0;
+        long flatShield = Math.Max(0, stats.GetValueOrDefault(Stat.EnergyShieldGainedOnBlock));
         if (ItemEffectRules.Enabled && ItemEffectRules.For(player) is { HasBlockRecoveryRules: true } rules)
         {
-            long life = 0, mana = 0, shield = 0;
+            long life = 0, mana = 0, shield = flatShield;
             var list = rules.BlockRecoveryRules;
             for (int i = 0; i < list.Count; i++)
             {
@@ -33,7 +34,7 @@ public static partial class Game
             return ((int)life, (int)mana, (uint)Math.Min(uint.MaxValue, shield));
         }
         return ((int)Pct(Stat.RecoverPctOfMaximumLifeOnBlock, player.PlayerMaxLife), (int)Pct(Stat.ManaPctGainedOnBlock, player.Pools.Mana),
-            (uint)Math.Min(uint.MaxValue, Pct(Stat.EnergyShieldPctGainedOnBlock, player.EnergyShield.Maximum)
+            (uint)Math.Min(uint.MaxValue, flatShield + Pct(Stat.EnergyShieldPctGainedOnBlock, player.EnergyShield.Maximum)
                 + Pct(Stat.EnergyShieldPctOfArmourRatingGainedOnBlock, player.Pools.Armour)
                 + FromEvasion(Stat.EnergyShieldPctOfEvasionRatingGainedOnBlock)));
     }
