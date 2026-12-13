@@ -895,9 +895,12 @@ public static partial class Game
         GolemStat(stats, Stat.MinionsUseYourMainHandBaseCritChanceFromWeapon) != 0 && WeaponIn(player, ActiveMainHand(player)) is not null
             ? HandWeaponCritical(player, AttackHand.Main) : null;
 
-    static int SharedMinionStrength(IReadOnlyDictionary<uint, int> owner) =>
-        GolemStat(owner, Stat.MinionsGainYourStrength) > 0 || GolemStat(owner, Stat.MinionsGainHalfYourStrengthFromAscendancy) > 0
-            ? Math.Max(0, GolemStat(owner, Stat.Strength)) / 2 : 0;
+    internal static int SharedMinionStrength(IReadOnlyDictionary<uint, int> owner)
+    {
+        int halves = (GolemStat(owner, Stat.MinionsGainYourStrength) > 0 ? 1 : 0)
+            + (GolemStat(owner, Stat.MinionsGainHalfYourStrengthFromAscendancy) > 0 ? 1 : 0);
+        return (int)(Math.Max(0, GolemStat(owner, Stat.Strength)) * (long)halves / 2);
+    }
 
     static bool LivingZombieCorpse(GolemState.Golem golem, IReadOnlyDictionary<uint, int> stats) =>
         golem.Definition.Kind == "Zombie" && GolemStat(stats, Stat.RaisedZombiesAreUsableAsCorpsesWhenAlive) > 0;

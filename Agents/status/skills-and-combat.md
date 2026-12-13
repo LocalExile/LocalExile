@@ -623,7 +623,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Passive-granted skills and Summon Elemental Relic.
   Docs: [11](../docs/protocol/11-skills.md) §13, [Paladin](../docs/game/paladin.md).
 - Critical hits summon wolves from Pack Mentality or the Cleave/Reave weapon passive, and tigers from Huntleader.
-- Item and passive Raise Spiders share nearby corpse selection, including corpses removed from the live monster index.
+- Item and passive Raise Spiders share corpse selection and recheck the granting source on each release.
 - Radiant Crusade's Sentinel of Radiance arrives when the summon cast releases in Standard and Ruthless.
 - Spirit Chieftain Leadership scales with allocated tattoos of its own tribe.
 - Honoured Alliance rolls one of ten Spirit Chieftain grants. Their on-kill effects share the Spirit cooldown.

@@ -12,6 +12,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Verify passive summon retirement on refund and competing spectral companion sources at the family limit.
+
 - Verify minion and owner damage with both transfer rates while crossing a five-Dexterity boundary.
 
 - Check Indigon costs and Arcane Capacitor on the client as separate Mana payments expire.
