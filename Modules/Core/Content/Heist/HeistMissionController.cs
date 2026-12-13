@@ -142,14 +142,19 @@ public sealed class HeistMissionController
         var state = plan is null ? null : For(p, plan);
         float alert = state?.AlertLevel ?? 0;
         await HeistAlertModifiers.Apply(p, plan, state);
+        // Outside the wing (the entrance, or after the escape route's teleport) the HUD
+        // still follows a wing that locked down, so the bar must not return there either.
+        var locked = plan is not null ? Locked(state) ? state : null
+            : HeistTrip.Current(p)?.Wings.Select(w => For(p, w)).FirstOrDefault(Locked);
         // Once locked down the HUD shows no alert bar, and any 0x0164 would show it again (0x1404c38d0).
-        if (state is not { LockdownFinished: true })
+        if (locked is null)
             await PlayerOf(p).Send(InstanceHeist.AlertLevel(alert),
                 $"0x0164 Heist alert level {alert:0.00} (wing {plan?.WingIndex.ToString() ?? "entrance"})");
         // A zero-duration Heist timer tells the HUD to show “Escape the Facility”.
-        if (state is { LockdownActive: true } or { LockdownFinished: true })
-            await Timer(p, state.LastSentTimerSeconds);
+        if (locked is not null) await Timer(p, locked.LastSentTimerSeconds);
     }
+
+    static bool Locked(MissionState? state) => state is { LockdownActive: true } or { LockdownFinished: true };
 
     internal async Task RaiseAlert(Player player, HeistContractPlan plan, float delta, bool target = false)
     {
