@@ -2896,6 +2896,11 @@ public static partial class Game
             await RunSiloGasMortar(player, id, m, a, gas, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (IsSprigganPod(m.Variety, a.Effect))
+        {
+            await RunSprigganPod(player, id, m, action, startedAt, seconds, beamAim);
+            return false;
+        }
         if (IsHarvestChimeralSpikes(m.Variety, a.Effect))
         {
             await RunHarvestChimeralSpikes(player, id, m, action, startedAt, seconds, beamAim, seq);

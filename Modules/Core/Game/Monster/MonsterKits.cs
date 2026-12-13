@@ -314,6 +314,16 @@ public static class MonsterKits
                     catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
                 continue;
             }
+            if (variety.Row == 9600 && effect is SprigganPodObject or SprigganPodHit) continue;
+            if (IsSprigganPod(variety, effect))
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                primaries.Add((2, new MonsterKitSkill(effect, raw with
+                {
+                    Ranged = true, Range = 40, Projectile = null, StationaryAttack = true,
+                }, Math.Max(4, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
+                continue;
+            }
             if (KaruiDashSlam.Handles(variety, effect))
             {
                 var dash = KaruiDashSlam.Build(player, variety, level, 0x4000);
