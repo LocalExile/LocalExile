@@ -1464,7 +1464,10 @@ public static partial class Game
         EmptySocketPools.ApplyItemSocketScaling(equippedActive, catalog.Mods, sources);
         ApplySocketedGhastlyEyeBonuses(active, catalog, sources);
         int corruptedThreshold = sources.GetValueOrDefault(Stat.HalfPhysicalBypassesEsHalfChaosDamagesEsWhenXCorruptedItemsEquipped);
-        if (corruptedThreshold > 0)
+        bool shepherd = sources.GetValueOrDefault(Stat.KeystoneShepherdOfSoulsIfAtLeast4CorruptedItemsEquipped) != 0;
+        bool everlasting = sources.GetValueOrDefault(Stat.KeystoneEverlastingSacrificeIfAtLeast6CorruptedItemsEquipped) != 0;
+        bool sacrifice = sources.GetValueOrDefault(Stat.KeystoneSacrificeOfBloodIfAtLeast8CorruptedItemsEquipped) != 0;
+        if (corruptedThreshold > 0 || shepherd || everlasting || sacrifice)
         {
             // Passive jewels and module-supplied stat items can grant effects but are not worn equipment.
             int corruptedWorn = 0;
@@ -1472,12 +1475,17 @@ public static partial class Game
             {
                 if (!equipped.Item.Corrupted || inactive.Contains(equipped.Id)) continue;
                 if (row == PlayerInventories.Ring3 && !equipment.Any(entry => entry.Row == row && entry.Item.Id == equipped.Id)) continue;
-                if (++corruptedWorn < corruptedThreshold) continue;
+                corruptedWorn++;
+            }
+            if (shepherd && corruptedWorn >= 4) sources[Stat.KeystoneShepherdOfSouls] = 1;
+            if (everlasting && corruptedWorn >= 6) sources[Stat.KeystoneEverlastingSacrifice] = 1;
+            if (sacrifice && corruptedWorn >= 8) sources[Stat.KeystoneSacrificeOfBlood] = 1;
+            if (corruptedThreshold > 0 && corruptedWorn >= corruptedThreshold)
+            {
                 sources[Stat.PctPhysicalDamageBypassesEnergyShield] = Math.Max(50, sources.GetValueOrDefault(Stat.PctPhysicalDamageBypassesEnergyShield));
                 // The jewel adds to the non-bypass share from equipment and the Energy Shield mastery.
                 sources[Stat.BaseChaosDamageDamagesEnergyShieldPct] = ActorScale.Saturate(
                     50L + sources.GetValueOrDefault(Stat.BaseChaosDamageDamagesEnergyShieldPct));
-                break;
             }
         }
         ApplyItemLocalRows(equipment, inactive, active, catalog.Mods, sources, LeagueFor(player));

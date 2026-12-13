@@ -6,6 +6,7 @@ public static partial class Game
     sealed class CombatNotablePlayerState
     {
         public int BloodPhylactery;
+        public double BloodBarrier;
         public double ThrillOfTheKillUntil = double.NegativeInfinity;
         public int ThrillOfTheKillPct;
     }
@@ -74,6 +75,40 @@ public static partial class Game
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, heal, ref carry, minimum: 1);
     }
 
+    static bool HasSacrificeOfBlood(Func<uint, int> get) =>
+        get(Stat.KeystoneSacrificeOfBlood) != 0 || get(Stat.VirtualKeystoneSacrificeOfBlood) != 0;
+
+    static uint BloodBarrierLimit(Player player) => (uint)((long)player.PlayerMaxLife * 30 / 100);
+
+    static void ReconcileBloodBarrier(Player player, Func<uint, int> get)
+    {
+        if (CombatNotableStates.TryGetValue(player, out var state) && state.BloodBarrier > 0)
+            state.BloodBarrier = HasSacrificeOfBlood(get) ? Math.Min(state.BloodBarrier, BloodBarrierLimit(player)) : 0;
+    }
+
+    // Only regeneration builds the barrier. Keep fractional recovery between ticks, as for life.
+    internal static void RegenerateBloodBarrier(Player player, double regeneration, Func<uint, int> get)
+    {
+        if (regeneration <= 0 || !HasSacrificeOfBlood(get) || LifeRecovery.NonLeechBlocked(get)
+            || !CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, get)) return;
+        var state = CombatNotableStateOf(player);
+        state.BloodBarrier = Math.Min(BloodBarrierLimit(player), state.BloodBarrier + regeneration);
+    }
+
+    internal static void AbsorbBloodBarrier(Player player, ref int physical, ref int other, ref int chaos)
+    {
+        if (!CombatNotableStates.TryGetValue(player, out var state) || state.BloodBarrier < 1) return;
+        long total = (long)physical + other + chaos;
+        if (total <= 0) return;
+        long spent = Math.Min(total, Math.Min((long)state.BloodBarrier, BloodBarrierLimit(player)));
+        state.BloodBarrier -= spent;
+        long remaining = total - spent;
+        long nonChaos = (long)(((Int128)physical + other) * remaining / total);
+        physical = (int)((Int128)physical * remaining / total);
+        other = (int)(nonChaos - physical);
+        chaos = (int)(remaining - nonChaos);
+    }
+
     /// <summary>Thrill of the Kill (4s recovery rate on killing degen-affected enemy).</summary>
     internal static void OnCombatNotableKillLocked(Player player, SpawnedMonster slain, double now, IReadOnlyDictionary<uint, int> stats)
     {
@@ -140,26 +175,11 @@ public static partial class Game
     static bool HasRadiantOnslaught(Player player) => player.PlayerLife > 0
         && KeystoneStates.TryGetValue(player, out var state) && state.Radiant.Onslaught;
 
-    /// <summary>Applies combat notable derived stats (Radiant Crusade, Corruption's Embrace, Thrill of the Kill) in PlayerStatStep.Sources.</summary>
+    /// <summary>Applies combat notable derived stats (Radiant Crusade, Thrill of the Kill) in PlayerStatStep.Sources.</summary>
     internal static void ApplyCombatNotablePlayerStats(Player player, StatMap stats, double now)
     {
-        static int Get(StatMap s, uint k) => s.GetValueOrDefault(k);
-
         if (KeystoneStates.TryGetValue(player, out var state) && state.Radiant.Damage != 0)
             stats[RadiantDamage] = state.Radiant.Damage;
-
-        bool checkShepherd = Get(stats, Stat.KeystoneShepherdOfSoulsIfAtLeast4CorruptedItemsEquipped) != 0;
-        bool checkEverlasting = Get(stats, Stat.KeystoneEverlastingSacrificeIfAtLeast6CorruptedItemsEquipped) != 0;
-        bool checkSacrifice = Get(stats, Stat.KeystoneSacrificeOfBloodIfAtLeast8CorruptedItemsEquipped) != 0;
-        if (checkShepherd || checkEverlasting || checkSacrifice)
-        {
-            int corrupted = 0;
-            foreach (var (_, entry) in EquipmentForStats(player))
-                if (entry.Item.Corrupted && !IsInactive(player, entry.Id)) corrupted++;
-            if (checkShepherd && corrupted >= 4) stats[Stat.KeystoneShepherdOfSouls] = 1;
-            if (checkEverlasting && corrupted >= 6) stats[Stat.KeystoneEverlastingSacrifice] = 1;
-            if (checkSacrifice && corrupted >= 8) stats[Stat.KeystoneSacrificeOfBlood] = 1;
-        }
 
         if (CombatNotableStates.TryGetValue(player, out var st) && st.ThrillOfTheKillUntil > now && st.ThrillOfTheKillPct > 0)
         {

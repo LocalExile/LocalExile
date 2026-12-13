@@ -113,7 +113,8 @@ public static partial class Game
     }
 
     static double LifeRegenerationKeystoneFactor(Func<uint, int> get) =>
-        get(Stat.KeystoneEternalYouth) != 0 && !PanelStats.ZealotsOath(get) ? .5 : 1;
+        PanelStats.ZealotsOath(get) ? 1 : (get(Stat.KeystoneEternalYouth) != 0 ? .5 : 1)
+            * (HasSacrificeOfBlood(get) ? .5 : 1);
 
     static void InitializePlayerEnergyShield(Player player)
     {
