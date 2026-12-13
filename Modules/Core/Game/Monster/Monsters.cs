@@ -3075,6 +3075,11 @@ public static partial class Game
             await ScreechWave(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim, seq);
             return false;
         }
+        if (m.Variety?.Row == 6207 && a.Effect == 5940)
+        {
+            await DoubleSlash(player, id, m, a, action, startedAt, seconds, beamAim, seq);
+            return false;
+        }
         if (a.Effect is int directed && MonsterDirectedAttacks.Handles(directed))
         {
             await MonsterDirectedAttacks.Run(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);

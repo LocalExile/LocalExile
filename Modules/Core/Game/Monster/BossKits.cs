@@ -204,6 +204,7 @@ public static class BossKits
         if (variety.Row == 6688 && effect == SiloEnrageEffect) return true;
         // Blink Arrow supports ground targeting as well as allies. Jeinei aims it at a walkable cell.
         if (effect is 4308 or 4316) return true;
+        if (variety.Row == 6207 && effect == 5940) return true;
         bool groundBlink = JeineiCloneArrows.Handles(variety, effect) && effect == JeineiCloneArrows.Blink;
         // TowerPair supplies the actual living ally as the beam target before starting the action.
         bool allyBeam = TowerPair.EmpowerSkill(variety, effect);
@@ -1585,6 +1586,8 @@ public static class BossKits
         bool nativeTrap = Get(Stat.IsTrap) != 0;
         string? effectId = catalog.EffectId(effect);
         var groundSpec = ActionGround(effectId, kind);
+        if (variety.Row == 6207 && effect == 5940)
+            return attack with { Range = Math.Max(attack.Range, 14), Projectile = null, Hits = 2 };
         if (variety.Row == 2018 && effect == 6404 && Get(Stat.BaseSkillEffectDuration) is > 0 and var orbMs)
         {
             const string orbArt = "Metadata/Effects/Spells/monsters_effects/Breach/Lightning/ball_lightning/rig.ao";
