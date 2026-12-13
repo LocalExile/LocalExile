@@ -274,7 +274,15 @@ public static class DeliriumVolatiles
             friendly: true, unrisen: false, scripted: true, nonBlocking: true, instanceOwned: true, log: false,
             extraStats: InvulnerableClientStats(), ownedSkills: ownedSkills,
             placement: MonsterPlacement.Established,
-            shape: o => o with { Blocking = false },
+            // The Faridun OT reads both numbers before its visible state. Keep the terrain height and
+            // choose one of the eight attached anomalies once, without consuming the pack RNG.
+            shape: o => o with
+            {
+                Blocking = false,
+                Variables = variety.Row is 8512 or 8513 or 8514
+                    ? [EntityVariable.Int("RandomHeightOffset", 0), EntityVariable.Int("RandomNumber", o.AnimationSeed % 8)]
+                    : o.Variables,
+            },
             ownedCurrent: () => Current(player) && state.Stage == DeliriumMirrorEncounter.MirrorStage.Active,
             owned: (id, m) =>
             {
