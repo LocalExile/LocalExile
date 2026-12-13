@@ -39,8 +39,8 @@ static class NapuatziSoulWaves
         }
     }
 
-    static async Task Launch(Player player, uint id, SpawnedMonster boss, (int X, int Y) origin, double heading, ClientRow row,
-        (int Effect, int Geometry, double Delay)? explosion = null)
+    internal static async Task Launch(Player player, uint id, SpawnedMonster boss, (int X, int Y) origin, double heading, ClientRow row,
+        (int Effect, int Geometry, double Delay)? explosion = null, MonsterAttack? trail = null, double? contactRadius = null)
     {
         int rowId = row.Int("MonsterVarietiesKeys");
         if (Monsters.Find(rowId.ToString()) is not { Supported: true } kind) return;
@@ -65,9 +65,9 @@ static class NapuatziSoulWaves
         await SendWorldRecord(player, daemon, InstanceProtocol.ActionStarted(daemon, from.X, from.Y,
             finish.X, finish.Y, AtlasBosses.MoveSkill, player.NextActionSequence(), player.MonsterOrderFlags), null);
         double until = now + lifetime;
-        double radius = (ClientTables.TableOrNull("GeometryAttack")?.Row(243)?.Int("__col6") ?? 12)
+        double radius = (contactRadius ?? ClientTables.TableOrNull("GeometryAttack")?.Row(243)?.Int("__col6") ?? 12)
             * boss.Effects.AreaScaleFactor;
-        var hit = BossKits.TriggeredHit(player, boss, kind, Pulse) with { Spell = true };
+        var hit = trail ?? (BossKits.TriggeredHit(player, boss, kind, Pulse) with { Spell = true });
         var contacts = new HashSet<uint>();
         double ends = explosion is { } quad ? now + Math.Max(lifetime, quad.Delay) : until;
         StagedAttack.After(player, .05, Step);
