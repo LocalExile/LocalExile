@@ -1442,27 +1442,17 @@ static partial class QuestobjectsRules
         return life > 0;
     }
 
-    // Whether the player cannot bleed (the character panel's cannot_gain_bleeding, virtual_immune_to_bleeding: a flask's
-    // immunity too): no spike trap bleed. A roomba's cut is no bleed: it harms such a player too (live 2026-11-01).
-    static bool CannotBleed(Player player, double now)
-    {
-        var stats = CharacterPlayerStats(player);
-        int Get(uint key) => stats.GetValueOrDefault(key);
-        return Get(Stat.CannotGainBleeding) != 0 || Get(Stat.VirtualImmuneToBleeding) != 0
-            || !MasteryMechanics.AllowsPlayerDamagingAilment(player, Get, now);
-    }
-
     // A trial hit contributes to the shared incoming ailment owner. The recovery writer advances it;
     // the owner therefore survives failed transfers without a detached pre-transfer ticker reviving.
     static Task SpikeBleed(Player player, int hit,
         double share = LabyrinthTrials.SpikeBleedPerSecond, double seconds = LabyrinthTrials.SpikeBleedSeconds)
     {
         double now = AreaTime(player);
-        if (!CannotBleed(player, now))
-        {
-            int pct = OwnGroundDamagingAilmentDuration(player, now, CharacterPlayerStats(player).GetValueOrDefault);
-            player.IncomingAilments.ApplyBleed(now, hit * share, seconds, durationFactor: Math.Max(0, 1 + pct / 100d));
-        }
+        var stats = CharacterPlayerStats(player);
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        if (MasteryMechanics.AllowsPlayerDamagingAilment(player, Get, now))
+            player.IncomingAilments.ApplyBleed(now, hit * share, seconds,
+                victim: DamagingAilmentDefencesAt(player, now, Get), durationFactor: LetheShadeAilmentDuration(Get));
         return Task.CompletedTask;
     }
 
@@ -1634,11 +1624,9 @@ static partial class QuestobjectsRules
         double now = AreaTime(player);
         if (Get(Stat.CannotBePoisoned) == 0 && Get(Stat.ImmuneToPoison) == 0
             && MasteryMechanics.AllowsPlayerDamagingAilment(player, Get, now))
-        {
-            int pct = OwnGroundDamagingAilmentDuration(player, now, Get);
             player.IncomingAilments.ApplyPoison(now, hit * LabyrinthTrials.ArrowPoisonPerSecond,
-                LabyrinthTrials.ArrowPoisonSeconds, durationFactor: Math.Max(0, 1 + pct / 100d));
-        }
+                LabyrinthTrials.ArrowPoisonSeconds, victim: DamagingAilmentDefencesAt(player, now, Get),
+                durationFactor: LetheShadeAilmentDuration(Get));
         return Task.CompletedTask;
     }
 

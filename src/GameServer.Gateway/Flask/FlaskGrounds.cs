@@ -461,16 +461,18 @@ public static class FlaskGrounds
         }
 
         /// <summary>Whether a ground of the kind covers the cell.</summary>
-        public bool Covers(Kind kind, (int X, int Y) at)
+        public bool Covers(Kind kind, (int X, int Y) at) => Covers(kind, at, null);
+
+        /// <summary>With a time, exclude ended sources even before the next expiry pass.</summary>
+        public bool Covers(Kind kind, (int X, int Y) at, double? now)
         {
+            bool Matches(Ground g) => g.Kind == kind && g.Covers(at)
+                && (now is not double time || time < g.Ends && g.SourceAlive?.Invoke(time) != false);
             lock (_lock)
             {
-                if (_stationary is { } s && s.Kind == kind && s.Covers(at)) return true;
+                if (_stationary is { } s && Matches(s)) return true;
                 for (int i = 0; i < _grounds.Count; i++)
-                {
-                    var g = _grounds[i];
-                    if (g.Kind == kind && g.Covers(at)) return true;
-                }
+                    if (Matches(_grounds[i])) return true;
                 return false;
             }
         }
