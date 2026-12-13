@@ -48,6 +48,7 @@ public sealed partial class UltimatumModule
         public Live? Trial => trial;
         public readonly SemaphoreSlim Gate = trial?.Gate ?? new(1);
         public TrialmasterState? Boss = state;
+        public double StanceChangedAt = double.NegativeInfinity;
         public long BossTick = System.Diagnostics.Stopwatch.GetTimestamp();
     }
 
@@ -217,8 +218,17 @@ public sealed partial class UltimatumModule
             .MinBy(peer => Distance(boss.Walk.Position(now), peer.Walk.Position(now)));
         if (target is null || fight.Trial is null
             && (boss.Asleep || Distance(boss.Walk.Position(now), target.Walk.Position(now)) > boss.AggroRange)) return;
+        if (now <= fight.StanceChangedAt) return;
         if (boss.LifePhases?.Begin(boss.Life, boss.MaxLife) == true)
         {
+            bool caster = state.Phase != 1 && CasterAction(BossRotation[state.Turn % BossRotation.Length]);
+            if (await ChangeTrialmasterStance(p, state.Id, boss, caster))
+            {
+                // Keep the life floor in place and retry this threshold on the next frame.
+                boss.LifePhases.Cancel();
+                fight.StanceChangedAt = now;
+                return;
+            }
             if (state.Phase == 1)
             {
                 await CastBoss(target, fight, boss, ChaosShrineCast, now);
@@ -228,7 +238,6 @@ public sealed partial class UltimatumModule
             else
             {
                 boss.ActionGeneration++; boss.Walk.StopAt(now); boss.DamageImmune = true;
-                await TrialmasterMode(p, state.Id, boss, CasterAction(BossRotation[state.Turn % BossRotation.Length]));
                 fight.Boss = state with { FreezeSeconds = 6, FreezeStep = 0 };
                 fight.BossTick = System.Diagnostics.Stopwatch.GetTimestamp();
                 KeepTrialmaster(p, fight); await SetModulePause(p, bossPause, true);
@@ -248,6 +257,13 @@ public sealed partial class UltimatumModule
                 0x2909, boss.NextSequence(), p.MonsterOrderFlags), "Ultimatum Trialmaster pursuit");
             return;
         }
+        // World actions sort before stance changes. In one frame the client would
+        // look for Cyclone's BarrageStart in the caster pool after spear retrieval.
+        if (await ChangeTrialmasterStance(p, state.Id, boss, CasterAction(name)))
+        {
+            fight.StanceChangedAt = now;
+            return;
+        }
         await CastBoss(target, fight, boss, name, now);
         if (fight.Boss is { } afterCast) fight.Boss = afterCast with { Turn = state.Turn + 1 };
     }
@@ -255,7 +271,7 @@ public sealed partial class UltimatumModule
     static bool CasterAction(string name) =>
         name is ElementalMortarCast or "TrialMasterBossOmegaProjectile" or "TrialmasterTetherSpike" or SummonSpearCast;
 
-    static async Task TrialmasterMode(Player p, uint id, SpawnedMonster boss, bool caster)
+    static async Task<bool> ChangeTrialmasterStance(Player p, uint id, SpawnedMonster boss, bool caster)
     {
         await SetMonsterStateAsync(p, id, boss, "npctransform", 1);
         await SetMonsterStateAsync(p, id, boss, "castermode", caster ? 1 : 0);
@@ -263,10 +279,11 @@ public sealed partial class UltimatumModule
         // the spear under stance2, while the caster animations are in the root pool.
         byte stance = (byte)(caster ? 0 : 1);
         var origins = p.Instance.World.MonsterOrigins;
-        if (!origins.TryGetValue(id, out var origin) || origin.Object.ActorStance == stance) return;
+        if (!origins.TryGetValue(id, out var origin) || origin.Object.ActorStance == stance) return false;
         origins[id] = origin with { Object = origin.Object with { ActorStance = stance } };
         await SendWorldRecord(p, id, InstanceProtocol.SetStance(id, stance, InstanceProtocol.WorldOrderKey(id), 0xa001),
             "Trialmaster combat stance");
+        return true;
     }
 
     double GeometryRadius(Player p, SpawnedMonster boss, string name)
@@ -306,7 +323,6 @@ public sealed partial class UltimatumModule
         var here = boss.Walk.Position(now); var aim = target.Walk.Position(now);
         int generation = ++boss.ActionGeneration;
         boss.Walk.StopAt(now); boss.BusyUntil = now + kit.Attack.Seconds;
-        await TrialmasterMode(target, state.Id, boss, CasterAction(name));
         ushort sequence = boss.Sequence;
         if (name == "TrialmasterTetherSpike")
             _ = MonsterSwing(target, state.Id, boss, generation, use: kit.Attack);
