@@ -41,8 +41,8 @@ public sealed partial class ProjectileRuntime
         // swept box is valid even when its interpolated position changes, as long as its new box fits inside.
         public bool TrackFlights { get; private set; }
 
-        // A hit or notification can change any shared surface. Defer only flights
-        // outside the whole box, even for inactive, depleted or friendly walls.
+        // A hit or notification can change any shared surface. Include inactive,
+        // depleted and friendly walls in the bounds until the next sweep.
         (double X0, double Y0, double X1, double Y1)? walls;
         public bool TrackAreaWalls(IReadOnlyList<ProjectileInteraction>? surfaces)
         {
@@ -65,9 +65,10 @@ public sealed partial class ProjectileRuntime
             return true;
         }
 
-        public bool ClearOfWalls(ProjectileVector from, ProjectileVector to) => walls is not { } box
-            || Math.Max(from.X, to.X) + Slack < box.X0 || Math.Min(from.X, to.X) - Slack > box.X1
-            || Math.Max(from.Y, to.Y) + Slack < box.Y0 || Math.Min(from.Y, to.Y) - Slack > box.Y1;
+        // A crossing flight can still skip sweeps until it could reach the box.
+        public double FirstWall(ProjectileVector from, ProjectileVector to) => walls is { } box
+            ? Math.Min(1, Entry(from, to, box.X0 - Slack, box.Y0 - Slack, box.X1 + Slack, box.Y1 + Slack))
+            : 1;
 
         bool checkedBounds;
         bool reuseFlights;
