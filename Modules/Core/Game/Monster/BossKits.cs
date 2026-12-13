@@ -1382,6 +1382,9 @@ public static class BossKits
                 ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, spear),
             };
+        if (UsesBreachBatSpines(variety, effect) && catalog.MonsterProjectile(effect, includeWeaponAttacks: true) is { } spine)
+            return attack with { Ranged = true, Damage = DamagePacket.Empty, Projectile = spine with { Lobbed = true },
+                ReleaseEffect = effect };
         if (variety.Row == 6588 && effect == 1688 && ArtShot(catalog, effect, level) is { } platedShot)
         {
             var conversion = new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,

@@ -326,6 +326,7 @@ public static class MonsterKits
                 continue;
             }
             bool comboParent = effect != MonsterSkills.BramblebackEnrage && MonsterCombos.HasCombo(catalog, variety, effect);
+            if (variety.Row == 10468 && effect is 12779 or 12780) continue;
             if (HarvestChieftainStrike.Handles(variety, effect))
             {
                 if (HarvestChieftainStrike.Build(player, variety, level, effect) is { } strike)

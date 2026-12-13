@@ -1878,6 +1878,14 @@ public static partial class Game
                 && value.Reason is ProjectileEndReason.Enemy or ProjectileEndReason.Terrain or ProjectileEndReason.Distance
                     or ProjectileEndReason.Lifetime or ProjectileEndReason.Landing)
                 Enqueue(() => onEnd((x, y)));
+            if (value.Kind == ProjectileEventKind.End && p.Use.Payload is HostileProjectileOffense spine
+                && UsesBreachBatSpines(spine.Monster.Variety, spine.Attack.Effect)
+                && value.Reason is { } reason
+                && reason is ProjectileEndReason.Enemy or ProjectileEndReason.Terrain or ProjectileEndReason.Landing)
+            {
+                var area = Player.Area;
+                Enqueue(() => ImpactBreachBatSpine(Player, area, spine, (x, y), reason));
+            }
             // Caustic Arrow's caustic ground is placed by CausticGroundOnImpact (CausticGround.cs) using the
             // real multi-piece GroundArt and rig clips; only non-CausticArrow callers use CausticClouds directly.
             if (valid && value.Kind == ProjectileEventKind.Area && p.Use.Payload is ProjectileOffense { CausticCloud: { } cloud } cloudShot

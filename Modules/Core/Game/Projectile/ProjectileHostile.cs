@@ -202,6 +202,10 @@ public static partial class Game
         };
         if (a.Effect == 5572 && a.Summon is not null)
             profile = profile with { DirectDamage = false, EndArea = null };
+        bool batSpine = UsesBreachBatSpines(m.Variety, grantedEffect);
+        if (batSpine)
+            profile = profile with { Count = 1, DirectDamage = true, LobbedEnemyContacts = true,
+                StopOnEnemy = true, EndArea = null };
         if (!profile.Lobbed)
         {
             bool alwaysPierce = nativeEffect == LitaniusCurseNova
@@ -685,6 +689,8 @@ public static partial class Game
     public static ProjectileHitResult HostileHit(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot)
     {
         var player = session.Player;
+        if (UsesBreachBatSpines(shot.Monster.Variety, shot.Attack.Effect))
+            return ProjectileHitResult.Blocked; // Stops the flight; only its geometry payload can hit.
         if ((shot.Monster.Variety?.Row == 7723 || StagedMortar(shot.Monster, shot.Attack) || StagedShot(shot.Monster, shot.Attack))
             && (!MonsterPresent(player, shot.MonsterId, shot.Monster) || StagedAttack.HeldGeneral(shot.Monster)
                 || shot.Monster.ScriptHeld || shot.Monster.EntranceGrace || player.Paused || player.Immune)) return ProjectileHitResult.Miss;
