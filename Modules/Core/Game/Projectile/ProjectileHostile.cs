@@ -280,6 +280,31 @@ public static partial class Game
                 },
             };
         }
+        bool hellionSpark = m.Variety?.Row == 8552 && nativeEffect == 955;
+        if (hellionSpark
+            && SkillStat(Stat.ProjectilesDropGroundFire) != 0
+            && SkillStat(Stat.BaseProjectileGroundEffectDuration) is > 0 and var fireMs
+            && GroundKindOf("Fire", SkillStat(Stat.GroundFireArtVariation)) is { ArtCells: > 0 } fire)
+        {
+            int fireDamage = SkillStat(Stat.ProjectileSkillDotGroundFireAreaDamagePerMinute);
+            if (fireDamage <= 0) fireDamage = SkillStat(Stat.BaseProjectileSkillDotGroundFireAreaDamagePerMinute);
+            if (fireDamage <= 0) fireDamage = (int)Math.Clamp(30 * a.Damage.MaxTotal, 1, int.MaxValue);
+            var groundStats = new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = fireDamage };
+            profile = LeaveGroundDuringFlight(profile, fire.ArtCells, at =>
+                PlaceHostileGround(player, id, fire, groundStats, at, fire.ArtCells, fireMs / 1000d));
+        }
+        if (hellionSpark && SkillStat(Stat.BaseSkillEffectDuration) is > 0 and var sparkMs)
+        {
+            double duration = sparkMs / 1000d;
+            profile = profile with
+            {
+                Legs = index => new SparkLegs(sequence, index, id, duration,
+                    SkillStat(Stat.SparkRandomDurationPct), speed),
+                LegLeash = 150,
+                HideVisual = false,
+                HitRule = new(ProjectileHitScope.Emission, ProjectileRepeat.Window, ProjectileRuntime.Time(.66)),
+            };
+        }
         int secondFormCritical = SkillStat(Stat.IceSpearSecondFormCriticalStrikeChancePlusPct);
         if (secondFormCritical != 0)
             profile = IceSpearForms("IceSpear", profile, SkillStat);
@@ -373,6 +398,18 @@ public static partial class Game
 
     static readonly HashSet<ProjectileEndReason> ImpactReasons =
         [ProjectileEndReason.Enemy, ProjectileEndReason.Terrain, ProjectileEndReason.Distance, ProjectileEndReason.Lifetime];
+
+    static ProjectileProfile LeaveGroundDuringFlight(ProjectileProfile profile, double spacing, Func<(int X, int Y), Task> place)
+    {
+        var marker = new ProjectileProfile(profile.Id) { HideVisual = true, DirectDamage = false, Speed = 1, Range = .01 };
+        return profile with
+        {
+            TravelEmission = new(marker, Interval: Math.Max(1, ProjectileRuntime.Time(spacing / profile.Speed)))
+            {
+                ChildPayload = parent => parent is HostileProjectileOffense shot ? shot with { OnEnd = place } : parent,
+            },
+        };
+    }
 
     /// <summary>The flight the server simulates for a monster's shot. A lobbed shot's range is its landing distance; a
     /// straight one flies <paramref name="straightRange"/> cells. A mortar attack the client draws (its record carries the

@@ -67,6 +67,7 @@ public static class MonsterKits
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id))
             return true;
         if (MonsterCandidateCues.IsInternalPayload(variety, effect)) return true;
+        if (variety.Row == 8552 && effect == 955) return true;
         if (comboParent && MonsterCandidateCues.IsDisgustVomit(variety, effect)) return false;
         if (effect == BossKits.GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || effect != EyeSpawnerFleshCall && BossKits.IsDamageTakenTrigger(catalog, effect)
             || catalog.IsAura(effect) && !MonsterSkills.TemporaryExileAura(effect)
@@ -584,7 +585,8 @@ public static class MonsterKits
             string? id = catalog.EffectId(effect);
             bool daemon = daemonEffects.Contains(effect);
             bool maliceDeath = MonsterCandidateCues.IsMaliceDeathPayload(variety, effect);
-            bool castsOnDeath = daemon || maliceDeath || catalog.CastsOnDeath(effect);
+            bool hellionSpark = variety.Row == 8552 && effect == 955;
+            bool castsOnDeath = hellionSpark || daemon || maliceDeath || catalog.CastsOnDeath(effect);
             bool kamikaze = !castsOnDeath && IsKamikazeSuicideEffect(id);
             if (!castsOnDeath && !kamikaze) continue;
             if (id is null || id.Contains("Beacon", StringComparison.Ordinal)
@@ -631,7 +633,7 @@ public static class MonsterKits
                 (list ??= []).Add(new DeathSkillSpec(effect, attack, null, kRadius, null, null, false, 100));
                 continue;
             }
-            int chancePct = daemon || maliceDeath ? 100 : Math.Clamp(Math.Max(Get(Stat.CastOnDeathPct), Get(Stat.AttackOnDeathPct)), 1, 100);
+            int chancePct = hellionSpark || daemon || maliceDeath ? 100 : Math.Clamp(Math.Max(Get(Stat.CastOnDeathPct), Get(Stat.AttackOnDeathPct)), 1, 100);
             if (deathSummon)
             {
                 var summon = id == ParasiteSwarmEffect
@@ -653,6 +655,8 @@ public static class MonsterKits
             bool isNova = stats.GetValueOrDefault(Stat.ProjectilesNova) != 0 || id.Contains("Nova", StringComparison.Ordinal);
             SkillCatalog.MonsterProjectileInfo? proj = catalog.MonsterProjectile(effect, includeWeaponAttacks: true)
                 ?? BossKits.ArtShot(catalog, effect, level);
+            if (hellionSpark && catalog.Projectile("Metadata/Projectiles/HarvestHellionDeathSpark") is { } spark)
+                proj = new(spark.Id, spark.Speed, false, catalog.ProjectileContactCells(spark.Id) ?? 2);
             if (proj is not null)
             {
                 int count = Get(Stat.NumberOfProjectilesOverride) is > 0 and var fixedCount ? fixedCount
