@@ -174,8 +174,10 @@ internal static class DeepwaterSpawners
         if (States.GetValueOrDefault(s.Type) is not { } states) return null;
         int done = s.Triggered ? 1 : 0;
         // located 0 puts it on the lantern pointer's list (globals.deepwater_poi); break 1 is the barrel's open.
+        // Leave activated at 0 on DeepwaterTableSpawnerObjectBase subclasses: their .ot has no Targetable component,
+        // while the base's on_or_create_state_activated_1 runs DisableTargetable() and fails GEAL without it.
         return s.Kind == Kind.DrownedBarrel ? states.Set("break", done)
-            : states.Set("triggered", done).Set("activated", done).Set("located", done);
+            : states.Set("triggered", done).Set("located", done);
     }
 
     static async Task Create(Player player, Spawner s)
