@@ -318,6 +318,11 @@ public static class MonsterKits
                 primaries.Add((1, HarvestIguanaBreath.Build(player, variety, level, effect)));
                 continue;
             }
+            if (HarvestLanternSporeBlast.Handles(variety, effect))
+            {
+                primaries.Add((1, HarvestLanternSporeBlast.Build(player, variety, level, effect)));
+                continue;
+            }
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
 
             if (DefiledExtractorSawblade.Handles(variety, effect))
