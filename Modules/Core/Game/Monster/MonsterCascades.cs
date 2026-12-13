@@ -57,7 +57,7 @@ public static partial class Game
             if (!await TriggerAt(player, id, monster, action, seq, nova, cell, cell)) return;
             await MonsterAreaHit(player, id, monster, nova, action, cell, nova.AreaRadius * monster.Effects.AreaScaleFactor, seq);
             if (!await TriggerAt(player, id, monster, action, seq, burst, cell, cell)) return;
-            await PlaceMonsterMarker(player, id, monster, delayed, new(2, null, null, 0, false), SewerBurstCell(cell, id, seq));
+            await PlaceMonsterMarker(player, id, monster, delayed, new(2, null, null, 0, false), SewerBurstCell(cell, id, seq), seq);
         }
     }
 }

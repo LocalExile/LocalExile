@@ -35,6 +35,6 @@ public static partial class Game
         if (radius <= 0) return;
         var payload = attack with { AreaRadius = radius, Projectile = null };
         foreach (var (cell, i) in BlastRainCells(player, aim, count, 1 + percent / 100d, sequence, id))
-            await PlaceMonsterMarker(player, id, monster, payload, new(first + i * spacing, null, null, 0, false), cell);
+            await PlaceMonsterMarker(player, id, monster, payload, new(first + i * spacing, null, null, 0, false), cell, sequence);
     }
 }
