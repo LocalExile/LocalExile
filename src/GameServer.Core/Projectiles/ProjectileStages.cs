@@ -41,7 +41,7 @@ public sealed partial class ProjectileRuntime
                         if (target.Team == p.Use.Team || target.Key == p.Use.Owner
                             || !ledger.CanHit(group, 0, pulse.Stage, target.Key, Now, p.CreatedAt, rule)) continue;
                         var delta = target.Position(Now) - p.Position;
-                        double limit = pulse.Radius + target.Radius;
+                        double limit = pulse.Radius + target.Radius + CircleTolerance;
                         if (Math.Abs(delta.X) <= limit && Math.Abs(delta.Y) <= limit
                             && delta.X * delta.X + delta.Y * delta.Y <= limit * limit)
                             Damage(p, target, pulse.Stage, group: group, rule: rule, isArea: pulse.AreaDamage, admissionPhase: 0);
@@ -314,7 +314,7 @@ public sealed partial class ProjectileRuntime
                 var delta = target.Position(Now) - centre;
                 if (inverseLengthSquared > 0)
                     delta -= halfSegment * Math.Clamp(delta.Dot(halfSegment) * inverseLengthSquared, -1, 1);
-                double limit = radius + target.Radius;
+                double limit = radius + target.Radius + CircleTolerance;
                 if (Math.Abs(delta.X) <= limit && Math.Abs(delta.Y) <= limit
                     && delta.X * delta.X + delta.Y * delta.Y <= limit * limit
                     && (coneEdge <= -1 || delta.Dot(axis) >= coneEdge * delta.Length))

@@ -9,6 +9,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     public ProjectileRuntime(IProjectileWorld world) : this(world, null) { }
 
     public const long QuantaPerSecond = 120000, TickQuanta = 4000;
+    // Successive fractional steps can leave an inclusive tangent or area edge a few ulps outside the circle.
+    const double CircleTolerance = 1e-9;
     readonly SortedDictionary<long, ProjectileEntity> projectiles = [];
     // Movement has no callbacks or ordering constraints. A dense list avoids walking the id tree or
     // copying the heap's (flight, time, id) entries for every flight at every contact in ReadyToRun builds.
@@ -513,7 +515,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             var actor = sweep.Actor;
             if (actor.Team == p.Use.Team || actor.Key == p.Use.Owner || actor.Key == p.TurnaroundTarget) return;
             if (cells is not null && actor.Size < 0) return;
-            double reach = cells is int c ? c + actor.Size + .5 : p.Profile.Radius + actor.Radius;
+            double reach = cells is int c ? c + actor.Size + .5 : p.Profile.Radius + actor.Radius + CircleTolerance;
             var gap = p.Position - sweep.From;
             if (p.Contacts.Contains(actor.Key) && directRule.Repeat != ProjectileRepeat.Once
                 && (cells is null ? gap.Length : Math.Max(Math.Abs(gap.X), Math.Abs(gap.Y))) > reach + .001)
@@ -578,7 +580,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 var actor = sweep.Actor;
                 if (actor.Team == p.Use.Team || actor.Key == p.Use.Owner || actor.Key == p.TurnaroundTarget) continue;
                 if (cells is not null && actor.Size < 0) continue;
-                double reach = cells is int c ? c + actor.Size + .5 : p.Profile.Radius + actor.Radius;
+                double reach = cells is int c ? c + actor.Size + .5 : p.Profile.Radius + actor.Radius + CircleTolerance;
                 var gap = p.Position - sweep.From;
                 if ((cells is null ? gap.Length : Math.Max(Math.Abs(gap.X), Math.Abs(gap.Y))) > reach + .001)
                     p.Contacts.Remove(key);
