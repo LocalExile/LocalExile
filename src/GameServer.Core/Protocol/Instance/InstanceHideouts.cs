@@ -259,7 +259,7 @@ public static class InstanceMapDevice
 /// open (21-hideouts.md §5).
 /// </summary>
 public sealed record MapPortalObject(int GridX, int GridY, int DeviceIndex, byte PortalType = MapPortalObject.MapDevicePortal,
-    byte Open = 0, float Rotation = 0)
+    byte Open = 0, float Rotation = 0, string? Model = null)
 {
     public const string MetadataPath = "Metadata/MiscellaneousObjects/MultiplexPortal";
     public const byte PlayerPortal = 1, TownPortal = 2, MapDevicePortal = 3, MapReturnPortal = 4;
@@ -279,7 +279,7 @@ public sealed record MapPortalObject(int GridX, int GridY, int DeviceIndex, byte
         // StateMachine: standard_portal, portal, map_device_index, map_device_large; each a compact value and u8 flags.
         w.U8(4).U8(0);
         foreach (int v in new[] { 1, PortalType, DeviceIndex, 0 }) w.CompactI(v).U8(0);
-        w.U8(0);                                                                    // Animated: the type's portal2.ao
+        if (Model is null) w.U8(0); else w.U8(1).WStr32(Model);                     // Animated: the type's portal2.ao, or Model (.ao)
         w.U8(PortalType);                                                           // Portal
         w.U8(Open);                                                                 // Transitionable
         w.U8(0);                                                                    // MinimapIcon
