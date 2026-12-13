@@ -2615,6 +2615,11 @@ public static partial class Game
                 ? SendWorldRecord(player, id, InstanceProtocol.ChannelFinished(id, seq), $"0x01ae monster 0x{id:x} channel 0x{seq:x4} ended")
                 : Task.CompletedTask);
         }
+        if (NapuatziSpectralVipers.Handles(m.Variety, a.Effect) && a.Summon is { } vipers)
+        {
+            await NapuatziSpectralVipers.Play(player, id, m, vipers, action, beamAim, startedAt, seconds);
+            return false;
+        }
 // A clip-only action (a dev command's NoContact) lands nothing: its hit or area belongs to the caller, which
         // sends it on its own clock. A zero-damage contact here would only play the clip's hit effect.
         if (a.NoContact) return true;

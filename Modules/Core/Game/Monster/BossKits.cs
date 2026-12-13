@@ -660,6 +660,13 @@ public static class BossKits
             bool isTeleport = BossMoves.IsTeleport(catalog, effect);
             int trigger = DamageTakenThreshold(catalog, effect, effectLevel);
             ushort id = (ushort)(0x4000 + kit.Count);
+            if (variety.Row == 7816 && effect == NapuatziSpectralVipers.Summon) continue;
+            if (NapuatziSpectralVipers.Handles(variety, effect)
+                && NapuatziSpectralVipers.Build(player, variety, level, id) is { } summonVipers)
+            {
+                kit.Add(new(effect, summonVipers, cooldown));
+                continue;
+            }
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
             {
                 if (player.Layout.Id != "MapWorldsHydra") continue;
