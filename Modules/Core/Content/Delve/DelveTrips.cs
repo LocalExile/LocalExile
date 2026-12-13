@@ -485,7 +485,7 @@ public sealed partial class DelveModule
     {
         var player = PlayerOf(modPlayer);
         var pos = player.Walk.Position(AreaTime(player));
-        const double pickupRange = 45.0;
+        const double pickupRange = 30.0;
         const int maxPerTick = 3;
         List<(uint Id, uint Value)> collected = [];
         lock (state.AzuriteShards)
