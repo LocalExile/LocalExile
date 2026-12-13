@@ -2,8 +2,6 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
-using GameServer.Data.Ggpk;
-using GameServer.Data.Terrain;
 using GameServer.Data.Terrain.Generation;
 using GameServer.Modding;
 
@@ -84,9 +82,10 @@ static class HeistBarriers
     static StateMachineData Extra(StateMachineData states, string name, int value) =>
         new([.. states.SharedStates, value], 0, [.. states.Names!, name]);
 
-    static StateMachineData Machine(Shape shape, bool alarm, bool closed)
+    static StateMachineData Machine(Shape shape, bool alarm, bool closed, bool blasted = false)
     {
         var machine = shape.States.Set("heist_alert", alarm ? 2 : 0);
+        if (blasted) machine = machine.Set("demolition", 1);
         if (shape.Security && alarm) machine = machine.Set("door_has_closed", 1);
         return closed ? machine : machine.Set("open", 1).Set("opened", 1).Set("heist_locked", 0).Set("pickable", 0);
     }
@@ -215,7 +214,7 @@ static class HeistBarriers
                     var obj = new QuestObject(tile.X, tile.Y, shape.Components, tile.Rotation, tile.Z, tile.Model, Blocked: closed)
                     {
                         InteractionFlags = 1,
-                        StateMachine = Machine(shape, alarm, closed),
+                        StateMachine = Machine(shape, alarm, closed, instance.HasState(key + Blasted)),
                     };
                     id = instance.World.TakeObjectId();
                     if (!await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(tile.Type), obj.Blob()),
@@ -255,11 +254,12 @@ static class HeistBarriers
     {
         // An opening door starts its animation first and frees its doorway (closing its leaves) at the animation's
         // remove_blocking event, as retail does; a closing door (lockdown) blocks at once (no event for it in the data).
-        int delay = closed || !site.Blocks ? 0 : OpenEventMs(site.Tile.Model);
+        bool blasted = p.Instance.HasState(site.Key + Blasted);
+        int delay = closed || !site.Blocks ? 0 : OpenEventMs(site, blasted);
         if (delay == 0) await Blockage(p, site, closed);
         await UpdateSeal(p, site, closed ? 0 : 2);
         byte index = (byte)Array.IndexOf(site.Shape.Components, "StateMachine");
-        await SendWorldRecord(p, site.Id, InstanceEntities.StateMachineUpdate(site.Id, index, Machine(site.Shape, alarm, closed)),
+        await SendWorldRecord(p, site.Id, InstanceEntities.StateMachineUpdate(site.Id, index, Machine(site.Shape, alarm, closed, blasted)),
             $"Heist door {site.Id} {(closed ? "closed" : "opened")}{(site.Blocks ? Counts(site) : "")}{(delay > 0 ? $", doorway frees in {delay} ms" : "")}");
         if (delay > 0) _ = FreeLater(p, p.Instance, site, delay);
     }
@@ -288,31 +288,19 @@ static class HeistBarriers
         catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or ObjectDisposedException) { }
     }
 
-    static readonly ConcurrentDictionary<string, int> OpenEvents = new(StringComparer.OrdinalIgnoreCase);
+    // A vault opened from its demolition dial is blown open (Vault.ot: demolition = 1 plays detonate_01).
+    const string Blasted = ".blasted";
 
-    // The time (ms) of the remove_blocking event in the model's "open" animation (or its only animation that has one,
-    // e.g. a demolition wall's), from the .ao's AnimationController; 0 when the data has none.
-    static int OpenEventMs(string model) => string.IsNullOrEmpty(model) ? 0 : OpenEvents.GetOrAdd(model, static m =>
+    // The animation the door's StateMachine plays as it unlocks (Door_NPCBase.ot on_state_heist_locked_0: demolition for
+    // lock type 3, engineer for 8, else open; Vault.ot: detonate_01 when demolished) and its remove_blocking time; the
+    // "open" animation's when that one has none, else at once.
+    static int OpenEventMs(Site site, bool blasted)
     {
-        if (GamePack.Default.TryRead(m) is not { } data) return 0;
-        string text = TerrainText.Decode(data);
-        int start = text.IndexOf("AnimationController", StringComparison.Ordinal);
-        if (start < 0) return 0;
-        int end = text.IndexOf("\n}", start, StringComparison.Ordinal);
-        var section = end < 0 ? text[start..] : text[start..end];
-        double? first = null, open = null;
-        foreach (System.Text.RegularExpressions.Match anim in System.Text.RegularExpressions.Regex.Matches(section,
-            @"""name""\s*:\s*""(?<name>[^""]+)""\s*,\s*""events""\s*:\s*\[(?<events>[^\]]*)\]"))
-        {
-            var hit = System.Text.RegularExpressions.Regex.Match(anim.Groups["events"].Value,
-                @"""time""\s*:\s*(?<t>[0-9.]+)\s*,\s*""name""\s*:\s*""remove_blocking""");
-            if (!hit.Success) continue;
-            double t = double.Parse(hit.Groups["t"].Value, System.Globalization.CultureInfo.InvariantCulture);
-            first ??= t;
-            if (anim.Groups["name"].Value == "open") open = t;
-        }
-        return (int)Math.Round((open ?? first ?? 0) * 1000);
-    });
+        string animation = site.Shape.Components == Vault ? (blasted ? "detonate_01" : "open")
+            : site.Shape.Components == Door ? site.Shape.Job switch { 3 => "demolition", 8 => "engineer", _ => "open" } : "open";
+        return HeistAnimations.EventMs(site.Tile.Model, animation, "remove_blocking")
+            ?? HeistAnimations.EventMs(site.Tile.Model, "open", "remove_blocking") ?? 0;
+    }
 
     static string Counts(Site site)
     {
@@ -384,7 +372,10 @@ static class HeistBarriers
             if (site.Shape.Components == Dial)
                 foreach (var door in area.Sites.Values)
                     if (door.Wing == site.Wing && door.Shape.Components == Vault && instance.SetState(door.Key))
+                    {
+                        if (site.Shape.Job == 3) instance.SetState(door.Key + Blasted);
                         await Update(player, door, mission.LockdownFinished, false);
+                    }
         }
     }
 }
