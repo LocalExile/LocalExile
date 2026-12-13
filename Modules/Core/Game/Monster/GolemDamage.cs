@@ -253,6 +253,8 @@ public static partial class Game
                     PublishEnergyShieldLocked(player, g);
                 }
             }
+            if (g.Shield < g.MaximumShield && RandomRolls.Chance(effects[Stat.EnergyShieldRechargesOnBlockPct], 100, random))
+                g.ShieldPool.StartRecharge(now, name => effects[name]);
             player.Minions.OutputQueue.Add(new([], null, g.Id, m, PlayerMinions.OutputKind.Life));
             if (reflectedPhysical || unwavering || source.Effects[Stat.CannotStun] != 0
                 || effects[Stat.CannotBeStunnedByBlockedHits] != 0)
