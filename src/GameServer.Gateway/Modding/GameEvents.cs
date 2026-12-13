@@ -446,7 +446,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try
             {
                 var granted = subscriber.Run(player);
@@ -555,7 +555,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try
             {
                 if (subscriber.Run(player, variety, rarity, level, friendly, name) is { Length: > 0 } given) name = given;
@@ -581,7 +581,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try
             {
                 if (subscriber.Run(player, variety, rarity) is not { Count: > 0 } stats) continue;
@@ -624,7 +624,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try { subscriber.Run(player, kind, id, drops); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(ChestDrops), ex); }
         }
@@ -716,7 +716,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try { if (subscriber.Run(player, skill, effect, count) is int n) count = n; }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(SpellRepeatCount), ex); }
         }
@@ -736,7 +736,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try { if (subscriber.Run(player, monster)) yours = true; }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(OwnedKillCountsAsYours), ex); }
         }
@@ -756,7 +756,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try { if (subscriber.Run(player, corpse, family) is bool b) said = b; }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(CorpseRaisable), ex); }
         }
@@ -777,7 +777,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try { if (subscriber.Run(player, attribute, resolved) is int next) resolved = next; }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(RequirementAttribute), ex); }
         }
@@ -873,7 +873,7 @@ public static class GameEvents
             List<(string Owner, Func<Player, double, Task> Run)> work = [];
             foreach (var subscriber in AreaTick.Snapshot)
             {
-                if (!subscriber.AppliesTo(league)) continue;
+                if (!subscriber.AppliesTo(league, player)) continue;
                 // Other subscribers keep the state they already bound, including ones that opted out of the area.
                 if (!_bindings.TryGetValue(subscriber.Id, out var run))
                     GameEventOwners.Guard(subscriber.Owner, nameof(AreaTick), () => { run = subscriber.Run(player); });
@@ -1109,7 +1109,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             var before = owned;
             try { owned = subscriber.Run(player, before); }
             catch (Exception ex) { owned = before; GameEventOwners.Failed(subscriber.Owner, nameof(OwnedCosmetics), ex); }
@@ -1127,7 +1127,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             var before = owned;
             try { owned = subscriber.Run(player, before); }
             catch (Exception ex) { owned = before; GameEventOwners.Failed(subscriber.Owner, nameof(OwnedHideouts), ex); }
@@ -1409,7 +1409,7 @@ public static class GameEvents
         var league = Program.LeagueFor(player);
         foreach (var subscriber in snapshot)
         {
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try { subscriber.Run(player, type, amount, now); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(PlayerDamageOverTime), ex); }
         }
@@ -1423,7 +1423,7 @@ public static class GameEvents
         for (int i = 0; i < snapshot.Length; i++)
         {
             var subscriber = snapshot[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, hit.Player)) continue;
             try { subscriber.Run(hit); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterHitDealt), ex); }
         }
@@ -1437,7 +1437,7 @@ public static class GameEvents
         for (int i = 0; i < snapshot.Length; i++)
         {
             var subscriber = snapshot[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, tick.Player)) continue;
             try { subscriber.Run(tick); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterDamageOverTime), ex); }
         }
@@ -1449,7 +1449,7 @@ public static class GameEvents
         if (snapshot.IsEmpty) return;
         var league = Program.LeagueFor(player);
         for (int i = 0; i < snapshot.Length; i++)
-            if (snapshot[i].AppliesTo(league)) snapshot[i].Run(player, targetId, monster, now);
+            if (snapshot[i].AppliesTo(league, player)) snapshot[i].Run(player, targetId, monster, now);
     }
 
     public static void RunMonsterHitTaken(MonsterHitTaken hit)
@@ -1459,7 +1459,7 @@ public static class GameEvents
         var league = Program.LeagueFor(hit.Player);
         foreach (var subscriber in snapshot)
         {
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, hit.Player)) continue;
             try { subscriber.Run(hit); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterHitTaken), ex); }
         }
@@ -1471,7 +1471,7 @@ public static class GameEvents
         if (snapshot.IsEmpty) return;
         var league = Program.LeagueFor(player);
         for (int i = 0; i < snapshot.Length; i++)
-            if (snapshot[i].AppliesTo(league)) snapshot[i].Run(player, attackerId, attacker, now);
+            if (snapshot[i].AppliesTo(league, player)) snapshot[i].Run(player, attackerId, attacker, now);
     }
 
     public static async Task<bool> AnyNpcTalk(Player player, uint id, SpawnedNpc npc)
@@ -1633,7 +1633,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try
             {
                 int spent = subscriber.Run(player, preset);
@@ -1652,7 +1652,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try { subscriber.Run(player, preset); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(AtlasPresetChanged), ex); }
         }
@@ -2050,7 +2050,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             granted ??= [];
             try { subscriber.Run(player, activeItems, granted); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(GrantedPassives), ex); }

@@ -53,7 +53,7 @@ public static class GameHooks
     {
         if (!AreaStatsComposed.Any) return;
         var runtime = ServerLeagues.Resolve(null, request.League, GameServer.Core.Accounts.LeagueCatalog.Startup);
-        foreach (var (owner, run) in AreaStatsComposed.Subscribers(runtime))
+        foreach (var (owner, run) in AreaStatsComposed.Subscribers(runtime, request))
             GameEventOwners.Guard(owner, nameof(AreaStatsComposed), () => run(request, stats));
     }
 
