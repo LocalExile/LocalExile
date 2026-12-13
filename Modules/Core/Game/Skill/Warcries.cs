@@ -493,6 +493,23 @@ public static partial class Game
                             GainMinionOnslaughtLocked(owner, fighter, now, nearbyOnslaught);
                 }
             }
+            // Resolve power and nearby debuffs at release positions before displacing their targets.
+            if (stats.GetValueOrDefault(Stat.WarcriesKnockBackEnemies) != 0
+                || own?.GetValueOrDefault(Stat.WarcriesKnockBackEnemies) > 0)
+            {
+                // The stat specifies a smaller area without a separate radius. Use the inner half of the scaled cry.
+                int inner = radius / 2;
+                var random = AreaRng(player);
+                foreach (var (id, monster) in player.Area.MonstersNear(at, inner))
+                {
+                    if (monster.WorldHidden || monster.Invulnerable || monster.OwnerId is not null
+                        || Dist(monster.Walk.Position(now), at) > inner) continue;
+                    // Seismic Cry can move the target farther than the grid's walk slack in this frame.
+                    if (KnockbackOnHitLocked(player, monster, stats, own, now, random, origin: at,
+                            guaranteed: true, presentNativeHit: false))
+                        player.Area.Grid.Set(new(id), monster.Walk.Position(now), monster.StopRange);
+                }
+            }
         }
         if (onslaught is not null)
             foreach (var recipient in onslaught) await SendKillOnslaught(recipient);

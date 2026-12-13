@@ -21,7 +21,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (K) load (C→S 0x1f2 → S→C 0x1f4, hideout and guild lists empty via 0x1f5 / 0x1f4);
   a pick in the Cosmetics tab (C→S 0x1f9) is saved per character and worn (S→C 0x1f3, also on every area entry);
   in the world: equipment skins and weapon effects (including the bow in its left-hand model slot), attachments and character effects on the model (Inventories component
-  references), footprints and apparitions through the stats, portals (the map device's), cursors and flask skins.
+  references), footprints through the stats, portals (the map device's), cursors and flask skins.
   Verified live 2026-10-23.
   Verified live 2026-11-12: a pet (Kiwi: spawned, beside the player again after a teleport, gone when the slot is
   emptied; rejoining its owner across disconnected arena rooms is built, not yet checked live; not yet the
@@ -51,6 +51,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Apparitions follow the player and repeat on the area clock. Fade timing still needs live checks across skins.
 - Tiered MTX bytes (VisibleItem), incremental deltas (`0x1ff`–`0x205`, `0x0204` equip/unequip, `tag=2` passive jewel
   skill slots, `0x1f7`–`0x20f`), and mannequins (`0x5f`–`0x6f`) are built.
 - Tier stats (`TieredMicrotransactions` __col6-8: Night Lotus vines, petal blood, Elemancer variations) join

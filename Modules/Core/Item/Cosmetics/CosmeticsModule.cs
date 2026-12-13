@@ -14,6 +14,10 @@ public sealed class CosmeticsModule : IModule
     public void Load(IModuleContext module)
     {
         LocalShopFeature.LoadData();
+        var apparitions = new Apparitions();
+        module.Lifetime.Own(apparitions);
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(apparitions.Tick));
+        GameEvents.PlayerDied.Add(module.Manifest.Id, (player, _) => apparitions.Stop(player));
         GameEvents.PlayerEntered.Add(module.Manifest.Id, player =>
         {
             return CosmeticsFeature.SpawnPets(player);
@@ -24,7 +28,7 @@ public sealed class CosmeticsModule : IModule
         {
             // A transfer request can fail. Remove the old area's pets once the connection actually closes.
             if (player.Closed) CosmeticsFeature.RemoveDepartedPets(player);
-            return Task.CompletedTask;
+            return apparitions.Stop(player);
         });
         GameEvents.LocalGateUsed.Add(module.Manifest.Id, CosmeticsFeature.FollowThroughGate);
         // A worn finisher's art where the rare or unique monster died (CosmeticFinishers.cs).

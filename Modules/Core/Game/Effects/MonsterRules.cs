@@ -434,7 +434,10 @@ public static partial class Game
                         var pRng = AreaRng(p);
                         switch (act.Word1)
                         {
-                            case "ignite": p.ElementalAilments.Inflict(PlayerElementalAilments.Kind.Ignite, mag, seconds, pNow, PGet, pRng); break;
+                            case "ignite":
+                                p.ElementalAilments.Inflict(PlayerElementalAilments.Kind.Ignite, mag, seconds, pNow,
+                                    DamagingAilmentDefencesAt(p, pNow, PGet), pRng);
+                                break;
                             case "chill": p.ElementalAilments.Inflict(PlayerElementalAilments.Kind.Chill, mag, seconds, pNow, PGet, pRng); break;
                             case "shock": p.ElementalAilments.Inflict(PlayerElementalAilments.Kind.Shock, mag, seconds, pNow, PGet, pRng); break;
                             case "freeze": p.ElementalAilments.Inflict(PlayerElementalAilments.Kind.Freeze, 1, seconds, pNow, PGet, pRng); break;
