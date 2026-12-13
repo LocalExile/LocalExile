@@ -202,7 +202,7 @@ public static class MonsterKits
 
     /// <summary>Instantiates a cached kit with a live monster's <see cref="MonsterModEffects"/> (speed, damage,
     /// additional projectiles, AoE scaling) in O(kit.Count) without touching client tables.</summary>
-    static IReadOnlyList<MonsterKitSkill> ApplyMods(IReadOnlyList<MonsterKitSkill> baseKit, MonsterModEffects mods,
+    internal static IReadOnlyList<MonsterKitSkill> ApplyMods(IReadOnlyList<MonsterKitSkill> baseKit, MonsterModEffects mods,
         byte level, double mapBossDamage)
     {
         var result = new MonsterKitSkill[baseKit.Count];

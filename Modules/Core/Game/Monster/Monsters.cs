@@ -1115,7 +1115,10 @@ public static partial class Game
         if (kit.Count == 0 && !scripted && extraKit is { Count: > 0 } && skill is not null)
             kit = [new MonsterKitSkill(effect, attack with { SkillId = (ushort)0x4000 }, 0)];
         // A caller's extra specials (a summon's own usable kit, BossKits.SummonKit) append to the built kit.
-        var combinedKit = BossKits.WithExtra(kit, extraKit);
+        bool refreshKit = !friendly && !scripted && !ownKit && scriptedSkills is null && ownedSkills is null
+            && (kit.Count > 0 || skill is not null || extraKit is { Count: > 0 });
+        var combinedKit = BossKits.WithExtra(kit, refreshKit && extraKit is { Count: > 0 }
+            ? MonsterKits.ApplyMods(extraKit, mods.Effects, level, 1) : extraKit);
         if (!ReferenceEquals(combinedKit, kit)) fromOrdinaryKit = false;
         kit = combinedKit;
         // The kit's first entry is the effect the default attack uses, given its own id in the kit: the actor needs that
@@ -1132,6 +1135,7 @@ public static partial class Game
         if (skills is not null) skills = MonsterCombos.WithChildSkills(player, variety, level, kit, skills, mods.Effects);
         if (skills is not null) skills = Yugul.AddSkills(player, variety, level, skills);
         if (skills is not null) skills = SolarisLunaris.AddSkills(player, variety, level, skills);
+        if (!friendly && mods.Mods.Count > 0) skills = WithTormentGrants(player, mods, skills);
         // The effect behind each actor skill id, so a mod's command can play one of the monster's own skills by the
         // GrantedEffects Id the client shows (AtlasBosses.ActorAction). Derived from the actor's actual skills list so
         // scripted bosses (scriptedSkills), kit skills, stage skills, ownedSkills and added boss skills all match what the
@@ -1281,7 +1285,6 @@ public static partial class Game
                 if (player.Area.Monsters.TryGetValue(id, out var empowered)) MapWisps.Show(player, id, empowered);
         void AddMonsterLocked()
         {
-            bool refreshKit = !friendly && !scripted && !ownKit && kit.Count > 0 && extraKit is not { Count: > 0 };
             var made = new SpawnedMonster($"{variety.Name}@{level}", player.NewMonsterWalk(id, x, y, walkSpeed, bodySize, rarity == MonsterRarity.Unique, movement.ThroughBodies),
                 ResolveMonsterAggroRange(variety.AggroRange, mods), Math.Max(2, variety.ObjectSize + 1), life)
             {
@@ -1295,7 +1298,7 @@ public static partial class Game
                 // Ordinary kit templates can be shared. Only a private copy may receive a spirit's modifiers.
                 Kit = refreshKit ? kit.ToArray() : kit,
                 KitSource = !refreshKit ? null : fromOrdinaryKit ? new(effect, null, DamagePacket.Empty, 0, null)
-                    : new(effect, attack, baseDamage, swing, nativeStats),
+                    : new(effect, attack, baseDamage, swing, nativeStats) { Extra = extraKit },
                 OwnedSkillEffects = ownKit ? kit.Select(k => k.Effect).ToArray() : null,
                 SkillIds = skillIds, Hostile = !friendly, Level = level, Rarity = rarity, Movement = movement,
                 // The native Transitionable makes this actor collidable once its descent completes.
