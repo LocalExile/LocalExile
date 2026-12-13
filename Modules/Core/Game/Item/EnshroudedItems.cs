@@ -9,7 +9,7 @@ public static class EnshroudedItems
         var data = new Dictionary<string, string>
         {
             [Item.CocoonedItemContentKey] = Convert.ToHexString(Component(word, target.VisualIdentity)),
-            ["Legion.EnshroudedOriginal"] = name,
+            [OriginalKey] = name,
         };
         return ItemCatalog.Create(enshrouded) with
         {
@@ -18,7 +18,8 @@ public static class EnshroudedItems
     }
 
     /// <summary>Variants Tested needed per Variant Rarity. ESTIMATED: neither the client data nor the wiki gives it.</summary>
-    const uint VariantsNeeded = 100;
+    public const uint VariantsNeeded = 100;
+    public const string OriginalKey = "Legion.EnshroudedOriginal";
 
     /// <summary>The CocoonedItem component (13-items.md, the fields read off the tooltip): u8 +0x18 (not shown), u8 +0x19
     /// the Variant Rarity (of 3), u32 +0x1c the Variants Tested needed, u32 +0x20 the Variants Tested in hundredths, the

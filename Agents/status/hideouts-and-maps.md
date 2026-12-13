@@ -448,7 +448,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   the rest is not checked in the client, and retail reward weights and difficulty need calibration.
   3.29: Timeless Splinters only from Legion, no Incubators, no Abyss reward icon (not checked in the client).
   3.29: each General can drop its Exceptional gem (3% ESTIMATED); Enshrouding Crystals only from Generals in maps.
-  An Enshrouding Crystal makes a unique of its class Enshrouded (checked in the client; Permutation not built).
+  Enshrouded items can charge across Domain runs and yield a Vestigial unique of the same class.
+  The power conversion and rarity weights are estimates.
   Docs: [Legion](../docs/game/legion.md).
 
 - Blight: pump, lanes, Fast-Forward (`0x0264`), Blight HUD (`0x0266`–`0x0269`, decoded from 3.29.3d readers), all 30
