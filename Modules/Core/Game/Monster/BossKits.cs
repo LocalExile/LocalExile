@@ -740,6 +740,12 @@ public static class BossKits
                 kit.Add(new(effect, modifiers is null ? barrage : ScaleAttack(barrage), Math.Max(cooldown, 6)));
                 continue;
             }
+            if (LioneyeRetractArrows.Handles(variety, effect))
+            {
+                var retract = LioneyeRetractArrows.Build(player, variety, level, id);
+                kit.Add(new(effect, modifiers is null ? retract : ScaleAttack(retract), Math.Max(cooldown, 5)));
+                continue;
+            }
             if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
             {
                 if (player.Layout.Id != "MapWorldsHydra") continue;

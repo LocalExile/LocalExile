@@ -308,6 +308,7 @@ public static partial class MonsterSkills
 
     internal static bool Usable(Player player, uint id, SpawnedMonster m, MonsterAttack a, double now, bool cachedAreaLists) =>
         !ChimeraSmokeOwnsSkill(player, m, a.Effect)
+        && (!LioneyeRetractArrows.Handles(m.Variety, a.Effect) || LioneyeRetractArrows.HasArrows(m, now))
         && BramblebackSkillReady(m, a.Effect, now)
         && (!a.IsDischarge || HasAnyMonsterCharge(m))
         && (a.Effect is not (6193 or 6824) || BuffRecipient(player, m, a.Effect.Value, now) is not null)
