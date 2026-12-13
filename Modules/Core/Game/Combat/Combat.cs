@@ -912,7 +912,8 @@ public static partial class Game
                 bool cannotSuppress = TargetStateModifiers.CannotBeBlockedOrSuppressed(m, at, player.Id, playerStats, ownPenetration);
                 (damage, resistance, var mitigated, var takenRules) = ResolveMonsterHit(m, ownRolled, critical, attack: true, at, resistanceMods,
                     PenetrationAgainst(player, targetId, at, pen),
-                    damageRoll.InvertsResistance(AreaRng(player)), AreaRng(player), additionalElementalTakenPct: witheredElemental,
+                    OffHandInvertsElementalResistance(hand, playerStats) || damageRoll.InvertsResistance(AreaRng(player)),
+                    AreaRng(player), additionalElementalTakenPct: witheredElemental,
                     overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress);
                 if (!monsterBlocked && (damage > 0 || m.Impale.Stacks > 0) && AvoidsMonsterHit(m)) return true;
                 if (!monsterBlocked && !isSplash) splashOrigins?.Add((targetId, m.Walk.Position(contactAt)));
