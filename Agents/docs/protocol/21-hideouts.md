@@ -718,7 +718,7 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
   The callback first rolls `heist_interruption_resistance_%` as the chance to lose nothing. The server makes that
   roll and sends `0x1af` only for a hit that costs time (Estimated: retail's rogue may carry the stat on the client).
   Lockdown uses an estimated 22-second starting countdown. Opening a chest during the countdown
-  costs three seconds. Five job rows expose an Aplomb stat. The 25% lockdown penalty is inferred.
+  costs three seconds. Five job rows expose an Aplomb stat. Lockdown does not slow jobs.
 - **HeistContract** item component (writer `0x1424ac540`, reader `0x1424ac770`): `u32 LE` seed,
   `u8` area level, `u8` `HeistObjectives` row, `u8` job count, `u8` NPC count, `jobCount × (u8 HeistJobs row, u8 level)`,
   `npcCount × u8 HeistNPCs row`. Smuggler's Caches, Expedition and Ultimatum save one eligible job and no crew.

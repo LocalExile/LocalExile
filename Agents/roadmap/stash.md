@@ -17,8 +17,8 @@ verify the corrected fossil/resonator presentation in the real client (18-stash.
   Currency stack limits follow the extracted table; lifeforce merging to 50 000 is verified in the real client.
   Switching to a loaded tab sends nothing to the server.
 - **Start:** live-verify anointing from the Blight tab (`C→S 0x026b` and `CassiaOnAnointingOils` unlock are wired offline).
-  Unique collection categories and `/item_tab` filling are implemented; unique Heist contract generation and
-  catalogue entries absent from the native collection remain unsupported.
+  Unique collection categories and `/item_tab` filling are implemented; catalogue entries absent from the
+  native collection remain unsupported.
   The divination and gem tabs show items (18 §7).
 - **Done when:** tab settings are kept and every special tab takes its items as the real one does.
 
