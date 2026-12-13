@@ -318,10 +318,28 @@ public static class MonsterCombos
         List<MonsterComboControl> Controls,
         bool IsUtility);
 
+    const int BestiaryIguanaBarrage = 7925;
+    static readonly int[] BestiaryIguanaSpikes = [1689, 1691, 1692];
+
+    static VarietyCombos BestiaryIguanaCombo()
+    {
+        // IguanaBestiary.act maps Throw to projectile. The rig has five contacts and records no per-contact effect.
+        const int clipMs = 1533;
+        int[] contacts = [299, 433, 566, 699, 833];
+        var events = contacts.Select((ms, i) => new ResolvedComboEvent("contact", ms, ms / (double)clipMs,
+            BestiaryIguanaSpikes[i % BestiaryIguanaSpikes.Length], MonsterComboDispatch.Projectile, null)).ToArray();
+        return new(new Dictionary<int, ResolvedComboParent>
+        {
+            [BestiaryIguanaBarrage] = new(BestiaryIguanaBarrage, "projectile", clipMs, events, []),
+        }, new HashSet<int>(BestiaryIguanaSpikes));
+    }
+
     static VarietyCombos ResolveVariety(SkillCatalog catalog, MonsterCatalog.Variety variety)
     {
         var effects = variety.GrantedEffects;
         if (effects is not { Count: > 0 }) return VarietyCombos.Empty;
+        if (variety.Row == 6534 && effects.Contains(BestiaryIguanaBarrage) && BestiaryIguanaSpikes.All(effects.Contains))
+            return BestiaryIguanaCombo();
 
         var parentEffects = new List<(int Effect, string Id, string ActionType)>();
         var allCandidates = new List<CandidateChild>();
@@ -680,7 +698,7 @@ public static class MonsterCombos
         if (steps.Count == 0) return null;
 
         bool isSpell = SkillCatalog.ActionTypeId(parentEffect)?.StartsWith("EmptyActionSpell", StringComparison.Ordinal) == true;
-        double seconds = Math.Clamp(parent.ClipLengthMs / 1000.0, 0.35, 12.0);
+        double seconds = Math.Clamp((parentEffect == BestiaryIguanaBarrage ? catalog.CastTimeMs(parentEffect) : parent.ClipLengthMs) / 1000.0, 0.35, 12.0);
         double reach = maxReach > 0 ? Math.Min(maxReach, Math.Max(variety.AggroRange, 45)) : Math.Min(variety.AggroRange, 32);
         if (reach < 12) reach = Math.Min(Math.Max(variety.AttackRange, 18), Math.Max(variety.AggroRange, 22));
 
@@ -778,7 +796,13 @@ public static class MonsterCombos
 
         if (dispatch == MonsterComboDispatch.Projectile)
         {
-            // Projectile steps draw on the server. Most use variation 0. The Vivid volley keeps its native
+            if (variety.Row == 6534 && BestiaryIguanaSpikes.Contains(childEffect))
+                     return BossKits.ArtShot(catalog, childEffect, level) is { } spike
+                         ? BossKits.ApplyNativeConversion(raw) with { Projectile = spike with { Variation = 0 }, ReleaseEffect = childEffect,
+                             SkillPhysicalToCold = 0, SkillPhysicalToFire = 0 }
+                         : null;
+
+                 // Projectile steps draw on the server. Most use variation 0. The Vivid volley keeps its native
             // straight-mortar targeting and publishes the projectile without starting the child on the client.
             var shaped = BossKits.Shaped(player, variety, level, childEffect, raw);
             var projectileAttack = shaped is { Projectile: not null } ? shaped : raw;
