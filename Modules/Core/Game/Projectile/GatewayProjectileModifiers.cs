@@ -165,7 +165,11 @@ public static class GatewayProjectileModifiers
             };
         }
         if (get(Stat.MaximumNumberOfProjectilesToFireIs1) != 0)
+        {
             p = p with { Count = Math.Min(1, p.Count) };
+            if (p.CountConsumer == ProjectileCountConsumer.ContactAreas && p.ContactArea is { } area)
+                p = p with { ContactArea = area with { Count = Math.Min(1, area.Count) } };
+        }
         if (get(Stat.MinimumNumberOfProjectilesToFireIs1) != 0)
             p = p.CountConsumer switch
             {
