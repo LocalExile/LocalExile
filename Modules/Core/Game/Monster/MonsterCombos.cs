@@ -1110,6 +1110,13 @@ public static class MonsterCombos
             }
 
             var step = steps[idx];
+            if (m.Variety?.Row == 7388 && m.States?.TryGet("angry", out int angry) == true && angry == 1)
+            {
+                if (parent.Effect == 7959 && step.EventName == "combo2_slam")
+                    step = step with { Point = new ContactPoint(0, -111.118f, 0) };
+                if (step.ChildAttack.AreaRadius > 0)
+                    step = step with { ChildAttack = step.ChildAttack with { AreaRadius = step.ChildAttack.AreaRadius * 1.5 } };
+            }
             var eventOrigin = ComputeEventOrigin(monsterPos, step.Point, facingAngle);
             if (m.Variety?.Row == 7723 && parent.Effect == LioneyeFireCircle.Parent)
             {
