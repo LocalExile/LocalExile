@@ -8,6 +8,7 @@ using static Program;
 /// Act 7 — The Ashen Fields (<c>2_7_7</c>) Ralakesh possession encounter covering all 4 avatars
 /// (<c>Greust[5724]</c>, or spared Act 2 bandit <c>Oak[5731]</c>, <c>Alira[5734]</c>, <c>Kraityn[5737]</c>):
 /// <list type="bullet">
+/// <item>Greust waits for the Enthralled Dire Wolf and Enraptured Hellion before joining combat.</item>
 /// <item><b>50% HP <c>RalakeshBlessing[8450]</c> Possession</b>: Brief invulnerable transform (<c>ralakesh_buff</c> 892),
 /// life recovery (+25% max life), and summoning spirit beasts (<c>BearBandit2[89]</c>, <c>BoarBandit2[93]</c>,
 /// <c>StagBandit2[84]</c>) or avatar bandit waves (<c>NoRewards = true</c>).</item>
@@ -40,6 +41,12 @@ internal sealed class RalakeshEncounter : IEncounter
     const string KraitynBandit = "Metadata/Monsters/Bandits/BanditMeleePunctureKraitynSpecific";
 
     const string PhaseKey = "Ralakesh";
+    const string BeastPhaseKey = "GreustBeasts";
+    static readonly string[] Beasts =
+    [
+        "Metadata/Monsters/Lion/WolfBossGreust",       // MV 334
+        "Metadata/Monsters/Hellion/HellionBossGreust", // MV 362
+    ];
     static readonly int[] PhaseThresholds = [50];
     const ushort RalakeshBuffRow = 892; // ralakesh_buff
     const string BlessingStatsKey = "ralakesh_blessing_empower";
@@ -123,6 +130,9 @@ internal sealed class RalakeshEncounter : IEncounter
     {
         readonly RalakeshEncounter encounter;
         readonly GameArea area;
+        readonly InstanceWorld world;
+        readonly (int X, int Y)? eliteSpawn;
+        uint[]? beastIds;
         EncounterOutput Output => encounter.Output;
         EncounterMath Formulas => encounter.Formulas;
         EncounterRng Rng => encounter.Rng;
@@ -142,18 +152,23 @@ internal sealed class RalakeshEncounter : IEncounter
         {
             this.encounter = encounter;
             area = owner.Area;
+            world = owner.Instance.World;
             var placed = AreaPlacements(owner);
+            var elites = placed.Of("Metadata/Monsters/Ralakesh/EliteSpawnLocator");
+            if (elites.FirstOrDefault() is { } elite) eliteSpawn = (elite.X, elite.Y);
             spawnerSpots = [.. placed.Of("Metadata/Monsters/Ralakesh/BanditSpawnLocator")
                 .Concat(placed.Of("Metadata/Monsters/Ralakesh/ArcherSpawnLocator"))
-                .Concat(placed.Of("Metadata/Monsters/Ralakesh/EliteSpawnLocator"))
+                .Concat(elites)
                 .Select(p => (p.X, p.Y))];
         }
 
         public void StopAndClear()
         {
             stopped = true;
+            if (beastIds is not null) RetireMonsters(area, world, beastIds);
             if (bossId != 0 && area.Monsters.TryGetValue(bossId, out var b))
             {
+                if (b.Variety?.Id == Greust) b.EntranceGrace = false;
                 ClearInvulnerableOnUnload(area, bossId, b, CannotBeDamagedBuff);
                 b.RemoveTemporaryStats(BlessingStatsKey);
                 b.RebuildStats();
@@ -194,6 +209,11 @@ internal sealed class RalakeshEncounter : IEncounter
             string avatar = boss.Variety!.Id;
             var pos = boss.Walk.Position(now);
             var target = NearestLivingTarget(runner, pos, now, maxRange: 130, awakeId: bossId);
+            // Restored fights can already be underway, including saves from before the opening wave.
+            if (!initialized && avatar == Greust && boss.Life == boss.MaxLife
+                && boss.LifePhases!.Completed == 0 && !IsStarted(runner.Instance, PhaseKey)
+                && await WaitingForBeasts(runner, boss, pos, target is not null))
+                return;
             if (target is null)
             {
                 encounter.ResetExposures();
@@ -282,6 +302,54 @@ internal sealed class RalakeshEncounter : IEncounter
                 case Alira: await StepAlira(runner, boss, target, now); break;
                 case Kraityn: await StepKraityn(runner, boss, target, now); break;
             }
+        }
+
+        async Task<bool> WaitingForBeasts(Player runner, SpawnedMonster boss, (int X, int Y) pos, bool awake)
+        {
+            if (!boss.EntranceGrace)
+            {
+                boss.EntranceGrace = true;
+                boss.Aggro = false;
+                boss.Target = null;
+                SetInvulnerable(runner, bossId, boss, true, CannotBeDamagedBuff);
+            }
+
+            if (beastIds is null)
+            {
+                if (!awake) return true;
+                beastIds = new uint[Beasts.Length];
+                // The Fortress Encampment has one elite locator. Flank it on walkable ground.
+                var center = eliteSpawn ?? pos;
+                double angle = Math.Atan2(center.Y - pos.Y, center.X - pos.X) + Math.PI / 2;
+                for (int i = 0; i < Beasts.Length; i++)
+                {
+                    if (runner.Instance.HasState(PhaseFlag(BeastPhaseKey, i))) continue;
+                    var spot = RingSpot(runner, center, angle + i * Math.PI, 10);
+                    beastIds[i] = await SpawnAdd(runner, Beasts[i], boss.Level, spot, bossId, adds,
+                        rarity: MonsterRarity.Unique, ownedCurrent: () => !stopped && !cleaned && Alive(boss));
+                    if (stopped || cleaned || !Alive(boss)) return true;
+                    if (beastIds[i] == 0)
+                        Console.WriteLine($"[gateway] Greust could not spawn {Beasts[i]}, skipping missing beast");
+                }
+            }
+
+            bool living = false;
+            for (int i = 0; i < beastIds.Length; i++)
+            {
+                if (beastIds[i] == 0) continue;
+                if (area.Monsters.TryGetValue(beastIds[i], out var beast) && Alive(beast))
+                    living = true;
+                else
+                {
+                    MarkPhaseCompleted(runner.Instance, BeastPhaseKey, i);
+                    beastIds[i] = 0;
+                }
+            }
+            if (living || !awake) return true;
+
+            boss.EntranceGrace = false;
+            SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
+            return false;
         }
 
         static int[] AvatarEffects(string avatar) => avatar switch
@@ -541,6 +609,7 @@ internal sealed class RalakeshEncounter : IEncounter
         async Task Cleanup(Player runner, SpawnedMonster boss)
         {
             cleaned = true;
+            if (boss.Variety?.Id == Greust) boss.EntranceGrace = false;
             SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
             boss.RemoveTemporaryStats(BlessingStatsKey);
             boss.RebuildStats();
