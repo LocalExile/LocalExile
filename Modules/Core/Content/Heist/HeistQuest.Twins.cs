@@ -8,13 +8,67 @@ static partial class HeistQuest
 {
     internal const int KuraiExecute = 11652;
 
+    static IReadOnlyList<MonsterKitHooks.ComboEventBinding>? ArenaCombos(MonsterCatalog.Variety type, int effect)
+    {
+        if (type.Row is not (Vic or Vinny)) return null;
+        bool fire = type.Row == Vic;
+        // The two actors share the names of the parent clips and events, but
+        // have different elemental payloads. The whirl's temp_start is not a hit.
+        return effect switch
+        {
+            11626 => [new("contact", fire ? 11627 : 11628)],
+            11646 => Slashes(1, fire ? 11653 : 11655),
+            11647 => Slashes(2, fire ? 11654 : 11656),
+            _ => null,
+        };
+
+        static MonsterKitHooks.ComboEventBinding[] Slashes(int combo, int child) =>
+            [.. Enumerable.Range(1, 4).Select(i => new MonsterKitHooks.ComboEventBinding($"combo{combo}_trigger{i}", child))];
+    }
+
+    // Monster contact pools only cover the default axe stance. Use the
+    // crossbow contacts from VicVox/VinnyVox.ao and the VanceTwins rig clock.
+    static MonsterKitSkill TwinSkill(Player p, MonsterCatalog.Variety type, byte level, MonsterKitSkill skill)
+    {
+        if (skill.Effect is 11623 or 11626) return TwinArea(p, level, skill);
+        if (skill.Effect is < 11610 or > 11614) return skill;
+        var attack = skill.Attack;
+        var catalog = SkillsFor(p);
+        // The default monster range is the axe. Use the crossbow's explicit
+        // maximum distance from Snipe also for shots without a range override.
+        int reach = GolemData.Skill(catalog, 11614, level).Stats[Stat.MainHandBaseMaximumAttackDistance];
+        if (skill.Effect != 11614)
+        {
+            double contact = type.Row == Vic ? .370558 : .371827;
+            return skill with { Attack = attack with
+            {
+                Seconds = 1.5, Range = reach, ReleaseEffect = null,
+                Release = new("crossbow_attack_01", contact / 1.5, new(-9.31f, -65.99f, -150.93f), false),
+            }};
+        }
+
+        int effect = type.Row == Vic ? 11615 : 11616;
+        if (BossKits.ArtShot(catalog, effect, level) is not { } shot) return skill;
+        var child = BossKits.ApplyNativeConversion(BossKits.AttackFor(p, type, level, effect, MonsterCombos.ChildSkillIdBase)) with
+        {
+            Effect = effect, Projectile = shot with { Variation = 0 }, ReleaseEffect = effect,
+        };
+        return skill with { Attack = new MonsterAttack(attack.SkillId, 3.5, reach, child.Damage)
+        {
+            Effect = skill.Effect, Ranged = true,
+            ComboControls = [new("StartFaceEventType", 3), new("EndFaceEventType", 1969)],
+            ComboSteps = [new("contact", 2002, 2.00166 / 3.5, effect, child,
+                MonsterComboDispatch.Projectile, new(-12.76f, -68.68f, -143.4f))],
+        }};
+    }
+
     // Only the surviving twin is executed. The exported skill has a six
     // second cast, but no health gate. Reserve the last 1% for that action.
     static void MarkSurvivor(Player p, int slain, HeistContractPlan plan)
     {
         uint other = ObjectId(p.Instance, Boss(slain == Vic ? Vinny : Vic));
         uint kurai = HeistWingGuards.CompanionId(p, plan, 10);
-        using (ProjectileMutation(p))
+        using (ProjectileMutation(p, advance: false))
             if (p.Area.Monsters.TryGetValue(other, out var survivor) && !survivor.Dead
                 && p.Area.Monsters.TryGetValue(kurai, out var actor) && !actor.Dead
                 && actor.SkillIds.Any(s => s.Effect == KuraiExecute))
@@ -111,7 +165,12 @@ static partial class HeistQuest
                 return;
             }
             int attack = row == Vic ? FireRing : IcePrison;
-            if (axes || !Ready(attack)) return;
+            if (axes) return;
+            if (!Ready(attack))
+            {
+                await TwinDodge();
+                return;
+            }
             Cell centre = Target();
             await Start(attack, centre);
             int summon = row == Vic ? 11642 : 11643;

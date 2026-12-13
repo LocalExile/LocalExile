@@ -16,7 +16,7 @@ static partial class HeistQuest
     static void RegisterTargets(string id, HeistMissionController missions)
     {
         GameEvents.ObjectUse.Add(id, (p, use, at) => Interact(p, use.TargetId, at, missions));
-        GameEvents.MonsterKilled.Add(id, kill => Killed(kill, missions));
+        GameEvents.Kill.Add(id, Killed);
         GameEvents.AreaTick.Add(id, start => HeistTables.IsMissionArea(start.Layout.Id, start.Layout.Hash)
             ? (p, _) => Update(p, missions) : null);
     }
@@ -245,6 +245,7 @@ static partial class HeistQuest
                 await SpawnMonster(p, type, plan.AreaLevel, MonsterRarity.Unique, x, y, unrisen: false,
                     rotation: angle, instanceOwned: true, ownedCurrent: () => p.Instance == instance,
                     ownedKit: BossActions(p, type, plan.AreaLevel),
+                    shape: o => o with { ActorStance = OpeningStance(type.Row) },
                     ownedAdmission: () => instance.SetState(slot),
                     owned: (id, _) => instance.ContentState[slot] = id.ToString());
                 break;
@@ -252,20 +253,18 @@ static partial class HeistQuest
         }
     }
 
-    static async Task Killed(MonsterKill kill, HeistMissionController missions)
+    // Commit the gate before another hit in the same projectile or minion
+    // batch. The owner's area tick delivers the objective, even after re-entry.
+    static void Killed(KillContext kill)
     {
         var p = kill.Player;
-        if (kill.Monster.Rarity != MonsterRarity.Unique || kill.Monster.ObjectId == 0
-            || HeistTrip.Current(p) is not { BossRecord: > 0, Quest: { } q } plan || HeistExtraction.Taken(p, plan)) return;
-        var rows = Bosses(q);
-        foreach (int row in rows)
-            if (ObjectId(p.Instance, Boss(row)) == kill.Monster.ObjectId
-                && p.Instance.SetState(Boss(row) + ".defeated") && row is Vic or Vinny)
-                MarkSurvivor(p, row, plan);
-        if (!rows.All(row => p.Instance.HasState(Boss(row) + ".defeated"))) return;
-        p.Instance.SetState(Defeated);
-        var owner = HeistTrip.IsOwner(p) ? p : p.Frames.Players().FirstOrDefault(HeistTrip.IsOwner);
-        if (owner is { PlayerLife: > 0, Closed: false, LeavingArea: false } && owner.Instance == p.Instance
-            && HeistTrip.WingAt(owner) != null) await Take(owner, plan, missions);
+        var m = kill.Monster;
+        if (m.Rarity != MonsterRarity.Unique || m.Variety is not { Row: var row } || m.ObjectId == 0
+            || HeistTrip.Current(p) is not { BossRecord: > 0, Quest: { } q } plan
+            || ObjectId(p.Instance, Boss(row)) != m.ObjectId || HeistExtraction.Taken(p, plan)
+            || !p.Instance.SetState(Boss(row) + ".defeated")) return;
+        if (row is Vic or Vinny) MarkSurvivor(p, row, plan);
+        if (Bosses(q).All(r => p.Instance.HasState(Boss(r) + ".defeated")))
+            p.Instance.SetState(Defeated);
     }
 }

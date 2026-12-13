@@ -78,6 +78,7 @@ static partial class HeistQuest
             if (!Current || boss.Dead || Monsters.Find(variety) is not { Supported: true } type) return null;
             SpawnedMonster? result = null;
             await SpawnMonster(p, type, boss.Level, MonsterRarity.Normal, at.X, at.Y, unrisen: false,
+                ownedKit: variety is 8799 or 8800 ? TotemKit(p, type, boss.Level) : null,
                 instanceOwned: true, nonBlocking: true, ownedCurrent: () => Current && !boss.Dead, owned: (id, m) =>
                 {
                     m.NoRewards = m.ExcludedFromRemaining = m.Aggro = true;

@@ -12,19 +12,34 @@ static partial class HeistQuest
     const int Unbreakable = 8779, Nashta = 8784, Jamanra = 8790, Darnaw = 8791, Vic = 8796, Vinny = 8797;
     const string BossPath = "Metadata/Monsters/LeagueHeist/Boss/";
 
+    // Keep every native effect in the Actor. Only the matching basic attack
+    // belongs in the ordinary AI. Scripted actions choose one payload per event.
+    static MonsterKitSkill[] ScriptedKit(Player p, MonsterCatalog.Variety type, byte level, int basic)
+    {
+        var kit = new List<MonsterKitSkill>();
+        foreach (int effect in type.GrantedEffects ?? [])
+        {
+            ushort id = (ushort)(0x4000 + kit.Count);
+            var hit = BossKits.ApplyNativeConversion(BossKits.AttackFor(p, type, level, effect, id));
+            kit.Add(new(effect, hit with { Effect = effect }, 0) { ContinuationOnly = effect != basic });
+        }
+        return kit.ToArray();
+    }
+
     // Keep the normal attacks on the AI. Geometry children and multi-stage casts
     // must not fire on their own. Each instance owns this array so the two weapon
     // sets can change independently without modifying a catalog template.
     static MonsterKitSkill[]? BossActions(Player p, MonsterCatalog.Variety type, byte level)
     {
+        if (type.Row == Nashta) return ScriptedKit(p, type, level, 575);
+        if (type.Row == Friedrich) return TarolloActions(p, type, level);
         int[] effects = type.Row switch
         {
-            Unbreakable => [577, 11555, 11556, 11549, 11558],
-            Nashta => [575, 11511, 11513, 11514, 576, 11515, 11525],
+            Unbreakable => [577, 11555, 11556, 11549, 11558, 11557],
             Jamanra => [426, 7213, 7214, 7215, 8194, 6217, 6218],
-            Darnaw => [521, 11572, 11577, 11589, 11590, 11592],
-            Vic => [519, 11623, 11626, 11646, 11647, 11610, 11614, 11612, 11633],
-            Vinny => [521, 11623, 11626, 11646, 11647, 11611, 11614, 11613, 11632],
+            Darnaw => [521, 11572, 11577, 11589, 11590, 11592, 11579, 11581, 11583, 11585, 11587],
+            Vic => [519, 11623, 11626, 11646, 11647, 11610, 11614, 11612, 11633, 11618, 11619, 11620, 11621],
+            Vinny => [521, 11623, 11626, 11646, 11647, 11611, 11614, 11613, 11632, 11618, 11619, 11620, 11622],
             _ => [],
         };
         if (effects.Length == 0) return null;
@@ -35,22 +50,29 @@ static partial class HeistQuest
             int effect = effects[i];
             ushort id = (ushort)(0x4000 + i);
             var skill = built.FirstOrDefault(k => k.Effect == effect)
-                ?? new MonsterKitSkill(effect, BossKits.AttackFor(p, type, level, effect, id), 0);
+                ?? new MonsterKitSkill(effect, BossKits.ApplyNativeConversion(BossKits.AttackFor(p, type, level, effect, id)), 0);
+            if (type.Row is Vic or Vinny) skill = TwinSkill(p, type, level, skill);
             kit[i] = skill with
             {
-                Attack = skill.Attack with { Effect = effect, SkillId = id },
-                ContinuationOnly = effect is 11549 or 11558 or 11525 or 6217 or 6218 or 11589 or 11590 or 11592
-                    or 11633 or 11632 or 11610 or 11611 or 11612 or 11613 or 11614 or 576 or 11515 or 7214,
+                Attack = Directed(p, type, skill) with { Effect = effect, SkillId = id },
+                ContinuationOnly = effect is 11549 or 11555 or 11557 or 11558 or 6217 or 6218 or 11577 or 11579 or 11581 or 11583 or 11585 or 11587 or 11589 or 11590 or 11592
+                    or (>= 11618 and <= 11622) or 11633 or 11632 or 11610 or 11611 or 11612 or 11613 or 11614 or 7214,
             };
         }
         return kit;
     }
 
+    // The opening pose from MonsterVarieties must already be on the create.
+    // A standalone stance update can arrive after the first animation.
+    static byte OpeningStance(int row) => row switch { Nashta or Darnaw => 1, Vic or Vinny => 3, _ => 0 };
+
     static readonly ConditionalWeakTable<InstanceState, Dictionary<int, Fight>> Fights = new();
 
     public static void RegisterArenas(IModuleContext module)
     {
+        module.Lifetime.Own(MonsterKitHooks.AddComboBindings(ArenaCombos));
         var stopping = module.Lifetime.Stopping;
+        module.Lifetime.Own(MonsterKitHooks.AddContactOwner((p, id, m, attack) => OwnContact(p, id, m, attack, stopping)));
         GameEvents.AreaTick.Add(module.Manifest.Id, start => HeistTables.IsMissionArea(start.Layout.Id, start.Layout.Hash)
             ? (p, _) => ArenaTick(p, stopping) : null);
     }
@@ -59,7 +81,6 @@ static partial class HeistQuest
     {
         if (p.Paused || p.Closed || p.LeavingArea || !IsMonsterRunner(p) || stop.IsCancellationRequested
             || HeistTrip.Current(p) is not { BossRecord: > 0, Quest: { } q } plan) return;
-        if (q.Index == 26) { await TarolloTick(p, stop); return; }
         var instance = p.Instance;
         var fights = Fights.GetOrCreateValue(instance);
         if (fights.Count == 0)
@@ -86,7 +107,7 @@ static partial class HeistQuest
         SpawnedMonster boss = null!;
         CancellationToken stop;
         bool restored, ended, ticking;
-        double now, next;
+        double now = double.NegativeInfinity;
         uint Id => boss.ObjectId;
         Cell Here => boss.Walk.Position(now);
         bool Current => p is not null && !stop.IsCancellationRequested && !p.LeavingArea && !p.Closed && p.Instance == instance;
@@ -98,6 +119,7 @@ static partial class HeistQuest
             this.row = row;
             key = Boss(row);
             temporary = key + ".effects";
+            if (row == Friedrich) bloodRoom = new(rooms);
             string? type = row switch
             {
                 Darnaw => BossPath + "AdmiralDarnawCannon",
@@ -117,17 +139,20 @@ static partial class HeistQuest
 
         public async Task Tick(Player player, double time, CancellationToken token)
         {
-            if (ended || ticking || time < next) return;
+            // Advance once per area frame. Throttling to 50ms misses an idle
+            // frame between melee swings and can delay a phase indefinitely.
+            if (ended || ticking || time <= now) return;
             uint actor = ObjectId(instance, key);
             if (actor == 0) return;
             ticking = true;
             p = player;
             stop = token;
             now = time;
-            next = time + .05;
             try
             {
-                if (!restored)
+                if (row == Friedrich) { await Tarollo(actor); return; }
+                bool firstTick = !restored;
+                if (firstTick)
                 {
                     if (instance.ContentState.TryGetValue(temporary, out string? old))
                         foreach (string entry in old.Split(','))
@@ -143,6 +168,10 @@ static partial class HeistQuest
                     return;
                 }
                 boss = m;
+                // The callback that redraws the sword at the end of the
+                // tidal wave belongs to the old module after a reload.
+                if (firstTick && row == Darnaw && instance.HasState(key + ".engaged") && !State("sword_drawn"))
+                    await State("sword_drawn", 1);
                 if (row is Vic or Vinny && await Execution()) return;
                 if (ice.Count != 0)
                     foreach (var member in Party)
@@ -207,6 +236,9 @@ static partial class HeistQuest
         // Update the shared create as well as the current viewers' stance.
         Task Pose(byte index)
         {
+            // World actions precede stance updates inside a frame. Leave the
+            // next action to a later frame, including on a delayed area tick.
+            boss.BusyUntil = Math.Max(boss.BusyUntil, now + .033);
             if (instance.World.MonsterOrigins.TryGetValue(Id, out var origin))
                 instance.World.MonsterOrigins[Id] = origin with { Object = origin.Object with { ActorStance = index } };
             return SendWorldRecord(p, Id, InstanceProtocol.SetStance(Id, index, InstanceProtocol.WorldOrderKey(Id), 0xa001),
@@ -216,7 +248,7 @@ static partial class HeistQuest
         Task Stance(int stance, double seconds)
         {
             After(seconds, () => Pose((byte)(stance - 1)));
-            return Perform(SkillsFor(p).ActionSkillId($"ChangeToStance{stance}") ?? 0, seconds, Here);
+            return Perform(SkillsFor(p).ActionSkillId($"ChangeToStance{stance}") ?? 0, seconds + .066, Here);
         }
 
         Task Start(int effect, Cell at)
@@ -238,7 +270,7 @@ static partial class HeistQuest
         async Task Hit(int effect, Func<Cell, bool> inside, double minion = 1, SpawnedMonster? source = null)
         {
             var caster = source ?? boss;
-            var hit = BossKits.AttackFor(p, caster.Variety!, caster.Level, effect, 0x4000) with { Effect = effect };
+            var hit = BossKits.ApplyNativeConversion(BossKits.AttackFor(p, caster.Variety!, caster.Level, effect, 0x4000)) with { Effect = effect };
             foreach (var member in Party)
                 await ArenaHazards.Hit(member, caster.ObjectId, caster, hit, inside,
                     () => Current && member.Instance == instance && !boss.Dead && !caster.Dead, minion);

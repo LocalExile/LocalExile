@@ -11,15 +11,16 @@ static partial class HeistQuest
 
         async Task Automaton()
         {
+            // A reload retires the contact queue, but the actor and its
+            // attached effects survive. An idle actor cannot still be charging.
+            if (State("magnetic_storm")) await State("magnetic_storm", 0);
             if (Ready(MagneticStorm))
             {
-                await Start(MagneticStorm, Here);
-                // rotating_projectiles_01 emits contact pairs at 100ms intervals.
-                // Advance the opposite arms together and cap damage per turn.
-                After(.900, () => State("magnetic_storm", 1));
-                After(5.503, () => State("magnetic_storm", 0));
-                if (props.Count == 0) return;
                 var origin = Here;
+                var target = Target();
+                await Start(MagneticStorm, target);
+                MagneticContacts(origin, target);
+                if (props.Count == 0) return;
                 var ring = props.OrderBy(a => Math.Atan2(a.At.Y - origin.Y, a.At.X - origin.X)).ToArray();
                 for (int i = 0; i < ring.Length; i++)
                 {
@@ -28,11 +29,14 @@ static partial class HeistQuest
                     {
                         await SendWorldRecord(p, id, InstanceProtocol.ActionStartedNow(id, at.X, at.Y,
                             origin.X, origin.Y, 0x4000, boss.NextSequence(), 0x0800, Id), "Unbreakable pylon discharge");
-                        await Beam(id, at, Id, origin, 373, .9);
-                        After(.9, async () =>
+                        // mk_pylons.ao cast_01 releases the pylon's own
+                        // TriggerBeam, distinct from the boss's slowing cones.
+                        const double contact = 1.98116;
+                        await Beam(id, at, Id, origin, 373, contact);
+                        After(contact, async () =>
                         {
                             await Beam(id, at, Id, origin, 374, .25);
-                            await Hit(11559, pos => Line(pos, at, origin) <= 4, .2);
+                            await Hit(11565, pos => Line(pos, at, origin) <= 4);
                         });
                     });
                 }
@@ -46,7 +50,10 @@ static partial class HeistQuest
                     {
                         await Beam(Id, origin, a.Id, a.At, 372, .55);
                         await Beam(Id, origin, b.Id, b.At, 372, .55);
-                        After(.35, () => Hit(11562, pos => Line(pos, a.At, b.At) <= 3, .2));
+                        // GeometryTrigger 223/224 dispatch identical 11562/3
+                        // hits. Use the union of the two visible paths once.
+                        After(.35, () => Hit(11562, pos => Line(pos, origin, a.At) <= 3
+                            || Line(pos, origin, b.At) <= 3, .2));
                     });
                 }
             }
@@ -63,6 +70,12 @@ static partial class HeistQuest
                     var a = await Summon(8782, left);
                     var b = await Summon(8783, right);
                     if (a == null || b == null) return;
+                    var catalog = SkillsFor(p);
+                    int emerge = Geometry(catalog, 11554).Int("__col6");
+                    double beam = Geometry(catalog, 11552).Int("__col7") / 2d;
+                    double zap = Geometry(catalog, 11553).Int("__col7") / 2d;
+                    await Blast(11554, left, emerge, .75, a);
+                    await Blast(11554, right, emerge, .75, b);
                     After(1.741 - .920, () => Beam(a.ObjectId, left, b.ObjectId, right, 371, 1.1));
                     After(1.798 - .920, async () =>
                     {
@@ -70,17 +83,18 @@ static partial class HeistQuest
                         var endB = Offset(right, angle, 35);
                         await Slide(a, endA, 1);
                         await Slide(b, endB, 1);
-                        await Hit(11552, pos => Line(pos, left, right) <= 4, .2);
+                        await Hit(11552, pos => Line(pos, left, right) <= beam, .75);
                         After(1, async () =>
                         {
-                            await Blast(11553, endA, 8, .2, a);
-                            await Blast(11553, endB, 8, .2, b);
+                            await Hit(11553, pos => Line(pos, left, endA) <= zap, .75, a);
+                            await Hit(11553, pos => Line(pos, right, endB) <= zap, .75, b);
                             await Remove(a.ObjectId);
                             await Remove(b.ObjectId);
                         });
                     });
                 });
             }
+            else if (Ready(DelayBlast)) await LightningBlast(Target());
         }
     }
 }

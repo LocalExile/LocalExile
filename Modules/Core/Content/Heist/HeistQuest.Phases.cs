@@ -11,10 +11,6 @@ static partial class HeistQuest
 
         async Task Engage()
         {
-            // MonsterVarieties starts the Admiral and Nashta in stance2,
-            // and the Twins in their relaxed stance4 before the weapon swap.
-            if (row is Nashta or Darnaw) await Pose(1);
-            if (row is Vic or Vinny) await Pose(3);
             switch (row)
             {
                 case Darnaw:
@@ -62,8 +58,8 @@ static partial class HeistQuest
 
         void Charged(bool active)
         {
-            Allow(!active, 575, 11514);
-            Allow(active, 576, 11515);
+            Allow(!active, 575);
+            Allow(active, 576);
         }
 
         async Task Storm()
@@ -80,9 +76,20 @@ static partial class HeistQuest
                 });
                 return;
             }
-            if (!Ready(VolatileStorm)) return;
-            await Start(VolatileStorm, Here);
+            if (!State("perma_charged") && State("charged")
+                && now >= boss.KitReadyAt.GetValueOrDefault(VolatileStorm) - Cooldown(VolatileStorm) / 2)
+            {
+                Charged(false);
+                await State("charged", 0);
+            }
+            if (!Ready(VolatileStorm))
+            {
+                await DanaiAttack();
+                return;
+            }
             var target = Target();
+            await Start(VolatileStorm, target);
+            int action = boss.ActionGeneration;
             // Only the sockets in the current combat pocket are active.
             // The other authored points span the path from the entrance.
             var sockets = anchors.Where(m => Dist(m.At, target) <= 70).OrderBy(m => Dist(m.At, target)).Take(3).ToArray();
@@ -94,25 +101,22 @@ static partial class HeistQuest
             }
             After(3.657, async () =>
             {
+                if (boss.ActionGeneration != action) return;
                 Charged(true);
                 await State("charged", 1);
+                await DanaiHit(11526, Here, target, action);
             });
             After(4.070, async () =>
             {
                 foreach (var (id, at) in markers)
                 {
                     await Remove(id);
-                    if (await Summon(8785, at) is not { } core) continue;
+                    if (boss.ActionGeneration != action || await Summon(8785, at) is not { } core) continue;
+                    await Blast(11524, at, Geometry(SkillsFor(p), 11524).Int("__col6"), source: core);
                     await SendWorldRecord(p, core.ObjectId, InstanceProtocol.ActorAnimation(core.ObjectId, 1, 43),
                         "Nashta volatile emerges");
                     After(1, () => Advance(core, 1));
                 }
-            });
-            After(Cooldown(VolatileStorm) / 2, async () =>
-            {
-                if (State("perma_charged")) return;
-                Charged(false);
-                await State("charged", 0);
             });
         }
 
@@ -122,7 +126,9 @@ static partial class HeistQuest
             var at = core.Walk.Position(now);
             int effect = 11504 + stage;
             if (stage > 1) await SetMonsterStateAsync(p, core.ObjectId, core, "stage", stage);
-            var target = Target();
+            var target = Party.Where(member => member.Instance == instance && !member.Closed && !member.LeavingArea
+                    && member.PlayerLife > 0 && HasPlayerDebuff(member, 1648))
+                .Select(member => member.Walk.Position(now)).DefaultIfEmpty(Target()).MinBy(pos => Dist(at, pos));
             double distance = Dist(at, target);
             if (stage < 4 && distance > 8)
             {
@@ -135,7 +141,10 @@ static partial class HeistQuest
             // volatile_cast_01 contact lands before its one-second recovery.
             await SendWorldRecord(p, core.ObjectId, InstanceProtocol.ActorAnimation(core.ObjectId, 1, 22),
                 "Nashta volatile detonation");
-            After(.868, () => Blast(effect, at, 10 + (stage - 1) * 5, .5, core));
+            var catalog = SkillsFor(p);
+            var stats = GolemData.Skill(catalog, effect, core.Level).Stats;
+            double radius = Geometry(catalog, effect).Int("__col6") * (1 + SkillArea.RadiusPercent(stats.GetValueOrDefault, true) / 100d);
+            After(.868, () => Blast(effect, at, radius, .5, core));
             After(1, () => Remove(core.ObjectId));
         }
     }

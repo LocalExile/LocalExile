@@ -298,11 +298,13 @@ static partial class HeistQuest
             ? Track(p, Flag(q, "HaveObjective"), "HeistMissionAcquiredObjective")
             : Track(p, "HeistMissionAcquiredObjective");
 
-    // These QuestStates use a league flag even for the in-wing escape prompt
-    // (e.g. 1514). Show it only to the owner until extraction commits the flag.
+    // QuestStates use a league flag for the in-wing escape prompts (e.g.
+    // 1514) and for the next NPC after each boss (e.g. 1533). Only the
+    // owner's client sees the provisional flag until extraction commits it.
     static Task ShowEscape(Player p, Tracker tracker, HeistContractPlan plan)
     {
-        if (tracker.ShowingEscape || plan.Quest is not { Index: 2 or 3 or 5 or 13 or 31 or 32 } q
+        if (tracker.ShowingEscape || plan.Quest is not { } q
+            || plan.BossRecord == 0 && q.Index is not (2 or 3 or 5 or 13 or 31 or 32)
             || !tracker.Flags.Contains("HeistMissionAcquiredObjective")) return Task.CompletedTask;
         tracker.ShowingEscape = true;
         return PlayerOf(p).Send(InstanceEntities.PlayerLeagueQuestFlagsUpdate(p.Id,

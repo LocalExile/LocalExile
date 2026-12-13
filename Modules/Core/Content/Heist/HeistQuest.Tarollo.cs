@@ -1,7 +1,7 @@
-using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Data.Terrain.Generation;
+using Cell = (int X, int Y);
 
 namespace GameServer.Modules.Heist;
 
@@ -9,139 +9,184 @@ static partial class HeistQuest
 {
     const string Pool = "Metadata/Terrain/Leagues/Heist/Objects/Level/FriedrichBloodPool";
     const string SlaveSpawner = "Metadata/Terrain/Leagues/Heist/Objects/Spawners/FriedrichSlaveSpawner";
-    const int Friedrich = 8786, Summon = 8196, Detonate = 9714, Explosion = 2216, BoilingBlood = 5715, Quickblood = 8841;
-    static readonly string TarolloKey = Boss(Friedrich);
+    const int Friedrich = 8786, TarolloSummon = 8196, Detonate = 9714, Explosion = 2216, BoilingBlood = 5715, Quickblood = 8841;
+    const int SlaveEmerge = 8796;
 
     sealed record Marker(string Key, int X, int Y, float Angle);
-    sealed class Tarollo
+    sealed class BloodRoom
     {
         public readonly List<Marker> Pools = [], Spawners = [];
-        public double Next;
-        public bool Done;
-    }
-
-    static readonly ConditionalWeakTable<InstanceState, Tarollo> Arenas = new();
-
-    static Tarollo Layout(Player p, HeistContractPlan plan)
-    {
-        var arena = new Tarollo();
-        // The six spawner lines are server-only, no_serialise. They are
-        // available on the placed room even if absent from RoomObjects.
-        foreach (var room in p.Layout.Level!.Records[plan.BossRecord].Rooms)
-        foreach (var mark in room.Room.Doodads)
+        public BloodRoom(IReadOnlyList<PlacedRoom> rooms)
         {
-            if (mark.Type is not (Pool or SlaveSpawner)) continue;
-            var (x, y, angle) = AreaObjects.Place(room, mark.X, mark.Y, mark.Angle);
-            var group = mark.Type == Pool ? arena.Pools : arena.Spawners;
-            group.Add(new($"Heist.tarollo.{x}.{y}", x, y, angle));
-        }
-        return arena;
-    }
-
-    static async Task TarolloTick(Player p, CancellationToken stop)
-    {
-        var instance = p.Instance;
-        if (p.Paused || !instance.HasState(TarolloKey) || !IsMonsterRunner(p)
-            || HeistTrip.Current(p) is not { BossRecord: > 0 } plan) return;
-        bool Current() => !stop.IsCancellationRequested && !p.Closed && !p.LeavingArea && p.Instance == instance;
-        if (!Current()) return;
-        uint id = ObjectId(instance, TarolloKey);
-        if (id == 0) return;
-        if (!Arenas.TryGetValue(instance, out var arena))
-            arena = Arenas.GetValue(instance, _ => Layout(p, plan));
-        double now = AreaTime(p);
-        if (arena.Done || now < arena.Next) return;
-        arena.Next = now + .1;
-        if (!p.Area.Monsters.TryGetValue(id, out var boss) || boss.Dead)
-        {
-            ExpireHostileGrounds(p, id);
-            foreach (var pool in arena.Pools)
+            // The six server-only spawners live on the ARM rather than RoomObjects.
+            foreach (var room in rooms)
+            foreach (var mark in room.Room.Doodads)
             {
-                if (!Current()) return;
-                uint obj = ObjectId(instance, pool.Key);
-                if (obj != 0 && instance.SetState(pool.Key + ".ended")) await Boil(p, obj, 2);
+                if (mark.Type is not (Pool or SlaveSpawner)) continue;
+                var (x, y, angle) = AreaObjects.Place(room, mark.X, mark.Y, mark.Angle);
+                var group = mark.Type == Pool ? Pools : Spawners;
+                group.Add(new($"Heist.tarollo.{x}.{y}", x, y, angle));
             }
-            foreach (var mark in arena.Spawners)
-                if (p.Area.Monsters.TryGetValue(ObjectId(instance, mark.Key), out var slave) && !slave.Dead)
-                    await RemoveSummon(p, slave);
-            arena.Done = Current();
-            return;
         }
-        if (boss.Asleep || !boss.Aggro) return;
-        // Three pool markers, three fight states. No exported health gates:
-        // use thirds and never rewind an activated pool after a heal.
-        int phase = boss.Life * 3L > boss.MaxLife * 2L ? 1 : boss.Life * 3L > boss.MaxLife ? 2 : 3;
-        if (boss.States is { } states && states.TryGet("fight", out int fight))
+    }
+
+    sealed partial class Fight
+    {
+        readonly BloodRoom? bloodRoom;
+
+        async Task Tarollo(uint actor)
         {
-            phase = Math.Max(phase, fight);
-            if (phase > fight)
+            if (bloodRoom is null) return;
+            // Pool and spawner keys predate the other arena controllers. They
+            // persist in the instance, including when the area runner changes.
+            if (!p.Area.Monsters.TryGetValue(actor, out var m) || m.Dead || instance.HasState(key + ".defeated"))
             {
-                await SetMonsterStateAsync(p, id, boss, [("fight", phase), ("point_light", phase == 3 ? 2 : 1)]);
-                if (phase > 1 && boss.BusyUntil <= now && SkillsFor(p).ActionSkillId($"ChangeToStance{phase + 1}") is { } skill)
+                if (m is null && !instance.HasState(key + ".defeated") && p.Area.DormantMonsters.ContainsKey(actor)) return;
+                pending.Clear();
+                ExpireHostileGrounds(p, actor);
+                foreach (var pool in bloodRoom.Pools)
                 {
-                    var pos = boss.Walk.Position(now);
-                    await SendWorldRecord(p, id, InstanceProtocol.ActionStartedNow(id, pos.X, pos.Y, pos.X, pos.Y,
-                        skill, boss.NextSequence(), 0x0800, id), $"Heist Tarollo enrage {phase}");
+                    if (!Current) return;
+                    uint obj = ObjectId(instance, pool.Key);
+                    if (obj != 0 && instance.SetState(pool.Key + ".ended")) await Boil(p, obj, 2);
                 }
+                foreach (var mark in bloodRoom.Spawners)
+                {
+                    if (!Current) return;
+                    if (ThrallAt(mark) is { } slave) await RemoveSummon(p, slave);
+                    instance.ContentState.TryRemove(mark.Key, out _);
+                }
+                ended = Current;
+                return;
+            }
+            boss = m;
+            while (Current && !boss.Dead && pending.TryPeek(out _, out var due) && due <= now)
+                await pending.Dequeue()();
+            if (!Current || boss.Dead) return;
+            foreach (var mark in bloodRoom.Spawners)
+            {
+                if (ThrallAt(mark) is not { } slave || !slave.KitReadyAt.TryGetValue(Explosion, out double end) || now < end) continue;
+                // Claim the blast before the first await. A departing last
+                // viewer may leave only the removal for the next runner.
+                if (double.IsNegativeInfinity(end)) await RemoveSummon(p, slave);
+                else
+                {
+                    slave.KitReadyAt[Explosion] = double.NegativeInfinity;
+                    await Explode(p, boss, slave, now);
+                }
+                if (!Current || boss.Dead) return;
+            }
+            if (boss.Asleep || !boss.Aggro || MonsterActionFactor(boss, now) <= 0 || boss.FlinchUntil > now) return;
+            // Old instances can carry the generic boss kit. Keep those exact
+            // wire slots but prevent the planner casting child effects singly.
+            if (!restored)
+            {
+                restored = true;
+                if (boss.Kit is IList<MonsterKitSkill> skills)
+                    for (int i = 0; i < skills.Count; i++)
+                        if (skills[i] is { ContinuationOnly: false, Effect: not TarolloMelee } skill)
+                            skills[i] = skill with { ContinuationOnly = true };
+            }
+            // Give the encounter clock a decision at the end of each recovery.
+            // Otherwise consecutive adjacent AI swings can starve an enrage.
+            if (boss.Kit is IList<MonsterKitSkill> melee && melee is [{ Effect: TarolloMelee } first, ..]
+                && first.ContinuationOnly != (boss.BusyUntil > now))
+                melee[0] = first with { ContinuationOnly = !first.ContinuationOnly };
+            if (boss.BusyUntil > now) return;
+            int phase = boss.States?.TryGet("fight", out int fight) == true ? fight : 0;
+            // A reload or flinch between the enrage event and clip end leaves
+            // the shared state ahead of the pose. Resume without replaying it.
+            if (phase > 0 && instance.World.MonsterOrigins.TryGetValue(Id, out var origin)
+                && origin.Object.ActorStance != phase)
+            {
+                await BloodPose(phase);
+                return;
+            }
+            // [ESTIMATE] No exported health gates. The ACT uses one activation
+            // and two distinct enrage events, even when one hit crosses both.
+            int targetPhase = boss.Life * 3L > boss.MaxLife * 2L ? 1 : boss.Life * 3L > boss.MaxLife ? 2 : 3;
+            if (phase < targetPhase)
+            {
+                await BloodPhase(phase + 1);
+                return;
+            }
+            await Pools(phase);
+            if (!Current || boss.Dead) return;
+            var spawners = bloodRoom.Spawners;
+            if (!boss.KitReadyAt.ContainsKey(Detonate)) Delay(Detonate, Cooldown(Detonate));
+            if (Ready(Detonate) && spawners.Any(m => ThrallAt(m) is { Asleep: false } || CorpseAt(m) != null))
+                await Order(Detonate, "contact", DetonateSlaves);
+            else if (Ready(TarolloSummon) && spawners.Any(m => ThrallAt(m) is null))
+                await Order(TarolloSummon, "summon", SummonSlaves);
+            else
+                await BloodAttacks(phase);
+        }
+
+        SpawnedMonster? SlaveAt(Marker mark)
+        {
+            uint actor = ObjectId(instance, mark.Key);
+            var m = p.Area.Monsters.GetValueOrDefault(actor) ?? p.Area.DormantMonsters.GetValueOrDefault(actor);
+            if (m?.Variety?.Row is not (8787 or 8788)) return null;
+            uint owner = ObjectId(instance, key);
+            // Before the full Actor kit these six summons tracked ownership
+            // only via the marker. Adopt that body's existing ID on reload.
+            if (m.NoRewards && m.ExcludedFromRemaining) m.SummonerId ??= owner;
+            return m.SummonerId == owner ? m : null;
+        }
+
+        SpawnedMonster? ThrallAt(Marker mark) => SlaveAt(mark) is { Dead: false } m ? m : null;
+
+        async Task Pools(int phase)
+        {
+            for (int i = 0; i < bloodRoom!.Pools.Count && Current && !boss.Dead; i++)
+            {
+                var pool = bloodRoom.Pools[i];
+                uint obj = ObjectId(instance, pool.Key);
+                if (obj == 0)
+                {
+                    obj = instance.World.TakeObjectId();
+                    var body = new QuestObject(pool.X, pool.Y, ["Positioned", "BaseEvents", "Animated", "StateMachine"],
+                        pool.Angle) { StateMachine = new StateMachineData([0], 0, ["boiling"]) };
+                    if (!await SendWorldCreate(p, obj, () => InstanceEntities.CreateObject(obj,
+                        InstanceEntities.ObjectTypeHash(Pool), body.Blob()), "Heist Tarollo pool", wake: true, awaitBirth: false)) continue;
+                    instance.ContentState[pool.Key] = obj.ToString();
+                }
+                if (i >= phase || instance.HasState(pool.Key)) continue;
+                await Boil(p, obj, 1);
+                if (!Current || boss.Dead) return;
+                await Blood(p, Id, boss.Level, (pool.X, pool.Y), Quickblood);
+                instance.SetState(pool.Key);
             }
         }
-        for (int i = 0; i < arena.Pools.Count && Current(); i++)
+
+        async Task SummonSlaves()
         {
-            var pool = arena.Pools[i];
-            uint obj = ObjectId(instance, pool.Key);
-            if (obj == 0)
+            for (int i = 0; i < bloodRoom!.Spawners.Count && Current && !boss.Dead; i++)
             {
-                obj = instance.World.TakeObjectId();
-                var body = new QuestObject(pool.X, pool.Y, ["Positioned", "BaseEvents", "Animated", "StateMachine"],
-                    pool.Angle) { StateMachine = new StateMachineData([0], 0, ["boiling"]) };
-                if (!await SendWorldCreate(p, obj, () => InstanceEntities.CreateObject(obj,
-                    InstanceEntities.ObjectTypeHash(Pool), body.Blob()), "Heist Tarollo pool", wake: true, awaitBirth: false)) continue;
-                instance.ContentState[pool.Key] = obj.ToString();
-            }
-            if (i >= phase || instance.HasState(pool.Key)) continue;
-            await Boil(p, obj, 1);
-            if (!Current()) return;
-            await Blood(p, id, boss.Level, (pool.X, pool.Y), Quickblood);
-            instance.SetState(pool.Key);
-        }
-        if (!Current() || boss.Dead) return;
-        var skills = SkillsFor(p);
-        double Cooldown(int effect) => skills.CooldownMs(effect, skills.MaxLevelAt(effect, boss.Level)) / 1000d;
-        if (!boss.KitReadyAt.TryGetValue(Summon, out double summons))
-        {
-            boss.KitReadyAt[Summon] = now + skills.CastTimeMs(Summon) / 1000d;
-            boss.KitReadyAt[Detonate] = now + Cooldown(Detonate);
-        }
-        else if (now >= summons)
-        {
-            boss.KitReadyAt[Summon] = now + Cooldown(Summon);
-            for (int i = 0; i < arena.Spawners.Count && Current(); i++)
-            {
-                var spot = arena.Spawners[i];
-                if (p.Area.Monsters.GetValueOrDefault(ObjectId(instance, spot.Key)) is { Dead: false }) continue;
-                await Thrall(p, boss.Level, spot, i, () => Current() && !boss.Dead);
-            }
-        }
-        bool detonate = now >= boss.KitReadyAt.GetValueOrDefault(Detonate);
-        if (detonate) boss.KitReadyAt[Detonate] = now + Cooldown(Detonate);
-        foreach (var mark in arena.Spawners)
-        {
-            if (!Current() || boss.Dead) return;
-            if (!p.Area.Monsters.TryGetValue(ObjectId(instance, mark.Key), out var slave) || slave.Dead) continue;
-            if (slave.KitReadyAt.TryGetValue(Explosion, out double end))
-            {
-                if (now >= end) await Explode(p, boss, slave, now);
-            }
-            else if (detonate && !slave.Asleep)
-            {
-                uint actor = slave.ObjectId;
-                var at = slave.Walk.Position(now);
-                slave.Walk.Teleport(at.X, at.Y, now);
-                slave.ActionGeneration++;
-                slave.KitReadyAt[Explosion] = slave.BusyUntil = now + skills.CastTimeMs(Explosion) / 1000d;
-                await SetMonsterStateAsync(p, actor, slave, "blood_bomb", 1);
-                await SendWorldRecord(p, actor, InstanceProtocol.ActionStartedNow(actor, at.X, at.Y, at.X, at.Y,
-                    0x4001, slave.NextSequence(), 0x0800, actor), "Heist Tarollo blood bomb");
+                var spot = bloodRoom.Spawners[i];
+                if (ThrallAt(spot) != null || Monsters.Find(8787 + i % 2) is not { Supported: true } type) continue;
+                var skills = SkillsFor(p);
+                var kit = ScriptedKit(p, type, boss.Level, 407);
+                uint id = await SpawnMonster(p, type, boss.Level, MonsterRarity.Normal, spot.X, spot.Y, rotation: spot.Angle,
+                    instanceOwned: true, ownedKit: kit, unrisen: false, nonBlocking: true,
+                    ownedCurrent: () => Current && !boss.Dead, owned: (id, m) =>
+                    {
+                        m.SummonerId = Id;
+                        m.Aggro = m.NoRewards = m.ExcludedFromRemaining = true;
+                        instance.ContentState[spot.Key] = id.ToString();
+                    });
+                if (id == 0 || !Current || boss.Dead || ThrallAt(spot) is not { } slave) continue;
+                // WalkEmerge has no standalone animation. Follow the native
+                // distance in world units from the spawner toward the arena.
+                var from = slave.Walk.Position(now);
+                double distance = GolemData.Skill(skills, SlaveEmerge, boss.Level).Stats.GetValueOrDefault(Stat.WalkEmergeDistance)
+                    / WorldUnits.PerCell;
+                var to = Offset(from, Math.Atan2(Here.Y - from.Y, Here.X - from.X), Math.Min(Dist(from, Here), distance));
+                if (to != from && p.Layout.WalkableFor(to.X, to.Y, 1) && !p.Barrier.Contains(to))
+                {
+                    slave.BusyUntil = now + Cast(SlaveEmerge);
+                    await Slide(slave, to, Cast(SlaveEmerge));
+                }
             }
         }
     }
@@ -164,30 +209,11 @@ static partial class HeistQuest
         }, at, kind.ArtCells, lifetime);
     }
 
-    static async Task Thrall(Player p, byte level, Marker spot, int index, Func<bool> current)
-    {
-        if (Monsters.Find(8787 + index % 2) is not { Supported: true } type) return;
-        MonsterKitSkill Skill(int effect, ushort id) => new(effect, BossKits.AttackFor(p, type, level, effect, id)
-            with { Effect = effect }, 0);
-        var melee = Skill(407, 0x4000);
-        // Only the boss may order the suicide cast. Keep it on the Actor,
-        // outside the thrall's autonomous melee selection.
-        var actor = BossKits.SkillsOf(p, type, level, [melee, Skill(Explosion, 0x4001)]);
-        if (actor.Count != 2) return;
-        var instance = p.Instance;
-        await SpawnMonster(p, type, level, MonsterRarity.Normal, spot.X, spot.Y, rotation: spot.Angle,
-            instanceOwned: true, ownedKit: [melee], ownedSkills: actor, unrisen: false, nonBlocking: true,
-            ownedCurrent: current, owned: (id, m) =>
-            {
-                m.Aggro = m.NoRewards = m.ExcludedFromRemaining = true;
-                instance.ContentState[spot.Key] = id.ToString();
-            });
-    }
-
     static async Task Explode(Player p, SpawnedMonster boss, SpawnedMonster slave, double now)
     {
         var at = slave.Walk.Position(now);
-        var hit = BossKits.AttackFor(p, slave.Variety!, slave.Level, Explosion, 0x4001);
+        ushort slot = slave.SkillIds.FirstOrDefault(s => s.Effect == Explosion).Id;
+        var hit = BossKits.ApplyNativeConversion(BossKits.AttackFor(p, slave.Variety!, slave.Level, Explosion, slot)) with { Effect = Explosion };
         // No radius in the exported suicide spell. Use the footprint of its blood ground.
         double radius = hit.AreaRadius > 0 ? hit.AreaRadius : GroundKindOf("Blood")?.ArtCells ?? 11;
         // Resolve each player's defences, then retire the shared body once.
@@ -196,9 +222,10 @@ static partial class HeistQuest
         foreach (var peer in targets)
             await ArenaHazards.Hit(peer, slave.ObjectId, slave, hit, pos => Dist(pos, at) <= radius,
                 () => !slave.Dead && !boss.Dead && peer.Instance == instance);
-        if (slave.Dead || p.Instance != instance || p.Closed || p.LeavingArea) return;
-        await RemoveSummon(p, slave);
-        if (!boss.Dead && p.Instance == instance) await Blood(p, boss.ObjectId, slave.Level, at, BoilingBlood);
+        var runner = targets.FirstOrDefault(peer => peer.Instance == instance && !peer.Closed && !peer.LeavingArea);
+        if (slave.Dead || runner == null) return;
+        await RemoveSummon(runner, slave);
+        if (!boss.Dead && runner.Instance == instance) await Blood(runner, boss.ObjectId, slave.Level, at, BoilingBlood);
     }
 
     static async Task RemoveSummon(Player p, SpawnedMonster m)
@@ -208,6 +235,7 @@ static partial class HeistQuest
         m.Life = 0;
         m.ActionGeneration++;
         p.Area.Monsters.Remove(id);
+        p.Area.DormantMonsters.Remove(id);
         p.Instance.World.MonsterOrigins.TryRemove(id, out _);
         p.Area.MonstersVersion++;
         await SendWorldRemoval(p, id, "Heist boss summon expired");
