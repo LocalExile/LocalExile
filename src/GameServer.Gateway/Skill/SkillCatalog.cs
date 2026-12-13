@@ -1078,12 +1078,17 @@ public sealed class SkillCatalog
     public int? ArtVariantCount(int effectRow)
     {
         var art = _skillArt;
-        IEnumerable<int> rows = art.ByEffect.GetValueOrDefault(effectRow, []);
-        if (_activeSkillOfEffect.GetValueOrDefault(effectRow, -1) is >= 0 and var active)
-            rows = rows.Concat(art.ByActive.GetValueOrDefault(active, []));
         int? most = null;
-        foreach (int row in rows)
-            if (row >= 0 && row < art.VariantCounts.Count && art.VariantCounts[row] > (most ?? 0)) most = art.VariantCounts[row];
+        void Include(List<int>? rows)
+        {
+            if (rows is null) return;
+            foreach (int row in rows)
+                if ((uint)row < art.VariantCounts.Count && art.VariantCounts[row] > (most ?? 0))
+                    most = art.VariantCounts[row];
+        }
+        Include(art.ByEffect.GetValueOrDefault(effectRow));
+        if (_activeSkillOfEffect.TryGetValue(effectRow, out int active) && active >= 0)
+            Include(art.ByActive.GetValueOrDefault(active));
         return most;
     }
 

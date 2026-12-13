@@ -24,11 +24,11 @@ public static class SkillArtBase
     /// -3 (Sulphite) and -2 (Celestial); Ice Spear's 3, Leap Slam's 19, Firestorm's 30 and Sunder's 5 work the same way.
     /// Sent alone, a negative worn value crashed the client ("failed trying to access data from index 0 of skill art data
     /// (arc:-6, )"). A sum outside the skill's art variants (SkillArtVariations.Variants) falls back to the worn value,
-    /// then to 0 (the default art); a skill with no art row keeps <see cref="Variation(string?, int)"/>.</summary>
+    /// then to 0 (the default art); a skill with no art row keeps a nonnegative legacy variation.</summary>
     public static int Variation(SkillCatalog catalog, int effect, int worn)
     {
         if (catalog.ArtVariantCount(effect) is not int count || count <= 0)
-            return Variation(catalog.EffectId(effect), worn);
+            return Math.Max(0, Variation(catalog.EffectId(effect), worn));
         int own = catalog.ArtVariation(effect);
         if (own == 0 && catalog.EffectId(effect) is { } id && Bases.TryGetValue(id, out int known)) own = known;
         static bool Valid(int v, int n) => v >= 0 && v < n;
