@@ -18,15 +18,40 @@ static partial class HeistAnimations
     public static int? EventMs(string? model, string animation, string name) =>
         !string.IsNullOrEmpty(model) && Events.GetOrAdd(model, Load).TryGetValue((animation, name), out int ms) ? ms : null;
 
+    static readonly ConcurrentDictionary<string, Dictionary<string, int>> Clips = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The length (ms) of the model's <paramref name="animation"/> clip in its rig (the .amd its
+    /// AnimationController names); null when the model, the rig or the clip is not in the data.</summary>
+    public static int? ClipMs(string? model, string animation) =>
+        !string.IsNullOrEmpty(model) && Clips.GetOrAdd(model, LoadClips).TryGetValue(animation, out int ms) ? ms : null;
+
+    static Dictionary<string, int> LoadClips(string model)
+    {
+        var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (Controller(model) is not { } controller || Rig().Match(controller) is not { Success: true } rig
+            || GamePack.Default.TryRead(rig.Groups["amd"].Value) is not { } data) return result;
+        // An .amd lists each clip as its quoted name, once/loop and its length in ms.
+        foreach (Match clip in Clip().Matches(TerrainText.Decode(data)))
+            result.TryAdd(clip.Groups["name"].Value, int.Parse(clip.Groups["ms"].Value, CultureInfo.InvariantCulture));
+        return result;
+    }
+
+    // The .ao's AnimationController section, or null.
+    static string? Controller(string model)
+    {
+        if (GamePack.Default.TryRead(model) is not { } data) return null;
+        string text = TerrainText.Decode(data);
+        int start = text.IndexOf("\nAnimationController", StringComparison.Ordinal);
+        if (start < 0) return null;
+        int end = text.IndexOf("\n}", start + 1, StringComparison.Ordinal);
+        return end < 0 ? text[start..] : text[start..end];
+    }
+
     static Dictionary<(string, string), int> Load(string model)
     {
         var result = new Dictionary<(string, string), int>();
-        if (GamePack.Default.TryRead(model) is not { } data) return result;
-        string text = TerrainText.Decode(data);
-        int start = text.IndexOf("\nAnimationController", StringComparison.Ordinal);
-        if (start < 0) return result;
-        int end = text.IndexOf("\n}", start + 1, StringComparison.Ordinal);
-        foreach (Match anim in Animation().Matches(end < 0 ? text[start..] : text[start..end]))
+        if (Controller(model) is not { } controller) return result;
+        foreach (Match anim in Animation().Matches(controller))
             foreach (Match hit in Event().Matches(anim.Groups["events"].Value))
                 result.TryAdd((anim.Groups["name"].Value, hit.Groups["name"].Value),
                     (int)Math.Round(double.Parse(hit.Groups["t"].Value, CultureInfo.InvariantCulture) * 1000));
@@ -38,4 +63,10 @@ static partial class HeistAnimations
 
     [GeneratedRegex(@"""time""\s*:\s*(?<t>[0-9.eE+-]+)\s*,\s*""name""\s*:\s*""(?<name>[^""]+)""")]
     private static partial Regex Event();
+
+    [GeneratedRegex(@"\bmetadata\s*=\s*""(?<amd>[^""]+\.amd)""")]
+    private static partial Regex Rig();
+
+    [GeneratedRegex(@"""(?<name>[^""]+)""\s+(?:once|loop)\s+(?<ms>\d+)")]
+    private static partial Regex Clip();
 }

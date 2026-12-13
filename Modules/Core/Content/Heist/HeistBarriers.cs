@@ -145,9 +145,10 @@ static class HeistBarriers
                 ServerLevels.ModelSightCells(tile.Model, tile.X, tile.Y, tile.Rotation, tile.Scale, tile.Flip))
             : ([], []);
 
-    static void Wall(Player p, Site site, bool closed, bool party = false)
+    // leaves: false frees an opened doorway without closing its leaves yet (a plain door's, see Update).
+    static void Wall(Player p, Site site, bool closed, bool party = false, bool leaves = true)
     {
-        var (walk, sight) = Cells(site, closed);
+        var (walk, sight) = closed || leaves ? Cells(site, closed) : ([], []);
         Block(p, site.Id, site.Tile, 5, closed, party);
         Stamp(p, site.Id, walk, sight, party);
     }
@@ -274,36 +275,42 @@ static class HeistBarriers
     {
         // An opening door starts its animation first and frees its doorway (closing its leaves) at the animation's
         // remove_blocking event, as retail does; a closing door (lockdown) blocks at once (no event for it in the data).
+        // A plain door's leaves stay passable until its open clip ends (the rig's length): on retail they are
+        // "transparent until they finish their animation" (the user's observation; no event for it in the data).
         bool blasted = p.Instance.HasState(site.Key + Blasted);
         int delay = closed || !site.Blocks ? 0 : OpenEventMs(site, blasted);
-        if (delay == 0) await Blockage(p, site, closed);
+        int settle = closed || site.LeavesId == 0 || site.Shape.Components != Basic ? delay
+            : Math.Max(delay, HeistAnimations.ClipMs(site.Tile.Model, "open") ?? delay);
+        if (delay == 0) await Blockage(p, site, closed, leaves: settle == 0);
         await UpdateSeal(p, site, closed ? 0 : 2);
         byte index = (byte)Array.IndexOf(site.Shape.Components, "StateMachine");
         await SendWorldRecord(p, site.Id, InstanceEntities.StateMachineUpdate(site.Id, index, Machine(site.Shape, alarm, closed, blasted)),
-            $"Heist door {site.Id} {(closed ? "closed" : "opened")}{(delay > 0 ? $", doorway frees in {delay} ms" : "")}");
-        if (delay > 0) FreeLater(p, p.Instance, site, delay);
+            $"Heist door {site.Id} {(closed ? "closed" : "opened")}{(delay > 0 ? $", doorway frees in {delay} ms" : "")}"
+            + (settle > delay ? $", leaves block at {settle} ms" : ""));
+        if (delay > 0) FreeLater(p, p.Instance, site, delay, leaves: settle == delay);
+        if (settle > delay) FreeLater(p, p.Instance, site, settle, leaves: true);
     }
 
-    static async Task Blockage(Player p, Site site, bool closed)
+    static async Task Blockage(Player p, Site site, bool closed, bool leaves = true)
     {
         if (!site.Blocks) return;
-        Wall(p, site, closed, party: true);
+        Wall(p, site, closed, party: true, leaves);
         await SendWorldRecord(p, site.Id, InstanceEntities.BlockageUpdate(site.Id, closed), null);
-        if (site.LeavesId != 0)
+        if (site.LeavesId != 0 && (closed || leaves))
             await SendWorldRecord(p, site.LeavesId, InstanceEntities.BlockageUpdate(site.LeavesId, !closed), null);
     }
 
     // The door state is already saved as open: whoever enters later gets the open blocking from Show. The wait is the
     // area's time (a pause holds it; the area's end or a module reload drops it). If the opener left meanwhile, a party
     // member still in the instance sends it.
-    static void FreeLater(Player p, InstanceState instance, Site site, int delay) =>
+    static void FreeLater(Player p, InstanceState instance, Site site, int delay, bool leaves) =>
         _ = AreaFrames.Start(async () =>
         {
             await AreaDelay(p, delay / 1000.0);
             static bool Here(Player m, InstanceState i) => m.Instance == i && !m.Closed && !m.LeavingArea;
             var sender = Here(p, instance) ? p : p.Frames.Players().FirstOrDefault(m => Here(m, instance));
             if (sender is null) return;
-            try { await Blockage(sender, site, false); }
+            try { await Blockage(sender, site, false, leaves); }
             // The connection closed meanwhile: nothing left to send to.
             catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or ObjectDisposedException or InvalidOperationException) { }
             catch (Exception e) { Console.WriteLine($"[heist] door {site.Id} could not free its doorway: {e}"); }
