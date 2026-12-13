@@ -1062,6 +1062,7 @@ public static partial class BreachGenesisTree
         var chosen = new List<ModCatalog.Mod>(targetCount);
         bool Fits(ModCatalog.Mod mod) =>
             chosen.Count(c => c.GenerationType == mod.GenerationType) < (mod.GenerationType == ItemRolls.Prefix ? maxPrefix : maxSuffix)
+            && mod.CanGenerateWith(baseType.Tags, chosen)
             && !chosen.Any(c => c.Hash == mod.Hash || c.Families.Intersect(mod.Families).Any());
 
         // Tier rating shifts weight multiplicatively toward higher-level tiers within each mod family.

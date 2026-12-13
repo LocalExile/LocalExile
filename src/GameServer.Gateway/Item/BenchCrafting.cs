@@ -257,7 +257,7 @@ public sealed class BenchCrafting
         for (int n = 0; n < count; n++)
         {
             var pool = ItemRolls.FilterAffixes([.. rolls.Pool(type, item).Where(p =>
-                rules.Allows(p.Mod) &&
+                rules.Allows(p.Mod) && p.Mod.CanGenerateWith(type.Tags, present) &&
                 present.Count(m => m.GenerationType == p.Mod.GenerationType)
                     < (p.Mod.GenerationType == ItemRolls.Prefix ? maxPrefix : maxSuffix) &&
                 !present.Any(m => m.Hash == p.Mod.Hash || m.Families.Intersect(p.Mod.Families).Any()))]);

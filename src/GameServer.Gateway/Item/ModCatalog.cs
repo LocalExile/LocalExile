@@ -143,6 +143,21 @@ public sealed class ModCatalog
             return weight;
         }
 
+        /// <summary>Recheck generation exclusions as affixes are chosen. The cached pool knows the base and
+        /// theme, but not the tags added by retained or newly rolled explicits. Order matters: large and medium
+        /// match before has_affliction_notable (0%), small matches after it.</summary>
+        public bool CanGenerateWith(IReadOnlySet<string> baseTags, IReadOnlyList<Mod> affixes)
+        {
+            for (int i = 0; i < GenerationWeights.Count; i++)
+            {
+                var (tag, weight) = GenerationWeights[i];
+                if (baseTags.Contains(tag)) return weight > 0;
+                for (int j = 0; j < affixes.Count; j++)
+                    if (affixes[j].AddedTags.Contains(tag)) return weight > 0;
+            }
+            return true;
+        }
+
         /// <summary>The list a mod goes into when nothing else says so: prefixes and suffixes are explicit,
         /// enchantments enchants, everything else (base implicits, corruptions …) implicit.</summary>
         public ModSection DefaultSection => GenerationType switch { 1 or 2 => ModSection.Explicit, 10 or 21 or 22 => ModSection.Enchant, _ => ModSection.Implicit };
