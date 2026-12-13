@@ -974,6 +974,18 @@ public static class BossKits
         }
         var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
         var kind = ActionClasses.OfEffect(effect);
+        // The bow's Frenzy contact applies a GeometryAttack sector.
+        if (MonsterCombos.GuardConeArrow(effect))
+        {
+            int reach = MonsterCombos.GuardSector(catalog, effect).Int("__col6");
+            var clip = catalog.MonsterContact(variety.Id, "Frenzy", 0);
+            return attack with
+            {
+                Ranged = true, Range = reach, AreaRadius = reach, AreaHitsAllPlayers = true,
+                AreaAtSelf = false, Projectile = null,
+                Release = clip is { ContactFraction: double at } ? new(clip.Animation, at, clip.Point, false) : null,
+            };
+        }
         // Blast Rain fires in place. A melee chase bypasses the volley and hits only its target.
         if (MonsterBlastRain(effect) && kind?.BaseRadius is int blastRainRadius && blastRainRadius > 0)
             return attack with
@@ -1611,7 +1623,7 @@ public static class BossKits
             var entry = kit[i];
             int effectLevel = catalog.MaxLevelAt(entry.Effect, level);
             var stats = MonsterActionSkillStats(player, entry.Effect, effectLevel, entry.Attack,
-                MonsterBlastRain(entry.Effect) ? effects : null);
+                MonsterKits.UsesActorModifiers(entry.Effect) ? effects : null);
             if (catalog.FindByRow((ushort)(0x4000 + i), entry.Effect, effectLevel, stats) is { } granted) skills.Add(granted);
         }
         return skills;

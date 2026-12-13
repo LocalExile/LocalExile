@@ -29,7 +29,13 @@ public static class MonsterKits
         IReadOnlyList<ushort> AuraRows,
         bool HasMeleeFallback,
         IReadOnlyList<GrantedSkill>? BaseSkills = null,
-        IReadOnlyList<MonsterKitSkill>? UnmoddedKit = null);
+        IReadOnlyList<MonsterKitSkill>? UnmoddedKit = null)
+    {
+        internal bool HasActorModifiers { get; } = BaseKit.Any(static skill => UsesActorModifiers(skill.Effect));
+    }
+
+    // These native actions read final speed or area stats derived from the actor's modifiers.
+    internal static bool UsesActorModifiers(int effect) => MonsterBlastRain(effect) || MonsterCombos.GuardConeArrow(effect);
 
     /// <summary>Pre-resolved on-death skill specification (Porcupine Goliath spine nova, death explosions, chilled/caustic ground, on-death curses).</summary>
     public sealed record DeathSkillSpec(
@@ -107,9 +113,14 @@ public static class MonsterKits
     /// from <see cref="CachedKit.BaseSkills"/> for every slot whose wire-visible fields (speed, projectile count,
     /// variation, flags) match the un-modded template. Zero allocations on unmodified Normal spawns.</summary>
     public static IReadOnlyList<GrantedSkill> SkillsForOrdinary(Player player, MonsterCatalog.Variety variety, byte level,
-        IReadOnlyList<MonsterKitSkill> kit)
+        IReadOnlyList<MonsterKitSkill> kit) => SkillsForOrdinary(player, variety, level, kit, null);
+
+    internal static IReadOnlyList<GrantedSkill> SkillsForOrdinary(Player player, MonsterCatalog.Variety variety, byte level,
+        IReadOnlyList<MonsterKitSkill> kit, MonsterModEffects? effects)
     {
         var template = TemplateFor(player, variety, level);
+        if (template.HasActorModifiers && effects is not null)
+            return BossKits.SkillsOf(player, variety, level, kit, effects);
         var unmodded = template.UnmoddedKit ?? template.BaseKit;
         if (template.BaseSkills is not { } baseSkills || baseSkills.Count != kit.Count || unmodded.Count != kit.Count)
             return BossKits.SkillsOf(player, variety, level, kit);

@@ -727,7 +727,20 @@ public static class MonsterCombos
     // GADaggerGuardCloneStrikeLeft/Right, including their Ruin variants.
     internal static bool DaggerSweep(int? effect) => effect is 11907 or 11908 or 11909 or 11910;
 
-    internal static ClientRow DaggerShape(SkillCatalog catalog, int effect) =>
+    // The lightning, cold and fire guards all use the same geometry on both their normal and Ruin variants.
+    internal static bool GuardConeArrow(int? effect) => effect is 11803 or 11805 or 11806;
+
+    // GeometryAttack centre 3 uses the clip contact. From 2 and toward 6 keep the actor's facing.
+    internal static ((int X, int Y) Origin, (int X, int Y) Aim) GuardConeCells(
+        (int X, int Y) from, (int X, int Y) aim, ContactPoint? point)
+    {
+        if (from == aim) return (from, aim);
+        int dx = aim.X - from.X, dy = aim.Y - from.Y;
+        var origin = ComputeEventOrigin(from, point, Math.Atan2(dy, dx));
+        return (origin, (origin.X + dx, origin.Y + dy));
+    }
+
+    internal static ClientRow GuardSector(SkillCatalog catalog, int effect) =>
         ClientTables.Table("GeometryAttack").By("Id")[catalog.BehaviourVariation(effect)].Single();
 
     static MonsterAttack? BuildChildAttack(
@@ -811,7 +824,7 @@ public static class MonsterCombos
         }
         if (DaggerSweep(childEffect))
         {
-            int reach = DaggerShape(catalog, childEffect).Int("__col6");
+            int reach = GuardSector(catalog, childEffect).Int("__col6");
             var modifiers = GolemData.Skill(catalog, childEffect, level).Stats;
             return raw with { AreaHitsAllPlayers = true, AreaRadius = SkillArea.Radius(reach, modifiers.GetValueOrDefault, spell: false) };
         }

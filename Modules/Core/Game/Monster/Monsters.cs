@@ -123,6 +123,10 @@ public static partial class Game
             ? [.. stats, (Stat.SkillBehaviourVariation, variation)]
             : stats;
 
+    // GeometryAttack +0x45 enables the final radius stat (0x1591) in 14196dde0.
+    static int GuardConeRadiusPercent(MonsterModEffects effects) =>
+        (int)Math.Floor(100 * effects.AreaScaleFactor) - 100;
+
     // Native projectile actions read final counts from the actor record. The raw base/additional stats alone do
     // not emit a shot. Keep simulated mortars on their own publication path.
     public static IReadOnlyList<(uint, int)> MonsterActionSkillStats(Player player, int effect, int level, MonsterAttack attack,
@@ -142,6 +146,9 @@ public static partial class Game
             var (speed, radius) = MonsterRainStats(rain, effects ?? MonsterModEffects.None);
             stats = [.. stats, (Stat.ArrowRainFallSpeedPlusPct, speed), (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, radius)];
         }
+        if (MonsterCombos.GuardConeArrow(effect) && effects is not null
+            && GuardConeRadiusPercent(effects) is int percent and not 0)
+            stats = [.. stats, (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, percent)];
         if (!attack.Proxy) return stats;
         var totem = TotemFlags.ToHashSet();
         return [.. stats.Where(s => !totem.Contains(s.Item1))];
@@ -176,7 +183,7 @@ public static partial class Game
         // multiply attack.Seconds by (1 + skill_repeat_count) if raw repeats were forwarded, locking client walk.
         if (attack.Summon is null && attack.Trap is null && catalog.ActionHash(effect) == ChargedBlastAction)
             return [.. own, (Stat.SkillRepeatCount, 0)];
-        if (!attack.Ranged && attack.Trap is null) return own;
+        if (MonsterCombos.GuardConeArrow(effect) || !attack.Ranged && attack.Trap is null) return own;
         var raw = catalog.EffectStats(effect, level);
         if (attack.Trap is null)
         {
@@ -1075,8 +1082,8 @@ public static partial class Game
         // The kit's first entry is the effect the default attack uses, given its own id in the kit: the actor needs that
         // list, not a second copy of the default attack under the hash-derived id. The stage skill stays: it is 0x0103.
         IReadOnlyList<GrantedSkill>? kitSkills = kit.Count > 0
-            ? (fromOrdinaryKit && !kit.Any(s => MonsterBlastRain(s.Effect))
-                ? MonsterKits.SkillsForOrdinary(player, variety, level, kit)
+            ? (fromOrdinaryKit
+                ? MonsterKits.SkillsForOrdinary(player, variety, level, kit, mods.Effects)
                 : BossKits.SkillsOf(player, variety, level, kit, mods.Effects))
             : null;
         var skills = scriptedSkills is { Count: > 0 } ? scriptedSkills
@@ -2936,6 +2943,13 @@ public static partial class Game
                 await DwellerGroundSlam(player, id, m, a, action, seq, beamOrigin, beamAim);
                 return false;
             }
+            if (MonsterCombos.GuardConeArrow(a.Effect))
+            {
+                var (origin, aim) = MonsterCombos.GuardConeCells(beamOrigin, beamAim, a.Release?.Point);
+                double reach = a.AreaRadius * (100 + GuardConeRadiusPercent(m.Effects)) / 100;
+                await MonsterAreaHit(player, id, m, a, action, aim, reach, seq, pathFrom: origin);
+                return false;
+            }
             // GeometryAttack 38 disables area scaling (+0x45).
             double radius = a.Effect == BossKits.ThrusterEffect ? a.AreaRadius : a.AreaRadius * m.Effects.AreaScaleFactor;
             await MonsterAreaHit(player, id, m, a, action, areaAim, radius, seq, reaveFrom: null);
@@ -3567,9 +3581,10 @@ public static partial class Game
             (dx, dy) = tunnel.Value.Tip;
             lengthSquared = dx * dx + dy * dy;
         }
-        // GeometryAttack 752/753 and 759/760 are sectors (shape 2), not swept circles.
-        double? arc = pathFrom is not null && a.Effect is int dagger && MonsterCombos.DaggerSweep(dagger)
-            ? Math.Sqrt(lengthSquared) * Math.Cos(MonsterCombos.DaggerShape(SkillsFor(player), dagger).Int("__col23") * Math.PI / 360)
+        // GeometryAttack 740, 748/749, 752/753 and 759/760 are sectors (shape 2).
+        double? arc = pathFrom is not null && a.Effect is int sector
+            && (MonsterCombos.DaggerSweep(sector) || MonsterCombos.GuardConeArrow(sector))
+            ? Math.Sqrt(lengthSquared) * Math.Cos(MonsterCombos.GuardSector(SkillsFor(player), sector).Int("__col23") * Math.PI / 360)
             : null;
         double radiusSquared = radius * radius;
         (double X, double Y) Closest((int X, int Y) at)
