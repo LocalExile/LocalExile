@@ -73,9 +73,14 @@ static class PartyTravel
                 ? destination with { Instance = 0 }
                 : destination with { Instance = 0, ArriveAt = null };
         }
+        // The existence check and the device visit can yield to a kick, disconnect or rebind.
+        if (Member(player, name) != member) return true;
         if ((isMapOrigin || member.Layout.Id == MapDevice.EndgameTownArea)
-            && destination.Instance != 0 && global::Game.PartyDeviceVisit is { } visit && Member(player, name) == member)
+            && destination.Instance != 0 && global::Game.PartyDeviceVisit is { } visit)
+        {
             destination = await visit(player, member, destination);
+            if (Member(player, name) != member) return true;
+        }
         if (destination.Area == player.Layout.Hash && destination.Instance != 0 && destination.Instance == player.InstanceNumber) return true;
         // Pin the selected member's instance: another party member may be in a different copy of the same area.
         await ChangeArea(player, destination with { TransitionType = InstanceTransfer.TransitionMapPortal }, $"party panel: travel to {name}");

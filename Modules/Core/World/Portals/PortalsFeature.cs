@@ -25,7 +25,18 @@ static class PortalsFeature
 
     // An accepted transfer to the source town may connect on another Player. Carry just that visit,
     // never the map itself. A stale ticket, a replacement run or a party change cannot grant access.
-    static readonly ConcurrentDictionary<uint, (string Visitor, string Owner, Guid Run, uint Party, long Until)> Visits = new();
+    // The transfer callback and the arrival can run in different module generations.
+    // Keep only primitive ticket data so neither generation pins the previous assembly.
+    static readonly ConcurrentDictionary<uint, (string Visitor, string Owner, Guid Run, uint Party, long Until)> Visits = PendingVisits();
+
+    static ConcurrentDictionary<uint, (string, string, Guid, uint, long)> PendingVisits()
+    {
+        const string key = "LocalExile.Portals.PendingVisits";
+        if (AppContext.GetData(key) is ConcurrentDictionary<uint, (string, string, Guid, uint, long)> visits) return visits;
+        var pending = new ConcurrentDictionary<uint, (string, string, Guid, uint, long)>();
+        AppContext.SetData(key, pending);
+        return pending;
+    }
 
     internal static async Task<PendingTransfer> VisitDevice(Player player, Player member, PendingTransfer destination)
     {
