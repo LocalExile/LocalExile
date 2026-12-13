@@ -52,6 +52,7 @@ public static partial class MonsterSkills
     /// <summary>How far a travel skill reaches and the nearest the player must be for it (cells, ours): within the
     /// nearer, the monster walks or swings.</summary>
     const int MolluscIllusoryWarp = 4008;
+    internal const int BlackguardTeleportStrike = 6690;
     public const double TravelReach = 45, TravelMinRange = 14;
 
     /// <summary>The radius a travel's landing hits within, and where it lands short of the player (cells, ours).</summary>
@@ -96,7 +97,7 @@ public static partial class MonsterSkills
         if (IsFleshrendRaise(effect)) return MonsterSkillShape.Corpse;
         if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield)
             return MonsterSkillShape.Self;
-        if (effect == MolluscIllusoryWarp) return MonsterSkillShape.Travel;
+        if (effect is MolluscIllusoryWarp or BlackguardTeleportStrike) return MonsterSkillShape.Travel;
         if (effect is HailrakeArcticArmour or DrenchedArcticArmour || skills.EffectId(effect) == "MonsterPhaseRun") return MonsterSkillShape.Self;
         if (skills.IsAura(effect)) return null;
         if (skills.EffectId(effect) == "RestoreEnergyShield") return MonsterSkillShape.Self;
@@ -651,6 +652,7 @@ public static partial class MonsterSkills
     static async Task PlayAction(Player player, uint id,
         SpawnedMonster m, int action, MonsterAttack a, MonsterSkillUse use, bool trialmasterTether)
     {
+        bool blackguardStrike = m.Variety?.Row == 5219 && a.Effect == BlackguardTeleportStrike;
         bool corpseWarp = a.Effect == ExileCorpseWarp;
         if (use.OnCorpse && (await OnCorpse(player, id, m, action, a, use) || !corpseWarp)) return;
         int chargePct = use.Shape == MonsterSkillShape.Travel ? use.Stats.GetValueOrDefault(ChargeStat) : 0;
@@ -777,7 +779,7 @@ public static partial class MonsterSkills
             else if (isDash) m.Walk.Slide(target.X, target.Y, seconds, startedAt);
             else if (use.Shape == MonsterSkillShape.Travel) m.Walk.Teleport(target.X, target.Y, startedAt);
             uint? targetObject = recipient?.Id
-                ?? (use.Shape is MonsterSkillShape.Curse or MonsterSkillShape.TargetDebuff || corpseWarp ? player.Id : (uint?)null);
+                ?? (use.Shape is MonsterSkillShape.Curse or MonsterSkillShape.TargetDebuff || corpseWarp || blackguardStrike ? player.Id : (uint?)null);
             // FireShield reads the target's Life component at contact even when the caster shields itself.
             if (allyThorns)
             {
@@ -820,7 +822,9 @@ public static partial class MonsterSkills
             await MonsterSummon(player, id, m, reflection, from);
             return;
         }
-        double contact = landingHit is null ? StanceContact(player, m, a, seq) ?? .6
+        double contact = blackguardStrike && m.Variety is { } blackguard
+            ? SkillsFor(player).MonsterContact(blackguard.Id, "DoubleSlash", seq)?.ContactFraction ?? .6
+            : landingHit is null ? StanceContact(player, m, a, seq) ?? .6
             : lyciaSlam ? 1647d / 3000 : MonsterNativeCombatCues.HillockLeapContact; // dash_slam_01, slam
         if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact + warpDelay)) return;
         switch (use.Shape)
@@ -858,6 +862,8 @@ public static partial class MonsterSkills
                         foreach (var victim in victims)
                             await MonsterAreaHit(victim, id, m, a with { Use = null }, action, target, radius, seq, pathFrom: from);
                     }
+                    else if (blackguardStrike)
+                        await MonsterContact(player, id, m, action, seq, a with { Range = m.Variety!.AttackRange, Use = null });
                     else if (a.AreaRadius > 0)
                         await MonsterAreaHit(player, id, m, a with { Use = null }, action, target, a.AreaRadius * m.Effects.AreaScaleFactor, seq);
                     else
