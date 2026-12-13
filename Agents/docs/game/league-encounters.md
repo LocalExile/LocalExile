@@ -567,6 +567,8 @@ entries. The first successful transfer fixes the instance for later entries. Exe
 spends the intelligence once. Each division has its own claim, so opening a second division
 keeps the first raid playable. A later leadership change leaves the opening roster intact for this raid
 and spares the successor on completion. Reopening the same division supersedes its previous claim.
+QuestStates 445 supersedes “Execute the Leader” for an abandoned raid. A completed raid keeps its
+unopened rewards. Atlas invitations have no claim on Jun’s investigation.
 Caravan uses seed 3 instead of 1 (client and server tile hash 2924078193).
 The generated arena is behind a local transition. Jun waits at the entrance. The caravan and lab
 have fixed escorts and scientists. Shore triggers start assassin and champion waves. Siege markers

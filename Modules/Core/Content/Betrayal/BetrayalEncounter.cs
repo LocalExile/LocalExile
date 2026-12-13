@@ -377,6 +377,7 @@ public sealed partial class BetrayalEncounter
             && l.Run.Current is BetrayalRun.Stage.Fight or BetrayalRun.Stage.Defeated))
             await Investigation.Mark(player, Investigation.SeenJanus);
         Investigation.RegisterJun(player);
+        if (owner) CheckRaidClaim(player, all[0].Run);
         if (player.Instance.ContentState.ContainsKey(FailedKey))
         {
             await FailureFlags(player, all[0].Run.Plan.Job, owner);
@@ -1001,10 +1002,11 @@ public sealed partial class BetrayalEncounter
             }
             AdvanceBoard(player, all);
             var board = BetrayalBoard.Load(player);
+            if (!CheckRaidClaim(player, run, board)) return true;
             var remaining = all.Where(l => l.Run.Current == BetrayalRun.Stage.Defeated).Select(l => l.Run.Plan.Member.Row);
             int row = run.Plan.Member.Row;
             var offer = run.Plan.Raid is { } raid
-                ? (raid.Invited || board.Owns(raid)) && raid.Leader == row
+                ? raid.Leader == row
                     ? new BetrayalBoard.Offer(board.Revision, row, raid.Job, Choice.ExecuteSafehouse) : null
                 : board.Propose(row, run.Plan.Job, remaining, new Random(unchecked((int)player.Seed ^ row * 7919)),
                     MapModsOf(player)?.Get(Stat.MapBetrayalItemRewardOptionChancePlusPct) ?? 0);
@@ -1055,8 +1057,12 @@ public sealed partial class BetrayalEncounter
             }
             else if (run.Plan.Raid is { } raid)
             {
-                if (choice != Choice.ExecuteSafehouse || !BetrayalBoard.Change(player, board =>
-                    pending.Offer.Revision == board.Revision && board.Finish(raid))) return true;
+                if (choice != Choice.ExecuteSafehouse) return true;
+                if (!BetrayalBoard.Change(player, board => pending.Offer.Revision == board.Revision && board.Finish(raid)))
+                {
+                    CheckRaidClaim(player, run);
+                    return true;
+                }
             }
             else if (!BetrayalBoard.RecordProgress(player, run.Level, Job.Unassigned, board =>
                 board.Apply(pending.Offer, choice, id => mods?.Get(id) ?? 0,
@@ -1213,7 +1219,7 @@ public sealed partial class BetrayalEncounter
                 run.MemberBody = null;
             }
         }
-        if (run.Jun != 0 && run.Plan.MastermindStage == 1)
+        if (run.Jun != 0 && (run.Plan.MastermindStage == 1 || run.Plan.Raid != null))
         {
             await LeaveEntrance(player, run.Jun);
             run.Jun = 0;
