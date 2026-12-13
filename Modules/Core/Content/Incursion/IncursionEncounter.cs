@@ -1086,7 +1086,7 @@ public sealed class IncursionEncounter
             {
                 uint id = await SpawnMonster(player, m.Variety, (byte)level, m.Rarity, m.Cell.X, m.Cell.Y,
                     log: false, alone: false, bulk: true, extraMods: rewards,
-                    extraStats: m.Architect && IncursionTables.ArchitectIcon(pick, m.Row) is int icon
+                    extraStats: m.Architect && pick is not null && IncursionTables.ArchitectIcon(pick, m.Row) is int icon
                         ? [(Stat.MonsterMinimapIcon, icon)] : null);
                 if (id != 0) lock (live.Spawned) live.Spawned.Add(id);
                 return id;
