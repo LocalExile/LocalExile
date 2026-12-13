@@ -7,6 +7,36 @@ namespace GameServer.Modules.Delve;
 /// <summary>Native terrain windows: the camp entrance is only the first trip, later trips join two mine checkpoints.</summary>
 static class DelveTerrain
 {
+    static (byte Feature, int MinDepth, int Weight)[][] Destinations = [];
+
+    public static void LoadFeatures()
+    {
+        var rooms = ClientTables.Table("DelveRooms").ToLookup(row => row.Int("DelveBiomesKey"),
+            row => row.Int("DelveFeaturesKey"));
+        // Feature 7 is the starting room. The route rolls Breach separately on intermediate cells.
+        var features = ClientTables.Table("DelveFeatures")
+            .Where(row => row.Index is > BreachFeature and <= byte.MaxValue)
+            .Select(row => (Feature: (byte)row.Index, MinDepth: row.Ints("MinDepth").FirstOrDefault(),
+                Weight: row.Ints("SpawnWeight").FirstOrDefault()))
+            .Where(feature => feature.Weight > 0).ToArray();
+        Destinations = [.. Enumerable.Range(0, 7).Select(biome =>
+            features.Where(feature => rooms[biome].Contains(feature.Feature)).ToArray())];
+    }
+
+    static byte PickDestination(byte biome, int depth, byte previousFeature, Random random)
+    {
+        var eligible = Destinations[biome].Where(f => f.MinDepth <= depth && f.Feature != previousFeature).ToArray();
+        int total = eligible.Sum(feature => feature.Weight);
+        if (total == 0) throw new ArgumentException("The mine has no eligible destination at this depth");
+        int roll = random.Next(total);
+        foreach (var feature in eligible)
+        {
+            if (roll < feature.Weight) return feature.Feature;
+            roll -= feature.Weight;
+        }
+        throw new InvalidOperationException("Invalid Delve destination weight");
+    }
+
     public static DelveMine.Plan Procedural(DelveMine mine, DelveMine.Plan plan, Random random)
     {
         int minX = plan.Route.Min(p => p.X), minY = plan.Route.Min(p => p.Y);
@@ -21,8 +51,7 @@ static class DelveTerrain
         System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(terrain.AsSpan(2), (short)minX);
         System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(terrain.AsSpan(4), (ushort)minY);
         byte previousFeature = mine.LastScene?.DestinationFeature ?? 7;
-        byte destination = (byte)random.Next(10, 21);
-        while (destination == previousFeature) destination = (byte)random.Next(10, 21);
+        byte destination = PickDestination(BiomeFor(mine.Seed, plan.Route[^1]), plan.Depth, previousFeature, random);
         bool breach = false;
         // Its own stream (from the trip's id), so the Breach roll leaves the shared draws, and the mines they made, as they were.
         var breachRandom = new Random(plan.Id.GetHashCode());

@@ -646,7 +646,7 @@ public static partial class Game
         }
         if (!context.LocationInstant && gem.Name is not null && state.PlacedAdmission is null)
         {
-            if (RecordAcceptedGemUse(player, gem.Effect, state.To, manualSkill: skillId) is { } origin)
+            if (RecordAcceptedGemUse(player, gem.Effect, state.To, manualSkill: skillId, criticalRoll: state.CriticalRoll) is { } origin)
                 state.From = origin;
             if (player.PlayerLife == 0)
             {
@@ -707,7 +707,7 @@ public static partial class Game
                 BeginBladeFlurry(player, paymentGem, skillId, state.Action, state.ChannelGeneration.Value, state.Sequence, state.To);
             if (chargedDash)
                 BeginChargedDash(player, paymentGem, skillId, state.Sequence, state.Action, state.ChannelGeneration.Value,
-                    player.Walk.Position(AreaTime(player)), state.To, AreaTime(player));
+                    player.Walk.Position(AreaTime(player)), state.To, AreaTime(player), state.CriticalRoll);
             if (state.PaidMomentum is { } channelMomentum)
             {
                 GainMomentumOnUse(player, skillId, channelMomentum, state.Action, state.ChannelGeneration, AreaTime(player));

@@ -6,18 +6,6 @@ using static Program;
 /// <summary>Arena ground contacts: typed degeneration, ordinary hit defences and shared native actors.</summary>
 public static class ArenaHazards
 {
-    internal static (int X, int Y) Landing(Player player, SpawnedMonster boss, (int X, int Y) from, (int X, int Y) aim)
-    {
-        var end = from;
-        int size = Math.Max(0, LivingCollision.Size(boss));
-        foreach (var cell in ClientPathfinder.Line(from, aim).Skip(1))
-        {
-            if (!player.Layout.WalkableFor(cell.X, cell.Y, size) || player.Barrier.Contains(cell)) break;
-            end = cell;
-        }
-        return end;
-    }
-
     internal static bool Untargetable(Player c, SpawnedMonster m) =>
         c.Layout.Id == Yugul.Area && m.Variety?.Id is "Metadata/Monsters/Frog/FrogGod/SilverOrb" or "Metadata/Monsters/Frog/FrogGod/SilverPoolTurret"
         || c.Layout.Id == SolarisLunaris.Area && SolarisLunaris.IsCelestial(m.Variety);
@@ -90,6 +78,18 @@ public static class ArenaHazards
     }
 
     internal static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
+    internal static (int X, int Y) Landing(Player player, SpawnedMonster boss, (int X, int Y) from, (int X, int Y) aim)
+    {
+        var end = from;
+        int size = Math.Max(0, LivingCollision.Size(boss));
+        foreach (var cell in ClientPathfinder.Line(from, aim).Skip(1))
+        {
+            if (!player.Layout.WalkableFor(cell.X, cell.Y, size) || player.Barrier.Contains(cell)) break;
+            end = cell;
+        }
+        return end;
+    }
+
     internal static (int X, int Y) Toward((int X, int Y) from, (int X, int Y) to, double distance)
     {
         double d = Distance(from, to);
@@ -110,7 +110,8 @@ public static class ArenaHazards
         MonsterHitOutcome? outcome = null;
         await SendWorldRecord(p, id, [], null, atGate: () =>
         {
-            if (!CurrentGameWork || !current() || p.Closed || p.LeavingArea || p.Paused || InGracePeriod(p)) return null;
+            if (!CurrentGameWork || !current() || p.Closed || p.LeavingArea || p.PendingTransfer is not null
+                || p.Paused || InGracePeriod(p)) return null;
             double now = Math.Max(AreaTime(p), ProjectileWorldTime(p));
             if (affectsMinions) ObserveHazardContacts(p, source, attack, inside, now);
             var minion = attack with { Damage = attack.Damage.Scale(minionFactor) };

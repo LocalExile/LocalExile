@@ -123,6 +123,74 @@ public static partial class Game
     }
 
     // -------------------------------------------------------------------------
+    // Soul Conduit queues revival from the kill commit so it works for player and minion kills alike.
+    static readonly RuleTable<GameArea, Queue<(int X, int Y)>> SoulConduitDeaths = new();
+    const int SoulConduitLimit = 30;
+    // shortcut: radius is calibrated from nearby effects; use the measured radius when a retail trace is available.
+    const int SoulConduitRadius = 60;
+
+    public static void QueueSoulConduit(KillContext kill)
+    {
+        if (!kill.Monster.Hostile || kill.Monster.NoRewards || kill.Monster.Effects[Stat.MonsterRaisesAfterDeath] == 0) return;
+        var pending = SoulConduitDeaths.GetOrCreateValue(kill.Player.Area);
+        lock (pending) pending.Enqueue(kill.At);
+    }
+
+    static bool SoulConduitCanRaise(SpawnedMonster corpse) =>
+        corpse is { Hostile: true, Dead: true, Life: 0, CorpseConsumed: false, NoRewards: false,
+            CreatedAsCorpse: false, TemporarilyAllied: false, Variety: { Supported: true } }
+        && corpse.Rarity != MonsterRarity.Unique && !corpse.Ailments.Shattered && !IsSpectreCorpse(corpse)
+        && (CorpseTypeAllowsUse(corpse) || corpse.Effects[Stat.MonsterRaisesAfterDeath] > 0);
+
+    public static async Task TickSoulConduit(Player player)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused
+            || !SoulConduitDeaths.TryGetValue(player.Area, out var pending) || !IsMonsterRunner(player)) return;
+        (int X, int Y)[] deaths;
+        lock (pending)
+        {
+            if (pending.Count == 0) return;
+            deaths = [.. pending];
+            pending.Clear();
+        }
+        var catalog = MonsterModRolls.Mods;
+        if (catalog.ById("MonsterModSoulConduit") is not { } conduit
+            || catalog.ById("MonsterNemesisApparition") is not { } apparition) return;
+        var area = player.Area;
+        foreach (var centre in deaths)
+        {
+            var now = AreaTime(player);
+            (uint Id, SpawnedMonster Monster, (int X, int Y) At)[] corpses;
+            using (ProjectileMutation(player))
+                corpses = area.SyncDeadMonsters()
+                    .Where(candidate => SoulConduitCanRaise(candidate.Monster))
+                    .Select(candidate => (candidate.Id, candidate.Monster, At: candidate.Monster.Walk.Position(now)))
+                    .Select(candidate => (candidate.Id, candidate.Monster, candidate.At, Distance: Dist(candidate.At, centre)))
+                    .Where(candidate => candidate.Distance <= SoulConduitRadius)
+                    .OrderBy(candidate => candidate.Distance).ThenBy(candidate => candidate.Id)
+                    .Take(SoulConduitLimit).Select(candidate => (candidate.Id, candidate.Monster, candidate.At)).ToArray();
+            foreach (var (id, corpse, at) in corpses)
+            {
+                byte level = corpse.Level;
+                var original = corpse.Mods;
+                var appearance = new ItemMod(apparition.DefaultSection, apparition.Hash, [1]);
+                var rolls = MonsterModRolls.Create([.. MapWisps.AffixesForRevival(original).Where(mod => mod.Hash != conduit.Hash),
+                    appearance], original.NameWords, corpse.Rarity, level);
+                bool ConsumeCorpse()
+                {
+                    if (!ReferenceEquals(player.Area, area) || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), corpse)
+                        || !SoulConduitCanRaise(corpse)) return false;
+                    corpse.CorpseConsumed = true;
+                    return true;
+                }
+                uint revived = await SpawnPackMonster(0, player, corpse.Variety!, level, corpse.Rarity, at.X, at.Y,
+                    log: false, alone: false, unrisen: false, mods: rolls, revivedFrom: original, ownedAdmission: ConsumeCorpse,
+                    owned: (_, monster) => { monster.NoRewards = true; MonsterBrains.SetAggro(monster, true); });
+                if (revived != 0) await SendWorldRemoval(player, id, "Soul Conduit revives a corpse");
+            }
+        }
+    }
+
     // 2. Stronger Minions (Baroness's) & Elemental Pack Beacons
     // -------------------------------------------------------------------------
 

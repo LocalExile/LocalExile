@@ -122,6 +122,22 @@ public sealed class AreaGrid
             }
     }
 
+    // Entity centres in the inclusive rectangle. Adjacent strips can share a bucket, but never an entity.
+    internal void InRectangle(int left, int top, int right, int bottom, List<EntityId> into)
+    {
+        if (left > right || top > bottom) return;
+        for (int x = left >> Shift; x <= right >> Shift; x++)
+            for (int y = top >> Shift; y <= bottom >> Shift; y++)
+            {
+                if (!buckets.TryGetValue((long)x << 32 | (uint)y, out var list)) continue;
+                foreach (var id in list)
+                {
+                    var at = entries[id].At;
+                    if (at.X >= left && at.X <= right && at.Y >= top && at.Y <= bottom) into.Add(id);
+                }
+            }
+    }
+
     void List(EntityId id, long bucket)
     {
         if (!buckets.TryGetValue(bucket, out var list)) buckets[bucket] = list = [];

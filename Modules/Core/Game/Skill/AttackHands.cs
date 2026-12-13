@@ -296,11 +296,12 @@ public static partial class Game
     {
         // accuracySpeedDelta: Undeniable's increase from the off hand's own accuracy (AccuracyAttackSpeedDelta).
         int bonus = ActorScale.Saturate((long)OffHandAttackSpeedBonus(weapons, stats.GetValueOrDefault) + accuracySpeedDelta);
-        if (bonus == 0) return mainHandSpeedPct;
-        long delta = pools.AttackSpeedIncreasedPct is not null
+        long delta = bonus == 0 ? 0 : pools.AttackSpeedIncreasedPct is not null
             ? (long)pools.AttackSpeedWithIncrease(bonus) - pools.AttackSpeedPct
             : (long)Math.Round(bonus * (1 + InherentAttackSpeedMore(weapons, stats.GetValueOrDefault) / 100d));
-        return ActorScale.Saturate((long)mainHandSpeedPct + delta);
+        int speed = ActorScale.Saturate((long)mainHandSpeedPct + delta);
+        double suppression = SkillAttackTiming.SuppressingFireAttackFactor(weapons.Melee, stats);
+        return suppression == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, suppression);
     }
 
     /// <summary>The default attack's attack time with the swinging hand, before the action factor: the off hand's own
@@ -337,7 +338,11 @@ public static partial class Game
     {
         int handMore = stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPctFinal);
         if (handMore != 0) speed = SkillAttackTiming.FinalSpeedPercent(speed, Math.Max(.01, 1 + handMore / 100d));
-        if (weapon is not { ItemClass: null, Melee: true }) return speed;
+        if (weapon is not { ItemClass: null, Melee: true })
+        {
+            double suppression = SkillAttackTiming.SuppressingFireAttackFactor(weapon.Melee, stats);
+            return suppression == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, suppression);
+        }
         speed = ActorScale.Saturate(speed + ResolvedUnarmedAttackSpeedIncrease(pools, stats.GetValueOrDefault));
         double mult = UnarmedMeleeAttackSpeedMultiplier(stats.GetValueOrDefault);
         if (mult == 1.0) return speed;

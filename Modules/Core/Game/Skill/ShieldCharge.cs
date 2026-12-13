@@ -16,6 +16,8 @@ public static partial class Game
     sealed class ShieldChargeRun
     {
         public int Percent, Token, ActionToken;
+        public ushort SkillId;
+        public (byte[]? Ground, InstanceTransfer.UseSkillOnObject? Target)? FollowUp;
         public double AttackSpeedMultiplier = 1, EndAttackSeconds;
         public bool Traveling, Arrived, Interrupted, EndCompleted;
         public (int X, int Y) Start, End, ArrivedAtCell;
@@ -58,7 +60,11 @@ public static partial class Game
         long sdx = cell.X - run.Start.X, sdy = cell.Y - run.Start.Y;
         bool past15 = sdx * sdx + sdy * sdy > 0xe0;
         if (run.TargetObjectId != 0 && !run.ContinuePastTarget && past15
-            && owner.Area.Monsters.TryGetValue(run.TargetObjectId, out var tm) && !tm.Dead && tm.Life > 0)
+            && owner.Area.Monsters.TryGetValue(run.TargetObjectId, out var tm)
+            // A path hit may kill the clicked monster one step before contact. Its body
+            // still stops the predicted charge until the death clip clears collision.
+            && (!tm.Dead && tm.Life > 0 || !p.Connection.LockstepClient && !tm.CorpseConsumed
+                && tm.LastLifeEndedAt is double died && died >= run.StartedAt && at < died + PredictiveCorpseDelay(tm)))
         {
             var tPos = tm.Walk.Position(at);
             int tSize = LivingCollision.Size(tm);
@@ -158,6 +164,46 @@ public static partial class Game
         player.ApplyMovementSpeedAt(at, forceRelay: true, movementPctOverride: publishedPct);
     }
 
+    // Predictive can send its next charge before the server finishes the bash. A stationary
+    // bash has no travel or arrival event, but uses the same end-attack timer.
+    // Keep just the last aim until that bash ends. Re-enter normal admission (target, cost and
+    // attack timer) only if nothing else has taken over. Never buffer through travel or a pause.
+    static bool QueueChargeAfterBash(Player player, ushort skill, byte[]? ground = null, InstanceTransfer.UseSkillOnObject? target = null)
+    {
+        if (player.Connection.LockstepClient || player.Paused || !ShieldChargeRuns.TryGetValue(player, out var run)
+            || skill != run.SkillId || run.Traveling || (!run.Arrived && run.LengthSq != 0) || run.Interrupted || !PlayerActionCurrent(player, run.ActionToken))
+            return false;
+        double left = player.NextAttackAt - AreaTime(player);
+        if (left <= 0 || left > run.EndAttackSeconds) return false;
+        bool pending = run.FollowUp is not null;
+        run.FollowUp = (ground, target);
+        if (!pending) _ = ResumeCharge(player, run, left, player.ProjectileEpoch, player.ActionInterruptionGeneration);
+        return true;
+
+        static async Task ResumeCharge(Player player, ShieldChargeRun run, double left, int epoch, int interruption)
+        {
+            try
+            {
+                await AreaDelay(player, left);
+                var next = run.FollowUp;
+                run.FollowUp = null;
+                if (next is not null && player.ProjectileActive(epoch) && !player.Paused && !player.Connection.LockstepClient
+                    && player.ActionInterruptionGeneration == interruption
+                    && PlayerActionCurrent(player, run.ActionToken) && !run.Interrupted
+                    && ShieldChargeRuns.TryGetValue(player, out var current) && current == run)
+                {
+                    if (next.Value.Target is { } use)
+                    {
+                        if (player.Area.Monsters.GetValueOrDefault(use.TargetId) is { Dead: false, Life: > 0 })
+                            await OnUseObject(player, use, AreaTime(player));
+                    }
+                    else if (next.Value.Ground is { } bytes) await OnClientMessages([(InstanceProtocol.UseSkillAtLocationId, bytes)], [], player);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
+        }
+    }
+
     static void EndShieldChargeMovement(Player player, ShieldChargeRun run, double? arrivedAt = null)
     {
         if (!run.Traveling && run.Percent == 0 && !player.Walk.ChargesThrough) return;
@@ -229,7 +275,7 @@ public static partial class Game
             hadBonus |= previous.Traveling || previous.Percent != 0;
             nextToken = previous.Token + 1;
         }
-        var run = new ShieldChargeRun { Token = nextToken };
+        var run = new ShieldChargeRun { Token = nextToken, SkillId = skillId };
         ShieldChargeRuns.AddOrUpdate(player, run);
         var supported = SupportedSkill(player, skillId);
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
@@ -483,8 +529,7 @@ public static partial class Game
                 // delivered the arrival hit (0x141a70910); when run.Arrived is true, still land Kind 1 at the arrival cell.
                 await Hit(endAt, run.EndRadius, endHit, run.Arrived ? null : actionToken, distForScale: endDist);
 
-                if (!player.Connection.LockstepClient)
-                    ResyncAfter(player, 0.05, gem.Name ?? "Shield Charge");
+                SyncLandingBlockers(player, gem.Name ?? "Shield Charge", epoch, blink: false);
                 if (!player.Frames.Running)
                     await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player),
                         $"0x01b3 player stats (Shield Charge ends: movement_velocity_+% {player.Pools.MovementVelocityPct})");

@@ -54,8 +54,14 @@ public static class DeliriumScarabs
         if (stacks is not null && rewards.Length >= 5) request.HandledContent.Add(Delusions);
     }
 
-    public static int MonsterDepth(int depth, int increase) =>
-        (int)Math.Clamp(Math.Max(0L, depth) * Math.Max(0L, 100L + increase) / 100, 0, 100);
+    static readonly string[] DeliriumMonsterDepthInputs = ["depth", "inc_pct"];
+
+    public static int MonsterDepth(int depth, int increase)
+    {
+        int code = (int)Math.Clamp(Math.Max(0L, depth) * Math.Max(0L, 100L + increase) / 100, 0, 100);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("delirium_monster_depth_pct", code, DeliriumMonsterDepthInputs, [depth, increase]), 0, 100);
+    }
 
     public static Item Prepare(Player player, Item item)
     {

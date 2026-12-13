@@ -14,6 +14,8 @@ Overgrown Grove; Oshabi's Sacred Suffering
 ground and vine teleports; the recipes for influences, exchanges, divination cards, gem lenses, corrupted maps and
 enchants.
 
+Harvest attacks need live checks for party telegraphs, Brambleback's enrage duration and the Devourer's emergence radius.
+
 ### Switching hideout templates
 
 - **Known:** Helena now stands to Niko's screen-right and opens HideoutSelectionWindow (0x7b kind 0x22).
@@ -77,10 +79,12 @@ Compare Catarina's life gates, grave groups, rune charge time, pillar width and 
 ### Legion: live-client tuning and Enshrouding Crystals
 
 - **Known:** the monolith, rewards, scarabs, Atlas passives and the Domain of Timeless Conflict are built
-  ([Legion](../docs/game/legion.md)); native checks cover scarab inputs, breakouts, reward drops and selected army skills.
+  ([Legion](../docs/game/legion.md)). Client checks cover scarab inputs, breakouts, drops and crystal redemption.
+  Earlier logs show Lioneye's volleys and fire circle and Aukuna's thrusts. Party visuals still need verification.
   The Enshrouding Crystals drop from the Generals in maps (no Domain roll); the 3% General gem chance is ESTIMATED.
-- **Start:** the Crystals of Permutation (Enshrouded items, the `LegionCocoonCrystal` window); faction-vs-faction fighting;
-  tuning of the GUESS numbers (count, chest, rank, reward, Domain) and Imperial Banner bonuses against retail.
+- **Start:** close the crystal panel on direct transfers, calibrate power and rarity weights, then
+  faction-vs-faction fighting and Domain rewards. Verify Legion sequences in parties and tune the estimated
+  Imperial Banner bonuses against retail.
 - **Done when:** the monoliths, scarabs, Domain and crystals match the real client.
 
 ### Hideouts: decorations, editing and the map device
@@ -113,7 +117,8 @@ Compare Catarina's life gates, grave groups, rune charge time, pillar width and 
   Betrayal board calibration,
   and retail calibration of Essence enhancement scaling (#505);
   Bestiary follow-up: the recipes' two unlock groups (BestiaryRecipes `Achievements`), exact red-beast weights and
-  party capture rules;
+  party capture rules, Craiceann's path order, phase timing, minion selection and water barrier trigger.
+  Check the boss's SpellAreaOfEffectFire animation and pair the croaker's leap with its landing damage.
   Torment spirits' and Grips' skills (#1129);
   Harbinger follow-up: The Beachhead unique map (`HarbingerPortal` boss encounter, Harbinger unique piece drops,
   puzzle-grid assembly and Harbinger Scroll upgrades);

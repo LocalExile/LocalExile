@@ -7,7 +7,7 @@ namespace GameServer.Modules.Bestiary;
 /// <summary>
 /// Craiceann's Cove (BestiaryLeague_CrabBoss): its boss cave has two exits, crab_entrance (back to the arena) and
 /// transition_up, whose room line is named "teleport3disabled" and has no partner, so the level pairs it with the cave's
-/// own second telepad and it leaves the player in the cave. The scripted fight that would open it is not implemented, so
+/// own second telepad and it leaves the player in the cave. The water barrier's trigger is unknown, so
 /// transition_up leads where crab_entrance does: out to the arena, beside the arena's crab_entrance.
 /// </summary>
 public static class BestiaryCove
