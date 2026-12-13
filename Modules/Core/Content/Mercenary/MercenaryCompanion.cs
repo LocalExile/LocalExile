@@ -3265,7 +3265,7 @@ public sealed partial class MercenaryModule
         {
             foreach (uint objId in cleanupIds)
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(objId),
-                    $"0x02bd remove dead mercenary object 0x{objId:x}", objId, m, RemovesObject: true));
+                    $"0x02bd remove dead mercenary object 0x{objId:x}", WorldId: objId, RemovesObject: true));
             if (VoicePacket(comp.Kind, comp.Build, "Retreat") is { } retreat)
                 player.Minions.OutputQueue.Add(new(retreat, "0x01c7 mercenary Retreat line (it fell)"));
             player.Minions.OutputQueue.Add(new(InstanceMercenaries.AreaSetDead(key),
@@ -3275,7 +3275,7 @@ public sealed partial class MercenaryModule
                     [new(comp.EntityId, 0, MercenaryMinionType)], CanDetonateMines(player)),
                 $"0x02bc player minion remove mercenary 0x{comp.EntityId:x}", WorldId: player.Id) { Private = true });
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(comp.EntityId),
-                $"0x02bd remove dead mercenary 0x{comp.EntityId:x}", comp.EntityId, m, RemovesObject: true));
+                $"0x02bd remove dead mercenary 0x{comp.EntityId:x}", WorldId: comp.EntityId, RemovesObject: true));
         }
         player.Area.Monsters.Remove(comp.EntityId);
         player.Instance?.World.Area.Monsters.Remove(comp.EntityId);
