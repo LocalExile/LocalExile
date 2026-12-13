@@ -56,11 +56,11 @@ public sealed class GameModule : IModule, IDisposable
         Rules.ClearReaveCounters();
         Rules.RemoveMonsterMarkersOnUnload();
         Rules.RemoveMonsterAurasOnUnload();
-        Rules.RemoveCloneTrapsOnUnload();
+        Rules.RemoveSharedMonsterTrapsOnUnload();
         Rules.RemoveTowerWarningsOnUnload();
         global::TowerPair.CleanupOnUnload();
         global::DistantMemory.CleanupOnUnload();
-        Rules.RemoveMemoryGroundsOnUnload();
+        Rules.RemoveHostileGroundsOnUnload();
         global::SyntheteMark.CleanupOnUnload();
         global::SyntheteVolatiles.CleanupOnUnload();
         global::ErsiVolatileRing.CleanupOnUnload();
@@ -169,6 +169,7 @@ public sealed class GameModule : IModule, IDisposable
         global::MapStrongboxes.LoadGameData();
         Rules.LoadCampaignCombatAreas();
         global::CampaignDoors.LoadGameData();
+        global::PromenadeGarden.LoadGameData();
         global::CampaignChests.LoadGameData();
         global::VaalSideAreas.LoadGameData();
         global::MapVaultMechanism.LoadGameData();
@@ -308,6 +309,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.StateBuilding.Add(module.Manifest.Id, MapStrongboxes.Describe);
         GameEvents.AreaGenerated.Add(module.Manifest.Id, CampaignDoors.OnAreaGenerated);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, CampaignDoors.OnPlayerEntered);
+        GameEvents.AreaTick.Add(module.Manifest.Id, PromenadeGarden.ForArea);
         GameEvents.ObjectUse.Add(module.Manifest.Id, CampaignDoors.Use);
         GameEvents.SkillCast.Add(module.Manifest.Id, (player, _, _, from, _) => { _ = CampaignDoors.BreakSmashablesNear(player, from); return null; });
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { CampaignDoors.Leave(player); return Task.CompletedTask; });

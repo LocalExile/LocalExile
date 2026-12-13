@@ -70,6 +70,7 @@ public sealed class IncursionModule : IModule
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => encounter.Has(player) ? encounter.Advance(player, seconds) : Task.CompletedTask));
         GameEvents.PlayerLeaving.Add(id, (player, _) => encounter.Leaving(player));
         GameEvents.PlayerDeath.Add(id, encounter.OnDeath);
+        GameEvents.NpcTalk.Add(id, encounter.OnAlvaTalk);
         GameEvents.Kill.Add(id, encounter.Killed);
         GameEvents.Drops.Add(id, encounter.Drops);
         // "Enter Incursion": NPCTalkCategory OpenIncursionPortal on Metadata/NPC/League/Incursion/TreasureHunterWild,
@@ -93,7 +94,7 @@ public sealed class IncursionModule : IModule
             uint alva = encounter.AlvaOf(player);
             if (alva == 0 || alva != player.TalkingTo) return false;
             await WorldOf(player).NpcClose($"0x0084 object 0: Alva's dialogue ends (NPCTalk {talk.Row} \"{talk.Option}\")");
-            return await encounter.Talk(player);
+            return await encounter.Talk(player, alva);
         });
         GameEvents.ObjectUse.Add(id, encounter.OnUse);
         GameEvents.ObjectUse.Add(id, TempleRewards.Use);

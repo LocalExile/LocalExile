@@ -78,7 +78,7 @@ public static partial class Game
             foreach (var (mId, m) in owner.Area.MonstersNear(cell, walk.Size + 12))
             {
                 if ((mId == run.TargetObjectId && past15) || run.PushedMonsters.Contains(mId)
-                    || !KnockbackAllowed(m) || !LivingCollision.Blocks(m)) continue;
+                    || !KnockbackAllowed(m, at) || !LivingCollision.Blocks(m)) continue;
                 var mPos = m.Walk.Position(at);
                 int mSize = LivingCollision.Size(m);
                 if (Math.Max(Math.Abs(cell.X - mPos.X), Math.Abs(cell.Y - mPos.Y)) - mSize >= walk.Size + 1) continue;

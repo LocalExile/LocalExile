@@ -111,11 +111,36 @@ public static class MonsterCandidateCues
         // These contacts have no independent cast: the parent owns their timing and aim.
         (variety?.Row, effect) is (7696, 1906 or 1907 or 4480 or 9130 or 9266 or 9267)
             or (7699, 9249 or 9666) or (7726, 10423) or (7754, 10738) or (7783, 8993 or 6987)
-            or (7816, NapuatziSpectralVipers.Summon or (>= 8606 and <= 8611) or 9667)
+            or (7723, Game.LioneyeFlareObject) or (7724, 10426) or (7725, 10427)
+            or (8620, Game.HarvestChimeralSpikesHit) or (9600, Game.SprigganPodObject or Game.SprigganPodHit)
+            or (6050 or 6053, ErebixCurtain.Payload) or (3818, Game.LightningReprisal)
+            or (7816, Game.MonsterPulse.Viper or NapuatziSpectralVipers.Summon or (>= 8606 and <= 8611) or 9667)
+        || effect == MonsterCombos.AtmohuaFirestorm && variety?.GrantedEffects?.Contains(MonsterCombos.AtmohuaArmour) == true
+        || (variety?.Row, effect) is (7699, ValakoMoltenArrows.Rain or ValakoMoltenArrows.Snipe)
+            or (7720, 9191 or 9193 or 9195 or 9197)
+            or (>= 7750 and <= 7752, Game.RocDeceleratingShot or Game.RocDeceleratingBurst)
+            or (7780, 1838) or (7783, 1839)
+            or (9262, Game.ExpeditionIceQuakeAftershock)
+            or (9276, Game.ExpeditionSnipePod or Game.ExpeditionSnipeBurst or Game.ExpeditionArrowFall or Game.ExpeditionRainCircle)
+            or (9290, Game.ExpeditionOrbBurst or Game.ExpeditionEggBurst)
+            or (9299, Game.ExpeditionScytheDashHit)
+        || variety is not null && effect is int child
+            && (Game.IsHayoxiGrenadeContinuation(variety, child) || Game.IsExpeditionBallChild(variety, child))
         || variety?.Row == 7738 && effect is int sand && ScoutQuicksand.IsPayload(sand)
         || variety?.Row == 7750 && effect is int arrow && RocMortarMarker.IsPayload(arrow)
         || variety?.Row == 7777 && effect is int beam && SinPurgerGroundBeams.IsPayload(beam)
         || IsDisgustMortar(variety, effect) || IsMaliceDeathPayload(variety, effect)
+        || (variety?.Row, effect) is (6534, 1689 or 1691 or 1692)
+            or (>= 6962 and <= 6964, Game.IncursionPipeGround)
+            or (10450, 12732) or (10457, 12764 or 12765 or 12767)
+            or (10468, 12779 or 12780) or (10470, 12781)
+            or (10652, Game.PitAbominationZap)
+            or (10658, Game.PitWalkerDeathMortar or Game.PitWalkerDeathImpact)
+            or (10663, Game.PitSerpentCrystal or Game.PitSerpentBlast)
+            or (10665, Game.FungoidImpact)
+            or (10667, Game.PitStriderSpear or Game.PitStriderBolt or Game.PitStriderBlade
+                or Game.PitStriderExplosion or Game.PitStriderBladeHit)
+            or (10675, 7728 or 7729)
         || (effect == 11093 && IsMalice(variety)) // GeometryTrigger 166 dispatches the same death spike.
         // GASanctumVortexImpact and GASanctumVortexDash belong to the vortex.
         // An independent GeometryAttack would request GroundSlam, absent on Lycia.

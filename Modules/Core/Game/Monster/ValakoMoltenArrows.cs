@@ -3,20 +3,20 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Game;
 
-sealed class ValakoMoltenArrows(Player player, uint id, SpawnedMonster owner)
+sealed class ValakoMoltenArrows(Player initial, uint id, SpawnedMonster owner)
 {
     internal const int Parent = 8039, Snipe = 9521, Rain = 1544;
     const int Impact = 9249;
     const string Type = "Metadata/Monsters/LegionLeague/Karui/MoltenRockArrow";
     static readonly StateMachineData Idle = new([0], 0, ["status"]);
-    readonly InstanceState instance = player.Instance;
-    readonly GameArea area = player.Area;
+    readonly InstanceState instance = initial.Instance;
+    readonly GameArea area = initial.Area;
     readonly List<Rock> rocks = [];
 
     sealed record Rock(uint Id, (int X, int Y) At, byte StateComponent, StagedAttack Visual);
 
 
-    internal async Task Deploy((int X, int Y) aim)
+    internal async Task Deploy(Player player, (int X, int Y) aim)
     {
         if (QuestObjectTypes.Find(Type) is not { } objectType
             || !QuestObject.CanSerialize(objectType.Components, haveStateMachine: true)) return;
@@ -48,7 +48,7 @@ sealed class ValakoMoltenArrows(Player player, uint id, SpawnedMonster owner)
         }
     }
 
-    internal async Task Detonate(int action, (int X, int Y) from, (int X, int Y) aim)
+    internal async Task Detonate(Player player, int action, (int X, int Y) from, (int X, int Y) aim)
     {
         var trigger = ClientTables.TableOrNull("ExecuteGEAL")?.Row(32);
         var beam = ClientTables.TableOrNull("TriggerBeam")?.Row(2);

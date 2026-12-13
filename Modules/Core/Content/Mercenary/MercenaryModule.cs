@@ -28,7 +28,7 @@ public sealed partial class MercenaryModule : IModule
     public enum Stage { None, Met, Talk, Countdown, Duel, Hired, Failed }
 
     /// <summary>The duel outcome chosen in the encounter window before the countdown starts.</summary>
-    public enum DuelOfferKind { None, TakeGearItem, TakeRucksack, Rematch, Hire }
+    public enum DuelOfferKind { None, TakeGearItem, TakeRucksack, Rematch, Hire, Custom }
 
     public sealed class Run
     {
@@ -59,6 +59,8 @@ public sealed partial class MercenaryModule : IModule
         /// <summary>A campaign zone's guaranteed encounter (100% chance): no level gate and an empty Rucksack.</summary>
         public bool Guaranteed { get; set; }
         public DuelOfferKind ChosenOffer { get; set; }
+        public string? CustomOfferId { get; set; }
+        public string? CustomWinVoiceEvent { get; set; }
         public uint ChosenItemId { get; set; }
         public bool ShouldRecruit { get; set; }
         public bool HireJoinImmediately { get; set; }
@@ -77,6 +79,7 @@ public sealed partial class MercenaryModule : IModule
         public bool Approached { get; set; }
         public bool RetreatSpoken { get; set; }
         [System.Text.Json.Serialization.JsonIgnore] public bool Busy;
+        [System.Text.Json.Serialization.JsonIgnore] public bool OutcomeDispatched;
         /// <summary>The duel opponent's last swing a combat line was considered for, and when one was last called.</summary>
         [System.Text.Json.Serialization.JsonIgnore] public int VoiceSwing;
         [System.Text.Json.Serialization.JsonIgnore] public double LastCombatVoice = double.NegativeInfinity;
@@ -121,13 +124,15 @@ public sealed partial class MercenaryModule : IModule
                     {
                         // The body remains in the area. The next module binds its own callbacks to that same
                         // body, without spawning a second one or counting this as another area for a recruit.
+                        // An owner can leave before the next module binds, or the module may stay disabled.
+                        RetirePlacedObjects(p, area, CollectAndClearCompanionObjects(comp));
                         bool bodyRemains = false;
                         if (!comp.Closed && !p.Closed && !p.LeavingArea && !comp.Monster.Dead
                             && p.Companion?.EntityId == comp.EntityId && p.Instance is { } instance)
                         {
                             var kept = new KeptCompanion(comp.EntityId, comp.Mercenary.Key, comp.Mercenary.Seed,
                                 comp.ShieldPool.Capture(AreaTime(p)), comp.Cooldowns, comp.LastUsedAt,
-                                CollectAndClearCompanionObjects(comp),
+                                [],
                                 double.IsFinite(comp.LastCombatVoice) ? comp.LastCombatVoice : null);
                             instance.ContentState[CompanionKey(p)] = JsonSerializer.Serialize(kept);
                             bodyRemains = true;
@@ -223,6 +228,10 @@ public sealed partial class MercenaryModule : IModule
         GameEvents.Kill.Add(id, KillUniqueVoice);
         GameEvents.MapOpening.Add(id, Opening);
         GameEvents.MapDeviceAcceptsItem.Add(id, AcceptsMapDeviceItem);
+        GameEvents.MercenaryEncounterInspect.Add(id, InspectEncounter);
+        GameEvents.MercenaryEncounterAction.Add(id, HandleEncounterActionRequest);
+        GameEvents.MercenaryExiledAttributesRead.Add(id, ReadExiledAttributes);
+        GameEvents.MercenaryExiledAttributesWrite.Add(id, WriteExiledAttributes);
     }
 
     sealed record KeptCompanion(uint Id, byte Key, int Seed, EnergyShield.Snapshot Shield,
@@ -245,6 +254,7 @@ public sealed partial class MercenaryModule : IModule
                 if (player.Instance.ContentState.TryRemove(CompanionKey(player), out var json)
                     && JsonSerializer.Deserialize<KeptCompanion>(json) is { } kept && !player.Closed && !player.LeavingArea)
                 {
+                    // An older module may still have handed off pending removals.
                     foreach (uint obj in kept.Removals)
                         await SendWorldRemoval(player, obj, $"0x02bd remove mercenary object 0x{obj:x} on reload");
                     if (Alive(player) && player.Companion is null)

@@ -226,6 +226,18 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} area transition 0x{use.TargetId:x} out of reach from ({stop.X}, {stop.Y})");
             return;
         }
+        if (PromenadeGarden.Entrance(player.Layout, transition))
+        {
+            if (!PromenadeGarden.Unlocked(player))
+            {
+                await PromenadeGarden.Locked(player);
+                await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+                    still: () => PlayerActionCurrent(player, action));
+                return;
+            }
+            await CampaignDoors.OpenGardenDoor(player, action);
+            if (!PlayerActionCurrent(player, action)) return;
+        }
         if (await UseLinkedAreaGate(player, transition, action)) return;
         // A gate within the area (a map's boss arena): next to its pair, in the same instance.
         if (transition.TeleportTo is { } pair)
@@ -1428,6 +1440,12 @@ public static partial class Game
         if (player.PlayerLife == 0 && !allowWhileDead)
         {
             t.Done?.Invoke(new() { Ok = false, Error = "cannot change area while dead" });
+            return;
+        }
+        if (LeceHandshake.Refusal(player, t.Area) is { } modArea)
+        {
+            t.Done?.Invoke(new() { Ok = false, Error = modArea });
+            await PlayerOf(player).Tell(modArea);
             return;
         }
         foreach (var check in GameEvents.TravelRefusal.For(player))

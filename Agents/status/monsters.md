@@ -5,6 +5,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Incursion totems heal architects, Expedition attacks land in stages and Legion archers fire spreading volleys.
+- Bestiary and Breach attacks, Pit crystals, Frostwing volleys and Tacati's pipes hit players.
 - Renkarr in Silo switches stance at half life and uses his enraged melee attack.
 - Winterfang and Storm Eye revive together when the party engages Solus in Caer Blaidd.
 - Distant Memory guardians pause attacks until their reinforcement wave dies.
@@ -15,6 +17,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Jeinei uses Blink Arrow, Mirror Arrow and a clone trap in Iceberg.
 - Ordinary melee with resolved clip metadata follows native timing ([11](../docs/protocol/11-skills.md) §6).
 - Encounter phases and landings: Vinktar staff, Silo sawblade and Matriarch mortar.
+- Lioneye marks siege strikes with flares, Napuatzi's pulse contracts, and Erebix fires four orb patterns.
 - Breaker Toruul's spectral hammers return to their caster ([11](../docs/protocol/11-skills.md)).
 - Bearded Skycaller's Orb of Storms can hit party members who enter its range ([11](../docs/protocol/11-skills.md)).
 - Monsters belong to the area instance: re-entering it finds the living ones where they were, with their damage, and
@@ -420,6 +423,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Act 1–10 boss encounters have dedicated staged controllers (Hillock through Kitava, including Act 6–10 Pantheon gods,
   Ryslatha, Abberath, Tukohama, Shavronne/Brutus, Tolman, General Adus, Basilisk and Plaguewing) and multi-skill AI
   (not all verified live).
+- In [Act 7](../docs/game/campaign/act7.md), Maligaro's life bar returns after both Black Death and Fidelitas.
 - Act 5 Kitava: body/heart sequence and rescue; AI tuning provisional ([Act 5](../docs/game/campaign/act5.md)).
 - Doedre: cauldron and effluent modes; AI tuning provisional ([Act 8](../docs/game/campaign/act8.md)).
 - Erythrophagia (Phantasmagoria map boss) lays out her Vulnerability, Temporal Chains and Enfeeble curse zones

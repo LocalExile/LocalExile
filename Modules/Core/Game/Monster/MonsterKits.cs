@@ -68,10 +68,9 @@ public static class MonsterKits
         bool comboParent = false)
     {
         if (effect < 0 || string.IsNullOrEmpty(id)) return true;
+        if (variety.Row == 5219 && effect == MonsterSkills.BlackguardTeleportStrike) return false;
         // AbyssTwoCollector.act has Melee and OffMelee, no SpellAreaOfEffect for an active ground cast.
         if (effect == CollectorLivingBlood && variety.Id == Collector) return true;
-        if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id))
-            return true;
         if (effect == MonsterSkills.LegionProximityShieldEffect) return false;
         if (MonsterCandidateCues.IsInternalPayload(variety, effect)) return true;
         if (variety.Row == 8552 && effect == 955) return true;
@@ -192,6 +191,7 @@ public static class MonsterKits
     {
         var template = TemplateFor(player, variety, level);
         if (template.BaseKit.Count == 0 || (template.BaseKit.Count == 1 && template.BaseKit[0].Effect == defaultEffect
+            && !IsIncursionPipe(variety) && !IsCarnagePillarBoneSpire(variety, defaultEffect)
             && template.BaseKit[0].Attack.Use is null && template.BaseKit[0].Attack.ComboSteps is null))
             return ([], template.AuraStats, template.AuraRows);
         var effectiveMods = applyAuraStats && template.AuraStats.Count > 0 ? mods.Combine(template.AuraStats) : mods;
@@ -250,6 +250,7 @@ public static class MonsterKits
         return atk with
         {
             Damage = damage,
+            AreaRadius = atk.Effect == ExpeditionEgg ? atk.AreaRadius * aoeScale : atk.AreaRadius,
             Seconds = Math.Max(0.25, seconds),
             Range = atk.Spell && atk.Ranged && atk.Summon is null ? atk.Range * MonsterSpellReachFactor(mods) : atk.Range,
             Projectile = proj,
@@ -273,7 +274,8 @@ public static class MonsterKits
         var deathSkills = BuildDeathSkills(player, catalog, variety, level, [.. effects, .. daemonEffects], daemonEffects);
 
         // Single-effect plain attacks stay on the fast single-attack path; utility/corpse/combo single-effect monsters still build a kit.
-        if (effects.Count == 1 && MonsterSkills.UseOf(catalog, effects[0], level) is null
+        if (effects.Count == 1 && !IsCarnagePillarBoneSpire(variety, effects[0])
+            && MonsterSkills.UseOf(catalog, effects[0], level) is null
             && !MonsterCombos.HasCombo(catalog, variety, effects[0]))
             return new([], deathSkills, auraStats, auraRows, false);
 
@@ -325,7 +327,144 @@ public static class MonsterKits
                 primaries.Add((2, MonsterSkills.BirdmanCorpseSkill(player, variety, level, 0x4000)));
                 continue;
             }
+            if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id)) continue;
+            if (IsCarnagePillarBoneSpire(variety, effect))
+            {
+                var spire = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                primaries.Add((2, new(effect, spire with { Effect = effect, Ranged = true, StationaryAttack = true },
+                    NativeCooldown(player, effect, level))));
+                continue;
+            }
+            if (variety.Row == 9262 && effect == ExpeditionIceQuake)
+            {
+                var quake = BuildExpeditionIceQuake(player, variety, level, 0x4000);
+                primaries.Add((2, new(effect, quake, NativeCooldown(player, effect, level))));
+                continue;
+            }
+            if (BossKits.IsStagedCast(variety, effect))
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
+                if (BossKits.Shaped(player, variety, level, effect, raw) is { } cast)
+                    primaries.Add((effect == ExpeditionOrb ? 1 : 2, new(effect, cast, NativeCooldown(player, effect, level))));
+                continue;
+            }
             bool comboParent = effect != MonsterSkills.BramblebackEnrage && MonsterCombos.HasCombo(catalog, variety, effect);
+            if (variety.Row == 6869 && effect == IncursionSummonPipe || IsIncursionPipe(variety) && effect == IncursionPipeSpark)
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                if (BuildIncursionPipeSkill(player, variety, level, effect, raw) is { } pipe)
+                    primaries.Add((0, new MonsterKitSkill(effect, pipe,
+                        catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                continue;
+            }
+            if (variety.Row == 10652 && effect == PitAbominationCrystal)
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                var cast = raw with
+                {
+                    Effect = effect, Seconds = PitAbominationChargeSeconds, Range = 45,
+                    Ranged = true, StationaryAttack = true, Damage = DamagePacket.Empty,
+                };
+                primaries.Add((2, new MonsterKitSkill(effect, cast,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                continue;
+            }
+            if (UsesPitSerpentCrystals(variety, effect))
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                var cast = raw with
+                {
+                    Effect = effect, Seconds = effect == PitSerpentSummon ? 1.5 : PitSerpentSpinSeconds,
+                    Range = 55, Ranged = true, StationaryAttack = true, Damage = DamagePacket.Empty,
+                };
+                primaries.Add((2, new MonsterKitSkill(effect, cast,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                continue;
+            }
+            if (variety.Row == 10667 && effect is PitStriderLightningToss or PitStriderSpear or PitStriderBolt)
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
+                if (effect == PitStriderLightningToss)
+                    primaries.Add((2, new MonsterKitSkill(effect, raw with
+                    {
+                        Seconds = PitStriderTossSeconds, Range = 50, Ranged = true, StationaryAttack = true,
+                        Damage = DamagePacket.Empty,
+                    }, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                else if (effect == PitStriderSpear && BossKits.ArtShot(catalog, effect, level) is { } spear)
+                    primaries.Add((2, new MonsterKitSkill(effect, raw with
+                    {
+                        Projectile = spear with { Lobbed = true, Count = 1 },
+                        Release = new("spear_throw_01", .652567 / 1.5,
+                            new ContactPoint(-6.49795f, -89.6237f, -112.186f).Scaled(variety.ModelScale), false),
+                    }, 0) { ContinuationOnly = true }));
+                else if (effect == PitStriderBolt)
+                    primaries.Add((2, new MonsterKitSkill(effect, raw, 0) { ContinuationOnly = true }));
+                continue;
+            }
+            if (UsesPitStriderBlades(variety, effect))
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                var cast = raw with
+                {
+                    Effect = effect, Seconds = effect == PitStriderStab ? 4.666 : 3.333,
+                    Range = effect == PitStriderStab ? 50 : 60,
+                    Ranged = true, StationaryAttack = true, Damage = DamagePacket.Empty,
+                };
+                primaries.Add((2, new MonsterKitSkill(effect, cast,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                continue;
+            }
+            if (variety.Row == 10665 && effect is FungoidArtillery or FungoidImpact)
+            {
+                var attack = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
+                if (effect == FungoidArtillery)
+                {
+                    var cannon = BossKits.Shaped(player, variety, level, effect, attack);
+                    if (cannon is not null)
+                        primaries.Add((0, new MonsterKitSkill(effect, cannon,
+                            catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                }
+                else
+                {
+                    int radius = ClientTables.TableOrNull("GeometryAttack")?.Row(1311)?.Int("__col6") ?? 10;
+                    primaries.Add((2, new MonsterKitSkill(effect, attack with { AreaRadius = radius, Spell = true }, 0)
+                        { ContinuationOnly = true }));
+                }
+                continue;
+            }
+            if (UsesPitCrystalBreath(variety, effect) || UsesPitPrimordialLeap(variety, effect))
+            {
+                bool leap = effect == PitPrimordialLeap;
+                var form = BossKits.AttackFor(player, variety, level, effect, 0x4000) with
+                {
+                    Effect = effect, Seconds = leap ? PitPrimordialLeapSeconds : 2,
+                    Ranged = true, Range = 45, StationaryAttack = true,
+                };
+                primaries.Add((2, new MonsterKitSkill(effect, form,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                continue;
+            }
+            if (UsesBreachDemonFlame(variety, effect) || UsesBreachDemonFireballs(variety, effect))
+            {
+                var raw = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
+                if (BossKits.Shaped(player, variety, level, effect, raw) is { } shapedDemonAttack)
+                    primaries.Add((2, new MonsterKitSkill(effect, shapedDemonAttack,
+                        catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                continue;
+            }
+            if (IsBreachPaleDashSkill(variety, effect))
+            {
+                primaries.Add((2, BuildBreachPaleDash(player, variety, level, effect)));
+                continue;
+            }
+            if (UsesBreachSniperLaser(variety, effect) || UsesBreachSpikerBarrage(variety, effect))
+            {
+                var attack = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                var cast = BossKits.Shaped(player, variety, level, effect, attack) ?? attack;
+                primaries.Add((2, new MonsterKitSkill(effect, cast with { Effect = effect },
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)));
+                continue;
+            }
             if (HarvestChieftainStrike.Handles(variety, effect))
             {
                 if (HarvestChieftainStrike.Build(player, variety, level, effect) is { } strike)
@@ -393,7 +532,8 @@ public static class MonsterKits
                 double comboCd = catalog.CooldownMs(effect, comboLvl) / 1000d;
                 if (MonsterCombos.BuildParentAttack(player, variety, level, effect, 0x4000, comboChildIds) is { } comboAttack)
                 {
-                    comboCd = Math.Max(comboCd, Math.Max(comboAttack.Seconds + 1.5, 4.0));
+                    if (effect != MonsterCandidateCues.SewerCascade)
+                        comboCd = Math.Max(comboCd, Math.Max(comboAttack.Seconds + 1.5, 4.0));
                     primaries.Add((1, new MonsterKitSkill(effect, comboAttack, comboCd)));
                     continue;
                 }
@@ -447,6 +587,7 @@ public static class MonsterKits
                     cooldown = Math.Max(cooldown, use.Seconds + 3.0);
                 }
 
+                if (MonsterSkills.UseNativeCooldown(effect)) cooldown = NativeCooldown(player, effect, level);
                 var attack = built with { Use = use with { MinRange = minRange }, Range = reach };
                 int prio = use.RallyCharge is not null ? 2 : use.Shape == MonsterSkillShape.Corpse ? 2 : use.Shape == MonsterSkillShape.Curse ? 3 : 4;
                 primaries.Add((prio, new MonsterKitSkill(effect, attack, cooldown)));
@@ -482,7 +623,9 @@ public static class MonsterKits
 
             // Shape the skill using BossKits.Shaped (handles traps, totems, summons, projectiles, areas, chains).
             MonsterAttack? shaped;
-            if (rawAttack.Summon is { Effect: >= 0 } totem)
+            if (IsSandwornFrostBlades(variety, effect) || IsOrdinaryMoltenStrike(variety, effect))
+                shaped = rawAttack;
+            else if (rawAttack.Summon is { Effect: >= 0 } totem)
             {
                 if (BossKits.BodyAttack(player, Monsters.Find(totem.Variety.ToString()), level, totem.Effect, 0x4000) is null)
                     continue;
@@ -560,7 +703,9 @@ public static class MonsterKits
         HashSet<int>? bound = null;
         foreach (var (_, skill) in primaries)
             if (skill.Attack.ComboSteps is { } steps)
-                foreach (var step in steps) (bound ??= []).Add(step.ChildEffect);
+                foreach (var step in steps)
+                    if (step.Dispatch != MonsterComboDispatch.ParentArea)
+                        (bound ??= []).Add(step.ChildEffect);
         if (bound is not null)
         {
             primaries.RemoveAll(p => bound.Contains(p.Skill.Effect));
@@ -836,6 +981,8 @@ public static class MonsterKits
                     at, fireRadius, fireMs / 1000d);
         }
 
+        if (variety.Row == 10658)
+            await LaunchPitWalkerDeathMortar(player, id, m, at);
         var template = TemplateFor(player, variety, m.Level);
         if (template.DeathSkills.Count == 0) return;
         var instance = player.Instance;

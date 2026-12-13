@@ -81,7 +81,7 @@ public static partial class Game
         if (radius <= 0) return;
         foreach (var (_, enemy) in player.Area.MonstersNear(origin, radius))
         {
-            if (!KnockbackAllowed(enemy) || enemy.OwnerId is not null || enemy.WorldHidden) continue;
+            if (!KnockbackAllowed(enemy, now) || enemy.OwnerId is not null || enemy.WorldHidden) continue;
             var position = enemy.Walk.Position(now);
             int size = Math.Max(0, LivingCollision.Size(enemy));
             if (Dist(origin, position) > radius + size || !MeleeArcSight(player, origin, position)) continue;

@@ -20,6 +20,7 @@ using static Program;
 /// </summary>
 public static class MonsterCombos
 {
+    internal const int AtmohuaArmour = 7977, AtmohuaFirestorm = 1496;
     /// <summary>Base Actor skill id reserved for S3 triggered combo children (<c>0x4400+</c>), strictly above kit slots
     /// (<c>0x4000..0x43ff</c>) and stage skills (<c>0x0103</c>) so binary search in <c>Actor+0x6f0..0x6f8</c>
     /// (<c>0x14219c24d</c>) stays sorted and collision-free even with <c>BossKits.WithExtra</c>.</summary>
@@ -318,10 +319,28 @@ public static class MonsterCombos
         List<MonsterComboControl> Controls,
         bool IsUtility);
 
+    const int BestiaryIguanaBarrage = 7925;
+    static readonly int[] BestiaryIguanaSpikes = [1689, 1691, 1692];
+
+    static VarietyCombos BestiaryIguanaCombo()
+    {
+        // IguanaBestiary.act maps Throw to projectile. The rig has five contacts and records no per-contact effect.
+        const int clipMs = 1533;
+        int[] contacts = [299, 433, 566, 699, 833];
+        var events = contacts.Select((ms, i) => new ResolvedComboEvent("contact", ms, ms / (double)clipMs,
+            BestiaryIguanaSpikes[i % BestiaryIguanaSpikes.Length], MonsterComboDispatch.Projectile, null)).ToArray();
+        return new(new Dictionary<int, ResolvedComboParent>
+        {
+            [BestiaryIguanaBarrage] = new(BestiaryIguanaBarrage, "projectile", clipMs, events, []),
+        }, new HashSet<int>(BestiaryIguanaSpikes));
+    }
+
     static VarietyCombos ResolveVariety(SkillCatalog catalog, MonsterCatalog.Variety variety)
     {
         var effects = variety.GrantedEffects;
         if (effects is not { Count: > 0 }) return VarietyCombos.Empty;
+        if (variety.Row == 6534 && effects.Contains(BestiaryIguanaBarrage) && BestiaryIguanaSpikes.All(effects.Contains))
+            return BestiaryIguanaCombo();
 
         var parentEffects = new List<(int Effect, string Id, string ActionType)>();
         var allCandidates = new List<CandidateChild>();
@@ -370,6 +389,13 @@ public static class MonsterCombos
         {
             string? animKey = effect == MonsterCandidateCues.SewerCascade ? "SpellAreaOfEffect"
                 : SkillCatalog.EffectAnimationName(effect) ?? SkillCatalog.EmptyActionFallbackAnimation(effect);
+            if (effect == AtmohuaArmour && effects.Contains(AtmohuaFirestorm))
+            {
+                const int length = 3500, contact = 2611;
+                parentInfos.Add(new(effect, id, at, "raise_armour_01", length,
+                    [new("contact", contact, null)], [], false));
+                continue;
+            }
             if (string.IsNullOrEmpty(animKey)) continue;
             var pool = catalog.MonsterContactPool(variety.Id, animKey);
             if (pool is not { Length: > 0 }) continue;
@@ -413,6 +439,16 @@ public static class MonsterCombos
                 string en = NormalizeEventName(ev.Name);
                 if (!groups.TryGetValue(en, out var list)) groups[en] = list = [];
                 list.Add(ev);
+            }
+
+            if (pi.Effect == AtmohuaArmour && effects.Contains(AtmohuaFirestorm))
+            {
+                var ev = pi.CombatEvents[0];
+                var release = new ResolvedComboEvent(ev.Name, ev.Ms, ev.Ms / (double)pi.ClipLengthMs,
+                    AtmohuaFirestorm, MonsterComboDispatch.TriggeredAction, ev.Point);
+                resolvedParents[pi.Effect] = new(pi.Effect, pi.ClipAnimation, pi.ClipLengthMs, [release], pi.Controls);
+                boundChildren.Add(AtmohuaFirestorm);
+                continue;
             }
 
             var nativeBindings = MonsterCandidateCues.ComboBindings(variety, pi.Effect);
@@ -680,7 +716,7 @@ public static class MonsterCombos
         if (steps.Count == 0) return null;
 
         bool isSpell = SkillCatalog.ActionTypeId(parentEffect)?.StartsWith("EmptyActionSpell", StringComparison.Ordinal) == true;
-        double seconds = Math.Clamp(parent.ClipLengthMs / 1000.0, 0.35, 12.0);
+        double seconds = Math.Clamp((parentEffect == BestiaryIguanaBarrage ? catalog.CastTimeMs(parentEffect) : parent.ClipLengthMs) / 1000.0, 0.35, 12.0);
         double reach = maxReach > 0 ? Math.Min(maxReach, Math.Max(variety.AggroRange, 45)) : Math.Min(variety.AggroRange, 32);
         if (reach < 12) reach = Math.Min(Math.Max(variety.AttackRange, 18), Math.Max(variety.AggroRange, 22));
 
@@ -755,6 +791,8 @@ public static class MonsterCombos
         var catalog = SkillsFor(player);
         var raw = BossKits.AttackFor(player, variety, level, childEffect, childSkillId) with { Effect = childEffect };
 
+        if (childEffect == RocDeceleratingShot)
+            return BuildRocDeceleratingShot(player, variety, level, raw);
         if (ArchitectProjectiles.Child(variety, childEffect))
             return ArchitectProjectiles.Attack(player, variety, level, childEffect, raw);
         if (childEffect == ChaosUpheaval && variety.GrantedEffects?.Contains(ChaosCascade) == true)
@@ -778,22 +816,15 @@ public static class MonsterCombos
 
         if (dispatch == MonsterComboDispatch.Projectile)
         {
+            if (variety.Row == 6534 && BestiaryIguanaSpikes.Contains(childEffect))
+                return BossKits.ArtShot(catalog, childEffect, level) is { } spike
+                    ? raw with { Projectile = spike with { Variation = 0 }, ReleaseEffect = childEffect }
+                    : null;
+
             // Projectile steps draw on the server. Most use variation 0. The Vivid volley keeps its native
             // straight-mortar targeting and publishes the projectile without starting the child on the client.
             var shaped = BossKits.Shaped(player, variety, level, childEffect, raw);
             var projectileAttack = shaped is { Projectile: not null } ? shaped : raw;
-            // Maraketh's decelerating arrow carries a separate geometry attack. Resolve its
-            // damage once through the terminal area instead of starting a second actor action.
-            if (childEffect == 8893 && BossKits.ArtShot(catalog, childEffect, level) is { } arrow
-                && catalog.EffectRow("LegionMarakethSergeantRangedDeceleratingProjectileExplode") is int impact and >= 0
-                && ClientTables.TableOrNull("GeometryAttack")?.By("Id")[catalog.BehaviourVariation(impact)].FirstOrDefault() is { } geometry
-                && geometry.Int("__col6") is > 0 and int radius && geometry.Ints("Animation") is [int visual]
-                && ClientTables.TableOrNull("MiscAnimated")?.Row(visual)?.TextOrNull("AOFile") is { } art)
-                return BossKits.AttackFor(player, variety, level, impact, childSkillId) with
-                {
-                    Effect = childEffect, Ranged = true, Range = projectileAttack.Range,
-                    Projectile = arrow with { AreaRadius = radius, LandingArt = art },
-                };
             if (MonsterCandidateCues.IsDisgustMortar(variety, childEffect))
                 return projectileAttack.Projectile is { } mortar
                     ? projectileAttack with { Damage = DamagePacket.Empty, Projectile = mortar }
@@ -847,6 +878,8 @@ public static class MonsterCombos
 
         if (ArchitectStomps.IsStomp(childEffect))
             return ArchitectStomps.Attack(catalog, variety, level, childEffect, raw);
+        if (childEffect == AtmohuaFirestorm && raw.Storm is not null)
+            return raw with { Spell = true, AreaAtSelf = true };
         var shapedTrig = BossKits.Shaped(player, variety, level, childEffect, raw);
         if (shapedTrig is not null)
         {
@@ -1021,7 +1054,9 @@ public static class MonsterCombos
         });
 
         bool trackingFace = false;
-        bool shared = steps.Any(s => s.ChildAttack.AreaHitsAllPlayers);
+        bool shared = parent.Effect == BestiaryIguanaBarrage || steps.Any(s => s.ChildAttack.AreaHitsAllPlayers)
+            || parent.Effect == AtmohuaArmour || (m.Variety?.Row, parent.Effect) is (7699, ValakoMoltenArrows.Parent)
+                or (7720, 8043) or (>= 7750 and <= 7752, 8075);
         var target = player;
         var aim = initialAim;
         double facingAngle = Math.Atan2(initialAim.Y - initialOrigin.Y, initialAim.X - initialOrigin.X);
@@ -1095,7 +1130,7 @@ public static class MonsterCombos
             var stepAim = trackingFace ? playerPos : aim;
             if (moltenArrows is not null && step.ChildEffect == ValakoMoltenArrows.Snipe)
             {
-                await moltenArrows.Detonate(action, eventOrigin, stepAim);
+                await moltenArrows.Detonate(player, action, eventOrigin, stepAim);
                 continue;
             }
             if (parent.Effect == NapuatziSoulWaves.Parent && NapuatziSoulWaves.IsDispatch(m.Variety, step.ChildEffect))
@@ -1141,7 +1176,7 @@ public static class MonsterCombos
             await FireComboStepAsync(player, id, m, parent.Effect ?? -1, action, seq, step, monsterPos, eventOrigin, stepAim);
             if (moltenArrows is not null && step.ChildEffect == ValakoMoltenArrows.Rain
                 && MonsterActionCurrent(player, id, m, action))
-                await moltenArrows.Deploy(stepAim);
+                await moltenArrows.Deploy(player, stepAim);
             if (m.Variety?.Row == 7816 && parent.Effect == 8051 && step.ChildEffect == 9265
                 && MonsterActionCurrent(player, id, m, action))
                 await NapuatziSoulWaves.ReleaseQuad(player, id, m, eventOrigin, stepAim);
@@ -1270,18 +1305,37 @@ public static class MonsterCombos
 
         switch (step.Dispatch)
         {
+            case MonsterComboDispatch.ParentArea:
+                await MonsterAreaHit(player, id, m, child, action, eventOrigin,
+                    child.AreaRadius * m.Effects.AreaScaleFactor, seq);
+                break;
+
             case MonsterComboDispatch.TriggeredAction:
             {
                 // S->C 0x1ce (flags |= 0x80, optional 0x2000 origin): runs child ExecuteTriggered (+0x268) on client
                 // WITHOUT interrupting the playing parent EmptyAction* on Actor+0x1b0!
+                bool selfStorm = child.Storm is not null && child.AreaAtSelf;
+                bool quakeAftershock = parentEffect == Game.ExpeditionIceQuake && step.ChildEffect == Game.ExpeditionIceQuakeAftershock;
+                var wireAim = selfStorm ? monsterPos : quakeAftershock ? eventOrigin : stepAim;
                 if (!await SendMonsterAction(player, id, m, action, () =>
-                    InstanceProtocol.InstantAction(id, child.SkillId, stepAim.X, stepAim.Y, customOrigin,
-                        targetObjectId: player.Id, sequence: seq, triggered: true),
+                    InstanceProtocol.InstantAction(id, child.SkillId, wireAim.X, wireAim.Y, selfStorm ? null : customOrigin,
+                        targetObjectId: selfStorm ? id : quakeAftershock ? null : player.Id, sequence: seq, triggered: true),
                     ServerTrace.Combat || ServerTrace.Ai
                         ? $"0x01ce monster 0x{id:x} ({m.Label}) combo event '{step.EventName}' -> child 0x{child.SkillId:x4}"
                         : null)) return;
 
-                var hitCenter = child.AreaAtSelf ? eventOrigin : (customOrigin ?? stepAim);
+                if (selfStorm && child.Storm is { } storm)
+                {
+                    MonsterFirestormStorm(player, id, m, child, action, storm, AreaTime(player), wireAim, seq);
+                    break;
+                }
+
+                if (IsLegionArrowRain(m.Variety, step.ChildEffect))
+                {
+                    ScheduleLegionArrowRain(player, id, m, child, stepAim);
+                    break;
+                }
+                var hitCenter = child.AreaAtSelf || step.ChildEffect == MonsterPulse.Viper ? eventOrigin : (customOrigin ?? stepAim);
                 if (step.ChildEffect == ArchitectStomps.Chaos)
                     await MonsterAreaHit(player, id, m, child, action, eventOrigin,
                         child.AreaRadius * (100 + GeometryRadiusPercent(m.Effects)) / 100, seq);
@@ -1300,6 +1354,30 @@ public static class MonsterCombos
                     // Sweep from the same contact point towards the same aim as the triggered action.
                     await MonsterAreaHit(player, id, m, child, action, stepAim,
                         child.AreaRadius * m.Effects.AreaScaleFactor, seq, pathFrom: eventOrigin);
+                }
+                else if (parentEffect == 8043 && m.Variety?.Row == 7720
+                    && step.ChildEffect is >= 9191 and <= 9197
+                    && ClientTables.TableOrNull("GeometryAttack")?.Row(248 + (step.ChildEffect - 9191) / 2) is { } spear)
+                {
+                    double scale = m.Effects.AreaScaleFactor;
+                    double reach = spear.Int("__col6") * scale;
+                    double halfWidth = spear.Int("__col7") * scale / 2;
+                    int degrees = spear.Int("__col23");
+                    var direction = GroundSlamWave.Direction(monsterPos, eventOrigin);
+                    if (direction == default) direction = GroundSlamWave.Direction(monsterPos, stepAim);
+                    double edge = Math.Cos(degrees * Math.PI / 360);
+                    bool Inside((int X, int Y) at)
+                    {
+                        double dx = at.X - eventOrigin.X, dy = at.Y - eventOrigin.Y;
+                        double forward = dx * direction.X + dy * direction.Y;
+                        if (degrees == 0)
+                            return forward >= 0 && forward <= reach && Math.Abs(dx * direction.Y - dy * direction.X) <= halfWidth;
+                        double distance = Math.Sqrt(dx * dx + dy * dy);
+                        return distance <= reach && forward >= edge * distance;
+                    }
+                    var instance = player.Instance;
+                    bool Current() => ReferenceEquals(player.Instance, instance) && MonsterActionCurrent(player, id, m, action);
+                    await StagedAttack.HitPlayers(instance, id, m, child, Inside, Current);
                 }
                 else if (child.AreaRadius > 0)
                     await MonsterAreaHit(player, id, m, child, action, hitCenter, child.AreaRadius * m.Effects.AreaScaleFactor, seq);

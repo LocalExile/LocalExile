@@ -536,6 +536,8 @@ public static partial class Game
                 var currentKind = PlacedKind(paymentGem);
                 if (currentKind.Trap || currentKind.Mine) return false;
             }
+            if (player.BladefallTrarthus is not null && state.PlacedAdmission is null
+                && IsBladefallTrarthus(gem.Effect) && !IsTotemSkill(player, skillId)) return false;
             // A cooldown use paid when it was accepted (TryBeginCooldownUseCore) is not paid again.
             if (state.CooldownUse?.Paid is { } prepaid) (paid, cost, lifeCost) = (true, prepaid.Mana, prepaid.Life);
             else
@@ -615,7 +617,9 @@ public static partial class Game
         var context = state.Context;
         ushort skillId = state.SkillId;
         var gem = state.Gem;
-        if (gem.Name is not null) ChargesOnSkillUse(player, gem.Effect, state.VaalCast, state.To, skillId);
+        bool bladefall = state.PlacedAdmission is null && !context.LocationInstant && gem.Name is not null
+            && IsBladefallTrarthus(gem.Effect) && !IsTotemSkill(player, skillId);
+        if (!bladefall && gem.Name is not null) ChargesOnSkillUse(player, gem.Effect, state.VaalCast, state.To, skillId);
         if (state.VaalCast)
         {
             state.RecoveryGeneration = state.VaalUse!.RecoveryGeneration;
@@ -652,6 +656,13 @@ public static partial class Game
         }
         if (!context.LocationInstant && gem.Name is not null && state.PlacedAdmission is null)
         {
+            if (bladefall)
+            {
+                if (context.TriggeredCurrent?.Invoke() == false || !TryActivateBladefall(player, skillId, out uint drain))
+                    return false;
+                state.PaidMana += drain;
+                ChargesOnSkillUse(player, gem.Effect, state.VaalCast, state.To, skillId);
+            }
             if (RecordAcceptedGemUse(player, gem.Effect, state.To, manualSkill: skillId, criticalRoll: state.CriticalRoll,
                     triggered: context.TriggeredCurrent is not null, manaCost: state.PaidMana) is { } origin)
                 state.From = origin;
@@ -884,7 +895,7 @@ public static partial class Game
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == CallOfSteelEffect)
             return CompleteSupportedUse(ScheduleCallOfSteel(player, skillId, state.RecoveryGeneration, state.Current));
         if (gem.Name is not null && IsBladefallTrarthus(gem.Effect))
-            return CompleteSupportedUse(await ActivateBladefallTrarthus(player, skillId));
+            return CompleteSupportedUse(!IsTotemSkill(player, skillId)); // Started before RecordAcceptedGemUse.
         if (state.VaalUse is not null && SkillsFor(player).EffectId(gem.Effect) == VaalRainOfArrowsEffect)
         {
             double attack = SupportedAttackSeconds(player, skillId, state.Sequence);

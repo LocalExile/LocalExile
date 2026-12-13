@@ -429,8 +429,8 @@ public static partial class Game
                 targetSplit = curseTargetSplit ??= SplitFromCurse;
             var seeded = use with { Seed = ++seed, TargetSplit = targetSplit };
             long useId = Runtime.Release(seeded);
-            if (seeded.Payload is HostileProjectileOffense hostile && !seeded.Profile.Lobbed
-                && StagedShot(hostile.Monster, hostile.Attack))
+            if (seeded.Payload is HostileProjectileOffense hostile && StagedShot(hostile.Monster, hostile.Attack)
+                && (!seeded.Profile.Lobbed || hostile.Attack.Effect == PitStriderSpear))
                 ShareStagedProjectile(this, seeded, hostile);
             if (seeded.Payload is ProjectileOffense { ForbiddenRite: { } rite } shot)
                 ReleaseForbiddenRite(seeded, shot, rite);
@@ -475,6 +475,7 @@ public static partial class Game
             ClearVaalEarthquake();
             ClearBonespires();
             ClearVoidstorms();
+            ClearBladefall();
             ClearProjectileBladeSources();
             ClearBladeVortices();
             ClearPlacedVolatileOrbs();
@@ -1865,13 +1866,22 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile end use={p.UseId} entity={p.Id}"
                     + $" reason={value.Reason} position={value.Position} metadata={p.Profile.Id}"
                     + $" grid={Player.Layout.Id}_seed{Player.Seed} blocked={ProjectileGrid.Blocks(Player.Layout.Id, Player.Seed, x, y)?.ToString() ?? "unknown"}");
-            if (value.Kind == ProjectileEventKind.Area && p.Profile.Lobbed && p.Use.Payload is HostileProjectileOffense mortar
+            if (value.Kind == ProjectileEventKind.Area && p.Use.Payload is HostileProjectileOffense mortar
+                && (p.Profile.Lobbed || mortar.Attack.Effect == ExpeditionOrbBurst)
                 && StagedMortar(mortar.Monster, mortar.Attack))
                 ShareStagedProjectile(this, p.Use, mortar, value);
             if (value.Kind == ProjectileEventKind.End && p.Use.Payload is HostileProjectileOffense { OnEnd: { } onEnd }
                 && value.Reason is ProjectileEndReason.Enemy or ProjectileEndReason.Terrain or ProjectileEndReason.Distance
                     or ProjectileEndReason.Lifetime or ProjectileEndReason.Landing)
                 Enqueue(() => onEnd((x, y)));
+            if (value.Kind == ProjectileEventKind.End && p.Use.Payload is HostileProjectileOffense spine
+                && UsesBreachBatSpines(spine.Monster.Variety, spine.Attack.Effect)
+                && value.Reason is { } reason
+                && reason is ProjectileEndReason.Enemy or ProjectileEndReason.Terrain or ProjectileEndReason.Landing)
+            {
+                var area = Player.Area;
+                Enqueue(() => ImpactBreachBatSpine(Player, area, spine, (x, y), reason));
+            }
             // Caustic Arrow's caustic ground is placed by CausticGroundOnImpact (CausticGround.cs) using the
             // real multi-piece GroundArt and rig clips; only non-CausticArrow callers use CausticClouds directly.
             if (valid && value.Kind == ProjectileEventKind.Area && p.Use.Payload is ProjectileOffense { CausticCloud: { } cloud } cloudShot

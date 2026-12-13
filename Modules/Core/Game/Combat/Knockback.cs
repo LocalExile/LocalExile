@@ -26,10 +26,12 @@ static partial class Game
     /// Mists' humanoid, for one) nor a mod in its own row whose stats say nothing may shove it (Dominus, Malachai,
     /// Avarius, Vilenta … act bosses that are immune by mod only; BossMods), and not granted
     /// <c>cannot_be_knocked_back</c> by a mod it was spawned or upgraded with.</summary>
-    internal static bool KnockbackAllowed(SpawnedMonster m) =>
+    internal static bool KnockbackAllowed(SpawnedMonster m, double now) =>
         m.Hostile && !m.Dead && m.Life > 0 && !m.StageRunning && !m.Scripted && !m.Asleep
         && m.Variety is not ({ MovementSpeed: 0 } or { Immobile: true })
-        && !BossMods.KnockbackImmune(m.Variety) && m.Effects[Stat.CannotBeKnockedBack] <= 0;
+        && !BossMods.KnockbackImmune(m.Variety) && m.Effects[Stat.CannotBeKnockedBack] <= 0
+        && !(m.KnockbackImmuneSwing == m.ActionGeneration && m.SwingGeneration == m.ActionGeneration
+            && now >= m.SwingOrderedAt && now < m.BusyUntil);
 
     /// <summary>The push (or pull, when <paramref name="reversed"/> is set) destination: walks step-by-step from 1 up
     /// to <paramref name="cells"/> along the knockback direction, stopping at the first unwalkable/barrier cell so the
@@ -77,7 +79,7 @@ static partial class Game
         if (!(radius > 0) || !double.IsFinite(radius)) return;
         foreach (var (id, m) in player.Area.Monsters)
         {
-            if (m.WorldHidden || m.Invulnerable || m.OwnerId is not null || !KnockbackAllowed(m)) continue;
+            if (m.WorldHidden || m.Invulnerable || m.OwnerId is not null || !KnockbackAllowed(m, now)) continue;
             var at = m.Walk.Position(now);
             double dx = (double)at.X - landing.X, dy = (double)at.Y - landing.Y;
             double distance = Math.Sqrt(dx * dx + dy * dy);
@@ -193,7 +195,7 @@ static partial class Game
         int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true, bool guaranteed = false,
         bool area = false, bool spell = false, int extraChance = 0, bool presentNativeHit = true)
     {
-        if (!KnockbackAllowed(m)) return false;
+        if (!KnockbackAllowed(m, now)) return false;
         int Stat(uint name)
         {
             if (!(name is var key)) return 0;

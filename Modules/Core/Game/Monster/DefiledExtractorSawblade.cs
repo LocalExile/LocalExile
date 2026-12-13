@@ -39,7 +39,7 @@ public static partial class Game
             Pierce = -1, StopOnEnemy = false, Chain = 0, Fork = 0, Split = 0,
         };
 
-        sealed class DeceleratingFlight(double speed) : IProjectileLegs
+        internal sealed class DeceleratingFlight(double speed) : IProjectileLegs
         {
             const int Steps = 8;
             const double FlightSeconds = .9;
@@ -107,7 +107,7 @@ public static partial class Game
         {
             await SendWorldBatch(player, [], admission =>
             {
-                if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)) return null;
+                if (!ReferenceEquals(player.Area, area) || !MonsterPresent(player, id, source)) return null;
                 uint saw = player.TakeObjectId();
                 var blob = new BlobWriter().U8(0).U8(0).Positioned(at.X, at.Y);
                 new StateMachineData([], 0).Write(blob);
@@ -135,14 +135,17 @@ public static partial class Game
             var contacts = new List<Stationary>();
             await SendWorldBatch(player, [], admission =>
             {
-                if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !ReferenceEquals(player.Area, area)) return null;
+                if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused
+                    || player.PendingTransfer is not null || player.RageRetired || !ReferenceEquals(player.Area, area)) return null;
                 double now = AreaTime(player);
                 var bytes = new WorldRecordBuilder(player, admission);
                 lock (blades)
                 {
                     foreach (var (id, blade) in blades.ToArray())
                     {
-                        if (now >= blade.Started + Duration + .4)
+                        // A runner can begin transferring while another player still sees the blade.
+                        if (now >= blade.Started + Duration + .4 || blade.Source.Dead || blade.Source.Life == 0
+                            || !ReferenceEquals(area.Monsters.GetValueOrDefault(blade.SourceId), blade.Source))
                         {
                             blades.Remove(id);
                             bytes.Remove(id);
@@ -162,12 +165,13 @@ public static partial class Game
             });
             if (contacts.Count == 0 || !CurrentGameWork || player.Closed || player.LeavingArea
                 || !ReferenceEquals(player.Area, area) || player.Instance is not { } instance) return;
-            var targets = instance.PlayersExcept(player.Id).Prepend(player)
-                .Where(peer => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, area)).ToArray();
+            var targets = instance.PlayersSnapshot;
             foreach (var blade in contacts)
                 foreach (var target in targets)
-                    await ArenaHazards.Hit(target, blade.SourceId, blade.Source, blade.Attack, at => Dist(at, blade.At) <= Radius,
-                        () => CurrentGameWork && !target.Closed && !target.LeavingArea && ReferenceEquals(target.Area, area), actorSource: false);
+                    if (StagedAttack.Eligible(target, instance))
+                        await ArenaHazards.Hit(target, blade.SourceId, blade.Source, blade.Attack, at => Dist(at, blade.At) <= Radius,
+                            () => StagedAttack.Eligible(target, instance) && MonsterPresent(target, blade.SourceId, blade.Source),
+                            actorSource: false);
         }
     }
 }

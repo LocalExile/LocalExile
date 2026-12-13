@@ -47,33 +47,57 @@ if (-not $previous) {
 }
 else {
     $titles = [ordered]@{ feat = 'Features'; fix = 'Fixes'; perf = 'Performance'; docs = 'Documentation'; refactor = 'Refactoring'; other = 'Other' }
-    $groups = @{}
     $bump = 'patch'
-    # %x1f and %x1e: neither is in a subject, and a body can break a line.
-    $log = (git log --no-merges --format='%h%x1f%s%x1f%b%x1e' "$previous..$Head") -join "`n"
-    if ($LASTEXITCODE -ne 0) { throw 'git log failed' }
-    foreach ($commit in $log -split [char]0x1e) {
-        $parts = $commit.Trim() -split [char]0x1f
-        if ($parts.Count -lt 2) { continue }
-        $sha, $subject, $body = $parts
-        $type = 'other'
-        if ($subject -match '^(?<type>[a-z]+)(\([^)]+\))?(?<breaking>!)?:\s*(?<text>.+)$') {
-            $text = $Matches.text
-            $breaking = $Matches.breaking -or "$body" -match '(?m)^BREAKING CHANGE:'
-            if ($titles.Contains($Matches.type) -and $Matches.type -ne 'other') { $type = $Matches.type } elseif ($Matches.type -in 'chore', 'ci', 'build', 'test', 'style') { continue }
-            if ($breaking) { $bump = 'breaking' } elseif ($type -eq 'feat' -and $bump -eq 'patch') { $bump = 'minor' }
+    $maxSectionChars = 100000
+
+    function Group-Entries([string[]]$gitArgs, [bool]$firstParent) {
+        $groups = @{}
+        $foundBump = 'patch'
+        # %x1f and %x1e: neither is in a subject, and a body can break a line.
+        $log = (git @gitArgs) -join "`n"
+        if ($LASTEXITCODE -ne 0) { throw 'git log failed' }
+        foreach ($commit in $log -split [char]0x1e) {
+            $parts = $commit.Trim() -split [char]0x1f
+            if ($parts.Count -lt 2) { continue }
+            $sha, $subject, $body = $parts
+            $ref = $sha
+            if ($firstParent -and $subject -match '^Merge pull request #(?<pr>\d+) from ') {
+                $ref = "#$($Matches.pr)"
+                $bodyLines = @("$body" -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+                if ($bodyLines.Count -gt 0) { $subject = $bodyLines[0] }
+            }
+            $type = 'other'
+            if ($subject -match '^(?<type>[a-z]+)(\([^)]+\))?(?<breaking>!)?:\s*(?<text>.+)$') {
+                $text = $Matches.text
+                $breaking = $Matches.breaking -or "$body" -match '(?m)^BREAKING CHANGE:'
+                if ($titles.Contains($Matches.type) -and $Matches.type -ne 'other') { $type = $Matches.type } elseif ($Matches.type -in 'chore', 'ci', 'build', 'test', 'style') { continue }
+                if ($breaking) { $foundBump = 'breaking' } elseif ($type -eq 'feat' -and $foundBump -eq 'patch') { $foundBump = 'minor' }
+            }
+            else { $text = $subject }
+            if (-not $groups.ContainsKey($type)) { $groups[$type] = [System.Collections.Generic.List[string]]::new() }
+            $groups[$type].Add("- $text ($ref)")
         }
-        else { $text = $subject }
-        if (-not $groups.ContainsKey($type)) { $groups[$type] = [System.Collections.Generic.List[string]]::new() }
-        $groups[$type].Add("- $text ($sha)")
+        $rendered = [System.Collections.Generic.List[string]]::new()
+        foreach ($type in $titles.Keys) {
+            if (-not $groups.ContainsKey($type)) { continue }
+            $rendered.Add("## $($titles[$type])")
+            $rendered.Add('')
+            $rendered.AddRange([string[]]$groups[$type])
+            $rendered.Add('')
+        }
+        return [pscustomobject]@{ Lines = $rendered; Bump = $foundBump; Length = ($rendered -join "`n").Length }
     }
-    foreach ($type in $titles.Keys) {
-        if (-not $groups.ContainsKey($type)) { continue }
-        $lines.Add("## $($titles[$type])")
-        $lines.Add('')
-        $lines.AddRange([string[]]$groups[$type])
-        $lines.Add('')
+
+    $result = Group-Entries @('log', '--no-merges', '--format=%h%x1f%s%x1f%b%x1e', "$previous..$Head") $false
+    $bump = $result.Bump
+    $sectionLines = $result.Lines
+    if ($result.Length -gt $maxSectionChars) {
+        # GitHub release bodies cap at 125,000 characters; fall back to first-parent PRs so Highlights still fit.
+        $prResult = Group-Entries @('log', '--first-parent', '--format=%h%x1f%s%x1f%b%x1e', "$previous..$Head") $true
+        $sectionLines = $prResult.Lines
+        Write-Host "commit-level notes ($($result.Length) chars) exceed GitHub's release body budget; using first-parent PR summary ($($prResult.Length) chars)"
     }
+    $lines.AddRange([string[]]$sectionLines)
     # A login when GitHub knows the commit's author; else the name, never the email.
     $sha = (git rev-parse $Head).Trim()
     $rows = gh api "repos/$repository/compare/$previous...$sha" --paginate --jq '.commits[] | [.author.login, .author.type, .commit.author.name] | @tsv'

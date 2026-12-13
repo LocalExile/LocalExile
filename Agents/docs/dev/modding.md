@@ -93,6 +93,19 @@ Mods/Binaries/<id>/
   start only: a reload or `/mod_enable` takes effect after a restart. Turned off, a mod's areas leave client.db at the
   next start (`mod_areas` records what was applied); while client SQL updates are pending they are taken out first and
   put back after, so the game's rows keep their numbers.
+- Travel to a mod area requires a matching `areaRowsDigest`. LECE 1.7.0 sends this field in the `__host`
+  `ClientHandshake` on ruleset `0xA0`. A merged cache built with an older LECE lacks the field until the cache is
+  rebuilt, for example by reinstalling the area mod.
+  `ModAreaDigest` and LECE's `AreaRowsDigest` hash the appended `WorldAreas` rows in row order with SHA-256.
+  Each row contributes its index, `Id`, `HASH16`, lower-case source area id and overrides sorted by lower-case
+  column name. Display names and unrelated mod content do not count.
+- When the server has mod areas, `LeceHandshake` replies with its own digest in `ServerHandshake.expectedAreaRowsDigest`.
+  Mods still receive the handshake through the usual ruleset handlers. With no mod areas, the Gateway leaves it to them.
+  `ChangeArea` refuses travel to a mod area if the last handshake omitted the digest or sent a different one.
+  The map device checks before spending a portal so a refused guest cannot close the owner's map.
+  Each area change opens a new connection. Until its handshake arrives, the player gets a retry message.
+  Only a single `NMOD` frame on the host ruleset counts. Chat fallback and chunked `NMCK` messages cannot confirm
+  the rows. A character saved in a mod area can still log back in there before the first handshake.
 - Not copied: `area_topology_nodes` and `area_transition_connection_status` (nothing reads them yet), and no game area
   gets an exit to the new one: it is reached by `/goto` or a mod's own portal.
 - A file in `files/` takes the pack's place, and a new path (a mod's own `.arm`, `.tgr`, ...) is read as well; the

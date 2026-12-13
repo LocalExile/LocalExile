@@ -39,8 +39,8 @@ static class NapuatziSoulWaves
         }
     }
 
-    static async Task Launch(Player player, uint id, SpawnedMonster boss, (int X, int Y) origin, double heading, ClientRow row,
-        (int Effect, int Geometry, double Delay)? explosion = null)
+    internal static async Task Launch(Player player, uint id, SpawnedMonster boss, (int X, int Y) origin, double heading, ClientRow row,
+        (int Effect, int Geometry, double Delay)? explosion = null, (MonsterAttack Hit, int Geometry)? trail = null)
     {
         int rowId = row.Int("MonsterVarietiesKeys");
         if (Monsters.Find(rowId.ToString()) is not { Supported: true } kind) return;
@@ -59,16 +59,19 @@ static class NapuatziSoulWaves
         if (daemon == 0 || !area.Monsters.TryGetValue(daemon, out var body)) return;
 
         var wave = StagedAttack.Body(player, daemon, body);
+        wave.ExpireAfter(player, Math.Max(lifetime, explosion?.Delay ?? 0) + .5);
         double now = AreaTime(player);
         var from = body.Walk.Position(now);
         body.Walk.Slide(finish.X, finish.Y, lifetime, now);
         await SendWorldRecord(player, daemon, InstanceProtocol.ActionStarted(daemon, from.X, from.Y,
             finish.X, finish.Y, AtlasBosses.MoveSkill, player.NextActionSequence(), player.MonsterOrderFlags), null);
         double until = now + lifetime;
-        double radius = (ClientTables.TableOrNull("GeometryAttack")?.Row(243)?.Int("__col6") ?? 12)
+        double radius = (ClientTables.TableOrNull("GeometryAttack")?.Row(trail?.Geometry ?? 243)?.Int("__col6") ?? 12)
             * boss.Effects.AreaScaleFactor;
-        var hit = BossKits.TriggeredHit(player, boss, kind, Pulse) with { Spell = true };
+        var hit = trail?.Hit ?? (BossKits.TriggeredHit(player, boss, kind, Pulse) with { Spell = true });
         var contacts = new HashSet<uint>();
+        // Matatl uses a movement daemon with no GeometryAttack row.
+        if (rowId == 4837) radius = 6 * boss.Effects.AreaScaleFactor;
         double ends = explosion is { } quad ? now + Math.Max(lifetime, quad.Delay) : until;
         StagedAttack.After(player, .05, Step);
 
