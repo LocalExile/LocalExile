@@ -188,6 +188,8 @@ public static partial class Game
         public ProjectileSession(Player player)
         {
             (Player, epoch) = (player, player.ProjectileEpoch);
+            gridWall = Wall;
+            gridHeight = Height;
             Runtime = new(this, ProjectileSurfaces.GetOrCreateValue(player.Area))
             {
                 WrapScheduled = command => WrapCelestialAttackScheduled(WrapMasterDistillerScheduled(command)),
@@ -999,8 +1001,13 @@ public static partial class Game
                 generations.Remove(monster);
         }
 
+        // A trace visits many cells. Share only the delegates, so each cell still checks the current
+        // walls, height revision and layout. Sloped shots keep a separate immutable ray for each trace.
+        readonly Func<int, int, bool> gridWall;
+        readonly Func<int, int, int?> gridHeight;
+
         public TerrainContact? TraceTerrain(ProjectileVector from, ProjectileVector to) =>
-            ProjectileGeometry.TraceGrid(from, to, Wall);
+            ProjectileGeometry.TraceGrid(from, to, gridWall);
 
         // The area's cells and heights, looked up once for the session (a connection plays one area): by the area's name
         // it was a string and two dictionary lookups for every cell every flight crossed at every step. Kept only once
@@ -1057,7 +1064,7 @@ public static partial class Game
             ProjectileAimHeight.Ray? primary = p.Profile.TerrainSteps is { } steps
                 ? Height((int)Math.Round(origin.X), (int)Math.Round(origin.Y)) is int ground
                     ? new(origin, p.Direction, ground + steps.LaunchHeight, 0) : null
-                : ProjectileAimHeight.Primary(origin, p.Use.Aim, LaunchStepsFor(p, PresentationFor(p)), Height);
+                : ProjectileAimHeight.Primary(origin, p.Use.Aim, LaunchStepsFor(p, PresentationFor(p)), gridHeight);
             if (primary is not { } launch)
                 return null;
             var ray = launch.WithLeg(p.Position, p.Direction);
@@ -1067,14 +1074,19 @@ public static partial class Game
 
         public TerrainContact? TraceFlight(ProjectileEntity p, ProjectileVector from, ProjectileVector to)
         {
-            var rayForFlight = FlightRayFor(p);
+            var ray = FlightRayFor(p);
             if (p.Phase == 0 && p.Profile.TerrainSteps is { } steps && p.TerrainLeg is { } leg)
-                return ProjectileGeometry.TraceTerrainSteps(leg.Start, leg.Target, from, to,
-                    (x, y) => Wall(x, y, steps.Clearance) || rayForFlight?.Blocks(x, y, Height) == true);
-            return rayForFlight is { } ray
-                ? ProjectileGeometry.TraceGrid(from, to, (x, y) => Wall(x, y) || ray.Blocks(x, y, Height))
-                : TraceTerrain(from, to);
+                return TraceSteps(leg, from, to, steps.Clearance, ray);
+            return ray is { } slope ? TraceSlope(from, to, slope) : TraceTerrain(from, to);
         }
+
+        TerrainContact? TraceSteps((ProjectileVector Start, ProjectileVector Target) leg, ProjectileVector from,
+            ProjectileVector to, int clearance, ProjectileAimHeight.Ray? ray) =>
+            ProjectileGeometry.TraceTerrainSteps(leg.Start, leg.Target, from, to,
+                (x, y) => Wall(x, y, clearance) || ray?.Blocks(x, y, gridHeight) == true);
+
+        TerrainContact? TraceSlope(ProjectileVector from, ProjectileVector to, ProjectileAimHeight.Ray ray) =>
+            ProjectileGeometry.TraceGrid(from, to, (x, y) => Wall(x, y) || ray.Blocks(x, y, gridHeight));
 
         public ProjectileHitResult Hit(ProjectileDamage contact)
         {
@@ -1838,7 +1850,7 @@ public static partial class Game
             {
                 double currentSteps = prevRay.StepsAt(p.Position);
                 if (p.Phase > 0 && p.Use.ReturnPosition(this, value.At) is { } destination)
-                    flightRays[p.Id] = ProjectileAimHeight.Return(p.Position, destination, currentSteps, Height)
+                    flightRays[p.Id] = ProjectileAimHeight.Return(p.Position, destination, currentSteps, gridHeight)
                         ?? prevRay.WithLeg(p.Position, p.Direction);
                 else
                     flightRays[p.Id] = new ProjectileAimHeight.Ray(p.Position, p.Direction.Unit, currentSteps, 0);
