@@ -61,10 +61,11 @@ public static partial class Game
     {
         // The wake pass can run before Joining replays this player's objects.
         if (!CurrentGameWork || player.Frames.WaitingFirstFrame(player)
-            || !GameEvents.AllowsLoot(player)) return;
+            || (GameEvents.LootAllowed.Any && !GameEvents.AllowsLoot(player))) return;
         var area = player.Area;
         var ground = player.Instance.Ground;
-        var changes = GroundChanges.GetOrCreateValue(player.Instance);
+        if (!GroundChanges.TryGetValue(player.Instance, out var changes))
+            changes = GroundChanges.GetOrCreateValue(player.Instance);
         changes.Clear();
         var centre = (TileOf(at.X) * TileSize + TileSize / 2, TileOf(at.Y) * TileSize + TileSize / 2);
         ground.CollectViewChanges(player, centre, RelevanceTileRadius * TileSize + TileSize / 2, changes);

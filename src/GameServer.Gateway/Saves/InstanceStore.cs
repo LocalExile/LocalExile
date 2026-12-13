@@ -549,7 +549,7 @@ public sealed class InstanceGround
     }
 
     // Ground objects don't move. The first pass sees the entry snapshot, then only fresh ids and the
-    // two neighbourhoods that can have changed when the viewer moves. The cursor survives rule reloads.
+    // strips that changed when the viewer moved. The cursor survives rule reloads.
     public void CollectViewChanges(object viewer, (int X, int Y) centre, int halfSide,
         List<(uint Id, WorldItemObject Item, bool Show)> changes)
     {
@@ -594,14 +594,27 @@ public sealed class InstanceGround
 
             void Collect((int X, int Y) from, (int X, int Y) to, bool show)
             {
+                // The part of the first square outside the second: a full-height strip, then
+                // a horizontal strip over the remaining width. A teleport can take the whole square.
                 _nearScratch.Clear();
-                _cells.Near(from, (int)Math.Ceiling(halfSide * Math.Sqrt(2)), _nearScratch);
+                int left = from.X - halfSide, right = from.X + halfSide;
+                int top = from.Y - halfSide, bottom = from.Y + halfSide;
+                if (from.X < to.X)
+                    _cells.InRectangle(left, top, Math.Min(right, to.X - halfSide - 1), bottom, _nearScratch);
+                else if (from.X > to.X)
+                    _cells.InRectangle(Math.Max(left, to.X + halfSide + 1), top, right, bottom, _nearScratch);
+                left = Math.Max(left, to.X - halfSide);
+                right = Math.Min(right, to.X + halfSide);
+                if (from.Y < to.Y)
+                    _cells.InRectangle(left, top, right, Math.Min(bottom, to.Y - halfSide - 1), _nearScratch);
+                else if (from.Y > to.Y)
+                    _cells.InRectangle(left, Math.Max(top, to.Y + halfSide + 1), right, bottom, _nearScratch);
                 foreach (var entity in _nearScratch)
                 {
                     uint id = entity.Value;
                     if (id >= view.Next || view.Deferred?.ContainsKey(id) == true
                         || !Visible(id) || !_items.TryGetValue(id, out var item)) continue;
-                    if (Inside(item, from) && !Inside(item, to)) changes.Add((id, item, show));
+                    changes.Add((id, item, show));
                 }
             }
         }
