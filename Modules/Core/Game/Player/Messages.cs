@@ -566,9 +566,12 @@ public static partial class Game
                         // the attack time: the next use waits for it, as after a swing at a monster (Attack).
                         if (inPlace && !cast && use.SkillId == SkillCatalog.FirstSkillId)
                         {
+                            var hand = DefaultAttackHand(player, use.Slot);
+                            var weapon = HandWeapon(player, hand);
                             NotePlayerAttack(player);
+                            if (weapon.Melee) ConsumeAmbush(player, weapon, null);
                             player.NextAttackAt = AttackTiming.After(LockstepScheduledAt(player, at), player.NextAttackAt,
-                                Math.Max(TickSeconds, DefaultAttackSeconds(player, use.Slot, CharacterPlayerStats(player)) / PlayerActionFactor(player)));
+                                Math.Max(TickSeconds, DefaultAttackSeconds(player, hand, CharacterPlayerStats(player)) / PlayerActionFactor(player)));
                         }
                     }
                 }

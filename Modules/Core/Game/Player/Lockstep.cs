@@ -788,7 +788,10 @@ public static partial class Game
                         epoch, ordinaryProjectile, sequence, CaptureSkillCriticalRoll(player, skill), decided.Start, distiller);
                 }
                 else if (skill == SkillCatalog.FirstSkillId && ordinaryProjectile is null)
+                {
+                    if (weapon.Melee) ConsumeAmbush(player, weapon, null);
                     TriggerStormCascade(player, aim);
+                }
                 return;
             }
             if (!TryBeginSkillCooldownUse(player, skill, gem.Effect, CooldownForSkill(player, skill), false,

@@ -146,13 +146,13 @@ public static partial class Game
         buff.Area.Buffs.Clear(player.Id, AmbushBuffRow, player.Id);
     }
 
-    static bool ConsumeAmbush(Player player, SkillCatalog.Unarmed weapon, SkillCriticalRoll attack)
+    static bool ConsumeAmbush(Player player, SkillCatalog.Unarmed weapon, SkillCriticalRoll? attack)
     {
-        if (attack.AmbushExerted) return true;
+        if (attack?.AmbushExerted == true) return true;
         if (!AmbushBuffs.TryGetValue(player, out var buff) || !AmbushBuffCurrent(player, buff)
             || weapon.ItemClass is not ("One Hand Sword" or "Thrusting One Hand Sword" or "One Hand Axe"
                 or "One Hand Mace" or "Sceptre" or "Claw" or "Dagger" or "Rune Dagger")) return false;
-        attack.SetAmbush(buff.CriticalChance, buff.CriticalMultiplier);
+        attack?.SetAmbush(buff.CriticalChance, buff.CriticalMultiplier);
         ClearAmbush(player);
         return true;
     }
