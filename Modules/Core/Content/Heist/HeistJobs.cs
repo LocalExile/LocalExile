@@ -31,15 +31,40 @@ static class HeistJobs
         }
     }
 
-    sealed class Order(Player leader, int job, int level, uint target, Work work, Func<Player, Task> complete)
+    sealed class Order(Player leader, int job, int level, uint target, int x, int y, Work work, Func<Player, Task> complete)
     {
         public readonly Player Leader = leader;
         public readonly int Job = job, Tier = level;
         public readonly uint Target = target;
+        public readonly int X = x, Y = y;
         public readonly Work Progress = work;
         public readonly Func<Player, Task> Complete = complete;
         public double BusyUntil;
         public IDisposable? Watch;
+        public bool Acting;
+    }
+
+    // Each job's skills on the rogues' monster varieties, by GrantedEffects Id
+    // prefix (Estimated: matched by name; HeistJobs has no skill column). The
+    // client's HeistLockPick action (0x141af41c0) times the work on the target
+    // and drives the rogue's channel and the progress bar from it.
+    static readonly string[][] JobSkills =
+    [
+        ["HeistLockPick"], ["HeistDoorSmash", "GAHeistTibbsSlamObjectives"],
+        ["EGHeistPerceptionDiscoverHidden", "HeistFindDoor"], ["HeistSetupBarrel"], ["HeistDisableMagic"],
+        ["HeistDemolitionistTrapDisarm"], ["EGHeistAgilityPullLever"], ["EGHeistDeceptionTrickGuard"], ["HeistEngineer"],
+    ];
+
+    internal static bool IsJobSkill(string? effect) =>
+        effect is not null && JobSkills.Any(job => job.Any(effect.StartsWith));
+
+    static ushort JobSkill(Player p, SpawnedMonster ally, int job)
+    {
+        var skills = SkillsFor(p);
+        foreach (string prefix in JobSkills[job])
+            foreach (var (effect, id) in ally.SkillIds)
+                if (skills.EffectId(effect)?.StartsWith(prefix) == true) return id;
+        return 0;
     }
     static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<uint, Order>> Orders = new();
 
@@ -83,7 +108,7 @@ static class HeistJobs
             + HeistCrew.Bonus(p, plan, HeistProgress.JobLevelStatFor((byte)job), hired);
         tier = Math.Clamp(tier + Math.Clamp(bonus, 0, 2), 1, 6);
         int avoid = HeistCrew.Bonus(p, plan, Stat.HeistInterruptionResistancePct, hired);
-        var order = new Order(p, job, tier, target, new Work(seconds, avoid, AreaRng(p)), complete);
+        var order = new Order(p, job, tier, target, x, y, new Work(seconds, avoid, AreaRng(p)), complete);
         if (!orders.TryAdd(id, order)) return;
         bool sent = false;
         try
@@ -144,9 +169,15 @@ static class HeistJobs
                 {
                     order.Watch = ObserveAllyHits(p, id, ally, order.Progress.Contact);
                     await JobState(runner, id, ally, order.Job, order.Tier);
+                    if (JobSkill(p, ally, order.Job) is > 0 and var skill)
+                    {
+                        var pos = ally.Walk.Position(now);
+                        order.Acting = await SendWorldRecord(runner, id, () => InstanceProtocol.ActionStarted(id, pos.X, pos.Y,
+                            order.X, order.Y, skill, ally.NextSequence(), 0x0800, order.Target), $"Heist rogue 0x{id:x} works job {order.Job}");
+                    }
                     if (order.Job == 4) await HeistBarriers.Working(runner, order.Target, true);
-                    string? skill = ClientTables.Table("HeistJobs")[order.Job].Text("Name");
-                    await PlayerOf(p).Tell($"{ally.Variety?.Name} is performing {skill}.");
+                    string? name = ClientTables.Table("HeistJobs")[order.Job].Text("Name");
+                    await PlayerOf(p).Tell($"{ally.Variety?.Name} is performing {name}.");
                 }
                 continue;
             }
@@ -157,6 +188,7 @@ static class HeistJobs
                 ally.Aggro = true;
                 ally.BusyUntil = 0;
             }
+            if (order.Acting) await SendWorldRecord(runner, id, InstanceProtocol.ActionEnded(id), $"Heist rogue 0x{id:x} ends job {order.Job}");
             if (order.Watch != null) await JobState(runner, id, ally, -1, -1);
             if (live) await order.Complete(p);
             if (order.Job == 4 && order.Watch is not null) await HeistBarriers.Working(runner, order.Target, false);
