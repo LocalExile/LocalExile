@@ -898,12 +898,25 @@ public static class BossKits
                 kit.Add(new(effect, scaledQuake, Math.Max(cooldown, scaledQuake.Seconds)));
                 continue;
             }
+            // These casts can have no direct damage. Their contact handlers own the payload,
+            // even when a generic animation binding also matches the parent.
+            if (IsEncounterCast(variety, effect))
+            {
+                var cast = AttackFor(player, variety, level, effect, id) with { Effect = effect };
+                if (Shaped(player, variety, level, effect, cast) is { } shapedCast)
+                {
+                    var (minimum, group) = KitSkillConstraints(catalog, effect, level, shapedCast.Range);
+                    kit.Add(new(effect, ScaleNewNativeAction(shapedCast), cooldown) { MinRange = minimum, CooldownGroup = group });
+                }
+                continue;
+            }
             if (unique && !MonsterSkills.IsFleshrendRaise(effect) && (SkillCatalog.IsEmptyAction(effect) || MonsterCandidateCues.IsDirectCombo(variety, effect))
                 && MonsterCombos.HasCombo(catalog, variety, effect))
             {
                 if (MonsterCombos.BuildParentAttack(player, variety, level, effect, id, comboChildIds) is { } combo)
                 {
-                    double comboCd = Math.Max(cooldown, Math.Max(combo.Seconds + 1.5, 4.0));
+                    double comboCd = effect == MonsterCandidateCues.SewerCascade ? cooldown
+                        : Math.Max(cooldown, Math.Max(combo.Seconds + 1.5, 4.0));
                     var scaledCombo = MonsterCombos.ScaleComboAttack(combo, modifiers ?? MonsterModEffects.None,
                         c => modifiers is null ? ApplyNativeConversion(c) : ScaleAttack(c));
                     var (comboMin, comboGroup) = KitSkillConstraints(catalog, effect, level, scaledCombo.Range);
@@ -955,7 +968,8 @@ public static class BossKits
                         ? Math.Max(attack.Range, Math.Min(variety.AggroRange, ActionClasses.SpellActionDistance(effect, UseStat)))
                         : Math.Max(variety.AggroRange, attack.Range);
                 attack = attack with { Use = use, Range = reach };
-                cooldown = isTeleport ? (cooldown > 0 ? cooldown : BossMoves.TeleportCooldown)
+                cooldown = MonsterSkills.UseNativeCooldown(effect) ? cooldown
+                    : isTeleport ? (cooldown > 0 ? cooldown : BossMoves.TeleportCooldown)
                     : SkillCatalog.ActionTypeId(effect) == "Cyclone" ? Math.Max(cooldown, 5.0)
                     : BossMoves.IsMove(catalog, effect) ? (cooldown > 0 ? Math.Max(cooldown, 3) : BossMoves.MoveCooldown)
                     : use.Shape == MonsterSkillShape.Travel ? Math.Max(cooldown, 3)
@@ -1086,11 +1100,18 @@ public static class BossKits
         return true;
     }
 
+    static bool IsEncounterCast(MonsterCatalog.Variety variety, int effect) =>
+        IsLioneyeFlare(variety, effect) || IsHarvestCrabFissures(variety, effect)
+        || IsHarvestChimeralSpikes(variety, effect) || IsSprigganPod(variety, effect)
+        || IsWickerRighteousFire(variety, effect) || ErebixCurtain.Handles(variety, effect)
+        || variety.Row == 1092 && effect == PoporoLightningOrbs;
+
     internal static bool IsStagedCast(MonsterCatalog.Variety variety, int effect) =>
         effect is MonsterDirectedAttacks.ArchitectSawblades or IncursionWaterVortex
             or MonsterDirectedAttacks.ArchitectBloodBeam or HayoxiGrenade
         || (variety.Row, effect) is (9290, ExpeditionOrb or ExpeditionEgg)
             or (9276, ExpeditionSnipe or ExpeditionRain) or (9299, ExpeditionScytheDash) or (7709, 1543)
+        || IsEncounterCast(variety, effect)
         || IsExpeditionReap(variety, effect) || IsExpeditionBalls(variety, effect)
         || IsExpeditionLaser(variety, effect) || IsLegionDeceleratingShield(variety, effect);
 
@@ -1274,6 +1295,67 @@ public static class BossKits
                 Release = new("blood_siphon_01", .59104 / 2.5, null, false),
                 Debuffs = [new(drain, debuff, drainDuration / 1000d)],
             };
+        }
+        if (IsLioneyeFlare(variety, effect)) return BuildLioneyeFlare(catalog, attack);
+        if (IsSprigganPod(variety, effect))
+            return attack with { Ranged = true, Range = 40, Projectile = null, StationaryAttack = true };
+        if (IsWickerRighteousFire(variety, effect))
+        {
+            double auraRadius = AreaRadius(catalog, effect, level) ?? 18;
+            return attack with { Range = auraRadius, AreaRadius = auraRadius, AreaAtSelf = true,
+                StationaryAttack = true, Ranged = false, Projectile = null, Damage = DamagePacket.Empty };
+        }
+        if (ErebixCurtain.Handles(variety, effect) && catalog.Projectile(ErebixCurtain.Projectile) is { } orb)
+        {
+            var payload = AttackFor(player, variety, level, ErebixCurtain.Payload, attack.SkillId);
+            var projectile = new SkillCatalog.MonsterProjectileInfo(orb.Id, orb.Speed, false,
+                catalog.ProjectileContactCells(orb.Id) ?? 2);
+            return payload with { Effect = effect, Ranged = true, Spell = true, Range = 85,
+                Seconds = catalog.CastTimeMs(effect) / 1000d, Projectile = projectile, AreaRadius = 0 };
+        }
+        if (IsHarvestCrabFissures(variety, effect))
+            return BuildHarvestCrabFissures(catalog, attack);
+        if (IsHarvestChimeralSpikes(variety, effect))
+            return BuildHarvestChimeralSpikes(catalog, attack);
+        if (IsOrdinaryRollingMagma(variety, effect) && MavenNucleus.Shot(catalog, effect) is { } magma)
+        {
+            magma = magma with { AreaRadius = SkillArea.Radius(SkillArea.BaseRadius("RollingMagma", Get), Get, spell: true) };
+            return attack with { Projectile = magma, Ranged = true, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, magma) };
+        }
+        if (variety.Row == 1092 && effect == PoporoLightningOrbs
+            && catalog.Projectile("Metadata/Projectiles/BallLightning") is { } lightningOrb)
+        {
+            var orbShot = new SkillCatalog.MonsterProjectileInfo(lightningOrb.Id, lightningOrb.Speed, false,
+                catalog.ProjectileContactCells(lightningOrb.Id) ?? 2)
+            {
+                AnimationKey = "SpellProjectile",
+                Count = 1 + Math.Max(0, Get(Stat.NumberOfAdditionalProjectiles)),
+                SpreadRadians = Math.Tau,
+            };
+            return attack with { Ranged = true, Spell = true, Range = 45, AreaRadius = 0, Projectile = orbShot,
+                Damage = DamagePacket.Empty, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, orbShot) };
+        }
+        string? thrownWeapon = (variety.Row, effect) switch
+        {
+            (4316, 4800) => "Metadata/Projectiles/GladiatorSword",
+            (4184, 4802 or 4803) => "Metadata/Projectiles/HandfingerHammer",
+            _ => null,
+        };
+        if (thrownWeapon is not null && catalog.Projectile(thrownWeapon) is { } weapon)
+        {
+            int count = 1 + Math.Max(0, Get(Stat.NumberOfAdditionalProjectiles));
+            var weaponShot = new SkillCatalog.MonsterProjectileInfo(weapon.Id, weapon.Speed, false,
+                catalog.ProjectileContactCells(weapon.Id) ?? 2)
+            {
+                AnimationKey = "Throw",
+                Count = count,
+                SpreadRadians = count > 1 ? Math.PI / 6 : 0,
+                MinimumRange = Get(Stat.ProjectileMinimumRange),
+            };
+            return attack with { Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = weaponShot,
+                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, weaponShot) };
         }
         if (IsToruulSpectralThrow(effect) && catalog.Projectile("Metadata/Projectiles/HandfingerHammer") is { } hammer)
         {
@@ -2124,6 +2206,17 @@ public static class BossKits
             int more = Raw(Stat.ActiveSkillDamagePlusPctFinal);
             damage = DamagePacket.Of(DamageType.Physical, min, max).Scale(native.Multiplier * Math.Max(0, 1 + more / 100d));
         }
+        if (effect is MonsterCandidateCues.SewerNova or MonsterCandidateCues.SewerBurst
+            && Raw(Stat.SkillColdDamagePctToConvertToChaos) is > 0 and var coldToChaos)
+            damage = damage.Convert(new DamageConversion().AddSkill(DamageType.Cold, DamageType.Chaos, coldToChaos));
+        int physicalToChaos = effect switch
+        {
+            MonsterPulse.Viper => Raw(Stat.SkillPhysicalDamagePctToConvertToChaos),
+            SprigganPodHit => Raw(Stat.BasePhysicalDamagePctToConvertToChaos),
+            _ => 0,
+        };
+        if (physicalToChaos > 0)
+            damage = damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos, physicalToChaos));
         if (Raw(Stat.SkillLightningDamagePctToConvertToChaos) is > 0 and var lightningToChaos)
             damage = damage.Convert(new DamageConversion().AddSkill(DamageType.Lightning, DamageType.Chaos, lightningToChaos));
         if (Raw(Stat.DaressoAttackComboPhysicalDamagePctToAddAsCold) is > 0 and var comboCold)
@@ -2134,6 +2227,12 @@ public static class BossKits
             : ranged && Raw(Stat.SpellMaximumActionDistancePlusPct) is > 0 and var distPct
                 ? Math.Min(Math.Max(variety.AttackRange, variety.AggroRange), variety.AttackRange * (1 + distPct / 100d))
                 : variety.AttackRange;
+        if (IsOrdinaryMoltenStrike(variety, effect)) ranged = false;
+        if (Game.IsSandwornFrostBlades(variety, effect))
+        {
+            ranged = false;
+            reach = variety.AttackRange + Math.Max(0, Raw(Stat.MeleeWeaponRangePlus));
+        }
         var projectile = ranged ? MavenNucleus.Shot(catalog, effect) : null;
         if (effect == BossMoves.HydraBarrageEffect && projectile is { } hydraArrow)
             projectile = (ArtShot(catalog, effect, actorLevel) ?? hydraArrow) with

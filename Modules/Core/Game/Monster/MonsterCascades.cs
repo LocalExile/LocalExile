@@ -52,12 +52,13 @@ public static partial class Game
         var delayed = burst with { AreaRadius = burst.AreaRadius * monster.Effects.AreaScaleFactor };
         for (int i = 0; i < count; i++)
         {
-            if (!await WaitMonsterActionTime(player, id, monster, action, contact + i * interval)) return;
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action,
+                contact + i * interval))) return;
             var cell = CascadeCell(from, dx, dy, last - (count - i - 1) * stride);
             if (!await TriggerAt(player, id, monster, action, seq, nova, cell, cell)) return;
             await MonsterAreaHit(player, id, monster, nova, action, cell, nova.AreaRadius * monster.Effects.AreaScaleFactor, seq);
             if (!await TriggerAt(player, id, monster, action, seq, burst, cell, cell)) return;
-            await PlaceMonsterMarker(player, id, monster, delayed, new(2, null, null, 0, false), SewerBurstCell(cell, id, seq), sequence: seq);
+            await PlaceMonsterMarker(player, id, monster, delayed, new(2, null, null, 0, false), SewerBurstCell(cell, id, seq), action, seq);
         }
     }
 }

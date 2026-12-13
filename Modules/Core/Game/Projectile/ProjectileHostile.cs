@@ -23,6 +23,11 @@ public static partial class Game
     /// <summary>The switch for a monster turning to a shot it aims afresh (MonsterProjectileUse).</summary>
     public static bool TurnToShot = true;
 
+    internal const int PoporoLightningOrbs = 6248;
+
+    internal static bool IsOrdinaryRollingMagma(MonsterCatalog.Variety? variety, int? effect) =>
+        (variety?.Row, effect) is (5325, 5120) or (5324, 5124);
+
     internal static bool IsToruulSpectralThrow(int effect) => effect is 2915 or 2916;
 
     // Match the native override's absolute percentage of the shared deceleration.
@@ -84,7 +89,7 @@ public static partial class Game
         // The sequential barrage already spent its volley budget on individual scheduled releases.
         bool singleRelease = projectile.Count == 1 && a.Projectile is { Count: > 1 }
             && grantedEffect is int barrage && BossMoves.IsSequentialBarrage(SkillsFor(player), barrage);
-        int count = singleRelease ? 1 : MonsterVolleyCount(m, projectile.Count, skill);
+        int count = singleRelease || m.Variety?.Row == 6688 && grantedEffect == SiloGasMortar ? 1 : MonsterVolleyCount(m, projectile.Count, skill);
         if (count != projectile.Count) projectile = projectile with { Count = count };
         int EffectStat(uint id) => effects[id];
         int nativeEffect = grantedEffect ?? -1;
@@ -325,7 +330,14 @@ public static partial class Game
                 },
             };
         }
-        if (a.Effect == 5107 && profile.Lobbed)
+        if (IsOrdinaryRollingMagma(m.Variety, nativeEffect))
+            profile = profile with
+            {
+                GroundChains = Math.Clamp(SkillStat(Stat.NumberOfChains), 0, 32),
+                GroundBounceDistance = GatewayProjectileSkillProfiles.RollingMagmaBounceCells,
+                EndAreaReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing },
+            };
+        else if (a.Effect == 5107 && profile.Lobbed)
             profile = profile with { GroundChains = Math.Clamp(SkillStat(Stat.NumberOfChains), 0, 32) };
         if (SkillStat(Stat.LightningTrapProjectilesLeaveShockingGround) != 0
             && SkillStat(Stat.BaseSkillEffectDuration) is > 0 and var groundMs
@@ -335,6 +347,24 @@ public static partial class Game
             var groundStats = new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPctFromShock] = shock };
             profile = LeaveGroundDuringFlight(profile, shockGround.ArtCells, at =>
                 PlaceHostileGround(player, id, shockGround, groundStats, at, shockGround.ArtCells, groundMs / 1000d));
+        }
+        if (m.Variety?.Row == 1092 && nativeEffect == PoporoLightningOrbs
+            && SkillStat(Stat.ProjectilesDropGroundLightning) != 0
+            && SkillStat(Stat.BaseProjectileGroundEffectDuration) is > 0 and var trailMs
+            && GroundKindOf("Lightning", SkillStat(Stat.GroundLightningArtVariation)) is { ArtCells: > 0 } trail)
+        {
+            const int defaultShockMagnitude = 15;
+            int shock = SkillStat(Stat.ShockedGroundBaseMagnitudeOverride) is > 0 and var overrideMagnitude
+                ? overrideMagnitude : defaultShockMagnitude;
+            double radius = SkillArea.Radius((int)Math.Round(trail.ArtCells), SkillStat, spell: true);
+            var stats = new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPctFromShock] = shock };
+            var trailArea = player.Area;
+            var instance = player.Instance;
+            profile = LeaveGroundDuringFlight(profile with
+            {
+                DirectDamage = false, StopOnEnemy = false, Pierce = -1, Chain = 0, Fork = 0, Split = 0,
+            }, radius, at => StagedAttack.Viewer(player, instance, trailArea) is { } viewer && MonsterPresent(viewer, id, m)
+                ? PlaceHostileGround(viewer, id, trail, stats, at, radius, trailMs / 1000d) : Task.CompletedTask);
         }
         bool hellionSpark = m.Variety?.Row == 8552 && nativeEffect == 955;
         if (hellionSpark
@@ -543,14 +573,18 @@ public static partial class Game
         [ProjectileEndReason.Enemy, ProjectileEndReason.Terrain, ProjectileEndReason.Distance, ProjectileEndReason.Lifetime];
 
     static bool StagedMortar(SpawnedMonster monster, MonsterAttack attack) =>
-        attack.Effect is HayoxiBlast or HayoxiChildBlast or MonsterCombos.AtmohuaFirestorm
+        IsOrdinaryMoltenStrike(monster.Variety, attack.Effect) || IsOrdinaryRollingMagma(monster.Variety, attack.Effect)
+        || attack.Effect is HayoxiBlast or HayoxiChildBlast or MonsterCombos.AtmohuaFirestorm
         || (monster.Variety?.Row, attack.Effect) is (9290, ExpeditionOrbBurst) or (8543, 4514) or (8546, 11204) or (7723, 10688)
             or (10665, FungoidImpact) or (10658, PitWalkerDeathImpact)
             or (7696, 4480) or (7699, ValakoMoltenArrows.Rain) or (7750, RocMortarMarker.Mortar)
         || SanctusShatterShield.Handles(monster, attack.Effect);
 
     static bool StagedShot(SpawnedMonster monster, MonsterAttack attack) =>
-        monster.Variety?.Row == 7723 && (LioneyeRetractArrows.IsSnipe(attack.Effect)
+        attack.Effect == LightningReprisal || IsSandwornFrostBlades(monster.Variety, attack.Effect)
+        || (monster.Variety?.Row, attack.Effect) is (6050, ErebixCurtain.Payload) or (6688, SiloGasMortar)
+            or (4316, 4800) or (4184, 4802 or 4803)
+        || monster.Variety?.Row == 7723 && (LioneyeRetractArrows.IsSnipe(attack.Effect)
             || LioneyeRetractArrows.Handles(monster.Variety, attack.Effect))
         || (monster.Variety?.Row, attack.Effect) is (6534, 1689 or 1691 or 1692) or (6588, 1688)
             or (7969, 1856) or (10461, BreachDemonFireball) or (10470, BreachSpikerProjectile)
@@ -839,16 +873,18 @@ public static partial class Game
     // ailments, recovery and the hit packet; the presentation follows through the session's ordered outbox.
     public static ProjectileHitResult HostileHit(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot)
     {
+        if (contact.Target.Id == shot.ExcludedReceiver) return ProjectileHitResult.Miss;
         var player = session.Player;
         if (UsesBreachBatSpines(shot.Monster.Variety, shot.Attack.Effect))
             return ProjectileHitResult.Blocked; // Stops the flight; only its geometry payload can hit.
-        if ((shot.Monster.Variety?.Row == 7723 || StagedMortar(shot.Monster, shot.Attack) || StagedShot(shot.Monster, shot.Attack))
+        if ((shot.Monster.Variety?.Row == 7723 || shot.Attack.Effect is 1949 or 1950 || StagedMortar(shot.Monster, shot.Attack) || StagedShot(shot.Monster, shot.Attack))
             && (!StagedSourcePresent(player, shot) || player.Paused || player.Immune)) return ProjectileHitResult.Miss;
         if (OwnedFighter(player, contact.Target.Id) is { } golem)
         {
             bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster,
                 HostileContactAttack(shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
                 Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond), area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true);
+            if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(player));
             return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
         }
@@ -858,6 +894,7 @@ public static partial class Game
                 HostileContactAttack(shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
                 Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond),
                 area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true);
+            if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(player));
             return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
         }
@@ -866,6 +903,7 @@ public static partial class Game
             double now = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             bool landed = DarkEffigyEnemyHitLocked(effigy, shot.MonsterId, shot.Monster,
                 shot.Attack with { Damage = shot.Attack.Damage.Scale(contact.Multiplier) }, now);
+            if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(effigy.Owner));
             return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
         }
@@ -879,17 +917,21 @@ public static partial class Game
                 if (totems[i].Id == contact.Target.Id)
                 {
                     double now = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
-                    return TotemTakeHitLocked(player, totems[i], shot.MonsterId, shot.Monster,
-                        HostileContactAttack(shot, contact, 1), now, shot.ContactMultiplier(contact))
-                        ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
+                    bool landed = TotemTakeHitLocked(player, totems[i], shot.MonsterId, shot.Monster,
+                        HostileContactAttack(shot, contact, 1), now, shot.ContactMultiplier(contact));
+                    if (landed) HostileLightningArrowContact(session, contact, shot);
+                    return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
                 }
             return ProjectileHitResult.Miss;
         }
         if (player.PlayerLife == 0 || InGracePeriod(player)) return ProjectileHitResult.Miss;
         var outcome = CommitHostilePlayerHitLocked(session, contact, shot);
         if (outcome is null) return ProjectileHitResult.Miss;
-        if (!outcome.Blocked && player.PlayerLife > 0)
-            LioneyeRetractArrows.Attach(player, shot, contact);
+        if (!outcome.Blocked)
+        {
+            HostileLightningArrowContact(session, contact, shot);
+            if (player.PlayerLife > 0) LioneyeRetractArrows.Attach(player, shot, contact);
+        }
         session.World(shot.MonsterId, outcome.HitPacket, $"0x01af monster 0x{shot.MonsterId:x} projectile hit on the player ({shot.Label})");
         session.Enqueue(() => PresentMonsterHit(player, shot.MonsterId, outcome));
         return outcome.Blocked ? ProjectileHitResult.Blocked : ProjectileHitResult.Hit;
@@ -930,6 +972,7 @@ public static partial class Game
 /// the flight reaches the player, or, for a mortar, when it lands on them.</summary>
 public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Monster, MonsterAttack Attack, int Action, string Label)
 {
+    public uint? ExcludedReceiver { get; init; }
     public DamagePacket? AreaDamage { get; init; }
     public double MinionDamageFactor { get; init; } = 1;
     public int CloseRangePenaltyPct { get; init; }

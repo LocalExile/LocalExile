@@ -68,6 +68,7 @@ public static class MonsterKits
         bool comboParent = false)
     {
         if (effect < 0 || string.IsNullOrEmpty(id)) return true;
+        if (variety.Row == 5219 && effect == MonsterSkills.BlackguardTeleportStrike) return false;
         // AbyssTwoCollector.act has Melee and OffMelee, no SpellAreaOfEffect for an active ground cast.
         if (effect == CollectorLivingBlood && variety.Id == Collector) return true;
         if (effect == MonsterSkills.LegionProximityShieldEffect) return false;
@@ -190,7 +191,7 @@ public static class MonsterKits
     {
         var template = TemplateFor(player, variety, level);
         if (template.BaseKit.Count == 0 || (template.BaseKit.Count == 1 && template.BaseKit[0].Effect == defaultEffect
-            && !IsIncursionPipe(variety)
+            && !IsIncursionPipe(variety) && !IsCarnagePillarBoneSpire(variety, defaultEffect)
             && template.BaseKit[0].Attack.Use is null && template.BaseKit[0].Attack.ComboSteps is null))
             return ([], template.AuraStats, template.AuraRows);
         var effectiveMods = applyAuraStats && template.AuraStats.Count > 0 ? mods.Combine(template.AuraStats) : mods;
@@ -273,7 +274,8 @@ public static class MonsterKits
         var deathSkills = BuildDeathSkills(player, catalog, variety, level, [.. effects, .. daemonEffects], daemonEffects);
 
         // Single-effect plain attacks stay on the fast single-attack path; utility/corpse/combo single-effect monsters still build a kit.
-        if (effects.Count == 1 && MonsterSkills.UseOf(catalog, effects[0], level) is null
+        if (effects.Count == 1 && !IsCarnagePillarBoneSpire(variety, effects[0])
+            && MonsterSkills.UseOf(catalog, effects[0], level) is null
             && !MonsterCombos.HasCombo(catalog, variety, effects[0]))
             return new([], deathSkills, auraStats, auraRows, false);
 
@@ -326,6 +328,13 @@ public static class MonsterKits
                 continue;
             }
             if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id)) continue;
+            if (IsCarnagePillarBoneSpire(variety, effect))
+            {
+                var spire = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                primaries.Add((2, new(effect, spire with { Effect = effect, Ranged = true, StationaryAttack = true },
+                    NativeCooldown(player, effect, level))));
+                continue;
+            }
             if (variety.Row == 9262 && effect == ExpeditionIceQuake)
             {
                 var quake = BuildExpeditionIceQuake(player, variety, level, 0x4000);
@@ -523,7 +532,8 @@ public static class MonsterKits
                 double comboCd = catalog.CooldownMs(effect, comboLvl) / 1000d;
                 if (MonsterCombos.BuildParentAttack(player, variety, level, effect, 0x4000, comboChildIds) is { } comboAttack)
                 {
-                    comboCd = Math.Max(comboCd, Math.Max(comboAttack.Seconds + 1.5, 4.0));
+                    if (effect != MonsterCandidateCues.SewerCascade)
+                        comboCd = Math.Max(comboCd, Math.Max(comboAttack.Seconds + 1.5, 4.0));
                     primaries.Add((1, new MonsterKitSkill(effect, comboAttack, comboCd)));
                     continue;
                 }
@@ -577,6 +587,7 @@ public static class MonsterKits
                     cooldown = Math.Max(cooldown, use.Seconds + 3.0);
                 }
 
+                if (MonsterSkills.UseNativeCooldown(effect)) cooldown = NativeCooldown(player, effect, level);
                 var attack = built with { Use = use with { MinRange = minRange }, Range = reach };
                 int prio = use.RallyCharge is not null ? 2 : use.Shape == MonsterSkillShape.Corpse ? 2 : use.Shape == MonsterSkillShape.Curse ? 3 : 4;
                 primaries.Add((prio, new MonsterKitSkill(effect, attack, cooldown)));
@@ -612,7 +623,9 @@ public static class MonsterKits
 
             // Shape the skill using BossKits.Shaped (handles traps, totems, summons, projectiles, areas, chains).
             MonsterAttack? shaped;
-            if (rawAttack.Summon is { Effect: >= 0 } totem)
+            if (IsSandwornFrostBlades(variety, effect) || IsOrdinaryMoltenStrike(variety, effect))
+                shaped = rawAttack;
+            else if (rawAttack.Summon is { Effect: >= 0 } totem)
             {
                 if (BossKits.BodyAttack(player, Monsters.Find(totem.Variety.ToString()), level, totem.Effect, 0x4000) is null)
                     continue;

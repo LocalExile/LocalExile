@@ -9,7 +9,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 ### Monsters: beyond `/spawn_mob`
 
 - Compare architect hazard contact widths, Expedition scatter and Legion projectile slowdown with encounter footage.
-- Compare Chimeral spike order and Spiker channel duration with encounter recordings.
+- Verify the six Chimeral landings against the clip's 41 contacts and time the Spiker channel in encounter footage.
 - **Known:** spawning, levels, rarity, names, team, life, StateMachine / Transitionable types, walking, chasing and
   melee attacks all work ([10](../docs/protocol/10-chat-and-commands.md) §5, [11](../docs/protocol/11-skills.md) §6);
   areas are populated with their MonsterPacks and unique boss ([14](../docs/protocol/14-monster-packs.md));
@@ -29,6 +29,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Solaris/Lunaris have celestial fire/cold hazards; calibrate original handoff timing, target distribution and radii.
   Verify Shaper projectile acceleration, bubble coverage, portal timing and Uber ring cadence in live co-op.
   Check late joins during the Caer Blaidd revival and after Renkarr changes stance in Silo.
+  Check siege flare placement and bone-spire spacing in co-op footage when the targeted player leaves.
   Check Tower and Iceberg after party handoff and Distant Memory shields after a game module reload on a live client.
   Check Betrayal combo impacts, wheel state on re-entry and Malice's death spikes in both client networking modes.
   Verify normal and Uber Sirus storm radii and projection timing in co-op, then calibrate AI and reward weights.

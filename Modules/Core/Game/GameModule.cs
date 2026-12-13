@@ -60,7 +60,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.RemoveTowerWarningsOnUnload();
         global::TowerPair.CleanupOnUnload();
         global::DistantMemory.CleanupOnUnload();
-        Rules.RemoveMemoryGroundsOnUnload();
+        Rules.RemoveHostileGroundsOnUnload();
         global::SyntheteMark.CleanupOnUnload();
         global::SyntheteVolatiles.CleanupOnUnload();
         global::ErsiVolatileRing.CleanupOnUnload();

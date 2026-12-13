@@ -19,7 +19,7 @@ using static Program;
 /// </summary>
 public static partial class MonsterSkills
 {
-    const int HailrakeArcticArmour = 2337;
+    const int HailrakeArcticArmour = 2337, DrenchedArcticArmour = 2339;
     internal const int Brambleback = 8557, BramblebackEnrage = 8153, BramblebackEnragedLeap = 871;
     const int BramblebackLeap = 870;
     // Mods[6468] StanceHarvestBrambleHulkRun supplies the final movement multiplier.
@@ -48,6 +48,11 @@ public static partial class MonsterSkills
     const double ThornsAllyReach = 45;
 
     internal const int HydraTeleportShot = 6052;
+
+    const int MolluscIllusoryWarp = 4008;
+    internal const int BlackguardTeleportStrike = 6690;
+    internal static bool UseNativeCooldown(int effect) =>
+        effect is BlackguardTeleportStrike or MolluscIllusoryWarp or DrenchedArcticArmour || AllyThornsRow(effect) != 0;
 
     /// <summary>How far a travel skill reaches and the nearest the player must be for it (cells, ours): within the
     /// nearer, the monster walks or swings.</summary>
@@ -95,7 +100,8 @@ public static partial class MonsterSkills
         if (IsFleshrendRaise(effect)) return MonsterSkillShape.Corpse;
         if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield)
             return MonsterSkillShape.Self;
-        if (effect == HailrakeArcticArmour || skills.EffectId(effect) == "MonsterPhaseRun") return MonsterSkillShape.Self;
+        if (effect is MolluscIllusoryWarp or BlackguardTeleportStrike) return MonsterSkillShape.Travel;
+        if (effect is HailrakeArcticArmour or DrenchedArcticArmour || skills.EffectId(effect) == "MonsterPhaseRun") return MonsterSkillShape.Self;
         if (skills.IsAura(effect)) return null;
         if (skills.EffectId(effect) == "RestoreEnergyShield") return MonsterSkillShape.Self;
         if (effect is 6193 or 6824) return MonsterSkillShape.Self;
@@ -178,7 +184,7 @@ public static partial class MonsterSkills
         if (MonsterMark(effect) is > 0 and var markRow) row = markRow;
         if (AllyThornsRow(effect) is > 0 and var thornsRow) row = thornsRow;
         if (effect == IceElementalColdThorns) row = ColdThornsBuffRow;
-        if (effect == HailrakeArcticArmour) row = BuffRows.GetValueOrDefault("new_arctic_armour");
+        if (effect is HailrakeArcticArmour or DrenchedArcticArmour) row = BuffRows.GetValueOrDefault("new_arctic_armour");
         return shape switch
         {
             MonsterSkillShape.Travel => new(shape, 0, seconds ?? 0, stats,
@@ -332,6 +338,8 @@ public static partial class MonsterSkills
         && (!LioneyeRetractArrows.Handles(m.Variety, a.Effect) || LioneyeRetractArrows.HasArrows(m, now))
         && BramblebackSkillReady(m, a.Effect, now)
         && (!a.IsDischarge || HasAnyMonsterCharge(m))
+        && (a.Effect != DrenchedArcticArmour || ActiveSkillBuff(m, DrenchedArcticArmour, now) is null)
+        && (!IsWickerRighteousFire(m.Variety, a.Effect) || !WickerRighteousFireActive(player.Area, m))
         && (a.Effect is not (6193 or 6824) || BuffRecipient(player, m, a.Effect.Value, now) is not null)
         && (a.Effect is not int volatileEffect || !SyntheteVolatiles.Handles(m.Variety, volatileEffect)
             || SyntheteVolatiles.CanUse(player, m, volatileEffect, now))
@@ -648,6 +656,7 @@ public static partial class MonsterSkills
     static async Task PlayAction(Player player, uint id,
         SpawnedMonster m, int action, MonsterAttack a, MonsterSkillUse use, bool trialmasterTether)
     {
+        bool blackguardStrike = m.Variety?.Row == 5219 && a.Effect == BlackguardTeleportStrike;
         bool corpseWarp = a.Effect == ExileCorpseWarp;
         if (use.OnCorpse && (await OnCorpse(player, id, m, action, a, use) || !corpseWarp)) return;
         int chargePct = use.Shape == MonsterSkillShape.Travel ? use.Stats.GetValueOrDefault(ChargeStat) : 0;
@@ -774,7 +783,7 @@ public static partial class MonsterSkills
             else if (isDash) m.Walk.Slide(target.X, target.Y, seconds, startedAt);
             else if (use.Shape == MonsterSkillShape.Travel) m.Walk.Teleport(target.X, target.Y, startedAt);
             uint? targetObject = recipient?.Id
-                ?? (use.Shape is MonsterSkillShape.Curse or MonsterSkillShape.TargetDebuff || corpseWarp ? player.Id : (uint?)null);
+                ?? (use.Shape is MonsterSkillShape.Curse or MonsterSkillShape.TargetDebuff || corpseWarp || blackguardStrike ? player.Id : (uint?)null);
             // FireShield reads the target's Life component at contact even when the caster shields itself.
             if (allyThorns)
             {
@@ -790,6 +799,22 @@ public static partial class MonsterSkills
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags,
                 targetObjectId: targetObject);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) uses {use.Shape} skill 0x{a.SkillId:x4}, {seconds:0.00} s")) return;
+        if (m.Variety?.Row == 5114 && a.Effect == MolluscIllusoryWarp)
+        {
+            if (use.Seconds > 0 && GroundKindOf("Ice", variation: 6) is { } ice)
+            {
+                var own = GolemData.Skill(SkillsFor(player), MolluscIllusoryWarp, m.Level).Stats;
+                int radius = SkillArea.Radius(16, own.GetValueOrDefault, spell: true);
+                var chill = new Dictionary<uint, int>
+                {
+                    [Stat.ActionSpeedMinusPctFromChill] = Math.Max(0, -use.Stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)),
+                };
+                await PlaceHostileGround(player, id, ice, chill, from, radius, use.Seconds);
+                if (target != from)
+                    await PlaceHostileGround(player, id, ice, chill, target, radius, use.Seconds);
+            }
+            return;
+        }
         if (m.Variety?.Row == 5176 && a.Effect == HydraTeleportShot && from != target && player.Layout.Id == "MapWorldsHydra")
         {
             // The movement is committed by ActionStarted. The reflection occupies the departure cell.
@@ -801,7 +826,9 @@ public static partial class MonsterSkills
             await MonsterSummon(player, id, m, reflection, from);
             return;
         }
-        double contact = landingHit is null ? StanceContact(player, m, a, seq) ?? .6
+        double contact = blackguardStrike && m.Variety is { } blackguard
+            ? SkillsFor(player).MonsterContact(blackguard.Id, "DoubleSlash", seq)?.ContactFraction ?? .6
+            : landingHit is null ? StanceContact(player, m, a, seq) ?? .6
             : lyciaSlam ? 1647d / 3000 : MonsterNativeCombatCues.HillockLeapContact; // dash_slam_01, slam
         if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact + warpDelay)) return;
         switch (use.Shape)
@@ -839,6 +866,8 @@ public static partial class MonsterSkills
                         foreach (var victim in victims)
                             await MonsterAreaHit(victim, id, m, a with { Use = null }, action, target, radius, seq, pathFrom: from);
                     }
+                    else if (blackguardStrike)
+                        await MonsterContact(player, id, m, action, seq, a with { Range = m.Variety!.AttackRange, Use = null });
                     else if (a.AreaRadius > 0)
                         await MonsterAreaHit(player, id, m, a with { Use = null }, action, target, a.AreaRadius * m.Effects.AreaScaleFactor, seq);
                     else
@@ -991,7 +1020,7 @@ public static partial class MonsterSkills
         double closestDistance = ThornsAllyReach;
         foreach (var (id, ally) in player.Area.MonstersNear(from, ThornsAllyReach))
         {
-            if (id == caster || !ally.Hostile || ally.Dead || ally.Life == 0) continue;
+            if (id == caster || !ally.Hostile || ally.Dead || ally.Life == 0 || StagedAttack.HeldGeneral(ally)) continue;
             double distance = Dist(from, ally.Walk.Position(now));
             if (distance > closestDistance || (distance == closestDistance && closest != 0 && id >= closest)) continue;
             (closest, closestDistance) = (id, distance);

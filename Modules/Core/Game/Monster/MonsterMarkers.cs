@@ -41,6 +41,18 @@ public static partial class Game
         }
     }
 
+    // A pod or flare belongs to its source in this area, including after the AI target leaves.
+    static void RetireCastVisual(GameArea area, uint id, SpawnedMonster owner, StagedAttack visual, double seconds)
+    {
+        area.Timers.Every(area.Frame, 1, timer =>
+        {
+            if (owner.Life > 0 && !owner.Dead && !StagedAttack.HeldGeneral(owner)
+                && ReferenceEquals(area.Monsters.GetValueOrDefault(id), owner)) return;
+            timer.Cancel();
+            visual.Dispose();
+        }, AreaDelayFrames(seconds), _ => visual.Dispose(), source: CombatLifetime);
+    }
+
     internal static async Task PlaceMonsterMarker(Player player, uint id, SpawnedMonster m, MonsterAttack a,
         MonsterDelayedStrike strike, (int X, int Y) aim, int? action = null,
         ushort? sequence = null, HashSet<uint>? hitOnce = null, double readyAfter = 0)
