@@ -171,6 +171,53 @@ public static partial class Game
     public static TownMapDevice? EndgameTownDevice(Player player) =>
         player.Layout.Id == MapDevice.EndgameTownArea && TownMapDevices.TryGetValue(player, out var dev) ? dev : null;
 
+    /// <summary>Seal the entrances of this instance's own map. Its return route survives,
+    /// as it does after spending the last portal. Replacing the device cannot close its newer run.</summary>
+    public static async Task CloseMapEntrances(Player player)
+    {
+        if (MapDevice.ForInstance(player) is not { } run) return;
+        MapDevice.Close(run.Owner, run.Run);
+        foreach (var visitor in InGame.Keys.Where(c => !c.Closed && !c.LeavingArea && c.MapPortalRun?.Run == run.Run))
+        {
+            try { await RemoveMapPortals(visitor, run); }
+            catch (Exception e) when (e is IOException or ObjectDisposedException) { }
+        }
+    }
+
+    // A run that ends late names itself: a refused transfer's Done is fire-and-forget, and by the time it runs the
+    // device may have been activated again. Only a connection still showing that run's portals loses them, so the
+    // newer run's six portals and its placement sequence stay (review 2026-11-18: a late failure of run A after B).
+    public static async Task RemoveMapPortals(Player player, MapDevice.OpenMap? run = null)
+    {
+        List<uint> ids;
+        if (run is { } ended)
+        {
+            lock (player.MapPortals)
+            {
+                if (player.MapPortalRun?.Run != ended.Run) return;   // a newer run's portals are not this run's to remove
+                Interlocked.Increment(ref player.MapPortalGeneration);   // stops a sequence still placing them
+                ids = [.. player.MapPortals.Keys];
+                player.MapPortals.Clear();
+            }
+        }
+        else
+        {
+            Interlocked.Increment(ref player.MapPortalGeneration);   // stops a sequence still placing them
+            lock (player.MapPortals) { ids = [.. player.MapPortals.Keys]; player.MapPortals.Clear(); }
+        }
+        uint deviceId = MapDeviceHere(player)?.Id ?? 0;
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
+        {
+            if (ids.Count > 0 && deviceId != 0)
+                await Send(player, InstanceMapDevice.Portals(deviceId, [.. ids.Select(id => new InstanceMapDevice.Portal(id, 0))]),
+                    $"0x008f map device 0x{deviceId:x}: {ids.Count} portal(s) closed");
+            foreach (uint id in ids) RemoveAfterDelay(player, id, 0.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove map portal 0x{id:x}");
+        }
+        finally { Program.ViewOf.Value = previousView; }
+    }
+
     /// <summary>Creates the interactive War Room Map Device in Karui Shores (<c>2_11_endgame_town</c>) overlaying
     /// camp.arm's FlashBack_MapDevice_01 visual doodad so characters can complete a11q1 without visiting a hideout.</summary>
     public static async Task SpawnEndgameTownDevice(Player player)

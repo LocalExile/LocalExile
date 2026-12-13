@@ -95,8 +95,13 @@ static partial class PortalsRules
         if (device.Campaign && new QuestObjectTypes.AreaPlacements(player.Layout.Id, player.Seed, [])
             .Of(MapDevice.CampaignDeviceType + "_Main").FirstOrDefault() is { } orrery)
             centre = (orrery.X, orrery.Y);
-        player.MapPortalRun = open;
-        int generation = Interlocked.Increment(ref player.MapPortalGeneration);
+        int generation;
+        lock (player.MapPortals)
+        {
+            if (MapDevice.OpenOf(open.Owner)?.Run != open.Run) return Task.CompletedTask;
+            player.MapPortalRun = open;
+            generation = Interlocked.Increment(ref player.MapPortalGeneration);
+        }
         bool Current() => !player.Closed && !player.LeavingArea && player.MapPortalGeneration == generation
             && MapDevice.OpenOf(open.Owner)?.Run == open.Run;
         bool Available(int index) => Current() && MapDevice.OpenOf(open.Owner)?.Left.Contains(index) == true;
@@ -215,40 +220,6 @@ static partial class PortalsRules
             finally { Program.ViewOf.Value = previousView; }
         });
         return Task.CompletedTask;
-    }
-
-    // A run that ends late names itself: a refused transfer's Done is fire-and-forget, and by the time it runs the
-    // device may have been activated again. Only a connection still showing that run's portals loses them, so the
-    // newer run's six portals and its placement sequence stay (review 2026-11-18: a late failure of run A after B).
-    internal static async Task RemoveMapPortals(Player player, MapDevice.OpenMap? run = null)
-    {
-        List<uint> ids;
-        if (run is { } ended)
-        {
-            lock (player.MapPortals)
-            {
-                if (player.MapPortalRun?.Run != ended.Run) return;   // a newer run's portals are not this run's to remove
-                Interlocked.Increment(ref player.MapPortalGeneration);   // stops a sequence still placing them
-                ids = [.. player.MapPortals.Keys];
-                player.MapPortals.Clear();
-            }
-        }
-        else
-        {
-            Interlocked.Increment(ref player.MapPortalGeneration);   // stops a sequence still placing them
-            lock (player.MapPortals) { ids = [.. player.MapPortals.Keys]; player.MapPortals.Clear(); }
-        }
-        uint deviceId = MapDeviceHere(player)?.Id ?? 0;
-        var previousView = Program.ViewOf.Value;
-        Program.ViewOf.Value = player;
-        try
-        {
-            if (ids.Count > 0 && deviceId != 0)
-                await Send(player, InstanceMapDevice.Portals(deviceId, [.. ids.Select(id => new InstanceMapDevice.Portal(id, 0))]),
-                    $"0x008f map device 0x{deviceId:x}: {ids.Count} portal(s) closed");
-            foreach (uint id in ids) global::Game.RemoveAfterDelay(player, id, 0.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove map portal 0x{id:x}");
-        }
-        finally { Program.ViewOf.Value = previousView; }
     }
 
     // A hideout's instance is gone six minutes after its last player leaves (InstanceRegistry.Lifetime), and the device
