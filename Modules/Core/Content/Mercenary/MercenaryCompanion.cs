@@ -2171,10 +2171,12 @@ public sealed partial class MercenaryModule
         // 3. Travel skill landing impact
         if (attack.Use is { Shape: MonsterSkillShape.Travel })
         {
+            var landAt = pending.TravelLanding ?? m.Walk.Position(now);
+            double radius = attack.AreaRadius > 0 ? attack.AreaRadius : 14.0;
+            if (pending.TravelLanding.HasValue && IsLeapSlam(player, effect))
+                LeapSlamDisplaceOccupants(player, landAt, radius, now, pending.From, LivingCollision.Size(m));
             if (!attack.Damage.IsZero)
             {
-                var landAt = pending.TravelLanding ?? m.Walk.Position(now);
-                double radius = attack.AreaRadius > 0 ? attack.AreaRadius : 14.0;
                 ApplyCompanionAreaDamageLocked(player, comp, effect, attack with { Use = null }, landAt, radius, now, pending.UseOffHand,
                     sequence: pending.Sequence);
             }

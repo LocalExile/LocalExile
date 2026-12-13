@@ -16,7 +16,7 @@ public sealed class BenchModule : IModule
     {
         GameEvents.HideoutReady.Add(module.Manifest.Id, player =>
         {
-            return BenchFeature.SpawnBench(player);
+            return global::Game.SpawnHideoutBench(player);
         });
         GameEvents.AreaGenerated.Add(module.Manifest.Id, player =>
         {
@@ -33,7 +33,8 @@ public sealed class BenchModule : IModule
         });
         GameEvents.ObjectUse.Add(module.Manifest.Id, async (player, use, at) =>
         {
-            if (player.CraftingBenchObject != 0 && use.TargetId == player.CraftingBenchObject)
+            if (player.CraftingBenchObject != 0 && (use.TargetId == player.CraftingBenchObject
+                || global::Game.SelectBenchSkin(player, use.TargetId)))
             {
                 await BenchFeature.OpenCraftingBench(player, use.TargetId, at);
                 return true;
@@ -60,29 +61,8 @@ public sealed class BenchModule : IModule
 
 static class BenchFeature
 {
-    // The bench in the hideout, where the league has one.
-    internal static async Task SpawnBench(Player player)
-    {
-        var scene = player.CurrentHideoutScene;
-        if (LeagueFor(player).Rules.CraftingBench && scene?.Bench is { } bench
-            && HideoutCatalog.TypeOf(bench.Type!) is var (components, states)
-            && HideoutObject.CanSerialize(components))
-        {
-            uint benchId = player.TakeObjectId();
-            var obj = new HideoutObject(bench.X, bench.Y, bench.Rotation, components,
-                new HideoutDoodad(bench.Hash, (byte)bench.Variation), [.. states.Select(_ => 0)]) { SharedTimers = HideoutCatalog.SharedTimers(bench.Type!) };
-            await global::Game.SendWorldCreate(player, benchId, () => InstanceEntities.CreateObject(benchId,
-                InstanceEntities.ObjectTypeHash(bench.Type!), obj.Blob()),
-                    $"0x02bb create crafting bench 0x{benchId:x} left of guild stash at ({bench.X}, {bench.Y})", wake: true, awaitBirth: false);
-            player.CraftingBenchObject = benchId;
-            player.CraftingBenchAt = (bench.X, bench.Y);
-            global::Game.SetAreaBench(player, benchId, (bench.X, bench.Y));
-            await RegisterStationaryCollision(player, benchId, bench.Type!, bench.X, bench.Y, bench.Rotation, "bench", bench.Model);
-        }
-    }
-
     // A town's bench (TownBench): the room's own line places it, next to the stash. The hideout's comes from its decoration
-    // (SpawnBench) and a hideout has no TownBench entry.
+    // (SpawnHideoutBench) and a hideout has no TownBench entry.
     internal static async Task SpawnTownBench(Player player)
     {
         if (!LeagueFor(player).Rules.CraftingBench || player.CurrentHideoutScene is not null) return;
@@ -134,14 +114,16 @@ static class BenchFeature
         var (action, now, here, stop, arrive) = objectWalk;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 crafting bench (0x{use:x}) from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
-        if (player.Closed || !PlayerActionCurrent(player, action)
-            || !PlayerWalk.InWalkUpRange(stop, player.CraftingBenchAt, player.StationaryInteractionSize(player.CraftingBenchObject))) return;
+        bool Current() => !player.Closed && PlayerActionCurrent(player, action) && player.CraftingBenchObject == use
+            && PlayerWalk.InWalkUpRange(stop, player.CraftingBenchAt, player.StationaryInteractionSize(use));
+        if (!Current()) return;
         if (player.TalkingTo != 0)
         {
             player.TalkingTo = 0;
             player.InNpcTalk = false;
             await Send(player, InstanceNpcs.Talk(0), "0x0084 close NPC dialogue before opening crafting bench");
         }
+        if (!Current()) return;
         player.StashOpen = false;
         player.GuildStashOpen = false;
         player.TradeStashOpen = false;
@@ -150,7 +132,7 @@ static class BenchFeature
         player.ModuleWindowAnchor = null;
         await RefreshBenchBalance(player);
         await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.CraftingBenchUi),
-            "0x007b open the crafting bench window (type 0)", still: () => PlayerActionCurrent(player, action));
+            "0x007b open the crafting bench window (type 0)", still: Current);
     }
 
     internal static async Task<bool> CloseBench(Player player, (byte Flags, byte UiKind) request)
