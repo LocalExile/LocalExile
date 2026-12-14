@@ -358,31 +358,20 @@ public static class AstrolabesAndVaults
         Saves.Atomically(() =>
         {
             var regions = LoadShapedRegions(data);
-            if (collapseFromDifferentMap)
+            for (int i = 0; i < regions.Count; i++)
             {
-                for (int i = 0; i < regions.Count; i++)
+                var region = regions[i];
+                if (IsHarvestMission(region.MissionTypeRow) != harvest.HasValue) continue;
+                if (harvest is { } objective
+                    && (region.QuadrantId != objective.Quadrant || region.HarvestApplication != objective.Application
+                        || region.CompletedHarvestInstances?.Contains(objective.Instance) == true)) continue;
+
+                var remaining = region.RemainingNodeIds;
+                if (!remaining.Contains(node.Id)) continue;
+                if (collapseFromDifferentMap && remaining.Count > 1)
                 {
-                    var target = regions[i];
-                    if (!target.RemainingNodeIds.Contains(node.Id)) continue;
-                    var others = target.RemainingNodeIds.Where(id => !string.Equals(id, node.Id, StringComparison.Ordinal)).ToList();
-                    if (others.Count > 0)
-                    {
-                        var rng = global::Game.AreaRng(player);
-                        target.RemainingNodeIds.Remove(others[rng.Next(others.Count)]);
-                    }
-                    else
-                    {
-                        target.RemainingNodeIds.Remove(node.Id);
-                    }
-                    regionUpdated = true;
-                    if (target.RemainingNodeIds.Count == 0)
-                    {
-                        regionCompleted = true;
-                        completedQuadrant = target.QuadrantId;
-                        regions.RemoveAt(i);
-                    }
-                    SaveShapedRegions(data, regions);
-                    break;
+                    var others = remaining.Where(id => id != node.Id).ToList();
+                    remaining.Remove(others[global::Game.AreaRng(player).Next(others.Count)]);
                 }
                 return;
             }
