@@ -294,15 +294,11 @@ public static class AstrolabesAndVaults
         if (_byAstrolabeId.TryGetValue(type.Id, out var mission))
         {
             byte quadrant = (byte)(node.Region is >= 0 and < 4 ? node.Region : 0);
-            var regionNodes = AtlasProgress.Maps
-                .Where(n => n.IsNormalMap && !n.RequiresSpecificItem && (n.Region == quadrant || n.Id == node.Id))
-                .OrderBy(n => n.Id == node.Id ? 0 : 1)
-                .ThenBy(n => n.Row)
-                .Take(mission.MinNodes)
-                .Select(n => n.Id)
-                .ToList();
-            if (regionNodes.Count == 0) regionNodes.Add(node.Id);
+            var regions = LoadShapedRegions(data);
+            if (regions.Any(r => r.QuadrantId == quadrant) || PendingVaults(data).Contains(quadrant)) return false;
 
+            int mapCount = Random.Shared.Next(mission.MinNodes, mission.MaxNodes + 1);
+            var regionNodes = SelectRegionNodes(node, quadrant, mapCount);
             var (modHash, modStats) = _defaultShapedMod ?? ((ushort)0, Array.Empty<int>());
             regions.Add(new SavedShapedRegion(quadrant, mission.Row, regionNodes, modHash, modStats,
                 HarvestApplication: IsHarvestMission(mission.Row) ? Guid.NewGuid() : null));
