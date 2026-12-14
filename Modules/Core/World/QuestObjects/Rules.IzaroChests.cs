@@ -11,6 +11,9 @@ static partial class QuestobjectsRules
     // opening consumes. Izaro drops the keys as his last trial ends: one, plus labyrinth_darkshrine_izaro_drops_x_additional_
     // treasure_keys. Chest-specific reward modifiers come from Chests.ModsKeys.
     const string IzaroChestMarker = "Metadata/Terrain/Labyrinth/Objects/IzaroChestMarker";
+    const string SilverKeyType = "Metadata/Items/Labyrinth/SilverKey";
+    const string SilverReward = "Metadata/Terrain/Labyrinth/Objects/Rewards/RewardSilver";
+    const string SilverPrefix = "Metadata/Chests/Labyrinth/LabyrinthRewardSilver";
     const string TreasureKeyType = "Metadata/Items/Labyrinth/BronzeKey";
     const string IzaroChestsStateKey = "Labyrinth/IzaroChests";
     const int IzaroChestReach = 4;
@@ -84,13 +87,14 @@ static partial class QuestobjectsRules
     // that a party member entering later is replayed with the area.
     internal static async Task SpawnIzaroChests(Player player)
     {
-        if (!LabyrinthDay.IsChamber(player.Layout.Id) || LabyrinthDay.DifficultyOf(player.Layout.Id) is not int tier
+        if (LabyrinthDay.DifficultyOf(player.Layout.Id) is not int tier
             || player.Instance is not { } instance) return;
         List<IzaroChest> placed;
         lock (IzaroChests)
         {
             if (IzaroChests.TryGetValue(instance, out _) || instance.ContentState.ContainsKey(IzaroChestsStateKey)) return;
             var markers = player.Layout.Level?.RoomObjects.Where(o => o.Type == IzaroChestMarker).ToList() ?? [];
+            var vaults = player.Layout.Level?.RoomObjects.Where(o => o.Type == SilverReward).ToList() ?? [];
             int chestTier = IzaroChestTier(player, tier);
             bool hardMode = LeagueFor(player).HardMode;
             var types = RollIzaroChestTypes(chestTier, hardMode, markers.Count, AreaRng(player));
@@ -102,6 +106,13 @@ static partial class QuestobjectsRules
             {
                 Id = player.TakeObjectId(), Type = type, X = m.X, Y = m.Y, Rotation = m.Rotation,
             })];
+            string[] silverTypes = ["SkillGems", "CorruptedVaal", "Unique1"];
+            foreach (var vault in vaults)
+                placed.Add(new IzaroChest
+                {
+                    Id = player.TakeObjectId(), Type = SilverPrefix + silverTypes[AreaRng(player).Next(silverTypes.Length)],
+                    X = vault.X, Y = vault.Y, Rotation = vault.Rotation,
+                });
             IzaroChests.AddOrUpdate(instance, placed);
             SaveIzaroChestsLocked(instance, placed);
             Console.WriteLine($"[gateway] {player.Connection.Remote} Izaro's Treasure: {placed.Count} chest(s) of tier {chestTier} "
@@ -164,7 +175,7 @@ static partial class QuestobjectsRules
                 {
                     chest.Opening = false;
                     oldId = chest.Id;
-                    if (keyUsed is not null)
+                    if (silver || keyUsed is not null)
                     {
                         chest.Opened = true;
                         chest.Id = player.TakeObjectId();
@@ -172,12 +183,12 @@ static partial class QuestobjectsRules
                     }
                 }
             }
-            if (keyUsed is null)
+            if (!silver && keyUsed is null)
             {
                 await PlayerOf(player).Tell("Izaro's Treasure needs a Treasure Key.");
                 return true;
             }
-            try { await Send(player, keyUsed, "0x00bf Treasure Key used on Izaro's Treasure"); }
+            try { if (keyUsed is { Length: > 0 }) await Send(player, keyUsed, "0x00bf Treasure Key used on Izaro's Treasure"); }
             catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
             if (LiveAreaPlayer(player, instance) is not { } carrier) return true;
             await SendWorldRecord(carrier, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1), $"0x02bc Izaro's Treasure 0x{oldId:x} opens");
@@ -195,10 +206,10 @@ static partial class QuestobjectsRules
     }
 
     // Spends one Treasure Key and returns its inventory update (0x00bf) for the opener, or null without a key.
-    static byte[]? TakeTreasureKey(Player player)
+    static byte[]? TakeLabyrinthKey(Player player, string keyType)
     {
         var items = ItemsOf(player);
-        if (ItemsFor(player).Find(TreasureKeyType) is not { } key) return null;
+        if (ItemsFor(player).Find(keyType) is not { } key) return null;
         foreach (byte row in new[] { PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory })
             foreach (var found in items.Items(row).Where(i => i.Item.TypeHash == key.Hash).ToList())
             {

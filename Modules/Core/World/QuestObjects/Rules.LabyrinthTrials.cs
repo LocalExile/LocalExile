@@ -594,6 +594,34 @@ static partial class QuestobjectsRules
             await PullWired(player, wiring, wired);
         else switch (o.Type)
         {
+            case LabyrinthTrials.SilverChest:
+                if (ItemsFor(player).Find(SilverKeyType) is { } silver && await OpenTrialObject(player, use.TargetId, o))
+                {
+                    var at = player.Layout.Near((o.X, o.Y));
+                    var ground = new WorldItemObject(at.X, at.Y, ItemCatalog.Create(silver));
+                    uint itemId = player.Instance.Ground.Add(ground, player);
+                    await SendGroundItem(player, itemId, ground, "Silver Key", justDropped: true);
+                }
+                break;
+            case LabyrinthTrials.SilverDoor:
+                byte[]? spent;
+                lock (player.Instance)
+                {
+                    if (player.Instance.Transitioned(o.Type, o.X, o.Y)) break;
+                    spent = TakeLabyrinthKey(player, SilverKeyType);
+                    if (spent is not null) player.Instance.Transition(o.Type, o.X, o.Y);
+                }
+                if (spent is null) await PlayerOf(player).Tell("This door requires a Silver Key.");
+                else
+                {
+                    await OpenTrialObject(player, use.TargetId, o, reserved: true);
+                    await Send(player, spent, "Silver Key used");
+                }
+                break;
+            case LabyrinthTrials.Darkshrine or LabyrinthTrials.HiddenDarkshrine:
+                if (await OpenTrialObject(player, use.TargetId, o))
+                    await ActivateDarkshrine(player, o.X, o.Y);
+                break;
             case IzaroFights.Gate:
                 await OpenIzaroGate(player, use.TargetId, o);
                 break;
@@ -690,9 +718,9 @@ static partial class QuestobjectsRules
     // Transitions a trial object once in this instance: its Transitionable steps to the open state (the client plays the
     // .ot's on_transition), a door also unblocks (0x1c6) and leaves the server's walk estimate. False when already open.
     static async Task<bool> OpenTrialObject(Player player, uint id,
-        AreaPopulation.RoomObject o)
+        AreaPopulation.RoomObject o, bool reserved = false)
     {
-        if (!player.Instance.Transition(o.Type, o.X, o.Y)) return false;
+        if (!reserved && !player.Instance.Transition(o.Type, o.X, o.Y)) return false;
         await ApplyOpenedTrialObject(player, id, o, log: true);
         // Trial objects and hidden walls are created per-viewer (Program.ViewOf = player), so each area peer holds its own
         // entity id and DoorBarriers entry; propagate the transition and barrier removal to every live peer holding (Type, X, Y).

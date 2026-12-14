@@ -23,6 +23,10 @@ public static class LabyrinthTrials
 
     public sealed record Trial(string Area, string Flag, int LeagueFlag);
 
+    public const string SilverChest = "Metadata/Terrain/Labyrinth/Objects/SilverChest",
+        SilverDoor = "Metadata/Terrain/Labyrinth/Objects/SilverDoor";
+    public const string Darkshrine = "Metadata/Terrain/Labyrinth/Objects/LabyrinthDarkshrine",
+        HiddenDarkshrine = Darkshrine + "Hidden";
     public const string IntroDoor = "Metadata/Terrain/Labyrinth/Objects/LabyrinthIntroDoor",
         Door = "Metadata/Terrain/Labyrinth/Objects/Puzzle_Parts/Door_Closed",
         // A plain door, opened by a click (the Crypt trial's bars between its upper spinner room and the plaque room:
@@ -1407,6 +1411,10 @@ public static class LabyrinthTrials
     /// nothing but counts for the 0x2bc component index).</summary>
     static readonly Dictionary<string, string[]> Components = new(StringComparer.Ordinal)
     {
+        [SilverChest] = ["Positioned", "BaseEvents", "Animated", "InteractionAction", "Transitionable", "MinimapIcon", "Render", "Targetable"],
+        [SilverDoor] = ["Positioned", "BaseEvents", "Animated", "InteractionAction", "Transitionable", "TriggerableBlockage", "Render", "Targetable"],
+        [Darkshrine] = ["Positioned", "BaseEvents", "Animated", "InteractionAction", "Transitionable", "MinimapIcon", "Render", "Targetable"],
+        [HiddenDarkshrine] = ["Positioned", "BaseEvents", "Animated", "InteractionAction", "Transitionable", "Render", "Targetable"],
         [IntroDoor] = ["Positioned", "BaseEvents", "Animated", "InteractionAction", "Transitionable", "TriggerableBlockage"],
         [BarDoor] = ["Positioned", "BaseEvents", "Animated", "InteractionAction", "Transitionable", "TriggerableBlockage"],
         [Door] = ["Positioned", "InteractionAction", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage", "MinimapIcon"],
@@ -1455,7 +1463,7 @@ public static class LabyrinthTrials
 
     /// <summary>Whether it is a door a lever or a counter opens (Door_Closed, Door_Counter), or the trial's own door or a
     /// plain one.</summary>
-    public static bool IsDoor(string type) => type is IntroDoor or Door or BarDoor or LabyrinthWiring.CounterDoor or SmashableWall or HiddenWall or HiddenWallShort;
+    public static bool IsDoor(string type) => type is SilverDoor or IntroDoor or Door or BarDoor or LabyrinthWiring.CounterDoor or SmashableWall or HiddenWall or HiddenWallShort;
 
     /// <summary>A secret wall the hidden switches open (the Labyrinth's long one, the Upper Prison's short one).</summary>
     public static bool IsHiddenWall(string type) => type is HiddenWall or HiddenWallShort;

@@ -96,7 +96,8 @@ public static class QuestObjectTypes
             {
                 if (r.Text("Id") is not { Length: > 0 } id) continue;
                 bool quest = id.StartsWith("Metadata/Chests/QuestChests/", StringComparison.Ordinal);
-                if (!quest && !id.StartsWith("Metadata/Chests/Labyrinth/Izaro/", StringComparison.Ordinal)) continue;
+                if (!quest && !id.StartsWith("Metadata/Chests/Labyrinth/Izaro/", StringComparison.Ordinal)
+                    && !id.StartsWith("Metadata/Chests/Labyrinth/LabyrinthRewardSilver", StringComparison.Ordinal)) continue;
                 string? model = r.Texts("AOFiles").FirstOrDefault();
                 if (types.TryGetValue(id, out var own)) { if (quest) types[id] = own with { Model = model }; continue; }
                 if (r.Text("InheritsFrom") is { } parent && types.TryGetValue(parent, out var basis))
