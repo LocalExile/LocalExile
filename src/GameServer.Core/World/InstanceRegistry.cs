@@ -110,11 +110,16 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
     }
 
     /// <summary>Creates and joins a new instance (chooser "new instance"). For a town this joins the existing one.
-    /// <paramref name="seed"/> ≠ 0 is the new instance's seed instead of <see cref="SeedFor"/>'s (dev: capture tours).
-    /// <paramref name="holds"/> ≠ 0: the new instance holds that live non-town instance of the same league
-    /// (<see cref="AreaInstanceState.Holds"/>); otherwise nothing is held.</summary>
+    /// <paramref name="seed"/> ≠ 0 is the new instance's seed instead of <see cref="SeedFor"/>'s (dev: capture tours).</summary>
+    // Keep the original callable signature for compiled consumers.
     public AreaInstanceState EnterNew(ushort area, string character, string? league = null, bool solo = false, string? soloIdentity = null,
-        uint seed = 0, ulong holds = 0)
+        uint seed = 0) => EnterNew(area, character, league, solo, soloIdentity, seed, 0);
+
+    /// <summary><see cref="EnterNew(ushort, string, string?, bool, string?, uint)"/>; <paramref name="holds"/> ≠ 0: the
+    /// new instance holds that live non-town instance of the same league (<see cref="AreaInstanceState.Holds"/>);
+    /// otherwise nothing is held.</summary>
+    public AreaInstanceState EnterNew(ushort area, string character, string? league, bool solo, string? soloIdentity,
+        uint seed, ulong holds)
     {
         lock (_lock)
         {
