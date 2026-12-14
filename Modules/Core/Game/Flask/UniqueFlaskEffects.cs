@@ -244,13 +244,20 @@ public static partial class Game
         IReadOnlyList<Flasks.Effect> effects, byte slot, bool withDuration)
     {
         if (effects.Count == 0 || UniqueFlaskBuffRows(flask, local) is not { Count: > 0 } rows) return;
-        double seconds = effects.Max(e => e.Ends - e.Started);
+        double now = effects.Min(e => e.Started);
         var list = RecoveryUniqueBuffs.GetOrCreateValue(player);
         list.RemoveAll(b => !ReferenceEquals(b.Area, player.Area));
         foreach (ushort row in rows)
         {
-            ushort tag = player.NextBuff++;
-            list.Add(new(player.Area, tag, row, [.. effects]));
+            // One icon per row: another use while an earlier one still recovers or waits extends that icon.
+            int shown = list.FindIndex(b => b.Row == row);
+            IEnumerable<Flasks.Effect> held = shown >= 0 ? list[shown].Effects.Where(e => player.FlaskEffects.Remaining(e) > 0) : [];
+            Flasks.Effect[] all = [.. held, .. effects];
+            ushort tag = shown >= 0 ? list[shown].Tag : player.NextBuff++;
+            // A queued use recovers later: the icon runs until the projected end of the last recovery it covers.
+            double seconds = all.Max(e => player.FlaskEffects.ExpectedEnd(e, double.PositiveInfinity) ?? e.Ends) - now;
+            RecoveryUniqueBuff entry = new(player.Area, tag, row, all);
+            if (shown >= 0) list[shown] = entry; else list.Add(entry);
             player.Area.Buffs.Set(player.Id, Flasks.Buff(player.Id, tag, row, slot, withDuration ? seconds : null));
         }
     }
