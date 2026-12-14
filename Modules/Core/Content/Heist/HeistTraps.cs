@@ -44,6 +44,14 @@ static partial class HeistHazards
             { Spell = true, Scripted = true, Effect = effect };
     }
 
+    // GeometryAttack shape by the effect's behaviour variation: a circle's radius
+    // (__col6), or half a beam's width (__col7) around the emitter-receiver segment.
+    static double Reach(SkillCatalog catalog, string name)
+    {
+        var shape = ClientTables.Table("GeometryAttack").By("Id")[catalog.BehaviourVariation(catalog.EffectRow(name))].Single();
+        return shape.Int("__col4") == 3 ? shape.Int("__col7") / 2d : shape.Int("__col6");
+    }
+
     sealed class Trap(Site site, MonsterAttack attack, byte level, Placement? end)
     {
         public readonly Site Site = site;
@@ -115,15 +123,15 @@ static partial class HeistHazards
             double range;
             switch (site.Name)
             {
-                case "Disarm_Landmine": effect = Mine; range = 10; break;
-                case "CounterThaumaturgy_RunicBlocker": effect = Rune; range = 4; break;
+                case "Disarm_Landmine": effect = Mine; break;
+                case "CounterThaumaturgy_RunicBlocker": effect = Rune; break;
                 case "Tripwire" or "Tripwire_Multi":
                     if (!ends.TryGetValue(site.Tile, out end)) continue;
                     effect = Laser;
-                    range = 1.5;
                     break;
                 default: continue;
             }
+            range = Reach(catalog, effect);
             var trap = new Trap(site, Attack(catalog, effect, plan.AreaLevel, range), plan.AreaLevel, end);
             if (site.Name == "Disarm_Landmine" && p.Instance.HasState(trap.Spent))
             {
