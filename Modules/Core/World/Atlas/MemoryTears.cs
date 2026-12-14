@@ -510,7 +510,7 @@ public static partial class MemoryTears
         return Saves.Atomically(() =>
         {
             var lines = LoadLines(data);
-            var created = BuildLine(data, type, startNode?.Hash16, stepCountOverride ?? type.MinSteps,
+            var created = BuildLine(data, type, startNode?.Hash16, stepCountOverride ?? Random.Shared.Next(type.MinSteps, type.MaxSteps + 1),
                 lines.Select(l => l.LineId).ToHashSet());
             if (created is null) return null;
             lines.RemoveAll(l => l.TypeId == type.Id);
