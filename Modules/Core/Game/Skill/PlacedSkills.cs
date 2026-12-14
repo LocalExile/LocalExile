@@ -104,10 +104,17 @@ public static partial class Game
     static readonly string[] s_placedThrowSecondsInputs = ["base_seconds", "speed"];
 
     /// <summary>A trap's or mine's lifetime after landing: base_trap_duration (else 4 s) or base_mine_duration (else 5 s)
-    /// with trap_duration_+% or mine_duration_+%.</summary>
+    /// with trap_duration_+% or mine_duration_+%. A mine converted by High-Impact Mine or Locus Mine Support has no
+    /// base_mine_duration of its own: its support carries the base mine duration override (Mine lasts 5 seconds,
+    /// the High-Impact Mine and Locus Mine support stat sets).</summary>
     public static double PlacedDurationSeconds(bool mine, Func<uint, int> get)
     {
         int ms = get(mine ? Stat.BaseMineDuration : Stat.BaseTrapDuration);
+        if (mine && ms <= 0)
+        {
+            ms = get(Stat.SupportRemoteMine2BaseMineDuration);
+            if (ms <= 0) ms = get(Stat.SupportLocusMineBaseMineDuration);
+        }
         double baseSeconds = ms > 0 ? ms / 1000d : mine ? 5 : 4;
         int increased = get(mine ? Stat.MineDurationPlusPct : Stat.TrapDurationPlusPct);
         double code = Math.Max(0, baseSeconds) * Math.Max(.01, 1 + increased / 100d);
