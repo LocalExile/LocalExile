@@ -112,6 +112,10 @@ BEHAVIOURAL_GAPS = {
     "unique_spells_triggered_on_shocked_kill": ("trigger", "Item-granted shocked-kill trigger stat"),
     "gain_onslaught_ms_on_skill_use": ("aura/buff", "Item-granted golem support onslaught duration"),
     "support_rupture_bleeding_time_passed_+%_final": ("ailments/DoT", "Rupture bleed-speed time-passed stat"),
+    "local_gem_experience_gain_+%": ("gems", "quality-granted gem experience gain (Empower/Enhance/Enlighten/Eclipse) has no consumer"),
+    "triggered_skill_damage_+%": ("trigger", "quality-granted Cast while Channelling Triggered skill damage has no consumer"),
+    "minion_critical_strike_chance_+%": ("minion", "quality-granted Fresh Meat/Exemplar minion critical strike chance has no consumer"),
+    "fishing_line_strength_+%": ("gems", "quality-granted Ward/Edify/Magnetism/HarrowingThrong fishing line strength has no consumer"),
 }
 
 # Dynamic readers: stats built by interpolation (Stat.Of($\"...\")) not caught by literal scan.
@@ -285,7 +289,7 @@ def statset_stats(t, pl_by_set, sid):
     return out
 
 
-def effect_stats(t, pl_by_set, effect):
+def effect_stats(t, pl_by_set, effect, quality_by_effect=None):
     if effect is None or effect < 0:
         return set()
     r = t["GrantedEffects"][effect]
@@ -293,34 +297,127 @@ def effect_stats(t, pl_by_set, effect):
     for extra in jl(r["StatSet2"]):
         if isinstance(extra, int):
             out |= statset_stats(t, pl_by_set, extra)
+    if quality_by_effect is not None:
+        out |= quality_by_effect.get(effect, set())
     return out
 
 
-def strip_comments(state, line):
-    out = []; i = 0; n = len(line); in_block = state; in_str = False
-    while i < n:
-        c = line[i]
-        if in_block:
-            if c == "*" and i + 1 < n and line[i + 1] == "/":
-                in_block = False; i += 2
-            else:
-                i += 1
-            continue
-        if in_str:
-            out.append(c)
-            if c == "\\" and i + 1 < n:
-                out.append(line[i + 1]); i += 2; continue
+def sanitize_lines(lines):
+    """Return per-line source text with comments and SetStats(...) write arguments blanked.
+
+    Handles block comments, regular/verbatim/raw multiline strings and char literals so a
+    quoted stat name or Stat.* inside a comment or SetStats write payload is not counted as a
+    reader. Non-comment string content is kept so Stat.Of("name") lookups still match.
+    """
+    result = []
+    in_block = False
+    verbatim = False
+    raw_delim = 0
+    regular = False
+    set_stats_depth = 0
+    for line in lines:
+        out = []
+        i = 0
+        n = len(line)
+        while i < n:
+            c = line[i]
+            suppress = set_stats_depth > 0
+            if in_block:
+                if c == '*' and i + 1 < n and line[i + 1] == '/':
+                    out.extend('  '); i += 2; in_block = False
+                else:
+                    out.append(' '); i += 1
+                continue
+            if raw_delim:
+                if c == '"':
+                    j = i
+                    while j < n and line[j] == '"':
+                        j += 1
+                    run = j - i
+                    out.extend((' ' * run) if suppress else line[i:j])
+                    if run >= raw_delim:
+                        raw_delim = 0
+                    i = j
+                    continue
+                out.append(' ' if suppress else c); i += 1
+                continue
+            if verbatim:
+                if c == '"':
+                    if i + 1 < n and line[i + 1] == '"':
+                        out.extend('  ' if suppress else '""'); i += 2; continue
+                    out.append(' ' if suppress else c); i += 1; verbatim = False; continue
+                out.append(' ' if suppress else c); i += 1
+                continue
+            if regular:
+                if c == '\\' and i + 1 < n:
+                    out.extend('  ' if suppress else line[i:i + 2]); i += 2; continue
+                if c == '"':
+                    out.append(' ' if suppress else c); i += 1; regular = False; continue
+                out.append(' ' if suppress else c); i += 1
+                continue
+            if c == '/' and i + 1 < n and line[i + 1] == '/':
+                out.extend(' ' * (n - i)); i = n
+                break
+            if c == '/' and i + 1 < n and line[i + 1] == '*':
+                out.extend('  '); i += 2; in_block = True; continue
             if c == '"':
-                in_str = False
-            i += 1; continue
-        if c == '"':
-            in_str = True; out.append(c); i += 1; continue
-        if c == "/" and i + 1 < n and line[i + 1] == "/":
-            break
-        if c == "/" and i + 1 < n and line[i + 1] == "*":
-            in_block = True; i += 2; continue
-        out.append(c); i += 1
-    return in_block, "".join(out)
+                j = i
+                while j < n and line[j] == '"':
+                    j += 1
+                run = j - i
+                if run >= 3:
+                    out.extend((' ' * run) if suppress else line[i:j])
+                    raw_delim = run; i = j; continue
+                if run == 2:
+                    out.extend(('  ') if suppress else '""')
+                    i = j; continue
+                prev = line[i - 1] if i > 0 else ''
+                prev2 = line[i - 2] if i > 1 else ''
+                is_verbatim = prev == '@' or (prev == '$' and prev2 == '@')
+                out.append(' ' if suppress else c); i += 1
+                if is_verbatim:
+                    verbatim = True
+                else:
+                    regular = True
+                continue
+            if c == "'":
+                out.append(' ' if suppress else c); i += 1
+                while i < n:
+                    ch = line[i]
+                    if ch == '\\' and i + 1 < n:
+                        out.extend('  ' if suppress else line[i:i + 2]); i += 2; continue
+                    out.append(' ' if suppress else ch); i += 1
+                    if ch == "'":
+                        break
+                continue
+            if not suppress and c == 'S' and line.startswith("SetStats", i):
+                before_ok = i == 0 or not (line[i - 1].isalnum() or line[i - 1] == '_')
+                end = i + len("SetStats")
+                after_ok = end >= n or not (line[end].isalnum() or line[end] == '_')
+                if before_ok and after_ok:
+                    j = end
+                    while j < n and line[j] in " \t":
+                        j += 1
+                    if j < n and line[j] == '(':
+                        out.extend(' ' * (j + 1 - i))
+                        i = j + 1
+                        set_stats_depth = 1
+                        continue
+            if suppress:
+                if c == '(':
+                    set_stats_depth += 1
+                elif c == ')':
+                    set_stats_depth -= 1
+                out.append(' ')
+                i += 1
+                continue
+            out.append(c); i += 1
+        if regular:
+            regular = False
+        if len(out) < n:
+            out.extend(' ' * (n - len(out)))
+        result.append(''.join(out[:n]))
+    return result
 
 
 def scan_consumers(t):
@@ -370,26 +467,23 @@ def scan_consumers(t):
         rel = str(p.relative_to(ROOT)).replace("\\", "/")
         lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
         file_lines[rel] = lines
+        code_lines = sanitize_lines(lines)
         # StatConditions is a name-alias lookup table, not a reader of the stats it maps.
         name_table = rel.endswith("Item/StatConditions.cs")
-        in_block = False
-        for ln, line in enumerate(lines, 1):
-            in_block, code = strip_comments(in_block, line)
+        for ln, code in enumerate(code_lines, 1):
             if not code.strip():
                 continue
             sym = symbol(rel, ln)
-            # SetStats writes a stat row out (client/actor presentation), it does not consume the stat.
-            writes_stats = "SetStats(" in code
             for m in const_re.finditer(code):
                 c = m.group(1)
-                if c not in const_to_name or writes_stats or name_table:
+                if c not in const_to_name or name_table:
                     continue
                 if write_target(code, m.start(), m.end()):
                     continue
                 const_hits[c].append((rel, ln, sym))
             for m in quoted_re.finditer(code):
                 name = m.group(1)
-                if name not in stat_names or writes_stats or name_table:
+                if name not in stat_names or name_table:
                     continue
                 if write_target(code, m.start(), m.end()):
                     continue
@@ -443,6 +537,14 @@ def main():
     pl_by_set = defaultdict(list)
     for r in conn.execute("SELECT * FROM GrantedEffectStatSetsPerLevel ORDER BY StatSet, GemLevel"):
         d = dict(r); pl_by_set[d["StatSet"]].append(d)
+    quality_by_effect = defaultdict(set)
+    for r in t["GrantedEffectQualityStats"]:
+        ge = r["GrantedEffectsKey"]
+        require(ge is not None and 0 <= ge < len(t["GrantedEffects"]),
+            f"quality stats reference GrantedEffects {ge} out of range")
+        for s in jl(r["StatsKeys"]):
+            require(0 <= s < len(t["Stats"]), f"quality stat row {s} on effect {ge} out of range")
+            quality_by_effect[ge].add(s)
     gems = build_catalog(t)
     active_rows = {k: v for k, v in gems.items() if not v["is_support"]}
     support_rows = {k: v for k, v in gems.items() if v["is_support"]}
@@ -519,11 +621,20 @@ def main():
 
     # Stats and consumer scan
     name_to_const, const_hits, raw_hits = scan_consumers(t)
+    base_stats_by_effect = {e: effect_stats(t, pl_by_set, e) for e in effect_roles}
+    base_stat_rows = set().union(*base_stats_by_effect.values()) if base_stats_by_effect else set()
+    quality_stat_rows = set().union(*(quality_by_effect.get(e, set()) for e in effect_roles)) if effect_roles else set()
+    quality_only_stat_rows = quality_stat_rows - base_stat_rows
     stat_to_effects = defaultdict(set)
     for e, roles in effect_roles.items():
-        for s in effect_stats(t, pl_by_set, e):
+        for s in effect_stats(t, pl_by_set, e, quality_by_effect):
             stat_to_effects[s].add(e)
     all_stats = sorted(stat_to_effects)
+    for e in effect_roles:
+        for s in quality_by_effect.get(e, ()):
+            require(e in stat_to_effects[s], f"quality stat {s} omitted from ledger for {t['GrantedEffects'][e]['Id']}")
+    require(len(base_stat_rows) == 753, f"base support stat ledger changed: expected 753, got {len(base_stat_rows)}")
+    require(len(all_stats) == 812, f"support stat ledger changed: expected 812, got {len(all_stats)}")
     ledger = []
     group_counts = Counter()
     status_counts = Counter()
@@ -547,6 +658,7 @@ def main():
             "stat_row": s, "stat_id": name, "constant": const,
             "effect_ids": sorted(t["GrantedEffects"][e]["Id"] for e in stat_to_effects[s]),
             "roles": roles,
+            "quality_only": s in quality_only_stat_rows,
         }
         if uniq_hits:
             files = sorted({h[0] for h in uniq_hits})
@@ -579,7 +691,7 @@ def main():
     ):
         ids = set()
         for e in tier_effects:
-            ids |= effect_stats(t, pl_by_set, e)
+            ids |= effect_stats(t, pl_by_set, e, quality_by_effect)
         tier_stats[tier_name] = len(ids)
 
     # Compatibility matrix (standard active GrantedEffects x support effects)
@@ -644,7 +756,11 @@ def main():
     print(f"Standard support pool: {len(std_support)} variants / {len(standard_effects)} GrantedEffects (from {len(all_support_creatable)} creatable support variants; {len(support_nrgp)} non-Royale/Playtest/Graft; excluded {len(EXCLUDED_SUPPORT_IDS)} legacy/tutorial/placeholder rows)")
     print(f"  Meta support effects: {len(meta_effects)}; item-granted support effects: {len(item_support_effects)}")
     print(f"  Standard support effects: {len(standard_support_effects)}; companion active effects: {len([e for e, r in effect_roles.items() if 'companion_active' in r])}")
-    print(f"Stats audited: {len(ledger)} unique stat rows across {len(effect_roles)} effects")
+    audited_effects = {e for s in stat_to_effects for e in stat_to_effects[s]}
+    quality_effects = sum(1 for e in effect_roles if quality_by_effect.get(e))
+    print(f"Stats audited: {len(ledger)} unique stat rows across {len(audited_effects)} effects")
+    print(f"Quality stats: {len(quality_stat_rows)} unique rows on {quality_effects} audited effects; "
+          f"{len(quality_only_stat_rows)} not in any base stat set")
     print("Unique stat rows by tier: " + ", ".join(f"{k}={v}" for k, v in sorted(tier_stats.items())))
     print("Stat classification: " + ", ".join(f"{k}={v}" for k, v in sorted(status_counts.items())))
     print("Unconsumed behavioural gaps by subsystem: " + ", ".join(f"{k}={v}" for k, v in sorted(group_counts.items())))
@@ -673,6 +789,10 @@ def main():
                 "meta_support_effects": len(meta_effects),
                 "item_granted_support_effects": len(item_support_effects),
                 "unique_support_stats": len(ledger),
+                "quality_stat_rows": len(quality_stat_rows),
+                "quality_only_stat_rows": len(quality_only_stat_rows),
+                "audited_effects": len(audited_effects),
+                "effects_with_quality_stats": quality_effects,
                 "tier_unique_stats": tier_stats,
                 "status_counts": dict(sorted(status_counts.items())),
                 "gap_groups": dict(sorted(group_counts.items())),

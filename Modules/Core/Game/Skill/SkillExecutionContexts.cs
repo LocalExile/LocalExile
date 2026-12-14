@@ -310,6 +310,7 @@ public static partial class Game
         var data = SkillExecutionCaps.None;
         var executable = SkillExecutionCaps.None;
         string? directRefusal = null, totemRefusal = null, trapRefusal = null, mineRefusal = null, triggerRefusal = null;
+        string? brandRefusal = null, linkRefusal = null, minionRefusal = null, auraRefusal = null;
 
         if (TriggerOnlyReason(player, gem) is { } triggerOnly)
         {
@@ -354,7 +355,6 @@ public static partial class Game
             else triggerRefusal = (id is not null ? TriggerPayloadExclusionReason(player, skillId, gem) : null)
                 ?? "this trigger payload has no server executor";
         }
-        string? brandRefusal = null, linkRefusal = null, minionRefusal = null, auraRefusal = null;
         if (SkillHasType(gem, 64) || skills.IsBrand(effect))
         {
             data |= SkillExecutionCaps.Brand;

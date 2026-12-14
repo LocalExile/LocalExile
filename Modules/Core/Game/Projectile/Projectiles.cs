@@ -2021,7 +2021,7 @@ public static partial class Game
                 if (value.Reason == ProjectileEndReason.Terrain
                     && presentation.TerrainArrowAttachmentChancePercent is int arrowAttachmentChance)
                 {
-                    arrowTerrainAttached = ArrowTerrainAttachmentRoll(arrowAttachmentChance);
+                    arrowTerrainAttached = ArrowTerrainAttachmentRoll(arrowAttachmentChance, p);
                     arrowTerrainBlocked = !arrowTerrainAttached;
                 }
                 end.StaysAfterEnd = !arrowTerrainBlocked

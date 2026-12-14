@@ -162,7 +162,7 @@ public static partial class Game
         // Reused per activation so chaining under the area lock does not allocate a source list, claim set or
         // spatial query buffer every 100 ms.
         internal readonly List<(uint Id, SpawnedMonster Monster, (int X, int Y) At)> SpreadSourceScratch = [];
-        internal readonly List<SpawnedMonster> SpreadStaleScratch = [];
+        internal readonly List<(uint Id, SpawnedMonster Monster)> SpreadStaleScratch = [];
         internal readonly List<(SpawnedMonster Monster, uint Id)> SpreadExplodeScratch = [];
         internal readonly List<EntityId> SpreadNearScratch = [];
 
@@ -1599,9 +1599,13 @@ public static partial class Game
         return radius + bonus * scale;
     }
 
+    // A recipient that is still a live hostile enemy keeps its mark while temporarily ineligible (Invulnerable or
+    // Asleep); only a dead, replaced, unowned or drained recipient is permanently stale and pruned.
+    static bool PenanceSpreadHolderValid(SpawnedMonster monster) =>
+        monster is { Hostile: true, Dead: false, Life: > 0 } && monster.OwnerId is null;
+
     static bool PenanceSpreadEligible(Player player, uint id, SpawnedMonster monster) =>
-        monster is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
-        && monster.OwnerId is null && !MonsterAsleep(player, id);
+        PenanceSpreadHolderValid(monster) && !monster.Invulnerable && !monster.Asleep && !MonsterAsleep(player, id);
 
     static bool PenanceCanReceiveSpread(Player player, uint id, SpawnedMonster monster) =>
         PenanceSpreadEligible(player, id, monster)
@@ -1696,24 +1700,32 @@ public static partial class Game
             // unowned or drained) are pruned so the set cannot grow without bound over the brand's life.
             var sources = brand.SpreadSourceScratch;
             sources.Clear();
-            sources.Add((targetId, target, at));
+            if (PenanceSpreadEligible(player, targetId, target))
+                sources.Add((targetId, target, at));
             var stale = brand.SpreadStaleScratch;
             stale.Clear();
             foreach (var (other, otherId) in brand.SpreadRecipients)
             {
                 if (ReferenceEquals(other, target)) continue;
                 if (player.Area.Monsters.GetValueOrDefault(otherId) != other
-                    || !PenanceSpreadEligible(player, otherId, other)
+                    || !PenanceSpreadHolderValid(other)
                     || !BrandMonsterMarks.TryGetValue(other, out var sourceMark)
                     || sourceMark.PenanceEnergy <= 0
                     || !ReferenceEquals(sourceMark.SpreadSource, brand))
                 {
-                    stale.Add(other);
+                    stale.Add((otherId, other));
                     continue;
                 }
+                if (!PenanceSpreadEligible(player, otherId, other)) continue;
                 sources.Add((otherId, other, other.Walk.Position(now)));
             }
-            foreach (var other in stale) brand.SpreadRecipients.Remove(other);
+            foreach (var (otherId, other) in stale)
+            {
+                brand.SpreadRecipients.Remove(other);
+                if (!BrandMonsterMarks.TryGetValue(other, out var staleMark)
+                    || !ReferenceEquals(staleMark.SpreadSource, brand)) continue;
+                ClearPenanceEnergyLocked(player.Area, otherId, other, staleMark);
+            }
             stale.Clear();
 
             // Each source picks its nearest non-energised enemy inside the spatial grid around it; a fresh target

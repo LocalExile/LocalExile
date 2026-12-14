@@ -34,8 +34,19 @@ public static partial class Game
         };
     }
 
-    /// <summary>Rolls a percent chance for the visual terrain arrow attachment (separate from layout gameplay RNG,
-    /// as the client's own arrow presentation roll is).</summary>
-    internal static bool ArrowTerrainAttachmentRoll(int chance) =>
-        chance >= 100 || chance > 0 && Random.Shared.Next(100) < chance;
+    /// <summary>Rolls a percent chance for the visual terrain arrow attachment from the projectile's identity and
+    /// release seed, independent of layout/gameplay RNG so repeated replays and packet tests match.</summary>
+    internal static bool ArrowTerrainAttachmentRoll(int chance, ProjectileEntity projectile)
+    {
+        if (chance >= 100) return true;
+        if (chance <= 0) return false;
+        var random = new AnimationVariantSelector.NativeRandom(
+        [
+            unchecked((uint)projectile.Id), unchecked((uint)(projectile.Id >> 32)),
+            unchecked((uint)projectile.UseId), unchecked((uint)(projectile.UseId >> 32)),
+            unchecked((uint)projectile.EmissionId), unchecked((uint)projectile.Use.Seed),
+            unchecked((uint)projectile.Use.Sequence), unchecked((uint)projectile.VolleyIndex),
+        ]);
+        return random.Uniform(100) < (uint)chance;
+    }
 }

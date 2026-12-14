@@ -188,7 +188,7 @@ static partial class Game
                 LogContagion(player.Area, $"[gateway] contagion skin {type} has no spread art; default");
             }
         }
-        catch (Exception e) { Console.WriteLine($"[gateway] contagion skin lookup failed: {e.Message}"); }
+        catch (Exception e) { LogContagion(player.Area, $"[gateway] contagion skin lookup failed: {e.Message}"); }
         return null;
     }
 
