@@ -623,6 +623,7 @@ public static partial class Game
                 {
                     var slam = CommitTectonicSlamLocked(player, skillId, gem.Effect, cataclysm, state.SkillStat, now);
                     state.Radius = (int)Math.Floor(state.Radius * slam.RadiusFactor);
+                    state.TectonicSlamMore = slam.HitFactor;
                     state.DamageMore *= slam.HitFactor;
                     if (state.AreaAction == TectonicFissures.Action)
                     {
