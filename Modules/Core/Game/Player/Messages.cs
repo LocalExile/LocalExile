@@ -1381,7 +1381,7 @@ public static partial class Game
                     // All stationary objects must exist before validating the arrival cell; PushOutOfCollision
                     // reanchors EntryProtection atomically inside the walk lock before any frame tick can run.
                     await PushOutOfCollision(player, tell: true);
-                    Console.WriteLine($"[gateway] {CharacterName(player)}: entered {player.Layout.Id} at seed {player.Seed}");
+                    await player.Commands!.Reply($"Area generated at Seed: {player.Seed}");
                     if (tileHashMismatch && player.Commands is { } desyncCommands)
                         await desyncCommands.Reply($"Warning: client terrain hash differs from server generation (client {clientTileHash}, server {serverTileHash}); area layout may be desynchronised.");
                     // A prepared layout such as a Delve mine can be generated for just this seed.
