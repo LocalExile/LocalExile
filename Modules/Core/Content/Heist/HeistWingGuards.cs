@@ -347,7 +347,7 @@ static partial class HeistWingGuards
         Dictionary<uint, int> gear = plan.Wing.Crew.Contains(hired)
             ? HeistCrew.Combat(player, plan, escaping: false, hired) : [];
         var kit = CombatKit(player, type, level, gear);
-        // Kurai's finale and the job skills are Actor skills, never selectable attacks.
+        // Kurai's finale, the job skills and Huck's warcry are Actor skills, never selectable attacks.
         var skills = SkillsFor(player);
         List<GrantedSkill> actor = [.. BossKits.SkillsOf(player, type, level, kit)];
         int added = 0;
@@ -361,7 +361,7 @@ static partial class HeistWingGuards
         }
         if (plan.Quest?.Index == 33 && hired == 10 && type.Row == 8776) Grant(HeistQuest.KuraiExecute);
         foreach (int effect in type.GrantedEffects ?? [])
-            if (HeistJobs.IsJobSkill(effect)) Grant(effect);
+            if (HeistJobs.IsJobSkill(effect) || IsHuckCry(player, effect)) Grant(effect);
         await SpawnRogue(player, slot, type, level, gear, kit, player.Walk.Position(AreaTime(player)),
             added > 0 ? actor : null);
     }

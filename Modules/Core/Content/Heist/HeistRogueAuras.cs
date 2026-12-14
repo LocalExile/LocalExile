@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Modules.Heist;
 
@@ -41,6 +42,8 @@ static partial class HeistWingGuards
         return null;
     }
 
+    static bool IsHuckCry(Player p, int effect) => SkillsFor(p).EffectId(effect) == "HeistHuckGrantBuff";
+
     static CombatReady Huck(Player p)
     {
         var skills = SkillsFor(p);
@@ -73,22 +76,34 @@ static partial class HeistWingGuards
         if (support.Aura is { Allies: { } allies }) SyncAllyNpcAura(player, id, ally, allies, now);
         else if (support.Aura is { } aura) SyncAllyNpcPride(player, id, ally, aura.Radius, aura.Min, aura.Max, now);
 
-        // Keep the cooldown on the actor so a module reload cannot grant a free cast.
-        if (support.Huck is not { } ready || now < ally.KitReadyAt.GetValueOrDefault(ready.Effect)) return;
-        if (now < ally.BusyUntil || !ally.Aggro)
+        // Huck plays his warcry (HeistHuckGrantBuff, a MasterGrantBuff action)
+        // and the buff lands at the end of its cast time. Keep the cooldown on
+        // the actor so a module reload cannot grant a free cast.
+        if (support.Huck is not { } ready) return;
+        if (support.CastAt > 0)
         {
+            if (now < support.CastAt) return;
             support.CastAt = 0;
+            GrantCombatReady(player, ally.Walk.Position(now), ready, wing, now);
             return;
         }
-        if (support.CastAt == 0)
-        {
-            support.CastAt = now + ready.Delay;
-            return;
-        }
-        if (now < support.CastAt) return;
-        support.CastAt = 0;
+        if (now < ally.KitReadyAt.GetValueOrDefault(ready.Effect) || now < ally.BusyUntil || !ally.Aggro
+            || player.Minions.Attacks.ContainsKey(id)) return;
         ally.KitReadyAt[ready.Effect] = now + ready.Cooldown;
+        support.CastAt = now + ready.Delay;
+        ally.BusyUntil = support.CastAt;
         var at = ally.Walk.Position(now);
+        ally.Walk.Order(at.X, at.Y, now);
+        // A rogue spawned before the skill was granted still gets the buff.
+        if (ally.SkillIds.FirstOrDefault(s => s.Effect == ready.Effect).Id is not (> 0 and var skill)) return;
+        _ = SendWorldRecord(player, id, InstanceProtocol.ActionStarted(id, at.X, at.Y, at.X, at.Y, skill,
+            ally.NextSequence(), player.MonsterOrderFlags), $"Heist Huck 0x{id:x} casts Combat-Ready with skill 0x{skill:x}");
+    }
+
+    // Radius: the skill's stat set has none (Estimated: the aura base radius).
+    // Players only: allied monsters' hits do not read buff stats yet.
+    static void GrantCombatReady(Player player, (int X, int Y) at, CombatReady ready, int? wing, double now)
+    {
         foreach (var peer in player.Frames.Players())
         {
             if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0
