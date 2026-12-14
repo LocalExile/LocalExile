@@ -1492,7 +1492,10 @@ public static partial class Game
             bool canGainResonance = canBenefitResonance && !shot.Mirage;
             var resonance = canBenefitResonance
                 ? WithResonanceHitLocked(Player, shot.SkillStats, rolled, shot.ResistanceMods, shot.Penetration.ResolveTarget(targetBlinded), at)
-                : (Packet: rolled, Mods: shot.ResistanceMods, Penetration: shot.Penetration.ResolveTarget(targetBlinded));
+                : (Packet: rolled, Mods: shot.ResistanceMods, Penetration: shot.Penetration.ResolveTarget(targetBlinded),
+                    UnholyDamageMultiplier: 1d);
+            if (resonance.UnholyDamageMultiplier != 1 && (bleed.Max > 0 || bleed.CriticalMax > 0))
+                bleed = bleed.ScaleDamage(resonance.UnholyDamageMultiplier);
             rolled = HitRollModifiers.ApplyStrikeDamage(resonance.Packet, critical, player);
             bool projectileAttack = !shot.Spell
                 && (shot.ProjectileAttack ?? (shot.Effect < 0 || SkillsFor(Player).IsProjectile(shot.Effect)));
