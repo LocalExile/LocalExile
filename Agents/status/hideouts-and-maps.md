@@ -239,7 +239,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   held or completed, the preceding contract done first). A finished chain's unique finale drops from caches as a
   separate low roll beside it, never inside a heist. The 4% finale rate per cache is ESTIMATED, as are equal weights
   between open chains.
-- Rogue Harbour: NPCs and stashes at the room's cells; Heist screens open (0x34–0x36); a Rogue's Marker opens a portal;
+- Rogue Harbour: NPCs and stashes at room cells. Heist screens open (0x34–0x36). A Rogue's Marker opens a portal;
   the dock Gondolier is its waypoint (World panel on click; waypoint arrivals land beside him). Leaving a heist
   through its exit (retail's Heist portal) lands outside the mission portal.
 - Rogue Harbour supports rogue recruitment, equipment, blueprint reveals and crew planning. Adiyah charges
