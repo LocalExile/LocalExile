@@ -705,7 +705,8 @@ public static partial class Game
             var local = weapon.LocalSources;
             var criticalRoll = w.AttackCritical ?? CaptureSkillCriticalRoll(player, skillId);
             // Vaal doubles have no summoning warcry and cannot inherit an exertion from General's Cry.
-            double factor = w.VaalDouble ? w.DamageFactor : w.DamageFactor * OverexertionDamageMore(skillStats, warcries: 1);
+            int exertingWarcries = GolemStat(skillStats, Stat.NumberOfWarcriesExertingThisAction);
+            double factor = w.VaalDouble ? w.DamageFactor : w.DamageFactor * OverexertionDamageMore(skillStats, warcries: exertingWarcries);
             if (IsBoneshatter(gem.Effect))
             {
                 using var mutation = ProjectileMutation(player, advance: false);
