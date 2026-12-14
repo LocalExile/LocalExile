@@ -18,8 +18,9 @@ using GameServer.Core.Diagnostics;
 
 static partial class CosmeticsRules
 {
-    // Pets (StepPetFollow): how far beside the player a pet stands, and how far it may fall behind before it walks after
-    // the player (cells; our own numbers).
+    // Pets (StepPetFollow): how far beside the player a pet stands, how far it may fall behind before it walks after
+    // the player, and the off-screen leash distance beyond which it teleports directly instead of pathfinding (cells).
     internal const int PetDistance = 6;
     internal const double PetFollowRange = 12;
+    internal const double PetTeleportRange = 90;
 }

@@ -35,6 +35,7 @@ public static partial class Game
                 await BurnIgnited(view);
                 await BleedMonsters(view);
                 await TickPoisons(view);
+                await TickPoisons(view, leechReflection: true);
                 await TickMonsterCorruptedBlood(view);
                 await TickMonsterDecays(view);
                 await TickFrigidBondDamage(view);

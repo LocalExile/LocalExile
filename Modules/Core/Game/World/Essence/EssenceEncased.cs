@@ -57,6 +57,9 @@ public static partial class MapEssences
         if (conn.Area.Monsters.TryGetValue(id, out var monster))
         {
             monster.NoRewards = true; monster.Attack = null; monster.Aggro = false;
+            // Held by the encounter for good (a script's infinite busy): minions, mercenaries, mirages and totems pick no
+            // imprisoned monster (Game.MinionMayTarget). It is never released as itself: the release spawns the real ones.
+            monster.ScriptHeld = true; monster.BusyUntil = double.PositiveInfinity;
             // Exclude transient encased previews from SavedMonster persistence (SavedMonster.Save filters SummonerId is null);
             // EnsureEncasedPreviews recreates them cleanly on instance restore instead of waking frozen previews hostile.
             monster.SummonerId = 0;

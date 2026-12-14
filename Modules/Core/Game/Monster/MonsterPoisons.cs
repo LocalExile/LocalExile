@@ -299,9 +299,47 @@ public static partial class Game
     public static void ShowPoisonBuff(Player player, uint id, SpawnedMonster m, Buff buff) =>
         ShowDot(player, id, ref m.Poisons.Buff, ref m.Poisons.BuffSource, buff);
 
-    public static async Task TickPoisons(Player player)
+    static readonly RuleTable<SpawnedMonster, MonsterPoisons> LeechReflectionDots = new();
+
+    static double LeechReflectionTaken(SpawnedMonster target) =>
+        target.Effects[Stat.ImmuneToReflectedDamage] != 0 ? 0
+        : Math.Max(0, 1 + target.Effects[Stat.ReflectDamageTakenPlusPct] / 100d);
+
+    static void ApplyLifeLeechReflectionLocked(Player player, SpawnedMonster target, uint id, double now, int percent,
+        (double Instant, double Rate, double Seconds) reflection)
     {
-        var active = player.Area.ActivePoisonMonsters;
+        if (reflection.Instant <= 0 && reflection.Seconds <= 0) return;
+        var area = player.Area;
+        if (id == 0) id = area.Monsters.FirstOrDefault(pair => ReferenceEquals(pair.Value, target)).Key;
+        if (id == 0) return;
+        if (reflection.Seconds > 0)
+        {
+            // The same stacking integrator handles both effects, with independent stacks and no poison status.
+            var dots = LeechReflectionDots.GetOrCreateValue(target);
+            dots.SetExpiryRate(now, target.RecipientDebuffRate);
+            if (dots.Add(now, reflection.Rate * percent / 100d, reflection.Seconds, default, player))
+                area.ActiveLeechReflectionMonsters.Add(id);
+        }
+
+        int instant = (int)Math.Min(int.MaxValue, Math.Floor(reflection.Instant * percent / 100d));
+        if (instant == 0) return;
+        // The accepted-hit callback precedes application of its base damage.
+        area.Defer(world =>
+        {
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, world)
+                || !world.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(target, current)
+                || target.Dead || target.Life == 0 || target.Invulnerable || target.Effects[Stat.BaseCannotBeDamaged] > 0
+                || target.Effects[Stat.ImmuneToReflectedDamage] != 0 || AvoidsMonsterHit(target)) return;
+            ApplyMeleeThornsDamageLocked(player, id, target, DamagePacket.Of(DamageType.Chaos, instant, instant),
+                ProjectileWorldTime(player));
+        });
+    }
+
+    public static Task TickPoisons(Player player) => TickPoisons(player, leechReflection: false);
+
+    static async Task TickPoisons(Player player, bool leechReflection)
+    {
+        var active = leechReflection ? player.Area.ActiveLeechReflectionMonsters : player.Area.ActivePoisonMonsters;
         if (active.Count == 0) return;
         var hits = new List<(uint Id, SpawnedMonster M, uint Life, Player? PoisonOwner)>();
         using (ProjectileMutation(player))
@@ -313,19 +351,27 @@ public static partial class Game
             {
                 if (!player.Area.Monsters.TryGetValue(id, out var m)) { (done ??= []).Add(id); continue; }
                 if (OwnedGolemActor(player, id, m)) { (done ??= []).Add(id); continue; }
-                if (m.Poisons.Idle) { (done ??= []).Add(id); continue; }
+                MonsterPoisons dots;
+                if (leechReflection)
+                {
+                    if (!LeechReflectionDots.TryGetValue(m, out var reflected)) { (done ??= []).Add(id); continue; }
+                    dots = reflected;
+                }
+                else dots = m.Poisons;
+                if (dots.Idle) { (done ??= []).Add(id); continue; }
                 int damage = 0;
-                if (m.Dead || m.Life == 0) m.Poisons.ClearAtDeath(now);
+                if (m.Dead || m.Life == 0) dots.ClearAtDeath(now);
                 else
                 {
                     uint damageToKill = m.Life;
                     if (m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0
                         || m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] != 0)
                         damageToKill = (uint)Math.Min(uint.MaxValue, (long)m.Life + MonsterEnergyShieldOf(m).Current);
-                    if (MaimDotTaken.TryGetValue(m, out var maim) && maim.Overlaps(m.Poisons.AccruedThrough, now))
-                        damage = m.Poisons.Advance(now, maim.Boundaries(m.Poisons.AccruedThrough, now),
-                            at => MonsterDotTaken(m, DamageType.Chaos, at), damageToKill);
-                    else damage = m.Poisons.Advance(now, MonsterDotTaken(m, DamageType.Chaos, now, maimTaken: 0), damageToKill);
+                    double reflectionTaken = leechReflection ? LeechReflectionTaken(m) : 1;
+                    if (MaimDotTaken.TryGetValue(m, out var maim) && maim.Overlaps(dots.AccruedThrough, now))
+                        damage = dots.Advance(now, maim.Boundaries(dots.AccruedThrough, now),
+                            at => MonsterDotTaken(m, DamageType.Chaos, at) * reflectionTaken, damageToKill);
+                    else damage = dots.Advance(now, MonsterDotTaken(m, DamageType.Chaos, now, maimTaken: 0) * reflectionTaken, damageToKill);
                 }
                 if (damage > 0)
                 {
@@ -333,11 +379,11 @@ public static partial class Game
                     uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, m);
                     int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos: true, AreaTime(player));
                     bool stageStarts = false;
-                    var source = m.Poisons.LethalPoisonOwner;
+                    var source = dots.LethalPoisonOwner;
                     var credited = source is null ? player : DotOwner(player, source);
                     if (lifeDamage > 0)
                         (m.Life, stageStarts) = credited is null ? TakeAreaDamageLocked(player.Area, m, lifeDamage, now)
-                            : TakeOwnerDamageLocked(credited, m, lifeDamage, poisonDeath: true);
+                            : TakeOwnerDamageLocked(credited, m, lifeDamage, poisonDeath: !leechReflection);
                     m.Aggro = m.Life > 0;
                     if (m.Life == 0)
                     {
@@ -346,15 +392,19 @@ public static partial class Game
                         CleanupDeadMonsterLocked(player.Area, id, m);
                         if (source is not null) m.LastHitBy = credited;
                         if (credited is not null) CollectVaalSoulAtDeathLocked(credited, m);
-                        m.Poisons.ClearAtDeath(now, poisonDeath: true);
-                        RecordDegenLoot(player.Area, m, m.Poisons.DeathLootAt ?? now, m.Poisons.DeathLoot);
+                        dots.ClearAtDeath(now, poisonDeath: !leechReflection);
+                        RecordDegenLoot(player.Area, m, dots.DeathLootAt ?? now, dots.DeathLoot);
                         TryProliferateIgniteOnDotKillLocked(player, credited, m, now);
                     }
                     ReportMonsterDotLocked(credited ?? player, id, m, DamageType.Chaos, damage, lifeBefore, shieldBefore, now);
                     hits.Add((id, m, m.Life, source));
                     if (stageStarts) CommitBossStage(player, id, m, now);
                 }
-                if (m.Dead || m.Life == 0 || !m.Poisons.Poisoned)
+                if (leechReflection)
+                {
+                    if (dots.Idle) (done ??= []).Add(id);
+                }
+                else if (m.Dead || m.Life == 0 || !m.Poisons.Poisoned)
                 {
                     EndDot(player, id, ref m.Poisons.Buff, m.Poisons.BuffSource);
                     if (m.Poisons.Idle) (done ??= []).Add(id);
@@ -367,6 +417,7 @@ public static partial class Game
             }
             if (done is not null) foreach (uint id in done) active.Remove(id);
         }
+        string died = leechReflection ? "died of reflected leech" : "died of poison";
         foreach (var (id, m, life, source) in hits)
         {
             if (life == 0)
@@ -374,9 +425,9 @@ public static partial class Game
             if (life == 0 && DotDeathKind(m, life) is var deathKind && deathKind != InstanceProtocol.DeathKindNormal)
                 await SendWorldRecord(player, id, InstanceProtocol.LifeUpdate(id, life, u2c: deathKind,
                         orderKey: player.Connection.LockstepClient ? uint.MaxValue : 0u),
-                    $"0x01b1 monster 0x{id:x} ({m.Label}) died of poison");
+                    $"0x01b1 monster 0x{id:x} ({m.Label}) {died}");
             else
-                Note(life == 0 ? $"0x01b1 monster 0x{id:x} ({m.Label}) died of poison" : null);
+                Note(life == 0 ? $"0x01b1 monster 0x{id:x} ({m.Label}) {died}" : null);
             if (life == 0)
             {
                 if (source is not null && DotOwner(player, source) is null)

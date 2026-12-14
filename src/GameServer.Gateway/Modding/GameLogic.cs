@@ -28,6 +28,8 @@ public interface IGameLogic
     void WritingWorldDelta(Player player, IReadOnlyList<AreaDelta.Record> delta) { }
     /// <summary>Prepare immutable item-value rules for this game generation, or null for the existing calculation.</summary>
     ItemModStats.ModifierValueRule? ItemModifierValues(Item item, ModCatalog mods) => null;
+    /// <summary>Whether an item's own implicit modifiers are ignored when aggregating its stats.</summary>
+    bool IgnoreItemImplicits(Item item, ModCatalog mods) => false;
     /// <summary>Stats an item gives beyond its modifiers' own values, worked out by a game rule from the item (its
     /// quality, say), each marked local or not; null when there are none. Unconditional. A rule that remembers its answer
     /// keys it by the item (immutable), the mod catalog and <c>GameEvents.ItemExtraMods.Revision</c>.</summary>

@@ -413,6 +413,7 @@ public static partial class Game
         /// <summary>Releases a resolved use at the runtime's current instant. Call in the area's frame.</summary>
         public long ReleaseNow(ProjectileUse use)
         {
+            if (use.Profile is { Count: 0, LaunchArea: null }) return 0;
             if (use.Payload is ProjectileOffense { Fusillade: { } cast } shot)
             {
                 QueueFusillade(use, shot, cast);
@@ -429,6 +430,9 @@ public static partial class Game
                 targetSplit = curseTargetSplit ??= SplitFromCurse;
             var seeded = use with { Seed = ++seed, TargetSplit = targetSplit };
             long useId = Runtime.Release(seeded);
+            if (useId != 0 && seeded.Profile.Count > 0 && seeded.Emitter.Id == Player.Id
+                && seeded.Payload is ProjectileOffense { OwnerAttackProjectile: true, ActualCaster: null, Mirage: false, FromTotem: false, FromTrapOrMine: false })
+                NotePlayerAttackProjectile(Player);
             if (seeded.Payload is HostileProjectileOffense hostile && StagedShot(hostile.Monster, hostile.Attack)
                 && (!seeded.Profile.Lobbed || hostile.Attack.Effect == PitStriderSpear))
                 ShareStagedProjectile(this, seeded, hostile);
@@ -1355,12 +1359,8 @@ public static partial class Game
             int projectileFreezeChance = 0;
             if (shot.FreezingPulseFalloff)
             {
-                // The gem loses up to half its damage over the flight. Its inherent freeze chance fades
-                // from 25% to zero during the first quarter, independently of other freeze sources.
-                var flight = contact.Projectile;
-                double range = Math.Min(flight.Profile.Range,
-                    flight.Profile.Speed * flight.Profile.Lifetime / ProjectileRuntime.QuantaPerSecond);
-                double progress = Math.Clamp(flight.Distance / range, 0, 1);
+                // Damage falls by up to half; the inherent freeze chance fades over the first quarter.
+                double progress = FreezingPulseFlightProgress(contact.Projectile);
                 shot = shot.ScaleDamage(1 - progress * .5);
                 projectileFreezeChance = (int)Math.Round(25 * Math.Max(0, 1 - 4 * progress));
             }
@@ -1406,6 +1406,13 @@ public static partial class Game
                 more *= Math.Max(0, 1 + GolemStat(shot.SkillStats, Stat.TriggerBrandSupportHitDamagePlusPctFinalVsBrandedEnemy) / 100.0);
             if (!shot.Spell && shot.FarShot) more *= WardBreakEffects.FarShot(contact.Projectile.Distance);
             if (!shot.Spell && shot.PointBlank) more *= WardBreakEffects.PointBlank(contact.Projectile.Distance);
+            if (shot.FarArrowHitMorePct != 0 && projectileContact && shot.DirectAttackContact && shot.ProjectileAttack != false)
+            {
+                var use = contact.Projectile.Use;
+                bool close = ownHit ? InCloseRange(Player, target, at) : TargetAccuracy.InCloseRange(
+                    ((Actor(use.Emitter, contact.At)?.Position(contact.At) ?? use.Origin) - Vector(target.Walk.Position(at))).Length);
+                if (!close) more *= Math.Max(0, 1 + shot.FarArrowHitMorePct / 100d);
+            }
             more *= deadeyeFarShotMore;
             if (shot.ShatteringSteelAmmoHitBonus > 0)
                 more *= 1 + shot.ShatteringSteelAmmoHitBonus * Math.Clamp((70 - contact.Projectile.Distance) / 60, 0, 1);
@@ -1537,6 +1544,8 @@ public static partial class Game
                     contact.Target.Id, critical);
             }
             ulong impaleToken = 0;
+            bool impaledBeforeBowHit = shot.WeaponAttack && !shot.Spell && shot.WeaponClass == "Bow"
+                && target.Impale.LiveStacks(at) > 0;
             if (!immune)
             {
                 var rules = shot.ImpaleFor(critical);
@@ -1553,6 +1562,7 @@ public static partial class Game
                     if (ownHit) Player.RecentEvents.Record("impaled", at);
                 }
             }
+            bool targetFrozen = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, at) > 0;
             uint lifeBefore = target.Life;
             uint shieldBefore = canGainResonance && !immune ? MonsterEnergyShieldOf(target).Current : 0;
             var hit = ApplyMonsterHitCoreLocked(Player, target, damage, rampageSource: null, playerStats: player,
@@ -1565,11 +1575,17 @@ public static partial class Game
                 onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at),
                 breakdown: taken ?? mitigated, impaleBonus: damage - directDamage);
             if (hit is null) return ProjectileHitResult.Miss;
+            if (ownHit && !immune && target.Hostile && contact is { IsArea: true, Stage: "volcanic-fissure" })
+                shot.CrystalfallContact?.Invoke(target, at);
             ApplyFlameWallBurn(contact, target, Player.Area);
             if (shot.FromTotem && !immune)
             {
                 LeechFromTotemHitLocked(Player, target, directDamage, at, player, critical, totemPhysicalLeech,
                     SkillsFor(Player).EffectId(shot.Effect));
+                if (!shot.Spell && target.Hostile && !target.EntranceGrace
+                    && shot.SkillStats.GetValueOrDefault(Stat.BaseLifeGainPerTarget) is > 0 and var gain
+                    && FindTotemById(Player, contact.Projectile.Use.Emitter.Id) is { } source && source.Alive(at))
+                    source.Life = (uint)Math.Min(source.MaxLife, (long)source.Life + gain);
                 if (canTotemLeech && taken is { } totemTaken)
                     GrantTotemSelfLeechLocked(Player, FindTotemById(Player, contact.Projectile.Use.Emitter.Id),
                         target, totemTaken, directDamage, lifeBefore, critical, shot.Leech, at);
@@ -1599,7 +1615,7 @@ public static partial class Game
             if (ownHit && !immune && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage && target.Hostile)
             {
                 TriggerGloveEnchantsOnHitLocked(Player, target, attack: !shot.Spell, critical, at);
-                TriggerItemElementalOnHitLocked(Player, target, attack: !shot.Spell, critical, at, melee: false);
+                TriggerItemElementalOnHitLocked(Player, target, attack: !shot.Spell, critical, at, targetFrozen, melee: false, impaledBeforeBowHit);
             }
             if (shot.WeaponAttack && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage && target.Hostile)
             {
@@ -1934,7 +1950,9 @@ public static partial class Game
             if (value.Kind == ProjectileEventKind.Spawn && p.Profile.HideVisual) return;
             if (value.Kind == ProjectileEventKind.Spawn && p.Use.Payload is ProjectileOffense primary
                 && ((p.ParentId == 0 && (primary.ClientPredicted
-                        || !primary.FromTotem && !primary.FromTrapOrMine
+                        // A mirage's shot is not the player's own action: the client draws nothing for it (Caustic Arrow
+                        // from a Mirage Archer flew invisible).
+                        || !primary.FromTotem && !primary.FromTrapOrMine && !primary.Mirage
                             && ActionDrawsPrimaryProjectile(SkillsFor(Player).EffectId(primary.Effect), primary.PlayerAction)))
                     || (primary.ClientPredicted && p.Profile.HidePredictedVisual))) return;
             if (value.Kind == ProjectileEventKind.Spawn)

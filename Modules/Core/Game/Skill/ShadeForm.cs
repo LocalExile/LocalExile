@@ -4,6 +4,8 @@ using GameServer.Core.World;
 public static partial class Game
 {
     public const string ShadeFormEffect = "ShadeForm";
+    // The Blind Prophet's Formless: a passive-granted skill (ShadeFormWhenHit, GrantedEffectsPerLevel 53391).
+    public const string ShadeFormWhenHitEffect = "ShadeFormWhenHit";
     // BuffDefinitions row 1018 (shade_form, Name="Shade Form", Stats=['physical_immunity', 'stealth_+%']).
     public const ushort ShadeFormBuffRow = 1018;
 
@@ -16,11 +18,25 @@ public static partial class Game
         public int CooldownKey;
         public int CooldownVersion = -1;
         public double Until;
+        public int Stealth;
         public ulong Generation;
         public ProjectileSession? Session;
     }
 
     static readonly RuleTable<Player, ShadeFormState> ShadeFormStates = new();
+    sealed class ShadeFormWhenHitGrant { public bool Available; }
+    static readonly RuleTable<StatSourcesResult, ShadeFormWhenHitGrant> PassiveShadeFormWhenHitGrants = new();
+
+    static bool HasPassiveShadeFormWhenHitGrant(Player player)
+    {
+        var sources = player.StatSourcesCache;
+        if (sources is not null && PassiveShadeFormWhenHitGrants.TryGetValue(sources, out var found)) return found.Available;
+        bool available = false;
+        foreach (var s in PlayerSkillSourcesLocked(player))
+            if (s.Active && s.PassiveGrant?.EffectId == ShadeFormWhenHitEffect) { available = true; break; }
+        if (sources is not null) PassiveShadeFormWhenHitGrants.AddOrUpdate(sources, new() { Available = available });
+        return available;
+    }
 
     static bool ShadeFormCurrent(Player player, ShadeFormState state) =>
         ReferenceEquals(state.Rules, CombatLifetime) && state.Epoch == player.ProjectileEpoch
@@ -41,6 +57,19 @@ public static partial class Game
         return true;
     }
 
+    /// <summary>Shade Form's own stealth_+% while it is up.</summary>
+    static Dictionary<uint, int> WithShadeFormStats(Player player, Dictionary<uint, int> stats)
+    {
+        // Read only: a stat build must not end the buff.
+        if (!ShadeFormStates.TryGetValue(player, out var state) || state.Stealth == 0
+            || AreaTime(player) >= state.Until || !ShadeFormCurrent(player, state))
+            return stats;
+        StatsChangeAt(state.Until, () => AreaTime(player));
+        var result = new Dictionary<uint, int>(stats);
+        result[Stat.StealthPlusPct] = result.GetValueOrDefault(Stat.StealthPlusPct) + state.Stealth;
+        return result;
+    }
+
     static void ClearShadeForm(Player player)
     {
         if (!ShadeFormStates.TryGetValue(player, out var state)) return;
@@ -53,6 +82,7 @@ public static partial class Game
     {
         if (state.Until <= 0) return;
         state.Until = 0;
+        InvalidatePlayerStatSources(player);
         int key = state.CooldownKey;
         int version = state.CooldownVersion;
         state.CooldownVersion = -1;
@@ -89,8 +119,43 @@ public static partial class Game
         if (ShadeFormActiveAt(player, now)) return;
 
         var gem = SupportedSkill(player, source.Id);
-        int chance = gem.Stats.GetValueOrDefault(Stat.TriggerOnSkillUseFromChestPct);
-        if (chance <= 0 || GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null)
+        ActivateShadeFormLocked(player, session, source.Id, gem, usedGem.Host,
+            gem.Stats.GetValueOrDefault(Stat.TriggerOnSkillUseFromChestPct), now, "chest skill use");
+    }
+
+    /// <summary>Formless: the passive-granted Shade Form triggers when an enemy hit lands on the player.</summary>
+    static void TryTriggerShadeFormWhenHitLocked(Player player, double now)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PendingTransfer is not null
+            || player.Paused || player.PlayerLife == 0 || InTown(player)
+            || !HasPassiveShadeFormWhenHitGrant(player)) return;
+
+        using var mutation = ProjectileMutation(player, advance: false);
+        var session = ProjectilesFor(player);
+        if (!session.Active || ShadeFormActiveAt(player, now)) return;
+
+        ushort skillId = 0;
+        uint host = 0;
+        bool matched = false;
+        foreach (var s in PlayerSkillSourcesLocked(player))
+            if (s.Active && s.PassiveGrant is { EffectId: ShadeFormWhenHitEffect } found)
+            {
+                skillId = s.Id;
+                host = found.Host;
+                matched = true;
+                break;
+            }
+        if (!matched) return;
+
+        var gem = SupportedSkill(player, skillId);
+        ActivateShadeFormLocked(player, session, skillId, gem, host,
+            gem.Stats.GetValueOrDefault(Stat.CastWhenHitPct), now, "being hit");
+    }
+
+    static void ActivateShadeFormLocked(Player player, ProjectileSession session, ushort skill, SupportedGem gem,
+        uint host, int chance, double now, string trigger)
+    {
+        if (chance <= 0 || GemSkillInstanceDisabled(player, gem.Effect, skill, triggered: true) is not null)
             return;
         if (!RandomRolls.Chance(chance, 100, AreaRng(player))) return;
 
@@ -99,16 +164,16 @@ public static partial class Game
             playerStats.GetValueOrDefault, gem.Stats.GetValueOrDefault);
         if (duration <= 0) return;
 
-        var cooldown = CooldownForSkill(player, source.Id);
+        var cooldown = CooldownForSkill(player, skill);
         int cdKey = CooldownKey(player, gem.Effect, gem.Level);
         int cdVersion = -1;
         if (cooldown is { } cd)
         {
             if (!TryBeginCooldownUseCore(player, gem.Effect, cd, instant: true, () => { }, out var ticket,
-                    null, true, null, source.Id, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
+                    null, true, null, skill, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
                     cooldownAt: now)
                 || ticket?.TryExecute(player, gem.Effect) != true) return;
-            ticket.CommitNativeUse(player, source.Id, synchronizeProgress: true);
+            ticket.CommitNativeUse(player, skill, synchronizeProgress: true);
             if (player.SingleUseCooldowns.GetValueOrDefault(cdKey) is { } cdState)
             {
                 cdState.Hold(cd.BaseMilliseconds);
@@ -117,7 +182,7 @@ public static partial class Game
             if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
                 session.Enqueue(() => SendSkillCost(player, paid.Life, "Shade Form cost"));
         }
-        else if (!PayMana(player, source.Id, out uint mana, out uint life, 100, triggered: true))
+        else if (!PayMana(player, skill, out uint mana, out uint life, 100, triggered: true))
         {
             return;
         }
@@ -129,22 +194,24 @@ public static partial class Game
         var state = ShadeFormStates.GetOrCreateValue(player);
         state.Rules = CombatLifetime;
         state.Epoch = player.ProjectileEpoch;
-        state.Host = usedGem.Host;
-        state.SkillId = source.Id;
+        state.Host = host;
+        state.Stealth = gem.Stats.GetValueOrDefault(Stat.StealthPlusPct);
+        state.SkillId = skill;
         state.CooldownKey = cdKey;
         state.CooldownVersion = cdVersion;
         state.Until = now + duration;
         state.Session = session;
         ulong gen = ++state.Generation;
+        InvalidatePlayerStatSources(player);
 
-        player.Area.Buffs.Set(player.Id, new(ShadeFormBuffRow, player.Id, source.Id,
+        player.Area.Buffs.Set(player.Id, new(ShadeFormBuffRow, player.Id, skill,
             U68: Buff.Seconds(duration)));
 
         var at = player.Walk.Position(now);
-        var action = InstanceProtocol.InstantAction(player.Id, source.Id, at.X, at.Y,
+        var action = InstanceProtocol.InstantAction(player.Id, skill, at.X, at.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-        session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Shade Form triggered on chest skill use"));
+        session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce Shade Form triggered on {trigger}"));
         session.Enqueue(() => SendNativeCooldownRefresh(player));
         session.Enqueue(() => SendCharacterStats(player, PlayerStatChange.Sources));
 

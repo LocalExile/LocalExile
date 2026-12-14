@@ -146,6 +146,8 @@ public static partial class Game
         public int RecallSearchBonus;
         public double NextActivationAt;
         public double SteppedAt;
+        internal double AttachedExpiryRate = 1;
+        internal Queue<(double At, double Rate)>? AttachedRateChanges;
 
         // Penance Brand energy stacks on this brand (Dissipation) or contributed to attached monster
         public int Energy;
@@ -192,36 +194,89 @@ public static partial class Game
 
     internal sealed class WintertideEndDot(SpawnedMonster monster, double now)
     {
+        readonly record struct Effect(double Start, double Until, double Dps, Player? Owner);
         public readonly SpawnedMonster Monster = monster;
-        readonly List<(double Start, double Until, double Dps)> effects = [];
+        readonly List<Effect> effects = [];
         double last = now, carry;
-        public ushort BuffInstance;
+        Player? carryOwner;
         public double ShownUntil;
         public double Until => effects.Count == 0 ? 0 : effects.Max(e => e.Until);
+        public bool NeedsAdvance(double now) => now > last;
 
-        public void Apply(double start, double until, double dps) => effects.Add((start, until, dps));
+        public void Apply(double start, double until, double dps, Player? owner = null) => effects.Add(new(start, until, dps, owner));
 
-        public int Advance(double now, double factor, Func<double, double, double>? factorBetween = null)
+        public bool HasOwner(Player owner) => effects.Exists(e => ReferenceEquals(e.Owner, owner));
+
+        public void RemoveOwner(Player owner)
         {
+            effects.RemoveAll(e => ReferenceEquals(e.Owner, owner));
+            if (ReferenceEquals(carryOwner, owner)) { carry = 0; carryOwner = null; }
+        }
+
+        public void Retime(double now, double previousRate, double rate)
+        {
+            for (int i = 0; i < effects.Count; ++i)
+            {
+                var effect = effects[i];
+                effects[i] = effect with { Until = RecipientEffectTime.RetimedDeadline(effect.Until, now, previousRate, rate) };
+            }
+        }
+
+        public void RemoveUnavailableOwners(GameArea area, Player? keepOwner = null)
+        {
+            for (int i = effects.Count - 1; i >= 0; --i)
+                if (effects[i].Owner is { } owner && !ReferenceEquals(owner, keepOwner)
+                    && (owner.Closed || owner.LeavingArea || owner.PlayerLife == 0
+                        || !ReferenceEquals(owner.Area, area)))
+                {
+                    if (ReferenceEquals(carryOwner, owner)) { carry = 0; carryOwner = null; }
+                    effects.RemoveAt(i);
+                }
+        }
+
+        public int Advance(double now, double factor, Func<double, double, double>? factorBetween = null,
+            Action<Player?, int>? apply = null)
+        {
+            if (now <= last) return 0;
+            int dealt = 0;
+            Player? owner = carryOwner;
             double damage = carry;
+            void Settle()
+            {
+                int whole = (int)Math.Min(int.MaxValue - dealt, Math.Floor(damage));
+                if (whole <= 0) return;
+                dealt += whole;
+                damage -= whole;
+                apply?.Invoke(owner, whole);
+            }
             while (last < now && effects.Count > 0)
             {
-                double next = now, strongest = 0;
+                double next = now;
+                Effect strongest = default;
                 foreach (var effect in effects)
                 {
                     if (effect.Start > last) next = Math.Min(next, effect.Start);
-                    else if (effect.Until > last) strongest = Math.Max(strongest, effect.Dps);
+                    else if (effect.Until > last && effect.Dps > strongest.Dps) strongest = effect;
                     if (effect.Until > last) next = Math.Min(next, effect.Until);
                 }
-                if (strongest > 0)
-                    damage += (next - last) * strongest * (factorBetween?.Invoke(last, next) ?? factor);
+                if (strongest.Dps > 0)
+                {
+                    if (!ReferenceEquals(owner, strongest.Owner))
+                    {
+                        Settle();
+                        damage = 0;
+                        owner = strongest.Owner;
+                    }
+                    damage += (next - last) * strongest.Dps * (factorBetween?.Invoke(last, next) ?? factor);
+                }
                 last = next;
             }
             effects.RemoveAll(e => e.Until <= now);
             last = now;
-            int whole = (int)Math.Min(int.MaxValue, Math.Floor(damage));
-            carry = damage - whole;
-            return whole;
+            Settle();
+            carry = damage;
+            carryOwner = damage > 0 ? owner : null;
+            return dealt;
         }
     }
 
@@ -238,7 +293,8 @@ public static partial class Game
 
     sealed class MonsterBrandMark
     {
-        public int AttachedCount;
+        public List<ActiveBrand>? AttachedBrands;
+        public int AttachedCount => AttachedBrands?.Count ?? 0;
         public int TakenPct;
         public int PenanceEnergy;
         public ActiveBrand? SpreadSource;
@@ -268,6 +324,8 @@ public static partial class Game
 
     static readonly RuleTable<Player, BrandState> BrandStates = new();
     static readonly RuleTable<SpawnedMonster, MonsterBrandMark> BrandMonsterMarks = new();
+    static readonly RuleTable<SpawnedMonster, WintertideEndDot> WintertideEndsOf = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, HashSet<uint>> WintertidePresentedBuffs = new();
     static int _globalActiveBrandCount;
 
     sealed record PendingTotemBrand(TotemState.Totem Totem, int Effect, (int X, int Y) Aim, double ReleaseAt);
@@ -520,7 +578,18 @@ public static partial class Game
 
     sealed class BrandUnloadHandle : IDisposable
     {
-        public void Dispose() => Interlocked.Exchange(ref _globalActiveBrandCount, 0);
+        public void Dispose()
+        {
+            Interlocked.Exchange(ref _globalActiveBrandCount, 0);
+            foreach (var (area, ids) in WintertidePresentedBuffs)
+            {
+                uint[] snapshot;
+                lock (ids) { snapshot = [.. ids]; ids.Clear(); }
+                foreach (uint id in snapshot)
+                    area.Buffs.Clear(id, WintertideSecondaryBuffRow);
+            }
+            WintertidePresentedBuffs.Clear();
+        }
     }
 
     public static void ClearBrands(Player player)
@@ -535,7 +604,7 @@ public static partial class Game
         state.FoulgraspHands.Clear();
         state.TempObjects.Clear();
         state.MonsterVisuals.Clear();
-        state.WintertideEnds.Clear();
+        ClearWintertideEndsLocked(player, state, AreaTime(player));
         Array.Clear(state.ActiveByFamily);
         Array.Clear(state.InactiveByFamily);
         state.TotalBrands = 0;
@@ -632,8 +701,10 @@ public static partial class Game
         return true;
     }
 
-    public static async Task<bool> CastBrandRecall(Player player, ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
-        Func<bool> current)
+    public static Task<bool> CastBrandRecall(Player player, ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+        Func<bool> current) => CastBrandRecallFrom(player, skillId, current, origin: null);
+
+    static async Task<bool> CastBrandRecallFrom(Player player, ushort skillId, Func<bool> current, (int X, int Y)? origin)
     {
         bool recalled = false;
         bool paid = false;
@@ -648,7 +719,7 @@ public static partial class Game
             double now = AreaTime(player);
             var recallGem = SupportedSkill(player, skillId);
             var playerStats = CharacterPlayerStats(player);
-            var here = player.Walk.Position(now);
+            var here = origin ?? player.Walk.Position(now);
             int searchBonus = BrandStat(recallGem.Stats, "recall_sigil_target_search_range_+%")
                 + BrandStat(playerStats, "recall_sigil_target_search_range_+%");
             int spendPct = BrandStat(recallGem.Stats, "brand_recall_spend_%_of_recalled_brands_cost");
@@ -673,7 +744,7 @@ public static partial class Game
                 else
                     RemoveDetachedVisualLocked(brand, bytes);
 
-                // Move to player position and refresh/extend remaining duration
+                // Move to the recall origin and refresh or extend the remaining duration.
                 brand.At = here;
                 brand.Home = here;
                 brand.RecallSearchBonus = searchBonus;
@@ -694,7 +765,7 @@ public static partial class Game
                     foulgrasp[foulgraspSkill] = foulgrasp.GetValueOrDefault(foulgraspSkill) + 1;
                 }
 
-                // Reattach near player with Brand Recall search range bonus
+                // Reattach near the recall origin using Brand Recall's search range bonus.
                 if (!TryAttachBrandLocked(player, session, state, brand, playerStats, now, bytes,
                     excludeMonster: 0, triggerOnAttach: false))
                     SpawnDetachedVisualLocked(player, brand, bytes);
@@ -839,6 +910,7 @@ public static partial class Game
                 for (int i = state.TempObjects.Count - 1; i >= 0; i--) bytes.Remove(state.TempObjects[i].ObjectId);
                 state.TempObjects.Clear();
                 ClearAllBrandVisualsLocked(state, bytes);
+                ClearWintertideEndsLocked(player, state, now, settleBeforeRemove: true);
                 ReconcileBrandPresentationLocked(player, state, now, bytes);
                 return bytes.Count > 0 ? bytes.Build() : null;
             }
@@ -878,7 +950,7 @@ public static partial class Game
 
             // 3. Step Wintertide Brand Cold DoTs (primary attached + secondary Wintertide's End)
             ApplyWintertidePrimaryLocked(player, state, now);
-            TickWintertideEndsLocked(player, state, now, bytes);
+            TickWintertideEndsLocked(player, state, now);
             TickFoulgraspHandsLocked(player, state, now, playerStats, bytes);
 
             // 4. Clean up expired temporary effects/beams
@@ -1073,18 +1145,18 @@ public static partial class Game
         bool finite = !attached || !brand.InfiniteAttachedDuration;
         if (finite)
         {
-            double spent = until - from;
-            if (brand.Overcharged)
+            double start = from;
+            while (attached && brand.AttachedRateChanges is { } changes
+                && changes.TryPeek(out var change) && change.At <= until)
             {
-                int faster = brand.OverchargeFasterDurationPctPerSec;
-                double start = from - brand.OverchargedAt;
-                spent = BrandsurgeProgress(until - brand.OverchargedAt, faster) - BrandsurgeProgress(start, faster);
-                if (spent >= remaining)
-                    until = brand.OverchargedAt + BrandsurgeTimeFor(start, remaining, faster);
+                double boundary = Math.Max(start, change.At);
+                start = SpendBrandDuration(brand, ref remaining, start, boundary, brand.AttachedExpiryRate);
+                if (remaining == 0) break;
+                changes.Dequeue();
+                brand.AttachedExpiryRate = change.Rate;
             }
-            else if (spent >= remaining)
-                until = from + remaining;
-            remaining = Math.Max(0, remaining - spent);
+            double rate = attached ? brand.AttachedExpiryRate : 1;
+            until = remaining > 0 ? SpendBrandDuration(brand, ref remaining, start, until, rate) : start;
         }
         if (brand.WintertidePrimaryDps > 0 && brand.AttachedMonster is { } target && until > from)
         {
@@ -1100,6 +1172,35 @@ public static partial class Game
         }
         brand.SteppedAt = until;
         return !finite || remaining > 0;
+    }
+
+    static double SpendBrandDuration(ActiveBrand brand, ref double remaining, double from, double until, double rate)
+    {
+        double spent = until - from;
+        if (brand.Overcharged)
+        {
+            int faster = brand.OverchargeFasterDurationPctPerSec;
+            double start = from - brand.OverchargedAt;
+            spent = BrandsurgeProgress(until - brand.OverchargedAt, faster) - BrandsurgeProgress(start, faster);
+            if (spent * rate >= remaining)
+                until = brand.OverchargedAt + BrandsurgeTimeFor(start, remaining / rate, faster);
+        }
+        else if (spent * rate >= remaining)
+            until = from + remaining / rate;
+        remaining = Math.Max(0, remaining - spent * rate);
+        return until;
+    }
+
+    static void TrackAttachedBrandExpiryRate(SpawnedMonster monster, double now, double rate)
+    {
+        if (Volatile.Read(ref _globalActiveBrandCount) == 0
+            || !BrandMonsterMarks.TryGetValue(monster, out var mark) || mark.AttachedBrands is not { } attached) return;
+        // Activations can still be due before this change. Consume the boundary in the brand's own timeline.
+        foreach (var brand in attached)
+        {
+            if (brand.InfiniteAttachedDuration) brand.AttachedExpiryRate = rate;
+            else (brand.AttachedRateChanges ??= new()).Enqueue((now, rate));
+        }
     }
 
     static double AttachedFraction(ActiveBrand brand) =>
@@ -1167,9 +1268,10 @@ public static partial class Game
         brand.AttachedMonster = monster;
         brand.AttachedAt = now;
         brand.At = targetAt;
+        brand.AttachedExpiryRate = monster.RecipientDebuffRate;
 
         var mark = BrandMonsterMarks.GetOrCreateValue(monster);
-        mark.AttachedCount++;
+        (mark.AttachedBrands ??= []).Add(brand);
         brand.AttachedTakenPct = BrandStat(playerStats, "sigil_attached_target_damage_taken_+%");
         mark.TakenPct += brand.AttachedTakenPct;
 
@@ -1285,7 +1387,8 @@ public static partial class Game
         mark.TakenPct -= brand.AttachedTakenPct;
         brand.AttachedTakenPct = 0;
         brand.WintertidePrimaryDps = 0;
-        if (mark.AttachedCount > 0) mark.AttachedCount--;
+        mark.AttachedBrands?.Remove(brand);
+        brand.AttachedRateChanges?.Clear();
         if (brand.Family == BrandFamily.Magma) ClearPenanceEnergyLocked(player.Area, brand.AttachedMonsterId, monster, mark);
         else if (mark.AttachedCount == 0 && mark.PenanceEnergy == 0) BrandMonsterMarks.Remove(monster);
     }
@@ -1688,8 +1791,8 @@ public static partial class Game
         int baseEndMs = BrandStat(brand.Gem.Stats, "base_tertiary_skill_effect_duration");
         if (baseEndMs <= 0) baseEndMs = 2000;
         double duration = Math.Max(0.2, SkillDurationModifiers.Seconds(baseEndMs,
-            k => playerStats.GetValueOrDefault(k), k => brand.Gem.Stats.GetValueOrDefault(k), SkillDurationModifiers.Kinds.Brand));
-        double until = now + duration;
+            k => playerStats.GetValueOrDefault(k), k => brand.Gem.Stats.GetValueOrDefault(k),
+            SkillDurationModifiers.Kinds.Brand | SkillDurationModifiers.Kinds.Tertiary));
 
         var merged = MergeSkillStats(playerStats, brand.Gem.Stats);
         int chillEffect = BrandStat(merged, "winter_brand_chill_effect_+%");
@@ -1701,9 +1804,9 @@ public static partial class Game
         {
             if (m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
                 || m.OwnerId is not null || Dist(m.Walk.Position(now), at) > radius) continue;
-            if (!state.WintertideEnds.TryGetValue(id, out var end) || !ReferenceEquals(end.Monster, m))
-                state.WintertideEnds[id] = end = new(m, now);
-            end.Apply(now, until, dps);
+            var end = WintertideEndsOf.GetValue(m, target => new(target, now));
+            state.WintertideEnds[id] = end;
+            end.Apply(now, now + duration / m.RecipientDebuffRate, dps, player);
             if (canChill)
                 WintertideChillLocked(player, brand, m, duration, now, Get, playerStats);
         }
@@ -1728,41 +1831,78 @@ public static partial class Game
         }
     }
 
-    static void TickWintertideEndsLocked(Player player, BrandState state, double now, WorldRecordBuilder bytes)
+    static void AdvanceWintertideEndLocked(GameArea area, uint id, WintertideEndDot end, double now, Player? keepOwner = null)
+    {
+        var m = end.Monster;
+        bool alive = area.Monsters.TryGetValue(id, out var live) && ReferenceEquals(live, m)
+            && m is { Hostile: true, Dead: false, Life: > 0 };
+        if (!alive || !end.NeedsAdvance(now)) return;
+        end.RemoveUnavailableOwners(area, keepOwner);
+        double factor = m.Invulnerable ? 0 : MonsterDotTaken(m, DamageType.Cold, now);
+        end.Advance(now, factor, !m.Invulnerable && MaimDotTaken.TryGetValue(m, out _)
+            ? (from, until) => MonsterDotTakenOver(m, DamageType.Cold, from, until, now)
+            : null, (owner, damage) =>
+        {
+            if (owner is null || ApplyMonsterIndirectDamageLocked(owner, m, damage, damageOverTimeType: DamageType.Cold) is not { } hit) return;
+            if (hit.StageStarts) { CommitBossStage(owner, id, m, now); hit = hit with { StageStarts = false }; }
+            CommitAcceptedHitLocked(owner, id, m, hit, damage, now, "Wintertide's End", playerKill: true, damageOverTime: true);
+        });
+    }
+
+    static void TickWintertideEndsLocked(Player player, BrandState state, double now)
     {
         foreach (var (id, end) in state.WintertideEnds.ToArray())
         {
             var m = end.Monster;
+            AdvanceWintertideEndLocked(player.Area, id, end, now);
             bool alive = player.Area.Monsters.TryGetValue(id, out var live) && ReferenceEquals(live, m)
                 && m is { Hostile: true, Dead: false, Life: > 0 };
-            int damage = 0;
-            if (alive)
-            {
-                double factor = m.Invulnerable ? 0 : MonsterDotTaken(m, DamageType.Cold, now);
-                damage = end.Advance(now, factor, !m.Invulnerable && MaimDotTaken.TryGetValue(m, out _)
-                    ? (from, until) => MonsterDotTakenOver(m, DamageType.Cold, from, until, now)
-                    : null);
-            }
-            if (!alive || end.Until <= now)
-            {
-                if (end.BuffInstance != 0)
-                {
-                    if (player.Area.Monsters.ContainsKey(id)) bytes.World(id, InstanceEntities.RemoveBuff(id, end.BuffInstance));
-                    end.BuffInstance = 0;
-                }
-                state.WintertideEnds.Remove(id);
-            }
-            else if (end.BuffInstance == 0 || end.ShownUntil != end.Until)
-            {
-                if (end.BuffInstance == 0) end.BuffInstance = player.NextBuff++;
-                end.ShownUntil = end.Until;
-                bytes.World(id, InstanceEntities.AddBuff(id, end.BuffInstance, WintertideSecondaryBuffRow, player.Id,
-                    u68: BitConverter.SingleToUInt32Bits((float)Math.Max(0.1, end.Until - now))));
-            }
-            if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, m, damage,
-                damageOverTimeType: DamageType.Cold) is not { } hit) continue;
-            if (hit.StageStarts) { CommitBossStage(player, id, m, now); hit = hit with { StageStarts = false }; }
-            CommitAcceptedHitLocked(player, id, m, hit, damage, now, "Wintertide's End", playerKill: true, damageOverTime: true);
+            if (!alive || !end.HasOwner(player)) state.WintertideEnds.Remove(id);
+            PresentWintertideEndLocked(player.Area, id, end, now);
+        }
+    }
+
+    static void ClearWintertideEndsLocked(Player player, BrandState state, double now, bool settleBeforeRemove = false)
+    {
+        foreach (var (id, end) in state.WintertideEnds)
+        {
+            if (settleBeforeRemove) AdvanceWintertideEndLocked(player.Area, id, end, now, keepOwner: player);
+            end.RemoveOwner(player);
+            PresentWintertideEndLocked(player.Area, id, end, now);
+        }
+        state.WintertideEnds.Clear();
+    }
+
+    static void RetimeWintertideEnd(GameArea area, uint id, SpawnedMonster monster, double now, double previousRate, double rate)
+    {
+        if (!WintertideEndsOf.TryGetValue(monster, out var end) || end.Until <= now) return;
+        end.Retime(now, previousRate, rate);
+        PresentWintertideEndLocked(area, id, end, now);
+    }
+
+    static void PresentWintertideEndLocked(GameArea area, uint id, WintertideEndDot end, double now)
+    {
+        var m = end.Monster;
+        if (!WintertideEndsOf.TryGetValue(m, out var current) || !ReferenceEquals(current, end)) return;
+        if (!area.Monsters.TryGetValue(id, out var live) || !ReferenceEquals(live, m))
+        {
+            WintertideEndsOf.Remove(m);
+            if (WintertidePresentedBuffs.TryGetValue(area, out var stale)) lock (stale) stale.Remove(id);
+            return;
+        }
+        double until = end.Until;
+        if (!m.Hostile || m.Dead || m.Life == 0 || until <= now)
+        {
+            area.Buffs.Clear(id, WintertideSecondaryBuffRow);
+            WintertideEndsOf.Remove(m);
+            if (WintertidePresentedBuffs.TryGetValue(area, out var stale)) lock (stale) stale.Remove(id);
+        }
+        else if (end.ShownUntil != until)
+        {
+            end.ShownUntil = until;
+            area.Buffs.Set(id, new(WintertideSecondaryBuffRow, U68: Buff.Seconds(until - now)));
+            var presented = WintertidePresentedBuffs.GetOrCreateValue(area);
+            lock (presented) presented.Add(id);
         }
     }
 
@@ -2174,9 +2314,6 @@ public static partial class Game
             if (vis.WintertidePrimaryBuff != 0) bytes.World(monsterId, InstanceEntities.RemoveBuff(monsterId, vis.WintertidePrimaryBuff));
         }
         state.MonsterVisuals.Clear();
-        foreach (var (monsterId, end) in state.WintertideEnds)
-            if (end.BuffInstance != 0) bytes.World(monsterId, InstanceEntities.RemoveBuff(monsterId, end.BuffInstance));
-        state.WintertideEnds.Clear();
     }
 
     static readonly uint[] PenanceEnergyLimit = [PenanceMaxEnergy];

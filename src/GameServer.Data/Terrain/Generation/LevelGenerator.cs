@@ -719,12 +719,15 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         Heist?.Join(grid, rng);
         // 0x14204b780 then: the walkability pass (0x14202f1f0) over the rectangle of each primary record (generator
         // +0x30 +9: the first and the queued sub-areas, MapWorldsGraveyard's hideout claim; not the subgraphs graph nodes
-        // add during the layout, 2026-10-27) and of each later one whose master has CountAsPrimary (+0x164), then
-        // 0x14202f0c0 flags the map's border vertices. Only grounds and vertex flags change.
+        // add during the layout, 2026-10-27) and of each later one whose master sets FillOutside (+0x164), skipping any
+        // whose master sets DoNotFillOutside (+0x166), then 0x14202f0c0 flags the map's border vertices unless the first
+        // record sets DoNotFillOutside. Only grounds and vertex flags change.
         for (int i = 0; i < records.Count; i++)
-            if (i <= Secondaries.Count || records[i].Master.ContainsKey("CountAsPrimary"))
+            if ((i <= Secondaries.Count || TileGraphGenerator.MasterFlag(records[i].Master, "FillOutside"))
+                && !TileGraphGenerator.MasterFlag(records[i].Master, "DoNotFillOutside"))
                 new GroundStages(grid, records[i].X, records[i].Y, records[i].W, records[i].H, files).Walkability(TileGraphGenerator.ImpassableGround, files.HasTransition, Town);
-        new GroundStages(grid, 0, 0, grid.Width, grid.Height, files).FlagBorder();
+        if (!TileGraphGenerator.MasterFlag(records[0].Master, "DoNotFillOutside"))
+            new GroundStages(grid, 0, 0, grid.Width, grid.Height, files).FlagBorder();
         // 0x142053420: tile heights in levels become the client's units, each tile origin by the StoreyHeight of the
         // last record whose rectangle holds it (0x141d7b120), else the first's.
         var storeys = records.Select(r => int.Parse(r.Master.GetValueOrDefault("StoreyHeight", "0"))).ToList();

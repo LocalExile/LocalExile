@@ -258,6 +258,8 @@ public sealed class GameModule : IModule, IDisposable
         });
         GameEvents.MonsterKilled.Add(module.Manifest.Id, global::Game.DeathsOathKilled);
         GameEvents.Kill.Add(module.Manifest.Id, global::KingInMists.CommitKill);
+        // The Brute bursts into gore where he dies (Monster/BruteDeath.cs).
+        GameEvents.Kill.Add(module.Manifest.Id, global::BruteDeath.Killed);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea("AzmeriLeagueBoss", global::KingInMists.TickRitualHex));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea("AzmeriLeagueBoss", global::KingInMists.TickMazeRecovery));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => global::KingInMists.Leaving(player));
@@ -269,6 +271,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.ClearPlayerMonsterAurasAsync(player));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => global::Sirus.Leaving(player));
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::Sirus.PlayerStats);
+        GameEvents.AttackHit.Add(module.Manifest.Id, PhreciaNodeStats.MaximumAttackDamageUnlessMod);
+        GameEvents.PoolSources.Add(module.Manifest.Id, PhreciaNodeStats.ManaPerDexterityUnlessMod);
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::Game.MapPlayerStatSources);
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, AtlasKeystoneMechanics.ApplyPackedWithEnergyPlayerStats);
         InstanceEvents.AreaStats.Add(module.Manifest.Id, Rules.MapAreaStats);
@@ -286,6 +290,9 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(MapEnemyAuras.CleanupOnUnload());
         GameEvents.AreaTick.Add(module.Manifest.Id, MapFinalGasp.ForArea);
         GameEvents.AreaTick.Add(module.Manifest.Id, MapLabyrinthTotems.ForArea);
+        GameEvents.AreaTick.Add(module.Manifest.Id, Rules.MapMavenFollower.ForArea);
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.MapMavenFollower.Leaving(player));
+        module.Lifetime.Own(Rules.MapMavenFollower.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => MapFinalGasp.Leaving(player));
         module.Lifetime.Own(MapFinalGasp.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => MapTempests.Leaving(player));
@@ -543,6 +550,8 @@ public sealed class GameModule : IModule, IDisposable
         // Curses, Withered, grounds and the other debuffs monsters put on the player (Game.PlayerDebuffs).
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, Rules.PlayerDebuffStats);
         module.Lifetime.Own(global::BrineKing.CleanupOnUnload());
+        module.Lifetime.Own(MonsterKitHooks.AddComboBindings(KorellFireWalls.Bindings));
+        Rules.RegisterEncounter(Rules.VaganSwordTornadoRegistration);
         Rules.RegisterEncounter(new(EncounterRegistration.AllAreas, nameof(AtlasEncounters),
             ctx => new AtlasEncounters(ctx), CanRun: static area => area.Monsters.Count > 0));
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::AtlasBosses.PlayerStats);
@@ -637,6 +646,8 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
     }
     public ItemModStats.ModifierValueRule? ItemModifierValues(Item item, ModCatalog mods) =>
         HeistModifierMagnitudes.For(item, mods);
+    public bool IgnoreItemImplicits(Item item, ModCatalog mods) =>
+        Rules.IgnoresOwnImplicits(item);
     public ItemModStats.DerivedValue[]? ItemDerivedValues(Item item, ModCatalog mods) =>
         QualityReplacement.For(item, mods);
     static readonly uint CaptainCutlassType = InstanceEntities.ObjectTypeHash("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSwordD1");

@@ -71,7 +71,12 @@ public static partial class Game
         if (life > 0)
         {
             double prior = player.Lifetap.Until;
-            Lifetap.Spend(player, own, life, lifePaidAt ?? now);
+            Lifetap.Spend(player, own, life, lifePaidAt ?? now, seconds =>
+            {
+                var caster = CharacterPlayerStats(player);
+                return SkillDurationModifiers.Seconds((int)Math.Round(seconds * 1000),
+                    caster.GetValueOrDefault, own.GetValueOrDefault, SkillDurationModifiers.Kinds.Buff);
+            });
             if (Lifetap.Supported(own)) PresentLifeSpent(player, player.Id, player.Lifetap.Spent);
             if (prior != player.Lifetap.Until) MarkPlayerStats(player, PlayerStatStep.Recovery);
             TransfusionOnLifePaidLocked(player, own, life, now);
@@ -191,6 +196,7 @@ public static partial class Game
         if (Get(Stat.CastSpeedIncreaseFromArcaneSurgeAlsoAppliesToMoveSpeed) > 0)
             Add(Stat.BaseMovementVelocityPlusPct, Buff(castSpeed));
         Add(Stat.ManaRegenerationRatePlusPct, Buff(manaRegen));
+        Add(Stat.LifeRegenerationRatePlusPct, Buff(Get(Stat.ArcaneSurgeOnYouLifeRegenerationRatePlusPct)));
         Add(ArcaneSurgeSpellMore, Buff(Get(Stat.ArcaneSurgeOnYouSpellDamagePlusPctFinalFromHierophant)));
         Add(SkillArea.BaseIncreased, Get(Stat.AreaOfEffectPlusPctWhileYouHaveArcaneSurge));
         Add(Stat.BaseLifeLeechFromSpellDamagePermyriad, Get(Stat.LifeLeechFromSpellDamagePermyriadWhileYouHaveArcaneSurge));

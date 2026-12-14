@@ -9,7 +9,7 @@ public static partial class Game
 
     public const string VoltaxicBurstAo = "Metadata/Effects/Spells/void_burst/explosion.ao";
     const double VoltaxicBurstArtSeconds = 1.5;
-    const double VoltaxicBurstDebuffSeconds = 1.0;
+    const double VoltaxicBurstDebuffSeconds = 0.5;
     const int VoltaxicBurstBaseRadius = 26;
 
     sealed class VoltaxicBurstActorState

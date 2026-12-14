@@ -180,6 +180,7 @@ public static class FlaskGrounds
         public int OwnerLingerMs { get; init; }
         public bool InflictsMalediction { get; init; }
         public bool GrantsChaoticMight { get; init; }
+        public int ManaRegenerationIncrease { get; init; }
         public bool Covers((int X, int Y) at) => (at.X - X) * (at.X - X) + (at.Y - Y) * (at.Y - Y) <= Radius * Radius;
     }
 
@@ -209,6 +210,9 @@ public static class FlaskGrounds
         Dictionary<int, Coverage>? _chaosLingers;
         int _maximumChaosResistance;
         int _enhancedRegen, _lastEnhancedRegenValue;
+        double _lastManaGround = double.NegativeInfinity;
+        Coverage _manaGroundCoverage;
+        int _manaRegenerationIncrease, _lastManaRegenerationIncrease;
         bool _curseImmune, _chaoticMight, _shieldRegeneration;
 
         public bool Any
@@ -314,7 +318,8 @@ public static class FlaskGrounds
 
         public bool OnConsecrated(bool alive, double now, Coverage coverage, Coverage curseCoverage,
             Coverage enhancedRegenCoverage, int enhancedRegen, Func<Coverage, Coverage, double, Coverage>? resolveLinger,
-            Coverage shieldRegenCoverage, (int Value, Dictionary<int, Coverage>? Lingers) chaos)
+            Coverage shieldRegenCoverage, (int Value, Dictionary<int, Coverage>? Lingers) chaos,
+            Coverage manaGroundCoverage = default, int manaRegenerationIncrease = 0)
         {
             lock (_lock)
             {
@@ -325,6 +330,9 @@ public static class FlaskGrounds
                     _chaosLingers = null;
                     _maximumChaosResistance = 0;
                     _enhancedRegen = _lastEnhancedRegenValue = 0;
+                    _lastManaGround = double.NegativeInfinity;
+                    _manaGroundCoverage = default;
+                    _manaRegenerationIncrease = _lastManaRegenerationIncrease = 0;
                     _curseImmune = _shieldRegeneration = false;
                     return false;
                 }
@@ -342,6 +350,14 @@ public static class FlaskGrounds
                     ?? enhancedRegenCoverage;
                 _enhancedRegen = enhancedRegenCoverage.Inside || now < EnhancedRegenLingerEnd
                     ? _lastEnhancedRegenValue : 0;
+                if (manaGroundCoverage.Inside)
+                {
+                    _lastManaGround = now;
+                    _lastManaRegenerationIncrease = manaRegenerationIncrease;
+                }
+                _manaGroundCoverage = resolveLinger?.Invoke(_manaGroundCoverage, manaGroundCoverage, now) ?? manaGroundCoverage;
+                _manaRegenerationIncrease = manaGroundCoverage.Inside || now < ManaGroundLingerEnd
+                    ? _lastManaRegenerationIncrease : 0;
                 _shieldRegenCoverage = resolveLinger?.Invoke(_shieldRegenCoverage, shieldRegenCoverage, now) ?? shieldRegenCoverage;
                 // Each strength keeps its own deadline. A weaker patch must neither cancel a stronger
                 // lingering bonus nor inherit its duration when the player leaves both.
@@ -363,6 +379,7 @@ public static class FlaskGrounds
         double ConsecratedLingerEnd => Math.Max(_lastCovered, _coverage.LingersUntil ?? double.NegativeInfinity) + _lingerSeconds;
         double CurseLingerEnd => Math.Max(_lastCurseImmune, _curseCoverage.LingersUntil ?? double.NegativeInfinity) + _lingerSeconds;
         double EnhancedRegenLingerEnd => Math.Max(_lastEnhancedRegen, _enhancedRegenCoverage.LingersUntil ?? double.NegativeInfinity) + _lingerSeconds;
+        double ManaGroundLingerEnd => Math.Max(_lastManaGround, _manaGroundCoverage.LingersUntil ?? double.NegativeInfinity) + _lingerSeconds;
         double ChaoticMightLingerEnd => _lastChaoticMight + _profaneLingerSeconds;
 
         /// <summary>Adds a ground; returns whether the legacy ticker flag was idle. Game's current area owner advances it.</summary>
@@ -415,6 +432,7 @@ public static class FlaskGrounds
                     Next(_chaoticMightSourceEnds);
                     Next(ChaoticMightLingerEnd);
                 }
+                if (_manaRegenerationIncrease != 0) Next(ManaGroundLingerEnd);
                 foreach (var (_, profane) in _profane) Next(profane.LastCovered + _profaneLingerSeconds);
                 return double.IsFinite(next) ? next : null;
             }
@@ -655,12 +673,15 @@ public static class FlaskGrounds
                     int regen = (int)((long)_enhancedRegen * (100 + effectPct) / 100);
                     stats = [(Stat.LifeRegenerationRatePerMinutePct, regen), stats[1]];
                 }
+                if (_manaRegenerationIncrease != 0)
+                    stats = [.. stats, (Stat.ManaRegenerationRatePlusPct, _manaRegenerationIncrease)];
                 if (_maximumChaosResistance != 0)
                     stats = [.. stats, (Stat.BaseMaximumChaosDamageResistancePct, _maximumChaosResistance)];
                 return _curseImmune ? [.. stats, (Stat.ImmuneToCurses, 1)] : stats;
             }
         }
 
+        public int ManaRegenerationIncrease { get { lock (_lock) return _manaRegenerationIncrease; } }
         public int MaximumChaosResistance { get { lock (_lock) return _maximumChaosResistance; } }
         public bool ShieldRegeneration { get { lock (_lock) return _shieldRegeneration; } }
 

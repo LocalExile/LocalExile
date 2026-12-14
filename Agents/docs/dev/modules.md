@@ -61,6 +61,17 @@ line and changes nothing.
 { "Standard": { "add": ["playerbots"], "remove": ["Core/Item/Tattoos"] } }
 ```
 
+A user can also turn leagues and modes off in `data/disabled-leagues.json` (`Game_DISABLED_LEAGUES` moves it); Auth and the
+Gateway read it when they start. A mode is `hardcore`, `ssf` or a `form` (`ruthless`): it turns off every league of it.
+A league turned off takes the check boxes on its card with it (`entryOf`), and a card of its own (Hardcore Allflame)
+stays. It is not offered, it is not a way to migrate, and its characters are listed, marked and cannot be entered; nothing
+of it is changed, so all of it comes back when it is on again. A file that would leave no card to create a character in
+turns nothing off, and a league that does not exist is a `[leagues] not loaded:` line.
+
+```json
+{ "leagues": ["Allflame"], "modes": ["ruthless", "ssf"] }
+```
+
 - **Standard** is required: the Gateway refuses to start without it. Its modules change like any league's.
 - **Void** has no modules and cannot be created in. Its characters are listed and cannot be entered. A custom event league can have it as parent,
   so that nothing it drops reaches Standard.

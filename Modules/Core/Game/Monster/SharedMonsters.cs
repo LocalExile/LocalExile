@@ -544,6 +544,10 @@ public static partial class Game
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(create.AsSpan(6), uint.MaxValue);
         area.Delta.Add(id, create, $"0x02bb monster 0x{id:x} where the area has it", AreaDelta.Kind.Create, only: only, except: except);
         if (corpse) area.Delta.Add(id, InstanceProtocol.LifeUpdate(id, 0), null, only: only, except: except);
+        else if (m.LifeReservedPct > 0 && !m.Dead)
+            area.Delta.Add(id, InstanceProtocol.LifeUpdate(id, m.Life, 0, AreaLife.LifePool,
+                u2a: (ushort)(Math.Clamp(m.LifeReservedPct, 0, 100) * 100),
+                u2c: InstanceProtocol.LifeReasonClamp, orderKey: uint.MaxValue), null, only: only, except: except);
         if (!m.Asleep && InstanceEntities.MonsterEquipmentUpdate(id, shown) is { } stance) area.Delta.Add(id, stance, null, only: only, except: except);
         if (m.OwnerId is uint ownerId && player.Frames.Players().FirstOrDefault(p => p.Id == ownerId) is { } ownerPlayer
             && MirageWarriorPeerDisplay(ownerPlayer, id, id) is { } warriorDisplay)

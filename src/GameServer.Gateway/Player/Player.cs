@@ -114,6 +114,7 @@ public sealed record MonsterDelayedStrike(double Seconds, string? MarkerArt, str
     public double PulseSeconds { get; init; }
     public double PulseRadius { get; init; }
     public double TargetRadius { get; init; }
+    public bool StationaryPulses { get; init; }
 }
 
 /// <summary>Objects a monster's skill leaves in the area: its thrown traps (Game.MonsterTraps).</summary>
@@ -212,6 +213,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>A body summoned for the skill uses it (a monster's totem): its action is sent without the totem flags,
     /// as the player's totem proxy is, so it plays the skill rather than another summon.</summary>
     public bool Proxy { get; init; }
+    public ushort ArcMinionVarietyHash { get; init; }
+    public int ArcMinionChainRange { get; init; }
     /// <summary>Native source ailment chances and modifiers, consumed once by the ordinary incoming-hit path.</summary>
     public PlayerElementalAilments.HitSettings Ailments { get; init; }
     public int SkillPhysicalToFire { get; init; }
@@ -264,6 +267,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public MonsterDelayedStrike? Strike { get; init; }
     public MonsterDelayedStrike? Aftershock { get; init; }
     public double AftershockDamageFactor { get; init; } = 1;
+    public (double X, double Y)? KnockbackDirection { get; init; }
+    public bool GuaranteedAccuracy { get; init; }
     /// <summary>How many times one use hits (Double Strike's 1 + base_skill_number_of_additional_hits, Dual Strike's two
     /// when dual wielding): each after the first lands on the clip's next contact frame, and one whose clip has no such
     /// frame does not land.</summary>
@@ -894,9 +899,38 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int StopRange => stopRange;
     public uint MaxLife { get; set; } = maxLife;
     public uint? MaxLifeWithoutParty { get; init; }
+    uint life = maxLife;
     /// <summary>Its life; a change goes to every client at the frame's end (AreaLife).</summary>
-    public uint Life { get; set { if (field == value) return; field = value; LifeChanged?.Invoke(); } } = maxLife;
+    public uint Life
+    {
+        get => life;
+        set
+        {
+            value = ClampToUnreservedLife(value);
+            if (life == value) return;
+            life = value;
+            LifeChanged?.Invoke();
+        }
+    }
+    uint ClampToUnreservedLife(uint value) =>
+        LifeReservedPct > 0 && value > 0 && MaxLife > 0
+            ? Math.Min(value, Math.Max(1u, (uint)(MaxLife * (long)(100 - LifeReservedPct) / 100)))
+            : value;
+    /// <summary>Share of its maximum Life a nearby player reserves (0..99%); no recovery goes above the rest.</summary>
+    public int LifeReservedPct
+    {
+        get;
+        set
+        {
+            value = Math.Clamp(value, 0, 99);
+            if (field == value) return;
+            field = value;
+            life = ClampToUnreservedLife(life);
+            if (!Dead) LifeReservedChanged?.Invoke();
+        }
+    }
     internal Action? LifeChanged;
+    internal Action? LifeReservedChanged;
     public double? LastLifeEndedAt { get; internal set; }
     // Until when its last flinch plays (Clock seconds; HitReaction): no new action or flinch before.
     // Owned by the area's frame.
@@ -1090,7 +1124,7 @@ public sealed record BladefallTrarthusState(ushort CostBuff, ushort BladesBuff, 
     public bool Ended;
     public readonly List<(uint Id, (int X, int Y) At, double Landed, double Gone)> Blades = [];
     public GemSourceLifetimes.SourceLifetime? SourceLifetime;
-    public double PaidUntil, ManaCostCarry;
+    public double PaidUntil, ManaCostCarry, ManaNotificationCarry;
     public readonly Queue<(uint Id, double Until)> Impacts = [], Sounds = [];
 }
 

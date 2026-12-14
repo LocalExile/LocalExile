@@ -10,7 +10,9 @@ public static partial class Game
         PresentStats(player);
         RecoveryRatesChanged(player);
         double now = AreaTime(player);
-        FortificationOf(player).SetExpiryRate(now, RecipientEffectTime.Rate(1, Get));
+        double buffExpiryRate = RecipientEffectTime.Rate(1, Get);
+        FortificationOf(player).SetExpiryRate(now, buffExpiryRate);
+        RetimeVaalReapCapacity(player, now, buffExpiryRate);
         player.SupportGems.SetArcaneSurgeExpiryRate(now, RecipientEffectTime.Rate(13, Get));
         player.UtilityFlaskEffects.SetExpiryRate(now, RecipientEffectTime.Rate(16, Get));
         if (player.UtilityFlaskEffects.Any && Get(Stat.DisableUtilityFlasks) != 0)

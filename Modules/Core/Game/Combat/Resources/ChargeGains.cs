@@ -28,6 +28,7 @@ public abstract record ChargeEvent : CombatEvent
         bool Bleeding = false, bool Marked = false, bool SelfBleeding = false, bool SelfPoisoned = false) : ChargeEvent
     {
         public bool NoArmour { get; init; }
+        internal SkillCriticalRoll? CriticalUse { get; init; }
         public bool NoEvasion { get; init; }
         public bool Ignited { get; init; }
         public bool Chilled { get; init; }
@@ -338,9 +339,14 @@ public static class ChargeGains
         if (!rule.When(e, weapon)) return;
         // Once-per-skill-use cap for add_frenzy_charge_on_skill_hit_% across both world fx_rules and legacy rules.
         if (e is ChargeEvent.Hit { Primary: false } && rule.Stat == Stat.AddFrenzyChargeOnSkillHitPct) return;
+        var use = rule.Stat == Stat.AddPowerChargeOnCriticalStrikePct
+            && (skill?.Invoke(Stat.SkillCanAddMultipleChargesPerAction) ?? 0) == 0
+            ? (e as ChargeEvent.Hit)?.CriticalUse : null;
+        if (use?.GrantedPowerChargeOnCritical == true) return;
         int value = get(rule.Stat) + (skill?.Invoke(rule.Stat) ?? 0);
         int chance = rule.Flag ? (value != 0 ? 100 : 0) : value;
         if (!Rolls(chance, rng)) return;
+        if (use is not null) use.GrantedPowerChargeOnCritical = true;
         var type = rule.Type ?? Charges.Types[rng.Next(Charges.Types.Length)];
         string label = Stats.Name(rule.Stat);
         gains.Add(rule.Does switch

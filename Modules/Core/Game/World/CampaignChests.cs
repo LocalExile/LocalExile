@@ -13,9 +13,13 @@ using static Game;
 /// </summary>
 public static class CampaignChests
 {
+    const string DirectCoffer = "Metadata/Chests/Labyrinth/LabyrinthGenericChestNoFlag";
     const string BaseChestType = "Metadata/Chests/Chest";
     const string ChemistGrainGateType = "Metadata/Chests/StrongBoxes/ChemistGrainGate";
     const string GrainGateChemistStrongboxType = "Metadata/Chests/GrainGate/GrainGateChemistStrongbox";
+    const string LabyrinthRewardPrefix = "Metadata/Terrain/Labyrinth/Objects/Rewards/";
+    const string HiddenCoffer = "Metadata/Chests/Labyrinth/LabyrinthReward0Generic";
+    const string LabyrinthTrove = "Metadata/Chests/Labyrinth/LabyrinthRewardDangerGeneric";
     enum ChestTier { Breakable, Standard, Rich }
 
     static readonly HashSet<string> SpecialStaticChests = new(StringComparer.OrdinalIgnoreCase)
@@ -26,7 +30,7 @@ public static class CampaignChests
     };
 
     sealed record ChestDef(string Id, string Name, string Model, IReadOnlyList<string> Components, int States,
-        int MinLevel, int MaxLevel, ChestTier Tier, bool WoodenBarrel);
+        int MinLevel, int MaxLevel, ChestTier Tier, bool WoodenBarrel, int Rarity);
 
     sealed record ClusterDef(string Id, IReadOnlyList<(ChestDef Chest, int Weight)> Entries, int MinCount, int MaxCount, int Radius);
 
@@ -127,7 +131,8 @@ public static class CampaignChests
                 bool isSpecial = SpecialStaticChests.Contains(id)
                     || (inheritsFrom is { Length: > 0 } && SpecialStaticChests.Contains(inheritsFrom));
                 bool isOrdinary = IsOrdinaryChestRow(id, inheritsFrom);
-                if (!isOrdinary && !isSpecial) continue;
+                bool isLabyrinthReward = id is DirectCoffer or HiddenCoffer or LabyrinthTrove;
+                if (!isOrdinary && !isSpecial && !isLabyrinthReward) continue;
                 if (!types.TryGetValue(id, out var ot)
                     && !(inheritsFrom is { Length: > 0 } parent && types.TryGetValue(parent, out ot)))
                     continue;
@@ -140,8 +145,17 @@ public static class CampaignChests
                 int maxLevel = row.IntOrNull("MaxLevel") ?? 100;
                 string name = row.Text("Name") ?? id.Split('/')[^1];
                 bool woodenBarrel = isOrdinary && IsWoodenBarrel(id);
-                var tier = isSpecial ? ChestTier.Rich : woodenBarrel ? ChestTier.Breakable : ClassifyTier(id, name);
-                var def = new ChestDef(id, name, model, components, states, minLevel, maxLevel, tier, woodenBarrel);
+                int rarity = 0;
+                if (id == DirectCoffer)
+                {
+                    // The coffer has a fixed chest rarity roll from LabyrinthChestTier0.
+                    var mods = ClientTables.TableOrEmpty("Mods");
+                    foreach (int key in row.Ints("ModsKeys"))
+                        if (mods.Row(key) is { } mod && mod.IntOrNull("StatsKey1") + 1 == Stat.ChestItemRarityPlusPct)
+                            rarity += mod.Int("Stat1Min");
+                }
+                var tier = isSpecial || isLabyrinthReward ? ChestTier.Rich : woodenBarrel ? ChestTier.Breakable : ClassifyTier(id, name);
+                var def = new ChestDef(id, name, model, components, states, minLevel, maxLevel, tier, woodenBarrel, rarity);
                 catalog[id] = def;
                 if (isSpecial && inheritsFrom is { Length: > 0 } specialParent && SpecialStaticChests.Contains(specialParent))
                     catalog.TryAdd(specialParent, def with { Id = specialParent });
@@ -303,11 +317,10 @@ public static class CampaignChests
 
     static async Task EnsureAndPresent(Player player)
     {
-        if (player.Instance is null || IsNonCombatHub(player)
-            || player.Layout.Walkable is null
-            || !IsCampaignCombatArea(player.Layout.Id)
-            || MapDevices.IsMapArea(player.Layout.Hash)
-            || LabyrinthTrials.InLabyrinth(player.Layout.Id))
+        bool labyrinth = LabyrinthTrials.InLabyrinth(player.Layout.Id);
+        if (player.Instance is null || player.Layout.Walkable is null
+            || (!labyrinth && (IsNonCombatHub(player) || !IsCampaignCombatArea(player.Layout.Id)
+                || MapDevices.IsMapArea(player.Layout.Hash))))
             return;
         if (player.Layout.Id == PromenadeGarden.Area) RestorePromenade(player);
         var area = Areas.GetOrCreateValue(player.Instance);
@@ -316,7 +329,7 @@ public static class CampaignChests
         {
             if (area.Chests is null)
             {
-                var plan = Plan(player);
+                var plan = labyrinth ? PlanLabyrinthRewards(player) : Plan(player);
                 if (player.Layout.Id == PromenadeGarden.Area)
                     player.Instance.ContentState[PlanKey] = System.Text.Json.JsonSerializer.Serialize(plan);
                 Bind(player.Instance, area, plan);
@@ -351,6 +364,26 @@ public static class CampaignChests
             foreach (var q in player.QuestChests.Values)
                 cells.Add((q.At.X, q.At.Y));
         return cells;
+    }
+
+    static List<PlacedChest> PlanLabyrinthRewards(Player player)
+    {
+        var result = new List<PlacedChest>();
+        if (ServerLevels.For(player.Layout.Id, player.Seed) is not { } level) return result;
+        foreach (var marker in level.RoomObjects)
+        {
+            string? type = marker.Type switch
+            {
+                DirectCoffer => DirectCoffer,
+                LabyrinthRewardPrefix + "RewardHidden" => HiddenCoffer,
+                LabyrinthRewardPrefix + "RewardDanger" => LabyrinthTrove,
+                _ => null,
+            };
+            if (type is null || !Catalog.ContainsKey(type)) continue;
+            result.Add(new PlacedChest(player.Instance.World.TakeObjectId(), result.Count, type,
+                marker.X, marker.Y, marker.Rotation, float.IsNaN(marker.Z) ? null : marker.Z));
+        }
+        return result;
     }
 
     static List<PlacedChest> Plan(Player player)
@@ -746,7 +779,7 @@ public static class CampaignChests
             {
                 var chest = area.Chests[i];
                 if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) return;
-                if (!instance.ChestOpened(chest.X, chest.Y)
+                if (chest.Type is not (DirectCoffer or HiddenCoffer or LabyrinthTrove) && !instance.ChestOpened(chest.X, chest.Y)
                     && (long)(chest.X - at.X) * (chest.X - at.X) + (long)(chest.Y - at.Y) * (chest.Y - at.Y) <= (long)radius * radius
                     && (!breakablesOnly || Catalog.TryGetValue(chest.Type, out var definition) && definition.Tier == ChestTier.Breakable
                         && MeleeArcSight(player, sightFrom, (chest.X, chest.Y))))
@@ -886,7 +919,7 @@ public static class CampaignChests
         double chestQty = scale.Quantity() * Math.Max(0, rules.ItemDropMultiplier);
         double chestRar = Math.Max(0, rules.EquipmentRarityMultiplier);
         // "Chests have X% increased Item Rarity" (Vaults of Atziri: 2500-3500%).
-        int chestIir = areaIir + (MapModsOf(player)?.Get(Stat.MapChestItemRarityPlusPct) ?? 0);
+        int chestIir = areaIir + def.Rarity + (MapModsOf(player)?.Get(Stat.MapChestItemRarityPlusPct) ?? 0);
         var rng = AreaRng(player);
         var drops = DropsFor(player);
         var league = LeagueFor(player);

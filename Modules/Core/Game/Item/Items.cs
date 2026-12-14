@@ -174,7 +174,8 @@ public static partial class Game
                     else
                     {
                         var sourcesBefore = ItemModStats.EquipmentRows.Contains(row) ? PlayerSkillSourcesLocked(player) : [];
-                        done = items.Socket(row, s.ItemId, (int)s.Socket, ShapeOf, items.NewItemId, out why);
+                        done = items.Socket(row, s.ItemId, (int)s.Socket, ShapeOf, items.NewItemId, out why,
+                            (host, jewel, socket) => SubsumeAbyssJewel(player, host, jewel, socket));
                         if (done is not null && ItemModStats.EquipmentRows.Contains(row))
                         {
                             if (done.Value.HeldNow is { } displaced)
@@ -199,7 +200,8 @@ public static partial class Game
                         why = "move the item out of its dedicated stash slot before socketing";
                         return null;
                     }
-                    return items.SocketInto(host, (int)s.Socket, ShapeOf, items.NewItemId, store, out why);
+                    return items.SocketInto(host, (int)s.Socket, ShapeOf, items.NewItemId, store, out why,
+                        (item, jewel, socket) => SubsumeAbyssJewel(player, item, jewel, socket));
                 }, out var lost);
                 why = lost ?? why;
             }
@@ -226,9 +228,25 @@ public static partial class Game
         }
         await Send(player, InstanceItems.InventoryChange(s.InventoryId, items.NextRevision(row), [item.Id],
             [EnergyBladeItem(player, row, item)]),
-            $"0x00bf inventory {s.InventoryId}: item {item.Id} with a gem in socket {s.Socket}");
+            $"0x00bf inventory {s.InventoryId}: updated item {item.Id} after socketing at {s.Socket}");
         if (ItemModStats.EquipmentRows.Contains(row)) await SendEquipment(player, items);
         await GameEvents.RunInventoryChanged(player, row);
+    }
+
+    static Item? SubsumeAbyssJewel(Player player, Item host, Item jewel, int socket)
+    {
+        if (host.Rarity != ItemRarity.Unique || jewel.Rarity != ItemRarity.Rare
+            || host.Sockets[socket].Colour != SocketColour.Abyss
+            || !HasModStat(player, host, Stat.ConsumeAbyssalJewelWhenSocketedDisplayStat))
+            return null;
+        var catalog = ItemsFor(player).Mods;
+        var candidates = jewel.Mods.Where(mod => mod.Section == ModSection.Explicit && catalog.ByHash(mod.Hash) is not null).ToArray();
+        if (candidates.Length == 0) return null;
+
+        var sockets = host.Sockets.ToList();
+        sockets.RemoveAt(socket);
+        var retained = candidates[AreaRng(player).Next(candidates.Length)];
+        return host with { Sockets = sockets, Links = null, Mods = [.. host.Mods, retained] };
     }
 
     // The stash tab whose items take and give gems (0x30, 0x2f; retail captures: a normal tab, a tab in a folder): the open
@@ -886,13 +904,48 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> passives)
     {
         bool IsQuiver(Item i) => catalog.ByHash(i.TypeHash)?.Class == "Quiver";
-        if (!active.Any(IsQuiver)) return active;
+        int first = 0;
+        while (first < active.Count && !IsQuiver(active[first])) first++;
+        if (first == active.Count) return active;
         int percent = passives.GetValueOrDefault(Stat.QuiverModEffectPlusPct);
         foreach (var item in active)
             if (!IsQuiver(item))
                 foreach (var (id, value) in ItemModStats.Values(item, catalog.Mods))
                     if (id == Stat.QuiverModEffectPlusPct) percent += value;
-        return percent == 0 ? active : [.. active.Select(i => IsQuiver(i) ? CachedScaledQuiver(i, percent) : i)];
+        if (percent == 0) return active;
+        var scaled = active.ToArray();
+        for (int i = first; i < scaled.Length; i++)
+            if (IsQuiver(scaled[i])) scaled[i] = CachedScaledQuiver(scaled[i], percent);
+        return scaled;
+    }
+
+    static readonly RuleTable<Item, ScaledJewel> BoundArmour = new();
+
+    static Item WithBoundModifierEffect(Item item, string? itemClass, int glovesEffect, int bootsEffect)
+    {
+        int percent = itemClass switch { "Gloves" => glovesEffect, "Boots" => bootsEffect, _ => 0 };
+        if (percent == 0) return item;
+        if (BoundArmour.TryGetValue(item, out var kept) && kept.Percent == percent) return kept.Item;
+        var scaled = ScaledModifiers(item, percent);
+        BoundArmour.AddOrUpdate(item, new(percent, scaled));
+        return scaled;
+    }
+
+    static IReadOnlyList<Item> WithWornModifierEffects(IReadOnlyList<Item> active, ItemCatalog catalog,
+        IReadOnlyDictionary<uint, int> passives)
+    {
+        active = WithQuiverModifierEffect(active, catalog, passives);
+        int gloves = passives.GetValueOrDefault(Stat.GlovesModEffectPlusPct);
+        int boots = passives.GetValueOrDefault(Stat.BootsModEffectPlusPct);
+        if (gloves == 0 && boots == 0) return active;
+        Item[]? scaled = null;
+        for (int i = 0; i < active.Count; i++)
+        {
+            var item = active[i];
+            var adjusted = WithBoundModifierEffect(item, catalog.ByHash(item.TypeHash)?.Class, gloves, boots);
+            if (!ReferenceEquals(item, adjusted)) (scaled ??= active.ToArray())[i] = adjusted;
+        }
+        return scaled ?? active;
     }
 
     sealed record ScaledJewel(int Percent, Item Item);
@@ -2701,13 +2754,16 @@ public static partial class Game
         Item? result = null;
         GameEvents.PaidCurrencyCraft? paidCraft = null;
         bool handledByCurrencyUse = false;
-        if (!target.Item.Mirrored
-            && type?.Id is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)
-            && GameEvents.CurrencyUse.Any
+        var currencyEvent = target.Item.Mirrored ? GameEvents.MirroredCurrencyUse : GameEvents.CurrencyUse;
+        if (type?.Id is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)
+            && currencyEvent.Any
             && GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is null)
         {
             var currencyContext = new CurrencyUseContext(player, used.Item, target.Item, random, preview: false);
-            if (await GameEvents.RunCurrencyUse(currencyContext))
+            bool claimed = target.Item.Mirrored
+                ? await GameEvents.RunMirroredCurrencyUse(currencyContext)
+                : await GameEvents.RunCurrencyUse(currencyContext);
+            if (claimed)
             {
                 if (currencyContext.Refusal is { } modRefusal)
                 {

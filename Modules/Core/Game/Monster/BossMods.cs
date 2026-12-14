@@ -102,8 +102,42 @@ public static class BossMods
             ? Math.Max(.01, 1 + row.SlowFloorPct / 100d)
             : .25;
 
-    /// <summary>Whether the monster's death gives no items (its experience may still be rolled).</summary>
-    public static bool GivesNoItems(MonsterCatalog.Variety? variety) => Has(variety, NoDropsOrExperience) || Has(variety, NoDrops);
+    /// <summary>Whether the monster's death gives no items (its experience may still be rolled): its row's no-drop mods, or
+    /// its object type's <c>Stats { set_monster_no_drops = 1 }</c> (<see cref="TypeDropsNothing"/>).</summary>
+    public static bool GivesNoItems(MonsterCatalog.Variety? variety) =>
+        Has(variety, NoDropsOrExperience) || Has(variety, NoDrops) || variety is not null && TypeDropsNothing(variety.BaseType);
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> TypeNoDrops = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether a monster is a boss's first form that drops nothing: its .ot (or the first of its parents that
+    /// says) sets both <c>set_monster_no_drops = 1</c> and <c>set_monster_has_second_form = 1</c> in its Stats (Merveil, the
+    /// Siren's <c>merveil.ot</c>, Avarius, Dominus's first form, Kitava's first stages, the map Merveils). Their items are
+    /// the last form's; the variety rows carry no mod for it, so without the type the first form dropped its own loot and
+    /// the second form dropped again. Types that drop nothing without a second form (Kitava's last form, league map
+    /// bosses whose rewards come another way) are left to their own code.</summary>
+    internal static bool TypeDropsNothing(string? type) =>
+        type is { Length: > 0 } && TypeNoDrops.GetOrAdd(type, static t =>
+            TypeStat(t, "set_monster_no_drops", 0) is > 0 && TypeStat(t, "set_monster_has_second_form", 0) is > 0);
+
+    // A Stats setting of the type, else of its parents in the order the .ot extends them; null when none of them says.
+    static int? TypeStat(string type, string stat, int depth)
+    {
+        if (depth > 16 || type.Equals("nothing", StringComparison.OrdinalIgnoreCase)) return null;
+        byte[]? data;
+        try { data = GameServer.Data.Ggpk.GamePack.Default.TryRead(type + ".ot"); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException) { return null; }
+        if (data is null) return null;
+        string text = GameServer.Data.Terrain.TerrainText.Decode(data);
+        // Only the server half: the client { } block after it holds no stats.
+        var clientBlock = System.Text.RegularExpressions.Regex.Match(text, @"^client\s*$", System.Text.RegularExpressions.RegexOptions.Multiline);
+        string server = clientBlock.Success ? text[..clientBlock.Index] : text;
+        var own = System.Text.RegularExpressions.Regex.Match(server, @"\b" + stat + @"\s*=\s*(-?\d+)");
+        if (own.Success) return int.Parse(own.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        foreach (System.Text.RegularExpressions.Match parent in System.Text.RegularExpressions.Regex.Matches(server, "^extends\\s+\"([^\"]+)\"",
+                     System.Text.RegularExpressions.RegexOptions.Multiline))
+            if (TypeStat(parent.Groups[1].Value, stat, depth + 1) is { } inherited) return inherited;
+        return null;
+    }
 
     /// <summary>Whether the variety carries any <c>MonsterActBoss*</c> species mod (Acts 1–10 Act Bosses).</summary>
     public static bool IsActBoss(MonsterCatalog.Variety? variety)

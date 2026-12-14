@@ -457,8 +457,7 @@ public static partial class Game
                 int pdr = Math.Clamp(totem.PhysicalDamageReductionPct + armourPdr, 0, MonsterModEffects.MaxTotalPhysicalReduction);
                 return range.Scale(1 - pdr / 100d);
             }
-            int resistance = variety is null ? 0 : Monsters.BaseResistance(variety, totem.Level, type) ?? 0;
-            if (DamageTypes.IsElemental(type)) resistance += eleResBonus;
+            int resistance = TotemUncappedResistance(variety, totem.Level, type, eleResBonus);
             var (added, maximum) = type switch
             {
                 DamageType.Fire => (defences.FireResistance, defences.FireMaxResistance),
@@ -468,7 +467,10 @@ public static partial class Game
             };
             return range.Scale(1 - DamageModel.Capped(resistance + added, DamageModel.DefaultMaxResistance + maximum) / 100d);
         });
-        long preFrostDamage = Math.Max(0, (long)Math.Round(resisted.AverageTotal * .2));
+        double channelFactor = TotemChannels.TryGetValue(totem, out var channel) && channel.Active && channel.HitFactor != 1
+            && totem.Movement?.Path.Moving(clock) != true && SpellTotemCurrent(player, totem)
+            ? channel.HitFactor : 1;
+        long preFrostDamage = Math.Max(0, (long)Math.Round(resisted.AverageTotal * .2 * channelFactor));
         long damage = preFrostDamage;
         if (decoy && attacker.Hostile)
             damage = AbsorbFrostShield(player, totem.At, attacker.Walk.Position(now), damage, now);
@@ -481,7 +483,7 @@ public static partial class Game
             hadEnergyShield = vitality.Shield.Current > 0;
             if (vitality.Shield.Maximum > 0)
             {
-                double chaosRaw = resisted[DamageType.Chaos].Average * .2;
+                double chaosRaw = resisted[DamageType.Chaos].Average * .2 * channelFactor;
                 if (preFrostDamage > 0 && damage < preFrostDamage)
                     chaosRaw *= (double)damage / preFrostDamage;
                 long chaosDamage = Math.Clamp((long)Math.Round(chaosRaw), 0, damage);

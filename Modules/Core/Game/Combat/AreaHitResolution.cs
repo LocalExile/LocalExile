@@ -104,7 +104,7 @@ public static partial class Game
         }
         bool? hitArea = forceArea ? true
             : overlay.Boneshatter?.Pulse ?? (overlay.InfernalBlast is not null ? true
-                : state.InfernalStrike || state.PestilentStrike ? false
+                : state.InfernalStrike || state.PestilentStrike || state.EffectId == "StaticStrike" ? false
                 : IsSmite(gem.Effect) ? overlay.SingleStrikeTarget is null : (bool?)null);
         var capturedInputs = overlay.SuspendedSpell?.HitInputs ?? SupportedHitInputsFor(player, skillId, area: hitArea,
             weapon: sourceWeapon, charges: state.Discharge?.Charges, capturedGem: state.AdmittedGem,
@@ -452,10 +452,10 @@ public static partial class Game
             HasProfaneGroundChance = FlaskGrounds.ProfaneChance(key => playerStats.GetValueOrDefault(key)) > 0,
             HasElusiveCrit = hasElusiveCrit,
             CachedElusiveActive = hasElusiveCrit && ElusiveFactor(player) > 0,
-            CullNormal = Cull.Of(playerStats, skillStats, critical: false, state.Spell, weaponHit: !state.Spell,
+            CullNormal = Cull.Of(playerStats, skillStats, critical: false, state.Spell, weaponHit: weaponAttack && !state.Spell,
                 bowAttack: weaponAttack && sourceWeapon.Bow && capturedInputs is { Attack: true, Secondary: false })
                 .WithWeapon(local).WithWeapon(offHandLocal).WithHand(playerStats, weaponAttack ? state.Hand : null),
-            CullCritical = Cull.Of(playerStats, skillStats, critical: true, state.Spell, weaponHit: !state.Spell,
+            CullCritical = Cull.Of(playerStats, skillStats, critical: true, state.Spell, weaponHit: weaponAttack && !state.Spell,
                 bowAttack: weaponAttack && sourceWeapon.Bow && capturedInputs is { Attack: true, Secondary: false })
                 .WithWeapon(local).WithWeapon(offHandLocal).WithHand(playerStats, weaponAttack ? state.Hand : null),
             SweepKillLoot = KillLootSupport.Read(skillStats),
@@ -769,7 +769,8 @@ public static partial class Game
             bool cannotSuppress = TargetStateModifiers.CannotBeBlockedOrSuppressed(m, at, player.Id, playerStats, skillStats);
             (int damage, string? resistance, var mitigated, var takenRules) = ResolveMonsterHit(m, rolled, critical,
                 attack: !state.Spell, at, resonance.Mods, PenetrationAgainst(player, id, at, resonance.Penetration),
-                damageRoll.InvertsResistance(AreaRng(player), state.InversionChance), AreaRng(player),
+                !state.Spell && OffHandInvertsElementalResistance(state.Hand, playerStats)
+                    || damageRoll.InvertsResistance(AreaRng(player), state.InversionChance), AreaRng(player),
                 additionalTakenPct: overlay.ProjectileImpact ? ProjectileCurseStat(m, global::Stat.ProjectileDamageTakenPlusPct, at) : 0,
                 additionalElementalTakenPct: witheredElemental,
                 overwhelmPhysicalReduction: snap.OverwhelmPhysicalPct, cannotSuppress: cannotSuppress);
@@ -859,6 +860,8 @@ public static partial class Game
                 return default;
             }
             if (state.OwnerContact) LeechOnHitTargetLocked(player, m, taken, damage, snap.Leech!, id, critical);
+            bool impaledBeforeBowHit = snap.WeaponAttack && !state.Spell && snap.SweepWeaponClass == "Bow"
+                && m.Impale.LiveStacks(at) > 0;
             int directDamage = damage;
             var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
                 BifurcatedCriticalMultiplier(ActorScale.Saturate((long)sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats)), twiceCritical),
@@ -913,6 +916,7 @@ public static partial class Game
             var rampagePlayer = freshPlayer ? playerStats : null;
             var rampageSource = RampageOnMeleeHitLocked(player, m, state.OwnerContact && snap.IsMeleeSkill, rampagePlayer);
             bool pyreTarget = state.PyreSupport && m.Ignites.IgnitedAt(at);
+            bool targetFrozen = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, at) > 0;
             uint lifeBefore = m.Life;
             bool targetLowLifeBeforeHit = EnemyOnLowLife(m);
             uint shieldBefore = state.OwnerContact ? MonsterEnergyShieldOf(m).Current : 0;
@@ -1000,7 +1004,8 @@ public static partial class Game
                     }
                     if (snap.WeaponTriggers is not null) ReleaseWeaponHitTriggers(player, snap.WeaponTriggers, m, at, critical);
                     TriggerGloveEnchantsOnHitLocked(player, m, attack: !state.Spell, critical, at);
-                    TriggerItemElementalOnHitLocked(player, m, attack: !state.Spell, critical, at, melee: snap.IsMeleeSkill);
+                    TriggerItemElementalOnHitLocked(player, m, attack: !state.Spell, critical, at, targetFrozen,
+                        melee: snap.IsMeleeSkill, impaledBeforeBowHit: impaledBeforeBowHit);
                     if (snap.WeaponAttack && critical)
                     {
                         if (handCrits?.Main != false) ItemMinionsOnWeaponCriticalLocked(player, snap.WeaponContactSource, m, at);
@@ -1148,7 +1153,7 @@ public static partial class Game
                     if (snap.GoreShockwave is { } gore)
                         TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
                     GainValourFromMeleeLocked(player, m, applied.Value.Life == 0, at, playerStats);
-                    CombatRushOnHit(player, skillStats, at);
+                    CombatRushOnHit(player, skillStats, at, playerStats);
                     HallowOnMeleeHit(player, m, skillStats, at, playerStats);
                     ExcommunicateOnMeleeHit(player, m, skillStats, at, playerStats);
                 }
@@ -1482,7 +1487,7 @@ public static partial class Game
         {
             if (state.OwnerContact)
             {
-                ChargesOnHit(player, m, outcome.Critical, state.Spell, gem.Effect, gem.Level, gem.Quality,
+                ChargesOnHit(player, m, outcome.Critical, state.Spell, state.CriticalRoll, gem.Effect, gem.Level, gem.Quality,
                     primary: !state.PrimaryChargeUsed, skillStats: state.SkillStats);
                 state.PrimaryChargeUsed = true;
             }
@@ -1530,7 +1535,7 @@ public static partial class Game
             actionByte: state.Context.ChannelActionByte, impaleReflected: outcome.ImpaleReflected);
         await SendDotBuff(player, outcome.Ignited, outcome.IgniteLog);
         await SendDotBuff(player, outcome.Bled, outcome.BleedLog);
-        ChargesOnHit(player, m, outcome.Critical, state.Spell, gem.Effect, gem.Level, gem.Quality,
+        ChargesOnHit(player, m, outcome.Critical, state.Spell, state.CriticalRoll, gem.Effect, gem.Level, gem.Quality,
             primary: !state.PrimaryChargeUsed, skillStats: state.SkillStats);
         state.PrimaryChargeUsed = true;
     }

@@ -661,6 +661,7 @@ public static partial class Game
         return PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active && source.Identity.Host == host
             && skills.EffectId(source.Effect) == effectId
             && (source.Identity.Socket == socket
+                || support.Gem.ItemModifierId is { } modifier && source.WornGrant?.ModId == modifier
                 || source.WornGrant?.ModId == hungryLoopSupport && source.Level == support.Gem.Level));
     }
 
@@ -692,7 +693,7 @@ public static partial class Game
         var skills = SkillsFor(player);
         var scope = SkillCostScopeFor(skills, skill);
         var costStats = WithResourcePoolCosts(player, skill, WithBlessingCost(player, skill), ManaCostPool(player, skill),
-            WarcryLifeCostPercent(scope, playerStats, skill.Stats));
+            AdditionalLifeCostPercent(scope, playerStats, skill.Stats));
         bool? shocked = LightningCostShock(player, scope, playerStats, costStats);
         MergeSkillStatsInto(playerStats.GetValueOrDefault, (key, value) => playerStats[key] = value,
             costStats, skills.IsChannelled(skill.Effect), SkillCostMore(player, skill.Stats), scope, shocked);
@@ -707,16 +708,21 @@ public static partial class Game
         return skill.Stats.GetValueOrDefault(Stat.ManaweaveCostEqualsPctUnreservedMana) > 0 ? UnreservedMana(player) : -1;
     }
 
-    static int WarcryLifeCostPercent(SkillCostScope scope, IReadOnlyDictionary<uint, int> character,
-        IReadOnlyDictionary<uint, int> own) => (scope & SkillCostScope.Warcry) == 0 ? 0
-        : ActorScale.Saturate((long)character.GetValueOrDefault(Stat.WarcriesCostPctOfLife)
-            + own.GetValueOrDefault(Stat.WarcriesCostPctOfLife));
+    static int AdditionalLifeCostPercent(SkillCostScope scope, IReadOnlyDictionary<uint, int> character,
+        IReadOnlyDictionary<uint, int> own)
+    {
+        long percent = (scope & SkillCostScope.Spell) != 0 ? character.GetValueOrDefault(Stat.SpellBaseLifeCostPct) : 0;
+        if ((scope & SkillCostScope.Warcry) != 0)
+            percent += Math.Max(0, (long)character.GetValueOrDefault(Stat.WarcriesCostPctOfLife)
+                + own.GetValueOrDefault(Stat.WarcriesCostPctOfLife));
+        return ActorScale.Saturate(percent);
+    }
 
     // Native percentage costs use maximum resources, before reservations.
     static IReadOnlyDictionary<uint, int> WithResourcePoolCosts(Player player, SupportedGem skill,
-        IReadOnlyDictionary<uint, int> own, int manaPool, int warcryLifePercent)
+        IReadOnlyDictionary<uint, int> own, int manaPool, int extraLifePercent)
     {
-        long lifePercent = (long)own.GetValueOrDefault(Stat.BaseLifeCostPct) + Math.Max(0, warcryLifePercent);
+        long lifePercent = (long)own.GetValueOrDefault(Stat.BaseLifeCostPct) + extraLifePercent;
         var manaCosts = WithManaPoolCost(player, skill, own, manaPool);
         if (lifePercent <= 0) return manaCosts;
         int flatLife = 0;
@@ -1244,6 +1250,20 @@ public static partial class Game
         {
             double factor = 1 + InherentAttackSpeedMore(profile, Get) / 100d;
             int skillSpeed = gem.Stats.GetValueOrDefault(raw) + TaggedAttackAndCastSpeedPct(skills, gem.Effect, Get);
+            if (profile.DualWield && !skills.RequiresShield(gem.Effect))
+            {
+                var mainWeapon = WeaponFor(player);
+                var selected = AttackWeaponProfile(profile, offHand ?? mainWeapon);
+                var actor = CharacterPlayerStats(player);
+                // FinalPlayerStats already scoped MainHandAttackSpeedPlusPct to the main hand; restore the combined
+                // baseline before applying this skill's selected hand family and Undeniable accuracy deltas.
+                int combinedSpeed = actor.GetValueOrDefault(final);
+                int mainScopedSpeed = DefaultMainHandFamilySpeedPct(player, profile, mainWeapon, actor, combinedSpeed);
+                if (mainScopedSpeed != combinedSpeed)
+                    stats[final] = ActorScale.Saturate((long)Get(final) - (mainScopedSpeed - combinedSpeed));
+                skillSpeed = ActorScale.Saturate((long)skillSpeed
+                    + AttackFamilySpeed(selected, Get) - AttackFamilySpeed(profile, actor.GetValueOrDefault));
+            }
             if (profile.Claw && IsDualStrike(skills.EffectId(gem.Effect)))
                 skillSpeed += Get(Stat.DualStrikeAttackSpeedPlusPctWhileWieldingClaw);
             if (offHand is not null && skills.RequiresShield(gem.Effect)
@@ -1290,6 +1310,7 @@ public static partial class Game
             // Vicious Projectiles: "10% less Attack Speed".
             * Math.Max(.01, 1 + Get(Stat.SupportProjectileAttackSpeedPlusPctFinal) / 100.0)
             * (proxy ? Math.Max(.01, 1 + Get(Stat.SupportAncestorSlamTotemAttackSpeedPlusPctFinal) / 100.0) : 1.0);
+        if (offHand is not null) more *= OffHandRunegraftSpeedMultiplier(stats);
         if (!proxy && skills.IsAttack(gem.Effect))
             more *= SkillAttackTiming.SuppressingFireAttackFactor(skills.IsMelee(gem.Effect), stats);
         if (unarmedMelee)
@@ -1390,14 +1411,21 @@ public static partial class Game
 
     // Close Combat: a supported melee hit grants Combat Rush, which speeds up travel skills the support does not
     // support. A paid travel use consumes it, retaining the speed only for that use's action.
-    public static void CombatRushOnHit(Player player, IReadOnlyDictionary<uint, int>? skill, double now)
+    public static void CombatRushOnHit(Player player, IReadOnlyDictionary<uint, int>? skill, double now) =>
+        CombatRushOnHit(player, skill, now, playerStats: null);
+
+    public static void CombatRushOnHit(Player player, IReadOnlyDictionary<uint, int>? skill, double now,
+        IReadOnlyDictionary<uint, int>? playerStats)
     {
         int Get(uint name) => skill is not null && name is var k ? skill.GetValueOrDefault(k) : 0;
         if (Get(Stat.SupportedBySlashing) == 0) return;
         int milliseconds = Get(Stat.SupportSlashingBuffBaseDurationMs);
         int speed = Get(Stat.SupportSlashingBuffAttackSpeedPlusPctFinalToGrant);
         if (milliseconds <= 0 || speed <= 0) return;
-        player.CombatRushUntil = Math.Max(player.CombatRushUntil, now + milliseconds / 1000.0);
+        double duration = SkillDurationModifiers.Seconds(milliseconds,
+            name => playerStats?.GetValueOrDefault(name) ?? 0, Get, SkillDurationModifiers.Kinds.Buff);
+        if (duration <= 0) return;
+        player.CombatRushUntil = Math.Max(player.CombatRushUntil, now + duration);
         player.CombatRushAttackSpeed = Math.Max(player.CombatRushAttackSpeed, speed);
     }
 
@@ -1500,7 +1528,7 @@ public static partial class Game
         int manaPool = ManaCostPool(player, gem);
         var scope = SkillCostScopeFor(skills, gem);
         var ownCostStats = WithResourcePoolCosts(player, gem, gem.Stats, manaPool,
-            WarcryLifeCostPercent(scope, caster, gem.Stats));
+            AdditionalLifeCostPercent(scope, caster, gem.Stats));
         var stats = MergeSkillStats(caster, ownCostStats, skills.IsChannelled(gem.Effect), SkillCostMore(player, gem.Stats), scope,
             LightningCostShock(player, scope, caster, ownCostStats));
         if (skills.IsMovement(gem.Effect) && stats.GetValueOrDefault(Stat.DamagePlusPctWithMovementSkills) is int movementDamage and not 0)
@@ -1765,6 +1793,11 @@ public static partial class Game
         if (!attack && !secondary && Get(Stat.KeystoneBattlemage) != 0
             && WeaponIn(player, ActiveMainHand(player))?.LocalDamage is { } mainHandDamage)
             raw = raw.Add(mainHandDamage.Scale(AddedEffectiveness(player, gem.Effect, gem.Level)));
+        if (!attack && !secondary && Get(Stat.GainPctOfTwoHandWeaponPhysicalDamageAsAddedSpellDamage) is > 0 and var spellbound
+            && ActiveMainHand(player) is { } spellboundWeapon && WeaponTypeDamage.TwoHanded(spellboundWeapon.Type?.Class)
+            && WeaponIn(player, spellboundWeapon)?.LocalDamage is { } weaponDamage)
+            raw = raw.Add(DamageType.Physical,
+                weaponDamage[DamageType.Physical].Scale(spellbound * addedDamageEffectiveness / 100d));
         if (!attack && !secondary && addedChaos > 0)
             raw = raw.Add(GameServer.Core.World.DamageType.Chaos,
                 new GameServer.Core.World.DamageRange(addedChaos, addedChaos).Scale(AddedEffectiveness(player, gem.Effect, gem.Level)));
@@ -2074,8 +2107,12 @@ public static partial class Game
                 int rating = WeaponAccuracyFor(player, offHand, playerStats, gem.Stats, gem.Effect);
                 attackIncrease = AttackCriticalIncreaseForAccuracy(player.Pools, perAccuracy, rating);
             }
-            long increased = attackIncrease + extraIncrease
-                + AttackBaseCriticalStrike.IncreasedSum(weapon, name => Own(name))
+            var selected = skills.RequiresShield(gem.Effect) ? weapon : AttackWeaponProfile(weapon,
+                weaponCritical is null ? WeaponFor(player) : HandWeapon(player, AttackHand.Off));
+            long familyIncrease = selected == weapon ? 0 : AttackBaseCriticalStrike.IncreasedSum(selected, key => Player(key))
+                - AttackBaseCriticalStrike.IncreasedSum(weapon, key => Player(key));
+            long increased = attackIncrease + extraIncrease + familyIncrease
+                + AttackBaseCriticalStrike.IncreasedSum(selected, name => Own(name))
                 + (weaponCritical is null && !skills.RequiresShield(gem.Effect)
                     ? JewelRound5AttackCriticalChanceBonusPct(playerStats, AttackHand.Main) : 0);
             if (skills.IsProjectile(gem.Effect))
@@ -2252,7 +2289,14 @@ public static partial class Game
         if (attack && Sum(Stat.CriticalStrikeMultiplierPlusPctWithClawsDaggers) != 0)
             extra += ClawDaggerCriticalBonus(hitWeapon ?? WeaponFor(player), playerStats, gem.Stats);
         var activeHand = hand ?? (hitWeapon?.OffHand == true ? AttackHand.Off : AttackHand.Main);
-        extra += JewelRound5SkillCriticalMultiplierBonus(skills, gem.Effect, WeaponProfileFor(player, activeSet: true), activeHand,
+        var equipped = WeaponProfileFor(player, activeSet: true);
+        if (attack && equipped.DualWield && !skills.RequiresShield(gem.Effect))
+        {
+            var selected = AttackWeaponProfile(equipped, hitWeapon ?? HandWeapon(player, activeHand));
+            extra += AttackFamilyCriticalMultiplier(selected, playerStats.GetValueOrDefault)
+                - AttackFamilyCriticalMultiplier(equipped, playerStats.GetValueOrDefault);
+        }
+        extra += JewelRound5SkillCriticalMultiplierBonus(skills, gem.Effect, equipped, activeHand,
             k => ActorScale.Saturate(Sum(k)));
         return CriticalHitMultiplier((long)(attack ? AttackCriticalMultiplier(player, playerStats, gem.Effect, gem.Stats)
             : player.Pools.SpellCriticalStrikeMultiplier) + extra, playerStats, gem.Stats);

@@ -556,12 +556,15 @@ public sealed class AreaFrames
                         for (int i = 0; i < pausedMembers.Count; i++)
                         {
                             var paused = pausedMembers[i];
-                            await Pumping(Guard(paused, async () =>
+                            Task<bool> tick = null!;
+                            OnFrame(() => tick = Guard(paused, async () =>
                             {
                                 foreach (var (owner, run) in GameEvents.PausedTick.Subscribers(paused.Player))
                                     await GameEventOwners.Guard(owner, nameof(GameEvents.PausedTick), () => run(paused.Player));
                                 return true;
                             }));
+                            await Pumping(tick);
+                            Pump();
                         }
                     if (!TryGetPaused(pausedMembers))
                     {

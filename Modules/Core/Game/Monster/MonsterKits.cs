@@ -71,6 +71,7 @@ public static class MonsterKits
         if (variety.Row == 5219 && effect == MonsterSkills.BlackguardTeleportStrike) return false;
         // AbyssTwoCollector.act has Melee and OffMelee, no SpellAreaOfEffect for an active ground cast.
         if (effect == CollectorLivingBlood && variety.Id == Collector) return true;
+        if (variety.Row == 9561 && effect == 2332) return false;
         if (effect == MonsterSkills.LegionProximityShieldEffect) return false;
         if (MonsterCandidateCues.IsInternalPayload(variety, effect)) return true;
         if (variety.Row == 8552 && effect == 955) return true;
@@ -667,6 +668,10 @@ public static class MonsterKits
                         TriggerThreshold = threshold,
                         TriggerTracksDot = GolemData.Skill(catalog, effect, level).Stats.GetValueOrDefault(Stat.CastOnDamageTakenAlsoTracksDot) != 0,
                     }));
+            }
+            else if (effect == ExileFrostWallEffect)
+            {
+                primaries.Add((2, new MonsterKitSkill(effect, shaped, Math.Max(8, cd))));
             }
             else if (shaped.IsDischarge)
             {

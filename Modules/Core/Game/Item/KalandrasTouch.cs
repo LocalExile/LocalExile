@@ -6,6 +6,11 @@ public static partial class Game
     // gives the modifiers of the active ring in the other slot as well (Agents/docs/protocol/13-items.md §2e).
     public const uint ReflectRingStat = Stat.LocalRingDuplicateOtherRing;
     public const byte LeftRing = 6, RightRing = 7;
+    static readonly uint MirrorRingType = InstanceEntities.ObjectTypeHash("Metadata/Items/Rings/MirrorRing");
+
+    /// <summary>Kalandra's Touch reflects the opposite ring and grants none of its own implicit modifiers.</summary>
+    internal static bool IgnoresOwnImplicits(Item item) =>
+        item.Rarity == ItemRarity.Unique && item.TypeHash == MirrorRingType;
 
     public static bool ReflectsOtherRing(Item item, ModCatalog mods) =>
         item.Mods.Any(m => mods.ByHash(m.Hash)?.Stats.Any(s => s.Id == ReflectRingStat) == true);

@@ -169,7 +169,7 @@ public static partial class Game
         HitRollsFor(stats) with { AreaHit = true, EnfeebleDamageMorePct = 0 };
 
     sealed record SkillCorpseExplosionContact(int Effect, IReadOnlyDictionary<uint, int> Caster,
-        IReadOnlyDictionary<uint, int> Skill, bool PlayerOwned);
+        IReadOnlyDictionary<uint, int> Skill, bool PlayerOwned, ushort? SkillId = null);
 
     static bool CanPoisonWithSecondaryExplosion(Func<uint, int> get) =>
         get(Stat.BaseChanceToPoisonOnHitPct) > 0 || get(Stat.ChaosDamageChanceToPoisonPct) > 0
@@ -230,6 +230,9 @@ public static partial class Game
             var resisted = MitigateMonsterHit(enemy, contact, now, PenetrationAgainst(player, id, now, penetration),
                 cannotPenetrate, invertElemental: invert);
             int damage = MonsterTakesMitigated(enemy, resisted, false, now);
+            bool resonance = source is { PlayerOwned: true, SkillId: not null }
+                && (ElementalResonance.Supports(source.Skill) || UnholyResonance.Supports(source.Skill));
+            uint shieldBefore = resonance ? MonsterEnergyShieldOf(enemy).Current : 0;
             uint lifeBefore = enemy.Life;
             void LeechFromHit() => LeechOnHitTargetLocked(player, enemy,
                 MonsterTakenComponents(enemy, resisted, spell: false, now, default), damage, leech!, id);
@@ -239,6 +242,10 @@ public static partial class Game
                 continue;
             if (source is not null && damage > 0)
             {
+                if (resonance && (hit.Life < lifeBefore || MonsterEnergyShieldOf(enemy).Current < shieldBefore))
+                    RecordResonanceHitLocked(player, enemy, source.Skill, contact, now);
+                if (source.PlayerOwned && source.SkillId is { } skillId)
+                    CrueltyOnHitLocked(player, skillId, damage, lifeBefore, enemy.MaxLife, source.Skill, now);
                 var targetAt = enemy.Walk.Position(now);
                 ushort stunMs = 0;
                 if (hit.Life > 0)
@@ -343,6 +350,7 @@ public static partial class Game
             || stats.GetValueOrDefault(Stat.ExplodeEnemiesFor10PctLifeAsFireOnKillChancePct) > 0
             || stats.GetValueOrDefault(Stat.ExplodeEnemiesFor500PctLifeAsFireOnKillPctChance) > 0
             || stats.GetValueOrDefault(Stat.ShockedEnemiesExplodeForPctLifeAsLightningDamage) > 0
+            || stats.GetValueOrDefault(Stat.IgnitedEnemiesExplodeForPctLifeAsFireDamage) > 0
             || stats.GetValueOrDefault(Stat.ExplodeBurningEnemiesFor10PctLifeAsFireOnKillChancePct) > 0
             || stats.GetValueOrDefault(Stat.EnemiesTauntedByWarcryExplodeOnDeathPctChanceDealing8PctLifeAsChaosDamage) > 0)
             return true;
@@ -478,6 +486,8 @@ public static partial class Game
             // Inpulsa's Broken Heart: shocked enemies you kill explode for X% of their maximum Life as Lightning Damage (cannot shock).
             bool shocked = corpse.ShockedAtDeath ?? corpse.Ailments.ShockedAtDeath(now);
             inpulsaPercent = shocked ? Get(Stat.ShockedEnemiesExplodeForPctLifeAsLightningDamage) : 0;
+            if (corpse.Ignites.DiedBurning || corpse.Ignites.BurningAt(now))
+                totalFirePercent += Math.Max(0, Get(Stat.IgnitedEnemiesExplodeForPctLifeAsFireDamage));
             int fireOnHit = corpse.HitFireExplosionPercent;
             corpse.HitFireExplosionPercent = 0;
             int toadChance = Get(Stat.ExplodingToadTriggerPctChanceFromUnique);

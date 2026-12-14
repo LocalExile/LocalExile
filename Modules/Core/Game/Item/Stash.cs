@@ -569,6 +569,7 @@ public static partial class Game
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
             items.NextRevision(PlayerInventories.Cursor), [before.Id], done.Held is null ? [] : [done.Held]),
             "0x00bf cursor: " + (done.Held is null ? $"remove item {before.Id}" : done.Displaced is null ? $"stack {before.Id} now {done.Held.Item.StackSize}" : $"remove item {before.Id}, hold item {done.Held.Id}"));
+        await FoldFullStacksInTab(player, stash, tab);
     }
 
     static AccountStash? OpenStashForKind(Player player, byte kind) => kind switch
@@ -867,6 +868,44 @@ public static partial class Game
         if (tabFirst) { await Tab(); await Inventory(); }
         else { await Inventory(); await Tab(); }
         if (t.InventoryItemId != 0 && ItemModStats.EquipmentRows.Contains(t.Row)) await SendEquipment(player, items);
+        if (t.TabChanged.Count + t.TabAdded.Count > 0) await FoldFullStacksInTab(player, stash, t.Tab);
+    }
+
+    /// <summary>
+    /// In a currency tab, whose slots hold far more than an item's own stack, a shard or fragment stack never fills the
+    /// way it does in the inventory (CurrencyItems FullStack_BaseItemTypesKey: 20 shards → their orb, 5 Scroll Fragments →
+    /// a Scroll of Wisdom). After a deposit each whole stack's worth there becomes one of its item, put into the tab like a
+    /// Ctrl + click (its own slot first); the rest stays. What does not fit stays as shards.
+    /// </summary>
+    static async Task FoldFullStacksInTab(Player player, AccountStash stash, int tab)
+    {
+        if (stash.TabType(tab) != StashRules.Currency) return;
+        var gone = new List<uint>();
+        var now = new Dictionary<uint, InventoryItem>();
+        var existed = stash.Inventory(tab).Items.Select(i => i.Id).ToHashSet();
+        Saves.Atomically(() =>
+        {
+            foreach (var it in stash.Inventory(tab).Items.ToArray())
+            {
+                if (ShapeOf(it.Item) is not { FullStack: { } full, MaxStack: > 1 } shape || it.Item.StackSize < shape.MaxStack) continue;
+                int whole = it.Item.StackSize / shape.MaxStack;
+                var made = full();
+                if (stash.AddStacked(tab, made with { StackSize = (ushort)whole }, ShapeOf, out _) is not { } put) continue;
+                int folded = whole - put.Left;
+                if (folded <= 0) continue;
+                foreach (var c in put.Changed.Concat(put.Added)) now[c.Id] = c;
+                int used = folded * shape.MaxStack;
+                if (used >= it.Item.StackSize)
+                {
+                    if (stash.Take(tab, it.Id) is not null) { gone.Add(it.Id); now.Remove(it.Id); }
+                }
+                else if (stash.Shrink(tab, it.Id, used) is { } rest) now[rest.Id] = rest;
+            }
+        });
+        if (gone.Count + now.Count == 0) return;
+        List<uint> removed = [.. gone, .. now.Keys.Where(existed.Contains)];
+        await SendTabChange(player, stash, tab, removed, [.. now.Values],
+            $"0x00bf stash tab {tab}: full shard stacks folded: remove [{string.Join(", ", gone)}], now [{string.Join(", ", now.Values.Select(i => $"{i.Id} x{i.Item.StackSize}"))}]");
     }
 
     // After the tab settings change a tab (0xcd, 0xce, 0xcf, 0xd1, 0xd2, 0xd3): the tab list again (S→C 0x136); after
@@ -910,9 +949,16 @@ public static partial class Game
     // refused and the guild tabs went out as the personal list.
     public static async Task SetTabAffinities(Player player, InstanceStash.SetAffinities set)
     {
-        if (set.Kind > InstanceStash.Guild || !CanManageStashKind(player, set.Kind)) return;
+        // A league locker's affinity is ticked in the locker's own window (the Sovereign's Chart Storage), with the stash
+        // panel closed: requiring the stash open dropped it silently, so Ctrl + click never routed charts to the locker.
+        bool locker = set.Tab == InstanceStash.LockerTabIndex && set.Kind == InstanceStash.Personal;
+        if (set.Kind > InstanceStash.Guild || !(locker ? !player.Closed && !player.LeavingArea : CanManageStashKind(player, set.Kind)))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00d3 stash {set.Kind} tab {set.Tab} affinities: refused (that stash is not open)");
+            return;
+        }
         var stash = set.Kind == InstanceStash.Guild ? GuildStashOf(player) : PersonalStashOf(player);
-        if (set.Tab == InstanceStash.LockerTabIndex && set.Kind == InstanceStash.Personal)
+        if (locker)
         {
             uint lockerBits = stash.SetLockerAffinities(set.Changes);
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00d3 league locker affinities [{string.Join(", ", set.Changes.Select(c => $"{c.Affinity}={(c.On ? "on" : "off")}"))}]: now 0x{lockerBits:x}");

@@ -21,7 +21,8 @@ public static partial class Game
             playerStats, mainLocal, offLocal, mainHandAttackSpeedPct, own, PlayerBlindPenalty(player, playerStats),
             elusiveActive: ElusiveFactor(player) > 0,
             extraCriticalMultiplier: own is null ? 0 : NightbladeCriticalMultiplier(player, own),
-            meleeCriticalMore: SecondSightCriticalMore(player, playerStats, effect < 0 || SkillsFor(player).IsMelee(effect)));
+            meleeCriticalMore: SecondSightCriticalMore(player, playerStats, effect < 0 || SkillsFor(player).IsMelee(effect)),
+            mainHandWeapon: () => WeaponFor(player));
 
     // The same rows from inputs read once (the stat snapshot's tail inputs), each asked where the line above asks conn.
     public static List<(uint Stat, int Value)>? OffHandPanelStats(Func<SkillCatalog.Unarmed?> offhandWeapon,
@@ -45,43 +46,59 @@ public static partial class Game
         Func<WeaponProfile> weaponProfile, ItemCatalog catalog, Func<int> attackCriticalMultiplier,
         IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> mainLocal, IReadOnlyDictionary<uint, int> offLocal,
         int mainHandAttackSpeedPct, IReadOnlyDictionary<uint, int>? own, int blindLess,
-        bool elusiveActive, int extraCriticalMultiplier, int meleeCriticalMore)
+        bool elusiveActive, int extraCriticalMultiplier, int meleeCriticalMore,
+        Func<SkillCatalog.Unarmed>? mainHandWeapon = null)
     {
         if (offhandWeapon() is not { } offWeapon || activeOffHand() is not { Type: { } offType }) return null;
         var pools = currentPools();
         int Player(uint key) => player.GetValueOrDefault(key);
         int Own(uint key) => own?.GetValueOrDefault(key) ?? 0;
         var profile = weaponProfile();
-        // Accuracy: the pools' unrounded basis carries the main weapon's local accuracy; swap in the off hand's. As
-        // the selected main hand does, keep the pools' final rating when no input differs from the main hand.
-        long localDifference = (long)offLocal.GetValueOrDefault(Stat.LocalAccuracyRating) - mainLocal.GetValueOrDefault(Stat.LocalAccuracyRating);
-        // Sword Mastery: Off Hand Accuracy equals Main Hand Accuracy while wielding a Sword.
-        if (Player(Stat.OffHandAccuracyEqualToMainHandAccuracyWhileWieldingSword) != 0 && profile.Sword) localDifference = 0;
-        int rating = PlayerAccuracyModifiers.Selected(pools, profile, n => Own(n),
-            Player(PlayerAccuracyModifiers.BootsMore), localDifference, blindLess);
+        var offProfile = AttackWeaponProfile(profile, offWeapon);
+        // Accuracy: the pools' unrounded basis carries the main weapon's local accuracy; swap in the off hand's and
+        // scope weapon-family accuracy bonuses to the attacking hand (or main hand under Sword Mastery).
+        bool offHandMatchesMain = profile.DualWield && profile.Sword
+            && Player(Stat.OffHandAccuracyEqualToMainHandAccuracyWhileWieldingSword) != 0;
+        long localDifference = offHandMatchesMain ? 0
+            : (long)offLocal.GetValueOrDefault(Stat.LocalAccuracyRating) - mainLocal.GetValueOrDefault(Stat.LocalAccuracyRating);
+        var accuracyProfile = offHandMatchesMain
+            ? (mainHandWeapon is not null ? AttackWeaponProfile(profile, mainHandWeapon()) : profile)
+            : offProfile;
+        long Raw(uint key) => Player(key);
+        long flatDifference = accuracyProfile == profile ? 0
+            : AccuracyRating.Flat(accuracyProfile, Raw, includeLocal: false) - AccuracyRating.Flat(profile, Raw, includeLocal: false);
+        long increaseDifference = accuracyProfile == profile ? 0
+            : AccuracyRating.Increased(accuracyProfile, Raw) - AccuracyRating.Increased(profile, Raw);
+        int rating = PlayerAccuracyModifiers.Selected(pools, accuracyProfile, n => Own(n),
+            Player(PlayerAccuracyModifiers.BootsMore), localDifference, blindLess, flatDifference, increaseDifference);
         var accuracy = AttackAccuracyProfile.From(pools, player, Stats, own, offLocal) with { Rating = rating };
         // Undeniable (as AccuracyAttackSpeedDelta): the off hand's own accuracy, without Blind like the pools' count. Only
         // the default attack's row: a skill's main-hand speed already holds its own accuracy, and its off-hand row comes
         // from SupportedOffHandAttackSeconds.
         int accuracySpeedDelta = own is not null || Player(Stat.AttackSpeedPlusPctPer200AccuracyRating) is not (not 0 and var per150) ? 0
-            : ActorScale.Saturate(((long)(blindLess == 0 ? rating : PlayerAccuracyModifiers.Selected(pools, profile, n => Own(n),
-                Player(PlayerAccuracyModifiers.BootsMore), localDifference, 0)) / 150 - pools.Accuracy / 150) * per150);
+            : ActorScale.Saturate(((long)(blindLess == 0 ? rating : PlayerAccuracyModifiers.Selected(pools, accuracyProfile, n => Own(n),
+                Player(PlayerAccuracyModifiers.BootsMore), localDifference, 0, flatDifference, increaseDifference)) / 150 - pools.Accuracy / 150) * per150);
         // Critical chance: the off-hand weapon's base with its local mods, the same override and global increases.
         int weaponBase = OffHandWeaponCriticalBase(catalog.WeaponCritical(offType), offLocal, player);
         int basis = AttackBaseCriticalStrike.OfMainHand(true, weaponBase, Player);
         if (own is not null && elusiveActive
             && Own(Stat.AdditionalCriticalStrikeChancePermyriadWhileAffectedByElusive) is int elusiveBase and not 0)
             basis = ActorScale.Saturate((long)basis + elusiveBase);
+        long familyCriticalIncrease = offProfile == profile ? 0
+            : AttackBaseCriticalStrike.IncreasedSum(offProfile, key => Player(key))
+                - AttackBaseCriticalStrike.IncreasedSum(profile, key => Player(key));
         long criticalIncrease = AttackCriticalIncreaseForAccuracy(pools,
-            Player(Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating), rating);
+            Player(Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating), rating) + familyCriticalIncrease;
         if (own is not null)
-            criticalIncrease += AttackBaseCriticalStrike.IncreasedSum(profile, n => Own(n));
+            criticalIncrease += AttackBaseCriticalStrike.IncreasedSum(offProfile, n => Own(n));
         int chance = AttackBaseCriticalStrike.ChanceOfBase(basis, criticalIncrease, Player, own is null ? null : Own,
             meleeMore: offWeapon.Melee ? meleeCriticalMore : 0);
         if (CriticalProhibitedBy(player, attack: true, own)) chance = 0;
         else if (chance > 0 && Player(Stat.AlwaysCrit) != 0) chance = 10_000;
         else if (LimitedCriticalChance(player, own)) chance = Math.Min(chance, 5_000);
-        int multiplier = CriticalHitMultiplier((long)attackCriticalMultiplier()
+        long familyMultiplier = offProfile == profile ? 0
+            : AttackFamilyCriticalMultiplier(offProfile, Player) - AttackFamilyCriticalMultiplier(profile, Player);
+        int multiplier = CriticalHitMultiplier((long)attackCriticalMultiplier() + familyMultiplier
             + Own(Stat.BaseCriticalStrikeMultiplierPlus) + extraCriticalMultiplier
             + JewelRound5HandCriticalMultiplierBonus(player, AttackHand.Off), player, own);
         return
@@ -92,7 +109,7 @@ public static partial class Game
             (Stat.OffHandChanceToHitEvasiveMonstersPct, accuracy.Chance(Monsters.BaseEvasiveEvasion(pools.Level) ?? 0, false, false)),
             // The attack's final off-hand speed: the shared bucket plus off-hand-only increased speed (scaled by any
             // inherent dual-wield more multiplier). MainHandAttackSpeedPlusPct does not carry local_attack_speed_+%.
-            (Stat.OffHandAttackSpeedPlusPct, DefaultOffHandAttackSpeedPct(pools, profile, player, mainHandAttackSpeedPct, accuracySpeedDelta)),
+            (Stat.OffHandAttackSpeedPlusPct, DefaultOffHandAttackSpeedPct(pools, profile, offWeapon, player, mainHandAttackSpeedPct, accuracySpeedDelta)),
             (Stat.OffHandCriticalStrikeChance, chance),
             (Stat.OffHandCriticalStrikeMultiplier, multiplier),
         ];

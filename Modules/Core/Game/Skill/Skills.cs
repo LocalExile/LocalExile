@@ -217,14 +217,25 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> stats, int? defaultMainHandSpeed)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
+        var equipped = WeaponProfileFor(player, activeSet: true);
+        var selected = AttackWeaponProfile(equipped, weapon);
         var conversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), weapon, Get);
         var accuracy = OrdinaryAccuracy(player, stats, weapon.LocalSources);
         var mainHit = AttackHitConverted(weapon, stats, MeleeAttack(player), conversion, accuracy);
-        double damageFactor = CriticalStrikePolicy.DamageFactor(stats, CriticalProhibitedBy(stats, attack: true, own: null)
-            ? 0 : player.Pools.AttackCriticalStrikeChance, AttackCriticalMultiplier(player, stats), CriticalExtraRollsFor(player, stats),
+        int mainCritChance = CriticalProhibitedBy(stats, attack: true, own: null)
+            ? 0 : HandAttackCriticalChance(player, AttackHand.Main, stats);
+        int baseMultiplier = AttackCriticalMultiplier(player, stats);
+        long mainFamilyMultiplier = selected == equipped ? 0
+            : AttackFamilyCriticalMultiplier(selected, Get) - AttackFamilyCriticalMultiplier(equipped, Get);
+        int mainCritMultiplier = mainFamilyMultiplier == 0 ? baseMultiplier
+            : CriticalHitMultiplier((long)baseMultiplier + mainFamilyMultiplier, stats);
+        double damageFactor = CriticalStrikePolicy.DamageFactor(stats, mainCritChance, mainCritMultiplier,
+            CriticalExtraRollsFor(player, stats),
             accuracy.Chance(Monsters.BaseEvasion(player.Pools.Level) ?? 0, false, false));
-        var mainStats = defaultMainHandSpeed is int speed
-            ? new Dictionary<uint, int>(stats) { [Stat.MainHandAttackSpeedPlusPct] = speed } : stats;
+        int baseSpeed = weapon.IncreasedAttackSpeed(stats);
+        int mainSpeed = defaultMainHandSpeed ?? DefaultMainHandFamilySpeedPct(player, equipped, weapon, stats, baseSpeed);
+        var mainStats = mainSpeed != baseSpeed
+            ? new Dictionary<uint, int>(stats) { [Stat.MainHandAttackSpeedPlusPct] = mainSpeed } : stats;
         var list = weapon.Stats(mainStats, mainHit, damageFactor).ToList();
         AddHand(mainHit, "main_hand");
         if (EquippedOffhandWeaponFor(player) is { } off)
@@ -232,16 +243,19 @@ public static partial class Game
             var offConversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), off, Get);
             var offHit = AttackHitConverted(off, stats, MeleeAttack(player), offConversion, new(WeaponAccuracyFor(player, off, stats)));
             // Undeniable's off-hand accuracy too, as the default attack's timing (DefaultAttackSeconds) counts it.
-            int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, WeaponProfileFor(player, activeSet: true),
-                stats, weapon.IncreasedAttackSpeed(stats), AccuracyAttackSpeedDelta(player, stats, off, null, effect: -1));
-            list.AddRange(off.OffStats(stats, offHit, offHandAttackSpeedPct: offSpeed));
+            int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, equipped, off,
+                stats, baseSpeed, AccuracyAttackSpeedDelta(player, stats, off, null, effect: -1));
+            double offMultiplier = OffHandRunegraftSpeedMultiplier(stats);
+            double offSeconds = DualWieldPanel.OffHandSeconds(off, offSpeed) / offMultiplier;
+            list.AddRange(off.OffStats(stats, offHit,
+                offHandAttackSpeedPct: SkillAttackTiming.FinalSpeedPercent(offSpeed, offMultiplier)));
             AddHand(offHit, "off_hand");
             if (OffhandWeaponFor(player) is not null)
             {
                 // The hands alternate: the panel's per-use, per-second and attacks-per-second rows average both, each hand
                 // weighted by its own critical chance and chance to hit (the Off Hand rows, OffHandPanelStats).
                 var (perUse, perSecond, attacksPerSecond) = DualWieldPanel.Average(mainHit, weapon.AttackSeconds(mainStats),
-                    offHit, DualWieldPanel.OffHandSeconds(off, offSpeed), damageFactor,
+                    offHit, offSeconds, damageFactor,
                     OffHandDamageFactor(player, stats, n => n is var key ? stats.GetValueOrDefault(key) : 0, own: null));
                 Put(Stat.DisplayHundredTimesDamagePerSkillUse, perUse);
                 Put(Stat.HundredTimesDamagePerSecond, perSecond);
@@ -278,7 +292,7 @@ public static partial class Game
     public static AttackAccuracyProfile OrdinaryAccuracy(Player player, IReadOnlyDictionary<uint, int> stats,
         IReadOnlyDictionary<uint, int>? local) =>
         OrdinaryAccuracy(SkillsFor(player), SkillEffectId(player, SkillCatalog.FirstSkillId), player.Pools, stats, local)
-            with { Rating = PlayerAccuracy(player, stats) };
+            with { Rating = HandAccuracy(player, AttackHand.Main, stats) };
 
     // From the default attack's GrantedEffects Id (SkillEffectId of the first skill) and the pools as read once.
     public static AttackAccuracyProfile OrdinaryAccuracy(SkillCatalog skills, string? attackEffectId, CharacterStats.Pools pools,
@@ -507,7 +521,7 @@ public static partial class Game
             var skills = SkillsFor(player);
             var costScope = SkillCostScopeFor(skills, supported);
             var own = WithResourcePoolCosts(player, supported, WithBlessingCost(player, supported), ManaCostPool(player, supported),
-                WarcryLifeCostPercent(costScope, playerStats, supported.Stats));
+                AdditionalLifeCostPercent(costScope, playerStats, supported.Stats));
             var stats = MergeSkillStats(playerStats, own, skills.IsChannelled(effect), SkillCostMore(player, own), costScope,
                 LightningCostShock(player, costScope, playerStats, own));
             // A shield attack swings the shield in the off hand, which OffStats leaves out (not a weapon): the client then
@@ -612,6 +626,9 @@ public static partial class Game
                     .All(n => n is var k && stats.GetValueOrDefault(k) != 0)
                 && Stat.VirtualSelfTargetedSkillsTargetLocationInstead is var novaKey)
                 stats[novaKey] = 1;
+            if (stats.GetValueOrDefault(Stat.NovaSpellsCastAtMarkedTarget) != 0
+                && stats.GetValueOrDefault(Stat.CastingSpell) != 0 && stats.GetValueOrDefault(Stat.SkillIsNovaSkill) != 0)
+                stats[Stat.VirtualNovaSpellsCastAtMarkedTarget] = 1;
             // Parallel volley (0x141bbb460): the client reads virtual_additional_projectiles_fire_parallel_x_dist;
             // without it the distance is zero and parallel projectiles collapse onto each other.
             if (Stat.VirtualAdditionalProjectilesFireParallelXDist is var virtualParallelXKey
@@ -1163,6 +1180,14 @@ public static partial class Game
             {
                 Publish(Stat.ActiveSkillBaseAreaOfEffectRadius, 22);
                 Publish(Stat.ActiveSkillAreaOfEffectRadius, CurseRadius(player, id, OwnAuraRestriction.IsAura(own), supported, playerStats));
+            }
+            // Armour on the Defence tab belongs to the player (0x1b3). Copying it into every skill sent
+            // one 0x1b4 per skill whenever Inexorable switched on or off. Strip only inherited values after
+            // calculating damage, keeping local modifiers and the armour input for Molten Shell's limit.
+            if (!own.ContainsKey(Stat.MoltenShellDamageAbsorbLimitPctOfArmour))
+            {
+                if (!own.ContainsKey(Stat.PhysicalDamageReductionRating)) stats.Remove(Stat.PhysicalDamageReductionRating);
+                if (!own.ContainsKey(Stat.PhysicalDamageReductionRatingPlusPct)) stats.Remove(Stat.PhysicalDamageReductionRatingPlusPct);
             }
             if (SkillsFor(player).FindByRow(id, effect, supported.Level, [.. stats.Select(kv => (kv.Key, kv.Value))]) is { } skill)
             {

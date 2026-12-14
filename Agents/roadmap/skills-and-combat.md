@@ -12,7 +12,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
-- Bladefall of Trarthus needs a live check of prop breaks and co-op cleanup. Predictive rain can outlast mana exhaustion.
+- Check Bladefall of Trarthus prop breaks and co-op cleanup when the last volley spends the remaining mana.
+  Predictive rain can outlast mana exhaustion.
 
 - Verify passive summon retirement on refund and competing spectral companion sources at the family limit.
 
@@ -119,8 +120,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 - **Start:** the auras' 3D effects (BuffVisuals EPKs of the `IsSkillBuff` rows do not render, unlike Righteous Fire's);
   enemy aura executors, the other Vaal auras and unsupported conditional effects.
   Vaal auras: allies do not receive them.
-  Verify the herald combat matrix, retail Virulence decay, remaining skill-specific trap and mine payloads, and the
-  skill-bar indicator's buff association (0x1c1 bit3) live.
+  Verify the herald combat matrix, retail Virulence decay, trap and mine payloads beyond Frost Shield and
+  Sigil of Power, and the skill-bar indicator's buff association (0x1c1 bit3) live.
 - **Done when:** the standard auras reserve correctly, their effects match PoB, and the character panel and HUD show
   the same reserved and unreserved values.
 
@@ -197,6 +198,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 - Native acceptance of duplicates, removal/readd, cooldown refresh, held death notifications, Vaal Haste/Grace aura
   costs, death/resurrection and slow destination loading ([27](../docs/protocol/27-vaal-souls.md)).
   Validate the [modular Behemoth candidate](../docs/game/behemoth.md) and the remaining Vaal executors.
+  Check passive Soulwick gain across grace periods and transitions between areas.
   Compare official soul distribution and capacity across weapon swaps, area transitions and gem replacement.
   Check Vaal Sweep push reach, Vaal Lightning Warp timing and Warchief's slam coverage with the client.
   Verify Absolution's emergence radius and the official sentinel AI cadence.

@@ -225,7 +225,7 @@ public static partial class Game
                 && artCatalog.VarietiesByArtAndVariation.TryGetValue((artId, artVariation), out string? varietyPath)
                 ? varietyPath : null;
         }
-        if (definition.Id == "SummonSkeletons")
+        if (definition.Family == "Skeleton" && definition.Id == "SummonSkeletons")
             return artVariation switch
             {
                 1 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonStatue",
@@ -239,7 +239,7 @@ public static partial class Game
                 9 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonDemonic",
                 _ => null,
             };
-        if (definition.Id == "VaalSummonSkeletons")
+        if (definition.Family == "VaalSkeleton" && definition.Id == "VaalSummonSkeletons")
             return artVariation switch
             {
                 1 or 2 or 3 or 4 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonStatueMelee1Army",
@@ -250,7 +250,7 @@ public static partial class Game
                 9 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonDemonicMelee1Army________",
                 _ => null,
             };
-        if (definition.Id == "SummonSkeletonsAltX")
+        if (definition.Family == "Skeleton" && definition.Id == "SummonSkeletonsAltX")
             return artVariation switch
             {
                 1 or 2 or 3 or 4 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonStatueRanged1Quality",
@@ -261,7 +261,7 @@ public static partial class Game
                 9 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonDemonicRanged1Quality",
                 _ => null,
             };
-        if (definition.Id == "SummonSkeletonsAltY")
+        if (definition.Family == "Skeleton" && definition.Id == "SummonSkeletonsAltY")
         {
             int variant = Math.Clamp(spellcasterVariant, 1, 3);
             return artVariation switch
@@ -294,6 +294,9 @@ public static partial class Game
 
     static string? ResolveSummonCosmeticVariety(Player player, ushort source, SummonCatalog.Definition definition, int spellcasterVariant = 1)
     {
+        // Support-triggered summons (Phantasm, LivingLightning) inherit their source skill's Id (e.g.
+        // SummonSkeletons) while using their own fixed body. Never resolve the source gem's skin for them.
+        if (definition.Family is "Phantasm" or LivingLightningFamily) return null;
         uint gemHash = GemSkillEffects(player).FirstOrDefault(g => g.Id == source).Gem;
         if (gemHash == 0) return null;
         int variation = SkillArtVariation(player, gemHash);
@@ -565,6 +568,8 @@ public static partial class Game
         uint final = definition.FinalLimitStat;
         long value = (long)GolemStat(skillStats, definition.LimitStat) + GolemStat(playerStats, definition.LimitStat)
             + GolemStat(playerStats, final) + ExtraDominatedLimit(definition, playerStats);
+        if (CanonicalMinionFamily(definition.Family) == "AnimatedWeapon" && GolemStat(playerStats, Stat.DoubleAnimateWeaponsLimit) != 0)
+            value *= 2;
         if (definition.Family == "Zombie")
         {
             int PerAttribute(uint attribute, uint threshold) => GolemStat(playerStats, threshold) is int step and > 0
@@ -610,7 +615,8 @@ public static partial class Game
     }
 
     static bool PermanentSkeletonWarriors(SummonCatalog.Definition definition, IReadOnlyDictionary<uint, int> owner) =>
-        definition.Id == "SummonSkeletons" && GolemStat(owner, Stat.SkeletonsArePermanentMinions) != 0;
+        definition.Family == "Skeleton" && definition.Id == "SummonSkeletons"
+        && GolemStat(owner, Stat.SkeletonsArePermanentMinions) != 0;
 
     internal static void EnsureSpectreBankLoaded(Player player)
     {
@@ -868,16 +874,18 @@ public static partial class Game
         Func<bool>? payForAnimatedSource = null)
     {
         // Legacy Dead Reckoning changes the variety, keeping the warrior gem's source, duration and shared limit.
-        bool mage = definition.Id == "SummonSkeletonsAltY"
+        bool mage = definition.Family == "Skeleton" && (definition.Id == "SummonSkeletonsAltY"
             || definition.Id == "SummonSkeletons" && restoredVariety is null
                 && PlayerStat(player, Stat.NumberOfMeleeSkeletonsToSummonAsMageSkeletons) is int mages and > 0
-                && player.Summons.Fighters.Values.Count(g => g != replacingOld && g.Definition.Id == definition.Id
-                    && !g.Monster.Dead && g.Monster.Variety?.Id.Contains("Spellcaster", StringComparison.Ordinal) == true) < mages;
+                && player.Summons.Fighters.Values.Count(g => g != replacingOld
+                    && g.Definition.Kind == "Skeleton" && g.Definition.Id == definition.Id
+                    && !g.Monster.Dead && g.Monster.Variety?.Id.Contains("Spellcaster", StringComparison.Ordinal) == true) < mages);
         int mageVariant = mage ? AreaRng(player).Next(1, 4) : 1;
         var visual = mage ? definition with { Id = "SummonSkeletonsAltY" } : definition;
         if (replacingOld is null)
         {
-            string? prePath = restoredVariety ?? (definition.Variety.Length > 0 && definition.Id != "SummonHolyRelicAltX"
+            string? prePath = restoredVariety ?? (definition.Variety.Length > 0
+                && !(definition.Family == "HolyRelic" && definition.Id == "SummonHolyRelicAltX")
                 && definition.Family != "Clone"
                     ? ResolveSummonCosmeticVariety(player, source, visual, mageVariant)
                         ?? (!mage ? definition.Variety : null)
@@ -960,8 +968,9 @@ public static partial class Game
         if (mage && restoredVariety is null)
             path = ResolveSummonCosmeticVariety(player, source, visual, mageVariant)
                 ?? $"Metadata/Monsters/RaisedSkeletons/RaisedSkeletonSpellcaster{mageVariant}Jewel";
-        if (definition.Id == "SummonHolyRelicAltX") path = "Metadata/Monsters/Relic/HolyRelicSkull";
-        if ((definition.Family == "Clone" || definition.Id == MistyReflectionEffect) && restoredVariety is null)
+        if (definition.Family == "HolyRelic" && definition.Id == "SummonHolyRelicAltX")
+            path = "Metadata/Monsters/Relic/HolyRelicSkull";
+        if ((definition.Family == "Clone" || definition.Family == MistyReflectionEffect) && restoredVariety is null)
         {
             string variant = definition.Id.EndsWith("AltX", StringComparison.Ordinal) ? "RainOfArrows"
                 : definition.Id.EndsWith("AltY", StringComparison.Ordinal) ? "ElementalShot" : "";
@@ -998,7 +1007,7 @@ public static partial class Game
             FreshMeatUntil = replacingOld?.FreshMeatUntil ?? (freshMeat > 0 ? AreaTime(player) + freshMeat : 0),
             InheritedMods = inheritedMods ?? MonsterModSet.None, RetainedSkillStats = retainedStats is null ? [] : new(retainedStats),
             SourceIdentity = gem.SourceGem is null ? null : PlayerInventories.GemIdentity(gem.SourceGem),
-            BaseLifeOverride = definition.Id == MistyReflectionEffect ? MistyReflectionBaseLife(player, gem) : null };
+            BaseLifeOverride = definition.Family == MistyReflectionEffect ? MistyReflectionBaseLife(player, gem) : null };
         if (animated is not null)
         {
             fighter.Equipment = animated.Equipment;
@@ -1091,7 +1100,7 @@ public static partial class Game
             : self => consumed is { ObjectId: not 0 }
                 ? [(MonsterObject.OwnerKey, 0, player.Id), (MonsterObject.SourceKey, 0, consumed.ObjectId), (MonsterObject.SelfKey, 1, self)]
                 : [(MonsterObject.OwnerKey, 0, player.Id), (MonsterObject.SelfKey, 1, self)];
-        bool reflection = definition.Id == MistyReflectionEffect;
+        bool reflection = definition.Family == MistyReflectionEffect;
         var facing = reflection ? player.Walk.Facing(AreaTime(player)) : default;
         uint id = await SpawnMonster(player, variety, level, rarity, aim.X, aim.Y,
             friendly: true, mods: mods, unrisen: false, rotation: reflection ? (float)Math.Atan2(facing.X, -facing.Y) : 0,
@@ -1193,7 +1202,7 @@ public static partial class Game
                 { Until = player.Summons.Until[id], OwnerAura = RollDivineSentinelAura(player, fighter, retainedAura) });
                 PresentPhantasmalMightLocked(player, fighter, playerStats, committed);
                 monster.NoRewards = true; monster.Aggro = true;
-                if (definition.Id == MistyReflectionEffect) MistyReflectionAppeared(player, fighter, gem, committed);
+                if (definition.Family == MistyReflectionEffect) MistyReflectionAppeared(player, fighter, gem, committed);
                 if (definition.Family == ItemHarbingerFamily || SpectreGroundHex(definition.Family) is not null)
                     monster.DamageImmune = true;
                 if (definition.Id == "RaiseZombieAltY" && fighter.Abilities.FirstOrDefault(a => a.Effect == 7133) is { } fall)
@@ -1265,7 +1274,7 @@ public static partial class Game
         bool diesHere = dies && !double.IsFinite(fighter.ReviveAt);   // each summon by its own ReviveAt; its children by theirs
         if (fighter.Definition.Kind == "Phantasm")
             player.Area.Buffs.Clear(player.Id, PhantasmalMightBuff, fighter.Id);
-        if (fighter.Definition.Id == MistyReflectionEffect)
+        if (fighter.Definition.Kind == MistyReflectionEffect)
             player.Area.Buffs.Clear(fighter.Id, MirageWarriorDisplayBuffRow);
         if (fighter.Definition.Kind == "Spectre")
         {

@@ -310,8 +310,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   A tour of 3 random seeds per matching area: all 519 match. Every traced load at another seed of that tour (1215,
   `lg.ps1 loads`) matches in draws, grids, doodads, heights and transitions too, the last one (a shrine's ground,
   2_6_2) since 2026-10-29. A 5-seed tour of every supported area, stopped after 475 stops (101 areas): 469 match in
-  every layer and in the rooms' monster points; 4 do not (1_2_15 at 3 seeds, 1_2_14_2 at 1), and the port cannot
-  generate 202 of the 7700 seeds (re/011 §8).
+  every layer and in the rooms' monster points; 4 did not (1_2_15 at 3 seeds — fixed via `FillOutside` `+0x164` — and
+  1_2_14_2 at 1), and the port cannot generate 202 of the 7700 seeds (re/011 §8).
   Every load with a height capture matches cell for cell, and every one of the 186 with a transitions capture
   matches exactly (186 expected once the gate reruns: one capture was cut short by the recorder, now repaired).
   Act 5's crater effects in The Slave Pens (`GlowyFX`, `SlavePensIntroGround`: `server_only` types the client draws
@@ -350,11 +350,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   the Labyrinth map (0x7b kind 0x0f) with the run's rooms (S→C 0x1cb),
   and a statue by an exit also shows the room behind it, the way there in green (checked live 2026-11-07);
   being anywhere else ends the run, and the plaza's door shuts again. Checked live 2026-11-03.
+  Hidden Coffers placed directly in a room open once. A Normal Labyrinth coffer stayed open after re-entry.
   In the last room's Ascendancy Chamber the font gives the tier's two ascendancy points and opens the class selector
   (0x7b kind 0x0a; the choice, C→S 0x39, is saved and reloads the same instance at the font), and its portal goes back to town.
   Checked live 2026-11-03: the class chosen there stays after a relog.
   Cruel (C→S 0x212 = 2) requires level 40, Normal completion and the three Act 6–7 trials. The door and destination
   are per player, and the run keeps the selected day. In both, defeating Izaro in the last arena unlocks the font and its two points.
+  Izaro's Treasure reads the selected chest's implicit mods for additional uniques, maps, gems, Vaal fragments,
+  equipment, rarity, sockets and links. Chests with no named pool keep the existing container rolls.
   Eternal with Tribute, Gift or Dedication to the Goddess (C→S 0x212 = its LabyrinthBonusItems row + 1 in the high
   nibble, tier 4 in the low one) opens the door and takes that item. The run is played at the row's AreaLevel (83:
   0x1d, monsters, drops, Izaro, his chests); Fortune draws Izaro's Treasure from chest tier 5, Opportunity adds 6
@@ -451,6 +454,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [labyrinth-trials](../docs/game/labyrinth-trials.md).
 
 - Breach: Unstable Breaches, kill-driven Hives/Fortress, Monastery, Genesis Tree, Wombgifts, Foulborn, Vruun & Tul/Esh.
+  Unstable Breaches, Hive and Fortress waves count indirect kills once, including shattered victims.
+  Unstable wave packs check the wake zone of nearby living players before placement.
   Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
   Unstable Breaches use 25% fewer wave packs in 3.29. Waves move outward as the ring grows, and kills advance

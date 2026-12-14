@@ -74,6 +74,7 @@ static class MonsterControllers
     static readonly IMonsterController[] Controllers =
     [
         new PredicateMonsterController("sirus", static v => Sirus.IsActor(v)),
+        new PredicateMonsterController("avarius-innocence", static v => v.Id is InnocenceEncounter.Avarius or InnocenceEncounter.Innocence),
         new PredicateMonsterController("kitava-act-five", static v => KitavaActFive.IsActor(v)),
         new PredicateMonsterController("kitava-act-ten", static v => KitavaActTen.IsActor(v)),
         new PredicateMonsterController("depraved-trinity", static v => DepravedTrinity.IsBoss(v)),
@@ -92,6 +93,7 @@ static class MonsterControllers
     static readonly Func<MonsterControllerContext, IReadOnlyList<GrantedSkill>?>[] SkillProviders =
     [
         static c => Sirus.SkillsFor(c.Player, c.Variety, c.Level),
+        static c => InnocenceEncounter.Granted(c.Player, c.Variety, c.Level),
         static c => KitavaActFive.SkillsFor(c.Player, c.Variety, c.Level),
         static c => KitavaActTen.SkillsFor(c.Player, c.Variety, c.Level),
         static c => DepravedTrinity.SkillsFor(c.Player, c.Variety, c.Level),

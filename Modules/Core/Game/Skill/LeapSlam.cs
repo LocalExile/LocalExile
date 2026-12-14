@@ -132,7 +132,7 @@ public static partial class Game
         recovery.NextLeapAt = Math.Max(player.NextAttackAt, use.NextLeapAt);
         recovery.LandAt = use.At + use.Timing.Land;
         player.NextAttackAt = Math.Min(player.NextAttackAt, recovery.LandAt);
-        player.Walk.Teleport(use.Landing.X, use.Landing.Y, use.At);
+        player.Walk.TeleportForSkill(use.Landing.X, use.Landing.Y, use.At);
         player.LandingUntil = Math.Max(player.LandingUntil, use.At + use.Timing.End);
     }
 

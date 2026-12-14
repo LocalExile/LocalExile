@@ -54,9 +54,11 @@ public readonly record struct TargetStateSnapshot(
     int CurseCount = 0)
 {
     internal bool Abyssal { get; init; }
+    public bool AttackerHasLowerLifePercentage { get; init; }
     internal LeagueRuntime? League { get; init; }
     public int ImpaleStacks { get; init; }
     internal int MaimCriticalChanceMorePct { get; init; }
+    public double ShockMagnitude { get; init; }
     public bool Poisoned => PoisonStacks > 0;
     public bool RareOrUnique => Rare || Unique;
 
@@ -71,7 +73,7 @@ public readonly record struct TargetStateSnapshot(
         bool ignited = target.Ignites.IgnitedAt(now);
         bool chilled = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0;
         bool frozen = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0;
-        bool shocked = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0;
+        double shockMagnitude = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
         bool bleeding = target.Bleeds.IgnitedAt(now);
         int poisonStacks = target.Poisons.Stacks(now);
         bool scorched = target.RuleAilments.Magnitude((int)Game.AlternateKind.Scorch, now) > 0;
@@ -102,7 +104,7 @@ public readonly record struct TargetStateSnapshot(
             Burning: burning || ignited,
             Chilled: chilled,
             Frozen: frozen,
-            Shocked: shocked,
+            Shocked: shockMagnitude > 0,
             Bleeding: bleeding,
             PoisonStacks: poisonStacks,
             Scorched: scorched,
@@ -138,6 +140,7 @@ public readonly record struct TargetStateSnapshot(
             Abyssal = Game.IsAbyssalMonster(target),
             ImpaleStacks = target.Impale.Stacks,
             MaimCriticalChanceMorePct = Game.MaimCriticalChanceMore(target, now),
+            ShockMagnitude = shockMagnitude,
         };
     }
 
@@ -284,6 +287,7 @@ public static class TargetStateModifiers
     public static bool HasAnyHitModifier(Func<uint, int> get, IReadOnlyDictionary<uint, int>? weaponLocal = null) =>
         get(Stat.ElementalDamagePlusPctPerDifferentEnemyElementalAilment) != 0
         || get(Stat.BleedDotMultiplierPlusPerImpaleOnEnemy) != 0
+        || get(Stat.AttackDamagePlusPctWhenLowerPercentageLifeThanTarget) != 0
         || get(Stat.AttackDamageVsBleedingEnemiesPlusPct) != 0
         || get(Stat.MeleeDamageVsBleedingEnemiesPlusPct) != 0
         || get(Stat.MeleePhysicalDamagePlusPctVsIgnitedEnemies) != 0
@@ -298,6 +302,7 @@ public static class TargetStateModifiers
         || get(Stat.GladiatorDamageVsRareUniqueEnemiesPlusPctFinalPerSecondInYourPresenceUpTo100Pct) != 0
         || get(Stat.GladiatorDamageVsRareUniqueEnemiesPlusPctFinalPer2SecondsInYourPresenceUpTo50Pct) != 0
         || get(Stat.LightningDamagePctToAddAsColdVsChilledEnemies) != 0
+        || get(Stat.LightningDamagePctToAddAsColdPer2PctShockEffectOnEnemy) != 0
         || get(Stat.MinimumAddedColdDamageVsChilledEnemies) != 0
         || get(Stat.MaximumAddedColdDamageVsChilledEnemies) != 0
         || get(Stat.MinimumAddedFireDamageVsIgnitedEnemies) != 0
@@ -354,6 +359,9 @@ public static class TargetStateModifiers
         int physicalIncreased = 0;
         int elementalIncreased = 0;
         int generalMorePct = Sum(Game.RadiantDamage);
+
+        if (context.Attack && state.AttackerHasLowerLifePercentage)
+            hitIncreased += Sum(Stat.AttackDamagePlusPctWhenLowerPercentageLifeThanTarget);
 
         // The Taming: elemental_damage_+%_per_different_enemy_elemental_ailment
         int perElementalAilment = Sum(Stat.ElementalDamagePlusPctPerDifferentEnemyElementalAilment);
@@ -432,7 +440,9 @@ public static class TargetStateModifiers
         }
 
         // 2. Conditional Gain-as-Extra (ColdAsExtraFire is handled by TargetDamage.ContactDamage)
-        int lightningAsExtraCold = state.Chilled ? Math.Max(0, Sum(Stat.LightningDamagePctToAddAsColdVsChilledEnemies)) : 0;
+        long lightningAsExtraCold = state.Chilled ? Math.Max(0, Sum(Stat.LightningDamagePctToAddAsColdVsChilledEnemies)) : 0;
+        if (state.ShockMagnitude >= 2)
+            lightningAsExtraCold += (long)(state.ShockMagnitude / 2) * Sum(Stat.LightningDamagePctToAddAsColdPer2PctShockEffectOnEnemy);
 
         // 3. Conditional Flat Added Damage (Global vs Ignited/Cold/Lightning/Curse handled by TargetDamage.AilmentTargetFlatDamage)
         DamageRange addedBasePhys = default, addedBaseFire = default, addedBaseCold = default, addedBaseChaos = default;
@@ -541,7 +551,7 @@ public static class TargetStateModifiers
             ChaosMorePct: 0,
             GeneralMorePct: generalMorePct,
             ColdAsExtraFirePct: 0,
-            LightningAsExtraColdPct: lightningAsExtraCold,
+            LightningAsExtraColdPct: Math.Max(0, ActorScale.Saturate(lightningAsExtraCold)),
             AddedBasePhysical: addedBasePhys,
             AddedBaseFire: addedBaseFire,
             AddedBaseCold: addedBaseCold,

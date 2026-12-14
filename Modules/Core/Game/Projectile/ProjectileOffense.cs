@@ -15,6 +15,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal Game.ArrowDistanceCritical? DistanceCritical { get; init; }
     public bool WeaponAttack { get; init; }
     internal bool FiresWandProjectiles { get; init; }
+    internal bool OwnerAttackProjectile { get; init; }
     internal bool DirectAttackContact { get; init; }
     internal bool Secondary { get; init; }
     internal bool FinalSpellRepeat { get; init; }
@@ -40,6 +41,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal AreaAilments? ConeAilments { get; init; }
     internal AreaAilments? BlindedConeAilments { get; init; }
     internal Game.ForbiddenRiteCast? ForbiddenRite { get; init; }
+    internal Action<SpawnedMonster, double>? CrystalfallContact { get; init; }
     public Penetration.PerType Penetration { get; init; }
     public HitResistances.Mods ResistanceMods { get; init; }
     public int ImpaleChance { get; init; }
@@ -151,6 +153,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     public GameServer.Core.Projectiles.ProjectileActorKey? ExcludedTarget { get; init; }
     public bool FarShot { get; init; }
     public bool PointBlank { get; init; }
+    internal int FarArrowHitMorePct { get; init; }
     public double ReturnMultiplier { get; init; } = 1;
     public int DamageMorePerGroundBounce { get; init; }
     public int DamageMoreAfterPierce { get; init; }

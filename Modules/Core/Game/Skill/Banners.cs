@@ -74,9 +74,6 @@ public static partial class Game
     static bool CanUseBanner(Player player, ushort skill) => Banners.TryGetValue(player, out var state)
         && (state.Active is { } active ? active.Skill == skill : state.Valour >= 1 && CanPaySkillCost(player, skill));
 
-    static bool CanAutomateBanner(Player player, ushort skill) => Banners.TryGetValue(player, out var state)
-        && state.Active is null && state.Valour >= 1 && CanPaySkillCost(player, skill);
-
     static bool BannerReaches(Player recipient, PlacedBanner banner, double now) =>
         !recipient.Closed && !recipient.LeavingArea && recipient.PlayerLife > 0 && now < banner.Until
         && Dist(recipient.Walk.Position(now), banner.At) <= banner.Radius;
@@ -320,8 +317,7 @@ public static partial class Game
         if (candidates.Count > 0) candidates[AreaRng(player).Next(candidates.Count)]();
     }
 
-    static async Task<(bool Accepted, bool Activated)> ToggleBanner(Player player, ushort skill, Func<bool> current,
-        bool allowRemove = true)
+    static async Task<(bool Accepted, bool Activated)> ToggleBanner(Player player, ushort skill, Func<bool> current)
     {
         uint mana = 0, life = 0;
         bool activated = false;
@@ -330,10 +326,7 @@ public static partial class Game
             if (!current() || player.Paused || player.Instance is null || InTown(player) || !CanUseBanner(player, skill)
                 || !Banners.TryGetValue(player, out var state)) return (false, false);
             if (state.Active is { } previous)
-            {
-                if (!allowRemove) return (false, false);
                 EndBannerLocked(player, state, previous);
-            }
             else
             {
                 var gem = SupportedSkill(player, skill);
@@ -404,6 +397,15 @@ public static partial class Game
                     if (frenzy > 0) ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, frenzy, "banner"));
                 }
                 state.Valour = 0;
+                int valourPerFortification = Combined(Stat.BannerGrant1FortifyWhenPlacedPerXResourcesFromRunegraft);
+                if (valourPerFortification > 0 && valour >= valourPerFortification)
+                {
+                    var fortification = FortificationOf(player);
+                    fortification.Read(now);
+                    if (fortification.State.GrantExplicitStacks(now, (int)(valour / valourPerFortification),
+                        stats.GetValueOrDefault(FortificationState.DurationStat)))
+                        EnsureFortificationPools(player);
+                }
                 ShowValour(player, state);
                 AreaBanners.GetOrCreateValue(player.Instance)[id] = banner;
                 player.Area.Buffs.Set(player.Id, new(PlacedBannerBuffRow, player.Id, skill, U68: Buff.Seconds(duration)));

@@ -188,7 +188,7 @@ public static partial class Game
 
     static MonsterIgnites.Settings IgniteWithTargetCondition(List<(uint Stat, int Value)> rows,
         AilmentPanelStats.Context context, DamagePacket raw, DamageConversion conversion, Func<uint, int> damageStats,
-        Func<uint, int> get, long additionalIncreased, string? hand = null, Player? player = null)
+        Func<uint, int> get, long additionalIncreased, string? hand = null, Player? player = null, bool usingOffHand = false)
     {
         hand ??= context.Hand;
         Func<uint, int> igniteStats = !context.Spell && context.WeaponStats is { } weaponStats
@@ -196,6 +196,9 @@ public static partial class Game
             ? key => key == Stat.LocalHitsAlwaysInflictElementalAilments ? 1 : get(key)
             : get;
         var settings = IgniteSettingsFrom(rows, hand, igniteStats, player);
+        if (context.Attack && hand == "main_hand" && !usingOffHand
+            && context.WeaponStats?.GetValueOrDefault(Stat.UniqueIgniteChancePctWhenInMainHand) is > 0 and var chance)
+            settings = settings with { Chance = (int)Math.Min(100, (long)settings.Chance + chance) };
         int increasedAgainstChilled = get(Stat.IgniteDamagePlusPctVsChilledEnemies);
         if (settings.Seconds <= 0 || increasedAgainstChilled == 0) return settings;
         var chilled = AilmentPanelStats.Ignite(context, raw, conversion, damageStats,
@@ -288,8 +291,8 @@ public static partial class Game
         var damageConversion = targetEffects.ApplyConversionGain(conversion ?? SupportedAttackDamage.WithWeaponGains(
             DamageStats.Conversion(playerStats, Stats, attack: true), sourceWeapon, Get));
         var rows = AilmentPanelStats.Compute(context, raw, damageConversion, Get, additionalIncreased);
-        return WithIgniteSpread(IgniteWithTargetCondition(rows, context, raw, damageConversion, Get, Get, additionalIncreased, player: player),
-            playerStats, null, spell: false, "main_hand");
+        return WithIgniteSpread(IgniteWithTargetCondition(rows, context, raw, damageConversion, Get, Get, additionalIncreased,
+            player: player, usingOffHand: sourceWeapon.OffHand), playerStats, null, spell: false, "main_hand");
     }
 
     // Called under the combat lock at an accepted hit that dealt fire damage and left the monster alive: the hit's ignite
@@ -459,6 +462,17 @@ public static partial class Game
     // resistance and damage taken (MonsterDotTaken), the buff off when the last ignite ends, and kills, as Righteous
     // Fire's burn (BurnAround) commits them. They burn on while the player is dead (the kill then gives no experience,
     // MonsterKilled).
+    static void RefreshMonsterIgnitesLocked(SpawnedMonster monster, double now)
+    {
+        var ignites = monster.Ignites;
+        if (!ignites.IgnitedAt(now)) return;
+        if (MaimDotTaken.TryGetValue(monster, out var maim) && maim.Overlaps(ignites.AccruedThrough, now))
+            foreach (double boundary in maim.Boundaries(ignites.AccruedThrough, now).Distinct().Order())
+                ignites.Accrue(boundary, MonsterDotTaken(monster, DamageType.Fire, Math.BitDecrement(boundary)));
+        ignites.Accrue(now, MonsterDotTaken(monster, DamageType.Fire, Math.BitDecrement(now)));
+        ignites.Refresh(now);
+    }
+
     public static Task BurnIgnited(Player player) =>
         TickStrongestDots(player, player.Area.ActiveIgniteMonsters, m => m.Ignites, (m, now) => MonsterDotTaken(m, DamageType.Fire, now),
             "burnt to death by ignite", DamageType.Fire, beforeAdvance: SettleBleedingBeforeIgniteExpiry);

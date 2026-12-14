@@ -145,11 +145,16 @@ public static partial class Game
                 $"0x01ce Bursting Toad at {aim}");
             if (mana > 0 || life > 0) Enqueue(() => SendSkillCost(Player, life, "Bursting Toad cost"));
             var use = (toad.Id, toad.Effect, Name: "Bursting Toad", toad.Level, toad.Quality, toad.Gem);
-            var hit = AreaSkillHitForUse(null, Player, toad.Id, use, zone.Centre, aim, immediate: true, sequence: sequence,
-                melee: false, criticalRoll: CaptureSkillCriticalRoll(Player, toad.Id), nearbyOnly: true,
-                triggeredCurrent: () => CursedGroundActive(zone), scheduledSession: this, cryExerted: false);
-            if (!hit.IsCompleted) throw new InvalidOperationException("A scheduled Bursting Toad must not yield.");
-            hit.GetAwaiter().GetResult();
+            var critical = CaptureSkillCriticalRoll(Player, toad.Id);
+            double leapSeconds = SkillsFor(Player).CastMs(toad.Effect) / 1000d;
+            ScheduleContact(Runtime.Now + ProjectileRuntime.Time(leapSeconds), () => CursedGroundActive(zone), () =>
+            {
+                var hit = AreaSkillHitForUse(null, Player, toad.Id, use, zone.Centre, aim, immediate: true, sequence: sequence,
+                    melee: false, criticalRoll: critical, nearbyOnly: true,
+                    triggeredCurrent: () => CursedGroundActive(zone), scheduledSession: this, cryExerted: false);
+                if (!hit.IsCompleted) throw new InvalidOperationException("A scheduled Bursting Toad must not yield.");
+                hit.GetAwaiter().GetResult();
+            });
         }
 
         static void RemoveCursedGroundHex(Player owner, CursedGround zone, SpawnedMonster monster, double now)
