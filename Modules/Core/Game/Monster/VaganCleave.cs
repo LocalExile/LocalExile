@@ -26,11 +26,11 @@ internal static class VaganCleave
             : null;
     }
 
-    internal static bool InFan((int X, int Y) origin, (int X, int Y) at, double facing)
+    internal static bool InFan((int X, int Y) origin, (int X, int Y) at, double facing, double radius)
     {
         double dx = at.X - origin.X, dy = at.Y - origin.Y;
-        double dot = dx * Math.Cos(facing) + dy * Math.Sin(facing);
-        return dot >= MinimumDot * double.Hypot(dx, dy);
+        double distance = double.Hypot(dx, dy);
+        return distance <= radius && dx * Math.Cos(facing) + dy * Math.Sin(facing) >= MinimumDot * distance;
     }
 
     // The native action uses p = start + v*t + a*t*t/2. Short legs preserve the arc in collision and world movement.

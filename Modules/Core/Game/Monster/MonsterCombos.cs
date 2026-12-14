@@ -1464,9 +1464,12 @@ public static class MonsterCombos
                 else if (korellWall)
                     StartKorellFireWall(player, id, m, child, seq, eventOrigin, wallDirection);
                 else if (VaganCleave.IsParent(m.Variety?.Row, parentEffect))
+                {
+                    double radius = child.AreaRadius * m.Effects.AreaScaleFactor;
                     await StagedAttack.HitPlayers(player.Instance, id, m, child,
-                        at => VaganCleave.InFan(monsterPos, at, facingAngle),
+                        at => VaganCleave.InFan(monsterPos, at, facingAngle, radius),
                         () => MonsterActionCurrent(player, id, m, action));
+                }
                 else if (MonsterPulse.Applies(step.ChildEffect))
                     new MonsterPulse(SkillsFor(player), m, step.ChildEffect, hitCenter).Release(player, id, m, child, seq, hitCenter);
                 else if (step.ChildEffect is ArchitectStomps.Fire or ArchitectStomps.Lightning)
