@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -151,6 +152,7 @@ public sealed class BreachFortress
         public int HitsTaken { get; set; }
         public int MaxHits { get; set; } = MaxAilithHits;
         public int Kills { get; set; }
+        public int IndirectKills { get; set; }
         public bool Enraged { get; set; }
         public double ShieldUntil { get; set; }
         /// <summary>Ailith's Decoy (the Hiveborn go for it instead of her) and Enhanced Flame, as in a Hive.</summary>
@@ -195,7 +197,7 @@ public sealed class BreachFortress
         [JsonIgnore] internal SemaphoreSlim Gate { get; } = new(1, 1);
         [JsonIgnore] internal BreachAtlas? Atlas;
         [JsonIgnore] internal bool ObjectsCreated;
-        [JsonIgnore] internal HashSet<uint> AllMonsterIds { get; } = [];
+        [JsonIgnore] internal ConcurrentDictionary<uint, byte> AllMonsterIds { get; } = new();
         [JsonIgnore] internal List<(uint Id, SpawnedMonster Monster)> PendingKills { get; } = [];
         [JsonIgnore] internal HashSet<uint> SpottedPlayers { get; } = [];
         [JsonIgnore] internal HashSet<uint> CentreSpottedPlayers { get; } = [];
@@ -206,17 +208,19 @@ public sealed class BreachFortress
 
     readonly ConditionalWeakTable<InstanceState, FortressState> _fortresses = new();
     readonly JsonSerializerOptions _json = new() { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
+    volatile bool _unloaded;
 
-    public void Clear() => _fortresses.Clear();
+    public void Clear() { _unloaded = true; _fortresses.Clear(); }
 
     public FortressState? Of(InstanceState instance)
     {
+        if (_unloaded) return null;
         if (_fortresses.TryGetValue(instance, out var known)) return known;
         if (!instance.ContentState.TryGetValue(StateKey, out var text)) return null;
         return _fortresses.GetValue(instance, _ =>
         {
             var restored = JsonSerializer.Deserialize<FortressState>(text, _json) ?? new();
-            foreach (uint id in restored.Monsters) restored.AllMonsterIds.Add(id);
+            foreach (uint id in restored.Monsters) restored.AllMonsterIds.TryAdd(id, 0);
             return restored;
         });
     }
@@ -225,8 +229,10 @@ public sealed class BreachFortress
         player.Instance is { } instance && _fortresses.TryGetValue(instance, out var f)
         && f.Phase is PhaseDefense or PhaseEscaping;
 
-    void Save(InstanceState instance, FortressState state) =>
-        instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
+    void Save(InstanceState instance, FortressState state)
+    {
+        if (!_unloaded) instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
+    }
 
     static BreachAtlas AtlasOf(Player player, FortressState state) => state.Atlas ??= BreachAtlas.From(player);
 
@@ -517,7 +523,7 @@ public sealed class BreachFortress
                     if (Monsters.Find(spawn.Variety.ToString()) is not { Supported: true } variety) continue;
                     uint id = await SpawnMonster(player, BreachEncounter.Risen(variety), level, spawn.Rarity, spawn.X, spawn.Y,
                         alone: false, extraMods: extra, bulk: true);
-                    if (id != 0) { state.Monsters.Add(id); state.AllMonsterIds.Add(id); }
+                    if (id != 0) { state.Monsters.Add(id); state.AllMonsterIds.TryAdd(id, 0); }
                 }
             }
         }
@@ -950,7 +956,7 @@ public sealed class BreachFortress
                 await BreachHub.NotifyBodyPartDroppedAsync(m, bodyPart);
             }
         }
-        Console.WriteLine($"[breach] Hive Fortress escaped: {banked} banked Hiveblood and completion rewards paid");
+        Console.WriteLine($"[breach] Hive Fortress escaped: {banked} banked Hiveblood and completion rewards paid (kills={state.Kills}) indirect={state.IndirectKills}");
     }
 
     /// <summary>Fails the Fortress (Ailith fell, a player died, or the escape ran out): its monsters' loot stays, the banked
@@ -1143,7 +1149,7 @@ public sealed class BreachFortress
                     alone: false, extraMods: extra, bulk: true, shape: o => BreachHive.WithMinimapIcon(hunter, o));
                 if (id != 0)
                 {
-                    state.Monsters.Add(id); state.AllMonsterIds.Add(id); state.WaveSpawned++; made++;
+                    state.Monsters.Add(id); state.AllMonsterIds.TryAdd(id, 0); state.WaveSpawned++; made++;
                     if (runner.Area.Monsters.TryGetValue(id, out var mon)) mon.Aggro = true;
                 }
             }
@@ -1528,21 +1534,32 @@ public sealed class BreachFortress
         await SetMonsterStates(runner, state.BossId, ("boss_life_bar", show ? 1 : 0));
     }
 
-    public async Task OnMonsterKilled(MonsterKill kill)
+    public Task OnMonsterKilled(MonsterKill kill)
+    {
+        if (_unloaded || kill.Player.Instance is not { } instance || Of(instance) is not { } state
+            || !state.AllMonsterIds.ContainsKey(kill.Monster.ObjectId)) return Task.CompletedTask;
+        return CreditDeath(kill, instance, state, indirect: false);
+    }
+
+    internal async Task CreditDeath(MonsterKill kill, InstanceState instance, FortressState state, bool indirect)
     {
         var player = kill.Player;
-        if (player.Instance is not { } instance || Of(instance) is not { } state) return;
-        if (!state.AllMonsterIds.Contains(kill.Monster.ObjectId)) return;
         await state.Gate.WaitAsync();
         try
         {
-            if (!state.CreditedDeaths.Add(kill.Monster.ObjectId)) return;
-            BreachHive.ScheduleCorpseRemoval(player, kill.Monster.ObjectId);
+            if (_unloaded || !_fortresses.TryGetValue(instance, out var current) || current != state
+                || state.Phase is PhaseComplete or PhaseFailed || !state.AllMonsterIds.ContainsKey(kill.Monster.ObjectId)) return;
+            var actor = ReferenceEquals(player.Instance, instance) && Current(player)
+                ? player
+                : instance.PlayersExcept(0).FirstOrDefault(p => ReferenceEquals(p.Instance, instance) && Current(p));
+            if (actor is null || !state.CreditedDeaths.Add(kill.Monster.ObjectId)) return;
+            if (indirect) state.IndirectKills++;
+            BreachHive.ScheduleCorpseRemoval(actor, kill.Monster.ObjectId);
             state.Kills++;
             if (state.Phase == PhaseDefense) state.WaveKills++;
-            var atlas = AtlasOf(player, state);
+            var atlas = AtlasOf(actor, state);
             int baseBlood = kill.Monster.Rarity switch { MonsterRarity.Unique => 50, MonsterRarity.Rare => 20, MonsterRarity.Magic => 7, _ => 3 };
-            state.PendingHiveblood += atlas.ScaleHiveblood(player, baseBlood, enragedBonus: state.Enraged);
+            state.PendingHiveblood += atlas.ScaleHiveblood(actor, baseBlood, enragedBonus: state.Enraged);
             Save(instance, state);
         }
         finally { state.Gate.Release(); }
