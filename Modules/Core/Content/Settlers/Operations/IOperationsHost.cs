@@ -849,8 +849,8 @@ public static class OperationsSubsystem
         changed |= await Shipping.TickAsync(player, elapsedSeconds);
         changed |= await Mapping.TickAsync(player, elapsedSeconds);
         changed |= await Disenchanting.TickAsync(player, elapsedSeconds);
-        if (changed && IsVillageArea(player))
-            await Host.SyncFullVillageStateAsync(player);
+        // VillageRules remains attached while the player is away from Kingsmarch.
+        if (changed) await Host.SyncFullVillageStateAsync(player);
     }
 
     public static bool IsVillageArea(Player player)

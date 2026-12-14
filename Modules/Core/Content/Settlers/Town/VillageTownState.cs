@@ -506,6 +506,7 @@ public sealed class TownMapDevice
     public int ActiveMapSlot { get; set; } = -1;
     public long MapStartedUtc { get; set; }
     public long MapDurationSeconds { get; set; }
+    public string RunnerIdsJson { get; set; } = "[]";
     public uint TimerElapsed { get; set; }
     public uint TimerTotal { get; set; }
     /// <summary>Funded simulation seconds paid by <see cref="VillageTownService.SimulateLocked"/> waiting to be applied by <c>VillageMappingService</c>.</summary>
@@ -524,7 +525,8 @@ public sealed class TownMapDevice
     public InstanceVillage.MapDeviceState ToWire()
     {
         byte f1 = IsRunning ? (byte)(StateFlags1 & ~0x01) : (byte)(StateFlags1 | 0x01);
-        return new(IsRunning ? TimerElapsed : 0, IsRunning ? TimerTotal : 0, f1, StateFlags2, [.. MapCompletionPercents]);
+        uint elapsed = IsRunning ? Operations.VillageMappingService.FundedProgress(this) : 0;
+        return new(elapsed, IsRunning ? TimerTotal : 0, f1, StateFlags2, [.. MapCompletionPercents]);
     }
 }
 
@@ -850,7 +852,7 @@ public sealed class VillageTownState
                 d.DeviceIndex, d.State, d.ActiveMapSlot, d.MapStartedUtc, d.MapDurationSeconds,
                 d.MapCompletionPercents.Count > 0 ? d.MapCompletionPercents[^1] : 0,
                 d.PortalsRemaining, d.BossAmbushPending, d.RansomGold,
-                "[]", JsonSerializer.Serialize(sum, JsonOpts)));
+                d.RunnerIdsJson, JsonSerializer.Serialize(sum, JsonOpts)));
         }
 
         return new VillageStore.TownSnapshot(
@@ -1010,6 +1012,7 @@ public sealed class VillageTownState
             dev.ActiveMapSlot = d.ActiveMapSlot;
             dev.MapStartedUtc = d.MapStartedUtc;
             dev.MapDurationSeconds = d.MapDurationSeconds;
+            dev.RunnerIdsJson = d.RunnerIdsJson;
             dev.PortalsRemaining = d.PortalsRemaining;
             dev.BossAmbushPending = d.BossAmbushPending;
             dev.RansomGold = d.RansomGold;
