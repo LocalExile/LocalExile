@@ -22,6 +22,7 @@ public static class DamageStats
     public const uint ConvertAllChaosToFire = 0xF000_0008u;
     public const uint ConvertAllChaosToCold = 0xF000_0009u;
     public const uint ConvertAllChaosToLightning = 0xF000_000Au;
+    public const uint ConvertAllElementalToChaos = 0xF000_000Cu;
     public const uint ConvertAllChaosToPhysical = 0xF000_000Bu;
 
     static readonly string[] EleMoreInputs = ["percent"];
@@ -463,6 +464,7 @@ public static class DamageStats
         else if (Get(ConvertAllElementalToCold) != 0) conversion.SetFinalElementalTo(DamageType.Cold);
         else if (Get(ConvertAllElementalToLightning) != 0) conversion.SetFinalElementalTo(DamageType.Lightning);
         else if (Get(ConvertAllElementalToPhysical) != 0) conversion.SetFinalElementalTo(DamageType.Physical);
+        else if (Get(ConvertAllElementalToChaos) != 0) conversion.SetFinalElementalTo(DamageType.Chaos);
         if (Get(Stat.ConvertAllPhysicalDamageToFire) != 0) conversion.SetFinalPhysicalTo(DamageType.Fire);
         else if (Get(ConvertAllPhysicalToCold) != 0) conversion.SetFinalPhysicalTo(DamageType.Cold);
         else if (Get(ConvertAllPhysicalToLightning) != 0) conversion.SetFinalPhysicalTo(DamageType.Lightning);

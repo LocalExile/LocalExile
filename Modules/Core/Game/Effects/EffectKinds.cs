@@ -587,7 +587,7 @@ public static partial class Game
                     ("elemental", "cold") => DamageStats.ConvertAllElementalToCold,
                     ("elemental", "lightning") => DamageStats.ConvertAllElementalToLightning,
                     ("elemental", "physical") => DamageStats.ConvertAllElementalToPhysical,
-                    ("elemental", "chaos") => Stat.ConvertAllElementalDamageToChaos,
+                    ("elemental", "chaos") => DamageStats.ConvertAllElementalToChaos,
                     ("physical", "fire") => Stat.ConvertAllPhysicalDamageToFire,
                     ("physical", "cold") => DamageStats.ConvertAllPhysicalToCold,
                     ("physical", "lightning") => DamageStats.ConvertAllPhysicalToLightning,

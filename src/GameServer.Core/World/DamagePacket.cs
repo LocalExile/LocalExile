@@ -411,16 +411,18 @@ public sealed class DamageConversion
     private int _physicalRandomElementConvert;
     private int _physicalRandomElementChance;
     private int _randomElementChanceGain;
-    private DamageType? _finalElementalTo;
-    private DamageType? _finalPhysicalTo;
-    private DamageType? _finalChaosTo;
+    // Zero means unchanged. Three one-based destinations fit in the existing alignment padding.
+    private byte _finalElementalTo, _finalPhysicalTo, _finalChaosTo;
+
+    private static byte Destination(DamageType type) => type is >= DamageType.Physical and <= DamageType.Chaos
+        ? (byte)((int)type + 1) : throw new ArgumentOutOfRangeException(nameof(type));
 
     /// <summary>Redirects all remaining elemental damage (Fire/Cold/Lightning) to <paramref name="to"/> after standard conversion.</summary>
-    public DamageConversion SetFinalElementalTo(DamageType to) { _finalElementalTo = to; return this; }
+    public DamageConversion SetFinalElementalTo(DamageType to) { _finalElementalTo = Destination(to); return this; }
     /// <summary>Redirects all remaining Physical damage to <paramref name="to"/> after standard conversion.</summary>
-    public DamageConversion SetFinalPhysicalTo(DamageType to) { _finalPhysicalTo = to; return this; }
+    public DamageConversion SetFinalPhysicalTo(DamageType to) { _finalPhysicalTo = Destination(to); return this; }
     /// <summary>Redirects all remaining Chaos damage to <paramref name="to"/> after standard conversion.</summary>
-    public DamageConversion SetFinalChaosTo(DamageType to) { _finalChaosTo = to; return this; }
+    public DamageConversion SetFinalChaosTo(DamageType to) { _finalChaosTo = Destination(to); return this; }
 
     /// <summary>Unresolved "gain X% of Physical Damage as Extra Damage of a random Element" percentage.
     /// Real hits resolve this to one element via <see cref="ResolveRandomElement"/> or <see cref="WithRandomElement"/>;
@@ -440,7 +442,7 @@ public sealed class DamageConversion
         get
         {
             if (HasRandomElementGain
-                || _finalElementalTo is not null || _finalPhysicalTo is not null || _finalChaosTo is not null) return false;
+                || HasRedirects) return false;
             for (int from = 0; from < 5; from++)
                 for (int to = 0; to < 5; to++)
                     if (_global[from, to] != 0 || _skill[from, to] != 0 || _gain[from, to] != 0) return false;
@@ -542,13 +544,18 @@ public sealed class DamageConversion
         target._finalChaosTo = _finalChaosTo;
     }
 
-    private DamageType? RedirectFinal(DamageType source) => source switch
+    private bool HasRedirects => (_finalElementalTo | _finalPhysicalTo | _finalChaosTo) != 0;
+
+    private DamageType RedirectFinal(DamageType source)
     {
-        DamageType.Physical => _finalPhysicalTo,
-        DamageType.Chaos => _finalChaosTo,
-        var t when DamageTypes.IsElemental(t) => _finalElementalTo,
-        _ => null,
-    };
+        byte destination = source switch
+        {
+            DamageType.Physical => _finalPhysicalTo,
+            DamageType.Chaos => _finalChaosTo,
+            _ => _finalElementalTo,
+        };
+        return destination == 0 ? source : (DamageType)(destination - 1);
+    }
 
     /// <summary>Roll a random element (Fire, Cold, or Lightning) for any pending random-element conversion and/or gain.</summary>
     public DamageConversion ResolveRandomElement(Random random)
@@ -693,12 +700,13 @@ public sealed class DamageConversion
             }
             from++;
         }
-        if (_finalElementalTo is not null || _finalPhysicalTo is not null || _finalChaosTo is not null)
+        if (HasRedirects)
         {
             for (int i = 0; i < result.Count; i++)
             {
                 var p = result[i];
-                if (RedirectFinal(p.Type) is { } dst && dst != p.Type)
+                var dst = RedirectFinal(p.Type);
+                if (dst != p.Type)
                     result[i] = new(dst, p.History | DamageTypes.HistoryOf(dst), p.Range);
             }
         }
@@ -721,7 +729,8 @@ public sealed class DamageConversion
             double max = source.Max + incomingMax[from];
 
             var converted = NormalizedConversions(from, out double kept);
-            result[from] = new DamageRange(min * kept, max * kept);
+            int destination = (int)RedirectFinal(type);
+            result[destination] = result[destination].Add(new DamageRange(min * kept, max * kept));
 
             for (int to = from + 1; to < 5; to++)
             {
@@ -738,17 +747,6 @@ public sealed class DamageConversion
                 }
             }
             from++;
-        }
-        if (_finalElementalTo is not null || _finalPhysicalTo is not null || _finalChaosTo is not null)
-        {
-            var redirected = new DamageRange[5];
-            for (int i = 0; i < 5; i++)
-            {
-                var src = (DamageType)i;
-                int outIdx = (int)(RedirectFinal(src) ?? src);
-                redirected[outIdx] = redirected[outIdx].Add(result[i]);
-            }
-            return new DamagePacket(redirected);
         }
         return new DamagePacket(result);
     }
