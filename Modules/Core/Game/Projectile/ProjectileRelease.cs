@@ -722,7 +722,9 @@ public static partial class Game
         var handWeapon = shield ?? OffHandSwing(player, swingHand);
         int? handCritical = SwingWeaponCritical(player, swingHand, playerStats);
 
-        int addedChaos = sacrifice?.AddedChaos() ?? 0;
+        int addedChaos = totem is not null && spell
+            ? SacrificeTotemLifeLocked(session, totem, own)
+            : sacrifice?.AddedChaos() ?? 0;
         string hand = spell ? "spell" : "main_hand";
         var hitInputs = SupportedHitInputsFor(player, skillId, area: false, weapon: handWeapon, capturedGem: admittedGem,
             projectile: true, addedChaos: addedChaos, totem: totem is not null, projectileTotemLife: totem?.MaxLife);
