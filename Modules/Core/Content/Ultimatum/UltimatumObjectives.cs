@@ -110,13 +110,32 @@ public sealed partial class UltimatumModule
 
     async Task ResetObjectives(Player p, Live live)
     {
-        foreach (uint id in live.Runes)
+        await RemoveRunes(p, live);
+        live.Contacts.Clear(); live.Batches = 0; live.Outside.Clear();
+    }
+
+    async Task RemoveRunes(Player p, Live live)
+    {
+        if (live.Runes.Length == 0) return;
+        // Capture runes are created in each viewer's stream. Stage 4 hides the minimap icon only.
+        var previous = Program.ViewOf.Value;
+        try
         {
-            foreach (var peer in Clients(p)) if (views.TryGetValue(peer, out var view))
-                { view.Objects.Remove(id); view.Animations.Remove(id); }
-            await SendWorldRemoval(p, id, "Ultimatum previous rune");
+            foreach (var peer in Clients(p))
+            {
+                Program.ViewOf.Value = peer;
+                views.TryGetValue(peer, out var view);
+                foreach (uint id in live.Runes)
+                {
+                    view?.Objects.Remove(id);
+                    view?.Animations.Remove(id);
+                    if (peer.Connection.WorldOutput.Has(id))
+                        await SendWorldRemoval(peer, id, "Ultimatum capture rune removed");
+                }
+            }
         }
-        live.Runes = []; live.Contacts.Clear(); live.Batches = 0; live.Outside.Clear();
+        finally { Program.ViewOf.Value = previous; }
+        live.Runes = [];
     }
 
     async Task ShowAllObjectives(Player p, Live live)
@@ -126,6 +145,11 @@ public sealed partial class UltimatumModule
 
     async Task ShowObjectives(Player p, Live live)
     {
+        if (live.Runes.Length > 0 && live.Run.Current is UltimatumRun.Stage.Claimed or UltimatumRun.Stage.Failed)
+        {
+            await RemoveRunes(p, live);
+            Keep(p, live);
+        }
         var previous = Program.ViewOf.Value;
         Program.ViewOf.Value = p;
         try { await ShowObjectiveView(p, live); }
@@ -184,7 +208,7 @@ public sealed partial class UltimatumModule
         if (view.AltarLife != life) await SendWorldRecord(p, live.Altar, InstanceProtocol.LifeUpdate(live.Altar, life), null);
         view.AltarState = state; view.AltarMaximum = maximum; view.AltarLife = life;
 
-        if (objective?.State.Kind != UltimatumObjective.Kind.Conquer) return;
+        if (terminal || objective?.State.Kind != UltimatumObjective.Kind.Conquer) return;
         var runeType = RuneData;
         if (runeType.States is null) return;
         if (live.Runes.Length != objective.State.Circles.Length)
@@ -204,15 +228,17 @@ public sealed partial class UltimatumModule
                     { Awake = true, StateMachine = sm, Scale = (float)(objective.State.CircleRadius / 8) };
                 await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(RuneType), body.Blob()), "Ultimatum capture rune", awaitBirth: false);
             }
-            if (!view.Animations.TryGetValue(id, out uint prior) || prior != animation)
+            float progress = (float)(circle.Seconds / objective.State.Target);
+            bool changed = !view.Animations.TryGetValue(id, out var prior) || prior.Animation != animation;
+            if (changed)
             {
                 await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id,
                     (byte)runeType.Components.ToList().IndexOf("StateMachine"), sm), null);
                 await SendWorldRecord(p, id, InstanceProtocol.AnimationUpdate(id, 0, animation, animation == 2 ? 0 : 1), null);
-                view.Animations[id] = animation;
             }
-            if (animation == 2) await SendWorldRecord(p, id, InstanceProtocol.AnimationUpdate(id, 2,
-                speed: (float)(circle.Seconds / objective.State.Target)), null);
+            if (animation == 2 && (changed || progress != prior.Progress))
+                await SendWorldRecord(p, id, InstanceProtocol.AnimationUpdate(id, 2, speed: progress), null);
+            view.Animations[id] = (animation, progress);
         }
     }
 

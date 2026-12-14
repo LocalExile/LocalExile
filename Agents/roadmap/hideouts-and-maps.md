@@ -112,6 +112,7 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   maps: retail calibration of Resplendent Tempest placement/decay and Wildwood Wisp selection/scaling;
   live checks of the Act 7 Trialmaster introduction and party re-entry at both campaign altars;
   retail calibration for Ultimatum density, hazard placement, remaining boss contacts and reward weights;
+  measure frame times near the Trialmaster after a capture trial with a rendered client,
   check both architect icons on a late join and their removal on a kill or timeout,
   compare Alva’s dialogue, return portal placement and early party departures with retail,
   calibrate Alva’s one-entry fallback, cache and Vial odds, normal Sadist’s Den possession count,
