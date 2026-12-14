@@ -91,6 +91,11 @@ public static partial class Game
     /// <summary>Base brand attachment search radius in cells (PoE: 2.8m = 28 cells).</summary>
     public const double BrandBaseAttachmentRangeCells = 28;
     const int PenanceMaxEnergy = 20;
+    // Base energy spread radius (1.0 m = 10 cells) before the gem level's penance_brand_base_spread_radius_+
+    // (0..17 cells) is added. The gem's spread radius is slightly larger than a one-energy explosion (8 + 1 cells);
+    // its stat is scaled down by the spreading enemy's distance from the brand ("Up to +(0-0.9) metres to Energy
+    // spread radius, scaled by distance from Brand").
+    const double PenanceBaseSpreadRadiusCells = 10;
     const double ArmageddonMeteorDelaySeconds = 0.6;
     const double BrandMinActivationSeconds = 0.033;
     const double BrandsurgeStepSeconds = 0.5;
@@ -1576,6 +1581,23 @@ public static partial class Game
 
     // ---- 3. Penance Brand (+ Dissipation, Conduction) -------------------------------------------------------------------
 
+    static double PenanceSpreadRadius(ActiveBrand brand, IReadOnlyDictionary<uint, int> playerStats,
+        SpawnedMonster source, (int X, int Y) brandAt, double now)
+    {
+        double radius = PenanceBaseSpreadRadiusCells;
+        int bonus = BrandStat(brand.Gem.Stats, "penance_brand_base_spread_radius_+");
+        if (bonus <= 0) return radius;
+        double attachRange = BrandAttachmentRange(playerStats, brand.Gem.Stats);
+        if (!(attachRange > 0)) return radius;
+        double scale = Math.Clamp(1 - Dist(source.Walk.Position(now), brandAt) / attachRange, 0, 1);
+        return radius + bonus * scale;
+    }
+
+    static bool PenanceCanReceiveSpread(Player player, uint id, SpawnedMonster monster, double now) =>
+        monster is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
+        && monster.OwnerId is null && !MonsterAsleep(player, id)
+        && (!BrandMonsterMarks.TryGetValue(monster, out var mark) || mark.PenanceEnergy == 0);
+
     static void ActivatePenanceBrandLocked(
         Player player, BrandState state, ActiveBrand brand, IReadOnlyDictionary<uint, int> playerStats,
         double now, WorldRecordBuilder bytes)
@@ -1622,25 +1644,47 @@ public static partial class Game
         brand.Energy = Math.Min(PenanceMaxEnergy, targetMark.PenanceEnergy + 1);
         SetPenanceEnergyLocked(player.Area, targetId, target, targetMark, brand.Energy);
 
-        // Conduction (PenanceBrandAltY) spreads energy to nearby enemies on activation!
+        // Conduction (PenanceBrandAltY) spreads energy from each energised enemy this brand owns to a non-energised
+        // enemy within range, chaining outward on each activation. Newly energised enemies spread on the next
+        // activation (the source list is snapshotted before spreading).
         if (brand.PenanceSpreads)
         {
-            int spreadRadius = 18 + BrandStat(brand.Gem.Stats, "penance_brand_base_spread_radius_+");
-            var spreadTargets = player.Area.Monsters
-                .Where(kv => kv.Key != targetId
-                    && kv.Value is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
-                    && (!BrandMonsterMarks.TryGetValue(kv.Value, out var existing) || existing.PenanceEnergy == 0)
-                    && kv.Value.OwnerId is null && !MonsterAsleep(player, kv.Key)
-                    && Dist(kv.Value.Walk.Position(now), at) <= spreadRadius)
-                .OrderBy(kv => Dist(kv.Value.Walk.Position(now), at))
-                .Take(2);
-            foreach (var (otherId, other) in spreadTargets)
+            var sources = new List<(uint Id, SpawnedMonster Monster, (int X, int Y) At)>
             {
-                var otherMark = BrandMonsterMarks.GetOrCreateValue(other);
+                (targetId, target, at),
+            };
+            foreach (var (other, otherId) in brand.SpreadRecipients)
+                if (!ReferenceEquals(other, target)
+                    && player.Area.Monsters.GetValueOrDefault(otherId) == other
+                    && other is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
+                    && BrandMonsterMarks.TryGetValue(other, out var sourceMark) && sourceMark.PenanceEnergy > 0)
+                    sources.Add((otherId, other, other.Walk.Position(now)));
+
+            var claimed = new HashSet<uint>();
+            foreach (var (sourceId, source, sourceAt) in sources)
+            {
+                double spreadRadius = PenanceSpreadRadius(brand, playerStats, source, at, now);
+                uint chosenId = 0;
+                SpawnedMonster? chosen = null;
+                double chosenDist = double.MaxValue;
+                foreach (var (otherId, other) in player.Area.Monsters)
+                {
+                    if (otherId == sourceId || otherId == targetId || claimed.Contains(otherId)
+                        || !PenanceCanReceiveSpread(player, otherId, other, now)) continue;
+                    double distance = Dist(other.Walk.Position(now), sourceAt);
+                    if (distance > spreadRadius || distance > chosenDist
+                        || (distance == chosenDist && chosenId != 0 && otherId >= chosenId)) continue;
+                    chosenId = otherId;
+                    chosen = other;
+                    chosenDist = distance;
+                }
+                if (chosen is null || chosenId == 0) continue;
+                claimed.Add(chosenId);
+                var otherMark = BrandMonsterMarks.GetOrCreateValue(chosen);
                 otherMark.SpreadSource = brand;
-                brand.SpreadRecipients[other] = otherId;
-                SetPenanceEnergyLocked(player.Area, otherId, other, otherMark, 1);
-                SpawnBeamLocked(player, state, at, targetId, other.Walk.Position(now), otherId,
+                brand.SpreadRecipients[chosen] = chosenId;
+                SetPenanceEnergyLocked(player.Area, chosenId, chosen, otherMark, 1);
+                SpawnBeamLocked(player, state, sourceAt, sourceId, chosen.Walk.Position(now), chosenId,
                     PenanceBrandChargeBeamRow, now + 0.25, bytes);
             }
         }
