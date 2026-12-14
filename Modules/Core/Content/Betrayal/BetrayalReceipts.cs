@@ -60,9 +60,11 @@ internal static class BetrayalReceipts
     }
 
     static PendingDrop[] CleanDrops(PendingDrop[]? drops) => drops is null ? []
-        : [.. drops.Where(d => d is { Count: > 0, Count: <= 22, Level: >= 1, Level: <= 100, Fractured: >= 0, Fractured: <= 100 }
-            && d.Reward is BetrayalRun.Due.Reward or BetrayalRun.Due.Unique or BetrayalRun.Due.Currency
-                or BetrayalRun.Due.Map or BetrayalRun.Due.Scarabs)];
+        : [.. drops
+            .Where(d => d is { Count: > 0, Count: <= 22, Level: >= 1, Level: <= 100 }
+                && d.Reward is BetrayalRun.Due.Reward or BetrayalRun.Due.Unique or BetrayalRun.Due.Currency
+                    or BetrayalRun.Due.Map or BetrayalRun.Due.Scarabs)
+            .Select(d => d with { Fractured = Math.Clamp(d.Fractured, 0, 100) })];
 
     static List<Receipt> Read(string? text, string epoch)
     {
@@ -71,7 +73,7 @@ internal static class BetrayalReceipts
         {
             return [.. (JsonSerializer.Deserialize<List<Receipt>>(text) ?? [])
                 .Where(r => r is { Id.Length: > 0, Area: not null, Rows: not null, Stats: not null, Counted: not null } && r.Epoch == epoch)
-                .Select(r => r with { Drops = CleanDrops(r.Drops) })];
+                .Select(r => r with { Level = Math.Clamp(r.Level, 1, 100), Drops = CleanDrops(r.Drops) })];
         }
         catch (JsonException) { return []; }
     }
@@ -212,23 +214,28 @@ internal static class BetrayalReceipts
         string owner = InstanceOwnerName(player);
         var online = OnlineCharacter(player, owner);
         string epoch = Epoch();
-        bool changed = Change(owner, online?.Character.League, epoch, list => ReplaceOrRemove(list, id, r =>
+        bool changed = Change(owner, online?.Character.League, epoch, list =>
         {
-            if (r.Drops is not { Length: > 0 }) return r;
-            int idx = Array.FindIndex(r.Drops, d => d.Row == row && d.Reward == reward);
-            if (idx < 0) return r;
-            var next = r.Drops.ToList();
+            int at = list.FindIndex(r => r.Id == id);
+            if (at < 0 || list[at].Drops is not { Length: > 0 } drops) return false;
+            int idx = Array.FindIndex(drops, d => d.Row == row && d.Reward == reward);
+            if (idx < 0) return false;
+            var next = drops.ToList();
             if (next[idx].Count > 1) next[idx] = next[idx] with { Count = next[idx].Count - 1 };
             else next.RemoveAt(idx);
-            return r.Rows.Length == 0 && next.Count == 0 ? null : r with { Drops = [.. next], At = Now };
-        }), pruneOtherLeague: online != null);
+            var r = list[at];
+            if (r.Rows.Length == 0 && next.Count == 0) list.RemoveAt(at);
+            else list[at] = r with { Drops = [.. next], At = Now };
+            return true;
+        }, pruneOtherLeague: online != null);
         if (changed && online != null) Flush(online);
     }
 
-    /// <summary>The live mission failed after its receipt was written: remove the receipt so Jun does not offer it later.
-    /// The hosted marker stays so a retained instance still does not host a second mission.</summary>
-    public static void Fail(Player player)
+    /// <summary>The live mission failed: mark the instance hosted when requested and remove any written receipt so Jun
+    /// does not offer it later. The hosted marker stays so a retained instance does not host a second mission.</summary>
+    public static void Fail(Player player, bool markHosted = false)
     {
+        if (markHosted) MarkHosted(player);
         if (player.Instance?.ContentState is not { } state || !state.TryRemove(TokenKey, out string? id)) return;
         string owner = InstanceOwnerName(player);
         var online = OnlineCharacter(player, owner);
@@ -256,10 +263,13 @@ internal static class BetrayalReceipts
 
     static Task Tell(Player player, string text) => Send(player, InstanceChat.ChatLine(text), $"0x0017 betrayal: {text}");
 
-    // Drop any owed bargain items for one receipt, clearing each entry only after Ground.Add succeeds.
-    static async Task<bool> DeliverDrops(Player player, string receiptId, string epoch)
+    static bool Ready(Player player, InstanceState instance) =>
+        !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance) && Investigation.InHub(player);
+
+    // Drop any owed bargain items for one receipt: roll first, clear+flush atomically, then add privately to ground.
+    static async Task<bool> DeliverDrops(Player player, InstanceState instance, string receiptId, string epoch)
     {
-        if (player.Closed || player.LeavingArea || !Investigation.InHub(player)) return false;
+        if (!Ready(player, instance)) return false;
         if (!GameEvents.AllowsLoot(player))
         {
             await Tell(player, "Items cannot drop here. Speak to Jun again somewhere they can.");
@@ -270,58 +280,76 @@ internal static class BetrayalReceipts
         if (receipt is not { Drops.Length: > 0 }) return true;
         foreach (var drop in receipt.Drops)
         {
-            if (player.Closed || player.LeavingArea || !Investigation.InHub(player)) return false;
-            var placed = Targets.FirstOrDefault(m => m.Row == drop.Row) is { } member
-                ? BetrayalRewards.PlaceRecovered(player, member, drop.Level, drop.Count, drop.Reward, drop.Fractured)
+            if (!Ready(player, instance)) return false;
+            var member = Targets.FirstOrDefault(m => m.Row == drop.Row);
+            List<Item>? rolled = member != null
+                ? BetrayalRewards.RollRecovered(player, member, drop.Level, drop.Count, drop.Reward, drop.Fractured)
                 : null;
-            if (placed is null)
+            if (member == null)
                 Console.WriteLine($"[betrayal] unknown recovered member {drop.Row}; dropping owed reward");
-            bool cleared = Change(owner, player.Character.League, epoch, list => Replace(list, receiptId, r =>
+            bool cleared = Saves.Atomically(() =>
             {
-                if (r.Drops is not { Length: > 0 }) return null;
-                int idx = Array.IndexOf(r.Drops, drop);
-                if (idx < 0) return null;
-                var next = r.Drops.ToList();
-                next.RemoveAt(idx);
-                return r with { Drops = [.. next], At = Now };
-            }));
+                if (!Change(owner, player.Character.League, epoch, list => Replace(list, receiptId, r =>
+                {
+                    if (r.Drops is not { Length: > 0 }) return null;
+                    int idx = Array.IndexOf(r.Drops, drop);
+                    if (idx < 0) return null;
+                    var next = r.Drops.ToList();
+                    next.RemoveAt(idx);
+                    return r with { Drops = [.. next], At = Now };
+                }))) return false;
+                Flush(player);
+                return true;
+            });
             if (!cleared) return false;
-            Flush(player);
-            if (placed is { Count: > 0 }) await BetrayalRewards.Present(player, placed);
+            if (member != null && rolled is { Count: > 0 })
+            {
+                var placed = BetrayalRewards.PlaceRecovered(player, member, rolled);
+                if (placed.Count > 0 && Ready(player, instance))
+                    await BetrayalRewards.Present(player, placed);
+            }
         }
         return true;
     }
 
     // Finish receipts whose last member and owed drops are done: mission credit, then remove the receipt.
-    static async Task<bool> Settle(Player player, string epoch)
+    static async Task<bool> Settle(Player player, InstanceState instance, string epoch)
     {
         string owner = CharacterName(player);
         bool changed = false;
-        foreach (var done in Redeemable(player, epoch).Where(r => r.Rows.Length == 0 && (r.Drops?.Length ?? 0) == 0).ToList())
+        try
         {
-            await Investigation.Mark(player, Investigation.CompletedFlag(done.Job),
-                Investigation.CampaignCredit(done.Area, done.Map, LeagueFor(player).HardMode, done.Job)
-                    ? BetrayalEncounter.CampaignCompleteLeagueFlag : null);
-            if (!Change(owner, player.Character.League, epoch,
-                list => list.RemoveAll(r => r.Id == done.Id && r.Rows.Length == 0 && (r.Drops?.Length ?? 0) == 0) > 0))
-                return false;
-            changed = true;
+            foreach (var done in Redeemable(player, epoch).Where(r => r.Rows.Length == 0 && (r.Drops?.Length ?? 0) == 0).ToList())
+            {
+                if (!Ready(player, instance)) return false;
+                await Investigation.Mark(player, Investigation.CompletedFlag(done.Job),
+                    Investigation.CampaignCredit(done.Area, done.Map, LeagueFor(player).HardMode, done.Job)
+                        ? BetrayalEncounter.CampaignCompleteLeagueFlag : null);
+                if (!Change(owner, player.Character.League, epoch,
+                    list => list.RemoveAll(r => r.Id == done.Id && r.Rows.Length == 0 && (r.Drops?.Length ?? 0) == 0) > 0))
+                    return false;
+                changed = true;
+            }
+            return true;
         }
-        if (changed) Flush(player);
-        return true;
+        finally
+        {
+            if (changed) Flush(player);
+        }
     }
 
     /// <summary>Jun's Investigation in a town or hideout: deliver any leftover bargain items and offer the next member a lost map still owes.</summary>
     public static async Task<bool> Offer(Player player, BetrayalBoard board)
     {
         Forget(player);
-        if (!Investigation.InHub(player)
+        var instance = player.Instance;
+        if (!Ready(player, instance)
             || !player.Character.LeagueQuestFlags.Contains(BetrayalEncounter.JunTutorialCompleteLeagueFlag)
             || player.Character.Id is not { } character) return false;
         string owner = CharacterName(player);
         string epoch = Epoch();
         int limit = Math.Max(Kept, Load(owner, epoch).Count) * (BetrayalBoard.Slots + 2) + 8;
-        for (int step = 0; step < limit && Redeemable(player, epoch).FirstOrDefault() is { } receipt; step++)
+        for (int step = 0; step < limit && Ready(player, instance) && Redeemable(player, epoch).FirstOrDefault() is { } receipt; step++)
         {
             if (receipt.Drops is { Length: > 0 })
             {
@@ -330,12 +358,14 @@ internal static class BetrayalReceipts
                     await Tell(player, "Items cannot drop here. Speak to Jun again somewhere they can.");
                     return true;
                 }
-                if (!await DeliverDrops(player, receipt.Id, epoch)) return false;
+                if (!await DeliverDrops(player, instance, receipt.Id, epoch) || !Ready(player, instance)) return false;
+                board = BetrayalBoard.Load(player);
                 continue;
             }
             if (receipt.Rows.Length == 0)
             {
-                if (!await Settle(player, epoch)) return false;
+                if (!await Settle(player, instance, epoch) || !Ready(player, instance)) return false;
+                board = BetrayalBoard.Load(player);
                 continue;
             }
             int row = receipt.Rows[0];
@@ -351,7 +381,8 @@ internal static class BetrayalReceipts
                 Console.WriteLine($"[betrayal] recovered member {row} is no longer free and leaves without a choice");
                 continue;
             }
-            player.Instance.ContentState[RecoveryKey(player)] = JsonSerializer.Serialize(new Recovery(receipt.Id, character, offer));
+            if (!Ready(player, instance)) return false;
+            instance.ContentState[RecoveryKey(player)] = JsonSerializer.Serialize(new Recovery(receipt.Id, character, offer));
             await Send(player, Investigation.ChoicePacket(offer), $"0x0248 recovered Syndicate member {row} offers {offer.Action}");
             return true;
         }
@@ -362,7 +393,8 @@ internal static class BetrayalReceipts
     public static async Task<bool> Reply(Player player, byte[] bytes)
     {
         string key = RecoveryKey(player);
-        if (player.Instance?.ContentState is not { } state || !state.TryGetValue(key, out string? raw)) return false;
+        var instance = player.Instance;
+        if (instance?.ContentState is not { } state || !state.TryGetValue(key, out string? raw)) return false;
         Recovery? pending;
         try { pending = JsonSerializer.Deserialize<Recovery>(raw); }
         catch (JsonException) { state.TryRemove(new KeyValuePair<string, string>(key, raw)); return false; }
@@ -372,8 +404,8 @@ internal static class BetrayalReceipts
             return false;
         }
         if (!state.TryRemove(new KeyValuePair<string, string>(key, raw))) return true;
-        if (Investigation.Reply(bytes, pending.Offer) is not { } choice || !Investigation.InHub(player)
-            || player.Closed || player.LeavingArea) return true;
+        if (Investigation.Reply(bytes, pending.Offer) is not { } choice || !Ready(player, instance) || player.PlayerLife == 0)
+            return true;
         bool items = choice is >= Choice.UniqueItem and <= Choice.Scarabs;
         if (items && !GameEvents.AllowsLoot(player))
         {
@@ -398,24 +430,33 @@ internal static class BetrayalReceipts
             {
                 var (reward, count) = BetrayalEncounter.Bargain(choice, receipt.Stats.GetValueOrDefault(Stat.MapBetrayalItemRewardsDropXAdditionalTimes));
                 drops = [.. drops, new PendingDrop(row, reward, count, receipt.Level,
-                    receipt.Stats.GetValueOrDefault(Stat.MapBetrayalPctChanceVeiledItemsToDropWithFracturedVeiledMod))];
+                    Math.Clamp(receipt.Stats.GetValueOrDefault(Stat.MapBetrayalPctChanceVeiledItemsToDropWithFracturedVeiledMod), 0, 100))];
             }
             if (!Change(owner, player.Character.League, epoch, list => Replace(list, receipt.Id,
                 r => r with { Rows = [.. r.Rows.Except(gone)], Counted = [.. counted], Drops = drops, At = Now })))
                 throw new InvalidOperationException("Betrayal receipt vanished inside its own transaction");
+            Flush(player);
             used = receipt;
             return true;
         });
         if (!saved || used == null)
         {
-            await Tell(player, "That Investigation choice is no longer current. Speak to Jun again.");
+            if (Ready(player, instance))
+                await Tell(player, "That Investigation choice is no longer current. Speak to Jun again.");
             return true;
         }
-        Flush(player);
         Console.WriteLine($"[betrayal] 0x0249 recovered member {row} committed {choice}");
-        if (items) await DeliverDrops(player, used.Id, epoch);
-        await Settle(player, epoch);
-        await Investigation.Show(player);
+        if (items) await DeliverDrops(player, instance, used.Id, epoch);
+        if (choice == Choice.Interrogate && used.Job == Job.Fortification && !used.Map
+            && !player.Character.LeagueQuestFlags.Contains(BetrayalEncounter.CampaignCompleteLeagueFlag)
+            && Ready(player, instance))
+            await Investigation.Mark(player, Investigation.FirstFortInterrogated);
+        await Settle(player, instance, epoch);
+        if (!Ready(player, instance)) return true;
+        var board = BetrayalBoard.Load(player);
+        await Investigation.Progress(player, board);
+        await Investigation.Show(player, board);
+        if (!Ready(player, instance)) return true;
         int left = Redeemable(player, epoch).Sum(r => r.Rows.Length);
         if (left > 0) await Tell(player, $"{left} captured Syndicate member{(left == 1 ? " still awaits" : "s still await")} your decision. Speak to Jun again.");
         return true;

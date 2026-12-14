@@ -9,10 +9,10 @@ public sealed partial class BetrayalEncounter
 
     const string Abandoned = "safehouse-abandoned";
 
-    static void MarkFailed(Player player, string reason)
+    static void MarkFailed(Player player, string reason, bool markHosted = false)
     {
-        player.Instance.ContentState.TryAdd(FailedKey, reason);
-        BetrayalReceipts.Fail(player);
+        bool first = player.Instance.ContentState.TryAdd(FailedKey, reason);
+        BetrayalReceipts.Fail(player, markHosted: first && markHosted);
     }
 
     // Opening a replacement Jun raid invalidates an earlier claim. The owner
@@ -32,7 +32,7 @@ public sealed partial class BetrayalEncounter
         // then let the area runner remove all members together on its next frame.
         var all = AllOf(player);
         if (all.Length > 0 && all[0].Run.OnInterventionDeath(all.Any(l => l.Reinforcement && l.Run.Current == BetrayalRun.Stage.Fight)))
-            MarkFailed(player, "1");
+            MarkFailed(player, "1", markHosted: all.All(l => l.Run.Plan.Raid == null));
         return CancelInteractions(player);
     }
 
@@ -64,7 +64,7 @@ public sealed partial class BetrayalEncounter
     async Task Retreat(Player player, Live[] all)
     {
         var job = all[0].Run.Plan.Job;
-        MarkFailed(player, "1");
+        MarkFailed(player, "1", markHosted: all.All(l => l.Run.Plan.Raid == null));
         int locked = 0;
         try
         {

@@ -357,38 +357,48 @@ internal static class BetrayalRewards
         return placed;
     }
 
-    /// <summary>A bargain redeemed at Jun after its map was lost: roll items first, then place them at the player's feet.</summary>
-    internal static List<Placed> PlaceRecovered(Player player, Member member, int level, int count, BetrayalRun.Due reward, int fractured)
+    /// <summary>A bargain redeemed at Jun after its map was lost: roll items first without mutating ground.</summary>
+    internal static List<Item> RollRecovered(Player player, Member member, int level, int count, BetrayalRun.Due reward, int fractured)
     {
         var rng = AreaRng(player);
         var items = ItemsFor(player);
         var drops = DropsFor(player);
         var rolls = RollsFor(player);
-        var cell = player.Walk.Position(AreaTime(player));
+        int chance = Math.Clamp(fractured, 0, 100);
+        int safeLevel = Math.Clamp(level, 1, 100);
         List<Item> rolled = [];
         for (int i = 0; i < count; i++)
         {
-            var item = Bargain(drops, reward, level, rng)
-                ?? Veiled(items, rolls, member, level, rng.Next(100) < fractured, rng);
+            var item = Bargain(drops, reward, safeLevel, rng)
+                ?? Veiled(items, rolls, member, safeLevel, rng.Next(100) < chance, rng);
             if (item == null)
             {
-                Console.WriteLine($"[betrayal] no eligible reward for {member.Id} at level {level}");
+                Console.WriteLine($"[betrayal] no eligible reward for {member.Id} at level {safeLevel}");
                 continue;
             }
             rolled.Add(item);
         }
+        return rolled;
+    }
+
+    /// <summary>Place already-rolled recovered bargain items privately at the redeemer's feet (never shared in hubs).</summary>
+    internal static List<Placed> PlaceRecovered(Player player, Member member, List<Item> rolled)
+    {
+        var rng = AreaRng(player);
+        var items = ItemsFor(player);
+        var cell = player.Walk.Position(AreaTime(player));
         List<Placed> placed = [];
         foreach (var item in rolled)
-            placed.Add(PlaceItem(player, member.Id, items, item, cell, rng));
+            placed.Add(PlaceItem(player, member.Id, items, item, cell, rng, shared: false));
         return placed;
     }
 
-    static Placed PlaceItem(Player player, string member, ItemCatalog items, Item item, (int X, int Y) cell, Random rng)
+    static Placed PlaceItem(Player player, string member, ItemCatalog items, Item item, (int X, int Y) cell, Random rng, bool shared = true)
     {
         var at = ScatterDropPosition(player, cell, rng);
         if (player.Barrier.Contains(at)) at = cell;
         var ground = new WorldItemObject(at.X, at.Y, GameEvents.PrepareGroundItem(player, item));
-        uint id = player.Instance.Ground.Add(ground, player);
+        uint id = player.Instance.Ground.Add(ground, player, shared: shared);
         string label = $"{member} rewards {items.ByHash(item.TypeHash)?.Name} 0x{id:x} at ({at.X}, {at.Y})";
         Console.WriteLine($"[betrayal] {label}");
         return (id, ground, $"0x02bb {label}");
