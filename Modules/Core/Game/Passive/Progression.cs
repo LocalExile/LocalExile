@@ -2705,7 +2705,8 @@ public static partial class Game
                 if (received.EffectId == AuraCatalog.TribunalAlly && received.SkillStats is { } stats)
                     foreach (var (key, value) in stats)
                         if (key == Stat.AdditionalBlockPct) tribunalBlock = Math.Max(tribunalBlock, value);
-        int totalAttack = (int)Math.Round(Math.Max(0, rawAttack + tribunalBlock) * blockFactor);
+        rawAttack += tribunalBlock;
+        int totalAttack = (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
         int totalSpell = (int)Math.Round(Math.Max(0, pools.SpellBlockChance + bastionSpellBlock) * blockFactor);
         pools = pools with
         {
