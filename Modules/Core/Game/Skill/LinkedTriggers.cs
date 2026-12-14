@@ -212,7 +212,8 @@ public static partial class Game
                 || GemSkillInstanceDisabled(player, gem.Effect, spell.Skill, triggered: true) is not null) continue;
             bool Current() => session.Active && LinkedSourceCurrent(player, source)
                 && SameTriggerSource(spell.Gem, SupportedSkill(player, spell.Skill)) && (activeTarget?.Invoke() ?? true);
-            var release = PrepareTriggeredPayload(player, session, spell.Skill, aim, Current, origin);
+            var release = PrepareTriggeredPayload(player, session, spell.Skill, aim, Current, origin,
+                triggerbotsMayReplaceOrigin: spellFlag == Stat.TriggerOnTriggerLinkTargetHit);
             if (release is null) continue;
             if (gem.Supports.FirstOrDefault(s => SupportHas(s, spellFlag)
                     && (supportEffect is null || s.Effect.Id == supportEffect)) is not { } trigger) continue;

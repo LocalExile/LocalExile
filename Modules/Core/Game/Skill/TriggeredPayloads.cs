@@ -49,7 +49,7 @@ public static partial class Game
     // Prepare without payment or a player action. The caller commits the primary cast's cost before release.
     internal static Action? PrepareTriggeredPayload(Player player, ProjectileSession session, ushort id,
         (int X, int Y) aim, Func<bool> current, (int X, int Y)? brandOrigin = null, SpawnedMonster? brandedTarget = null,
-        uint triggerTarget = 0, bool allowDead = false, bool damageTaken = false)
+        uint triggerTarget = 0, bool allowDead = false, bool damageTaken = false, bool triggerbotsMayReplaceOrigin = false)
     {
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
@@ -87,7 +87,8 @@ public static partial class Game
                 if (current()) ReleaseArrowRain(session, id, skill, aim, critical, 0);
             };
         }
-        if (brandOrigin is null && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget, out var botRelease, allowDead))
+        if ((brandOrigin is null || triggerbotsMayReplaceOrigin)
+            && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget, out var botRelease, allowDead))
             return botRelease;
         if (SkillsFor(player).EffectId(gem.Effect) == "Portal")
         {
