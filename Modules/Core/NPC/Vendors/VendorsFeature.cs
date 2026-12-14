@@ -17,6 +17,9 @@ static class VendorsFeature
 
     static readonly InstanceInventories.Slot AsyncTradeTab = new(83, 0x0f, 12, 12);
     static readonly ConditionalWeakTable<OpenShop, AsyncTradeShop> AsyncTradeShops = new();
+    static readonly ConditionalWeakTable<Player, AsyncTradeTarget> AsyncTradeTargets = new();
+    static readonly ushort? MarketplacePurchaseSound = ClientTables.TableOrEmpty("SoundEffects")
+        .Where(r => r.TextOrNull("Id") == "MarketplacePurchaseItem").Select(r => checked((ushort?)r.Index)).FirstOrDefault();
     static readonly Regex AsyncPricePattern = new(@"^\s*~(?:b/o|price|exact)\s+(\d+)\s+(.+?)\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     static readonly Regex AsyncTagLinePattern = new(@"^\s*~(?:b/o|price|exact|skip)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     static readonly object NoteCodeGate = new();
@@ -24,11 +27,10 @@ static class VendorsFeature
     static Dictionary<string, int> _noteCodes = new(StringComparer.OrdinalIgnoreCase);
 
     sealed record AsyncTradeListing(int StashTab, uint StashItemId, uint CurrencyHash, uint CurrencyAmount, bool IsGold, string ExpectedItemJson);
-    sealed class AsyncTradeShop(string ownerAccount, string league, Dictionary<uint, AsyncTradeListing> listings)
+    sealed record AsyncTradeTarget(string OwnerAccount, string League, AsyncTradeListing Listing);
+    sealed record AsyncTradeShop(string OwnerAccount, string League)
     {
-        public string OwnerAccount { get; } = ownerAccount;
-        public string League { get; } = league;
-        public Dictionary<uint, AsyncTradeListing> Listings { get; } = listings;
+        public Dictionary<(int TabOrdinal, uint OfferId), (InventoryItem Item, AsyncTradeListing Listing)> Listings { get; } = [];
     }
 
     static string CanonicalAsyncTradeItem(Item item, ModCatalog mods) =>
@@ -105,6 +107,40 @@ static class VendorsFeature
     static bool HasSkipNote(string? note) =>
         !string.IsNullOrWhiteSpace(note) && note.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
             .Any(l => l.TrimStart().StartsWith("~skip", StringComparison.OrdinalIgnoreCase));
+
+    static bool MatchesListing(AsyncTradeListing listing, string tabName, InventoryItem current, ItemCatalog catalog)
+    {
+        if (HasSkipNote(current.Item.Note)) return false;
+        var price = TryParseAsyncTradePrice(current.Item.Note, catalog) ?? TryParseAsyncTradePrice(tabName, catalog);
+        return price is { } p && p.CurrencyHash == listing.CurrencyHash && p.Amount == listing.CurrencyAmount
+            && CanonicalAsyncTradeItem(current.Item, catalog.Mods) == listing.ExpectedItemJson;
+    }
+
+    // The local hideout transfer grants the visit. A shop is valid only for that visitor, owner and league.
+    static string? MerchantOwner(Player player)
+    {
+        if (player.Character.Ssf || player.PendingTransfer is not null || player.InstanceOwner is null
+            || HideoutCatalog.ByArea(player.Layout.Hash) is null || IsGuildHideoutInstance(player) || OwnHideout(player))
+            return null;
+        string? account = HideoutOwnerAccount(player);
+        if (string.IsNullOrEmpty(account) || string.Equals(account, player.Character.Account ?? CharacterName(player),
+            StringComparison.OrdinalIgnoreCase)) return null;
+        var owner = InGame.Keys.FirstOrDefault(p => p.Listed && !p.Closed && !p.LeavingArea
+            && string.Equals(CharacterName(p), player.InstanceOwner, StringComparison.OrdinalIgnoreCase));
+        if (owner is not null && (owner.Character.Ssf || owner.Character.Hardcore != player.Character.Hardcore
+            || owner.Character.LeagueForm != player.Character.LeagueForm
+            || !string.Equals(owner.Character.League, player.Character.League, StringComparison.OrdinalIgnoreCase)
+            || !GameEvents.CanVisitHideout(player, owner))) return null;
+        return account;
+    }
+
+    static bool CurrentMerchant(Player player, OpenShop shop, AsyncTradeShop merchant)
+    {
+        lock (player.Npcs)
+            if (!CurrentShop(player, shop, player.TalkingTo)) return false;
+        return merchant.League == (player.Character.League ?? "Standard")
+            && string.Equals(merchant.OwnerAccount, MerchantOwner(player), StringComparison.OrdinalIgnoreCase);
+    }
 
     static string? StripTradePriceNote(string? note)
     {
@@ -199,7 +235,7 @@ static class VendorsFeature
             return;
         }
         if (PlayerInventories.Row(buy.InventoryId) is byte row)
-            await Purchase(player,buy.ItemId,row,buy.X,buy.Y);
+            await Purchase(player,buy.ItemId,buy.U8,row,buy.X,buy.Y);
     }
 
     internal static async Task BuyAndSocketFromShop(Player player, InstanceNpcs.BuyAndSocket buy)
@@ -217,31 +253,31 @@ static class VendorsFeature
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         if (player.NpcRewardOffer is not null) { await ClaimNpcReward(player,buy.ItemId); return; }
-        await Purchase(player,buy.ItemId);
+        await Purchase(player,buy.ItemId,buy.U8);
     }
 
     static async Task Purchase(Player player,
-        uint id, byte? row = null, byte x = 0, byte y = 0)
+        uint id, byte tabOrdinal, byte? row = null, byte x = 0, byte y = 0)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         var shop = player.Shop;
-        if (shop is null || !shop.Items.TryGetValue(id,out var offer)) return;
-        bool isAsyncTrade = AsyncTradeShops.TryGetValue(shop, out var asyncShop);
+        if (shop is null) return;
+        (uint Tab, InventoryItem Item) offer;
+        AsyncTradeShops.TryGetValue(shop, out var asyncShop);
+        bool isAsyncTrade = asyncShop is not null;
         AsyncTradeListing? asyncListing = null;
-        if (isAsyncTrade)
+        if (asyncShop is not null)
         {
-            string buyerAccount = player.Character.Account ?? CharacterName(player);
-            if (string.Equals(asyncShop!.OwnerAccount, buyerAccount, StringComparison.OrdinalIgnoreCase))
-            {
-                if (player.Commands is { } cmds) await cmds.Reply("You cannot purchase from your own merchant shop.");
-                return;
-            }
-            if (!asyncShop.Listings.TryGetValue(id, out asyncListing))
+            if (!CurrentMerchant(player, shop, asyncShop)
+                || !asyncShop.Listings.TryGetValue((tabOrdinal, id), out var selected))
             {
                 if (player.Commands is { } cmds) await cmds.Reply("That item is no longer available.");
                 return;
             }
+            offer = (NpcShops.FirstTabId + tabOrdinal, selected.Item);
+            asyncListing = selected.Listing;
         }
+        else if (!shop.Items.TryGetValue(id, out offer)) return;
         var items = ItemsOf(player);
         var stash = PersonalStashOf(player);
         var catalog = ItemsFor(player);
@@ -252,19 +288,12 @@ static class VendorsFeature
         shop.Finite.TryGetValue(id, out var token);
         bool Consume()
         {
-            if (isAsyncTrade)
+            if (asyncShop is not null)
             {
-                var ownerTrade = AccountStash.ForTrade(asyncShop!.OwnerAccount, catalog, asyncShop.League, solo: false);
-                if (ownerTrade.TabType(asyncListing!.StashTab) != StashRules.Trade) return false;
-                var taken = ownerTrade.TakeMatching(asyncListing.StashTab, asyncListing.StashItemId, (tabName, current) =>
-                {
-                    if (HasSkipNote(current.Item.Note)) return false;
-                    var currentPrice = TryParseAsyncTradePrice(current.Item.Note, catalog)
-                        ?? TryParseAsyncTradePrice(tabName, catalog);
-                    if (currentPrice is not { } cp || cp.CurrencyHash != asyncListing.CurrencyHash || cp.Amount != asyncListing.CurrencyAmount)
-                        return false;
-                    return string.Equals(CanonicalAsyncTradeItem(current.Item, catalog.Mods), asyncListing.ExpectedItemJson, StringComparison.Ordinal);
-                }, requirePublic: true);
+                var ownerTrade = AccountStash.ForTrade(asyncShop.OwnerAccount, catalog, asyncShop.League, solo: false);
+                if (asyncListing is null || ownerTrade.TabType(asyncListing.StashTab) != StashRules.Trade) return false;
+                var taken = ownerTrade.TakeMatching(asyncListing.StashTab, asyncListing.StashItemId,
+                    (tabName, current) => MatchesListing(asyncListing, tabName, current, catalog), requirePublic: true);
                 if (taken is null) return false;
                 if (asyncListing.IsGold)
                     AccountStash.For(AccountStash.Key(asyncShop.OwnerAccount, asyncShop.League), catalog)
@@ -280,11 +309,7 @@ static class VendorsFeature
             return !finite || shop.StockKey is { } key && VendorStock.Consume(CharacterName(player),key,token,PersonalStashOf(player));
         }
         var bought = offer.Item.Item;
-        if (isAsyncTrade)
-        {
-            bought = bought with { Note = StripTradePriceNote(bought.Note) };
-        }
-        else if (Gambling.OfferOf(shop,id) is { } gamble)
+        if (!isAsyncTrade && Gambling.OfferOf(shop,id) is { } gamble)
         {
             // A gamble: a new item of the offer's kind at its price. It need not have the shown item's size, so it goes to the
             // cell asked for when it fits there and to the inventory's first free cell otherwise; never straight onto equipment.
@@ -336,12 +361,29 @@ static class VendorsFeature
                 purchase = ItemMoves.PurchaseVendor(items, payStash, PersonalStashOf(player), bought, catalog, ShapeOf, Consume);
             }
         }
-        if (purchase is null) { await player.Commands!.Reply("Unable to buy: check the price, inventory space and available stock."); return; }
-        if (finite) shop.Items.Remove(id);
-        if (isAsyncTrade) asyncShop!.Listings.Remove(id);
-        foreach (var payment in purchase.Payments) await SendStashPayment(player,stash,payment.Stash);
+        if (purchase is null)
+        {
+            if (asyncShop is not null && asyncListing is not null)
+                AsyncTradeTargets.AddOrUpdate(player, new(asyncShop.OwnerAccount, asyncShop.League, asyncListing));
+            await player.Commands!.Reply("Unable to buy: check the price, inventory space and available stock.");
+            return;
+        }
+        if (asyncShop is not null)
+        {
+            asyncShop.Listings.Remove((tabOrdinal, id));
+            AsyncTradeTargets.Remove(player);
+            await Send(player, InstanceEntities.Gold(stash.Gold), "0x02aa merchant purchase gold balance");
+            if (MarketplacePurchaseSound is { } sound)
+                await Send(player, InstanceProtocol.PlaySoundEffect(0, sound), "0x01c9 MarketplacePurchaseItem");
+        }
+        else
+        {
+            if (finite) shop.Items.Remove(id);
+            await SendPayments();
+        }
         await Send(player,InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),
             items.NextRevision(PlayerInventories.MainInventory),before,items.Items(PlayerInventories.MainInventory)),"0x00bf vendor payment and purchase");
+        if (isAsyncTrade) await SendPayments();
         if (purchase.Equipped is { } equipped)
         {
             if (equipped.Row == PlayerInventories.Flask)
@@ -382,10 +424,15 @@ static class VendorsFeature
                 items.NextRevision(destination),[],purchase.Bought),"0x00bf vendor item to cursor");
         await Send(player,InstanceItems.InventoryChange(offer.Tab,shop.NextRevision(offer.Tab),[id],
             finite ? [] : [offer.Item],NpcShops.Manager),"0x00bf vendor offer updated");
-        await Send(player,InstanceEntities.Gold(PersonalStashOf(player).Gold),"0x02aa vendor gold balance");
-        if (isAsyncTrade && asyncListing is not null)
-            await NotifyAsyncTradeOwnerSale(asyncShop!, asyncListing, catalog);
+        if (!isAsyncTrade) await Send(player,InstanceEntities.Gold(stash.Gold),"0x02aa vendor gold balance");
+        if (asyncShop is not null && asyncListing is not null)
+            await NotifyAsyncTradeOwnerSale(asyncShop, asyncListing, catalog);
         Console.WriteLine($"[gateway] vendor purchased {id} from {shop.Npc.Npc.Name}; finite={finite}; asyncTrade={isAsyncTrade}");
+
+        async Task SendPayments()
+        {
+            foreach (var payment in purchase.Payments) await SendStashPayment(player, stash, payment.Stash);
+        }
     }
 
     static async Task PurchaseAndSocket(Player player, InstanceNpcs.BuyAndSocket buy)
@@ -829,7 +876,7 @@ static class VendorsFeature
         player.BenchOpen = false;
         player.ModuleWindow = null;
         player.ModuleWindowAnchor = null;
-        if (Items.Error is { } error) { Console.WriteLine($"[gateway] {player.Connection.Remote} async-trade shop: {error}"); return; }
+        if (Items.Error is { } error) { Console.WriteLine($"[gateway] async-trade shop: {error}"); return; }
         if (player.Character.Ssf)
         {
             if (player.Commands is { } cmds) await cmds.Reply("Async-trade merchant shops are unavailable in Solo Self-Found.");
@@ -840,51 +887,76 @@ static class VendorsFeature
         }
         var catalog = ItemsFor(player);
         var league = player.Character.League ?? "Standard";
-        string? ownerAccount = HideoutOwnerAccount(player);
-        var tabs = new List<NpcShops.ShopTab>();
-        var listings = new Dictionary<uint, AsyncTradeListing>();
-        AccountStash? ownerTrade = null;
-        if (!string.IsNullOrEmpty(ownerAccount) && HideoutCatalog.ByArea(player.Layout.Hash) is not null && !OwnHideout(player))
+        if (MerchantOwner(player) is not { } ownerAccount)
         {
-            ownerTrade = AccountStash.ForTrade(ownerAccount, catalog, league, solo: false);
-            var records = ownerTrade.Records(null);
-            for (int t = 0; t < ownerTrade.Count; t++)
+            player.Shop = null;
+            player.TalkingTo = 0;
+            player.InNpcTalk = false;
+            await Send(player, InstanceNpcs.Talk(0), "0x0084 close dialogue (no merchant visit)");
+            return;
+        }
+        var merchant = new AsyncTradeShop(ownerAccount, league);
+        var ownerTrade = AccountStash.ForTrade(ownerAccount, catalog, league, solo: false);
+        var records = ownerTrade.Records(null);
+        var tabs = new List<NpcShops.ShopTab>();
+        for (int t = 0; t < ownerTrade.Count && tabs.Count <= byte.MaxValue; t++)
+        {
+            if (!ownerTrade.IsShownTab(t) || ownerTrade.TabType(t) != StashRules.Trade || !ownerTrade.IsPublic(t)) continue;
+            string tabName = ownerTrade.NameOf(t);
+            var tabPrice = TryParseAsyncTradePrice(tabName, catalog);
+            uint tabColour = t < records.Count
+                ? 0xFF000000u | ((uint)records[t].R << 16) | ((uint)records[t].G << 8) | records[t].B
+                : 0u;
+            var (_, stashItems) = ownerTrade.Inventory(t);
+            var tabItems = new List<InventoryItem>();
+            foreach (var invItem in stashItems)
             {
-                if (!ownerTrade.IsShownTab(t) || ownerTrade.TabType(t) != StashRules.Trade || !ownerTrade.IsPublic(t)) continue;
-                string tabName = ownerTrade.NameOf(t);
-                var tabPrice = TryParseAsyncTradePrice(tabName, catalog);
-                uint tabColour = t < records.Count
-                    ? 0xFF000000u | ((uint)records[t].R << 16) | ((uint)records[t].G << 8) | records[t].B
-                    : 0u;
-                var (_, stashItems) = ownerTrade.Inventory(t);
-                var tabItems = new List<InventoryItem>();
-                foreach (var invItem in stashItems)
-                {
-                    if (HasSkipNote(invItem.Item.Note)) continue;
-                    var price = TryParseAsyncTradePrice(invItem.Item.Note, catalog) ?? tabPrice;
-                    if (price is not { } p) continue;
-                    uint offerId = ItemsOf(player).NewItemId();
-                    var pricedItem = invItem.Item with { Note = null, Price = [(p.CurrencyHash, p.Amount)] };
-                    tabItems.Add(new InventoryItem(offerId, invItem.X, invItem.Y, pricedItem));
-                    listings[offerId] = new AsyncTradeListing(t, invItem.Id, p.CurrencyHash, p.Amount, p.IsGold,
-                        CanonicalAsyncTradeItem(invItem.Item, catalog.Mods));
-                }
-                if (tabItems.Count > 0) tabs.Add(new(tabName, tabItems, tabColour));
+                if (HasSkipNote(invItem.Item.Note)) continue;
+                var price = TryParseAsyncTradePrice(invItem.Item.Note, catalog) ?? tabPrice;
+                if (price is not { } p) continue;
+                var pricedItem = invItem.Item with { Note = null, Price = [(p.CurrencyHash, p.Amount)] };
+                var offer = new InventoryItem(ItemsOf(player).NewItemId(), invItem.X, invItem.Y, pricedItem);
+                tabItems.Add(offer);
+                merchant.Listings.Add((tabs.Count, offer.Id), (offer, new(t, invItem.Id, p.CurrencyHash, p.Amount, p.IsGold,
+                    CanonicalAsyncTradeItem(invItem.Item, catalog.Mods))));
             }
+            if (tabItems.Count > 0) tabs.Add(new(tabName, tabItems, tabColour));
         }
         if (tabs.Count == 0) tabs.Add(new("Merchant", []));
         var ids = tabs.Select((_, i) => NpcShops.FirstTabId + (uint)i).ToList();
-        var openShop = new OpenShop(npc, tabs.SelectMany((t, i) => t.Items.Select(item => (Tab: ids[i], Item: item))).ToDictionary(p => p.Item.Id));
-        if (ownerTrade is not null && !string.IsNullOrEmpty(ownerAccount))
-            AsyncTradeShops.Add(openShop, new AsyncTradeShop(ownerAccount, league, listings));
+        // Merchant sales must never fall back to an ordinary vendor purchase, even after a module reload.
+        var openShop = new OpenShop(npc, []);
+        AsyncTradeShops.Add(openShop, merchant);
         lock (player.Npcs) player.Shop = openShop;
         for (int i = 0; i < tabs.Count; i++)
             await Send(player, InstanceInventories.AddInventory(ids[i], AsyncTradeTab, NpcShops.Manager, tabs[i].Items),
                 $"0x00c0 async-trade shop tab {ids[i]} (manager {NpcShops.Manager}): {tabs[i].Items.Count} item(s)");
+        if (!CurrentMerchant(player, openShop, merchant)) return;
+        if (MerchantHighlight(player, merchant, ownerTrade, catalog) is { } highlight)
+            await Send(player, highlight, "0x008e merchant listing highlight");
         player.InNpcTalk = false;
         await Send(player, InstanceNpcs.Dialogue(npcObject, 0, flag: true, ids,
             [.. tabs.Select(t => new InstanceNpcs.Choice(unchecked((int)t.TabColour), t.Name))]),
-            $"0x008c open async-trade merchant window with {tabs.Count} tab(s), {listings.Count} listing(s)");
+            $"0x008c open async-trade merchant window with {tabs.Count} tab(s), {merchant.Listings.Count} listing(s)");
+    }
+
+    static byte[]? MerchantHighlight(Player player, AsyncTradeShop merchant, AccountStash stash, ItemCatalog catalog)
+    {
+        // Local hideout visits carry no search result. Only a sole listing or the buyer's own retry is unambiguous.
+        AsyncTradeTargets.Remove(player, out var pending);
+        if (pending is null ? merchant.Listings.Count != 1
+            : pending.OwnerAccount != merchant.OwnerAccount || pending.League != merchant.League) return null;
+        foreach (var (key, (item, listing)) in merchant.Listings)
+        {
+            if (pending is not null && listing != pending.Listing) continue;
+            int tab = listing.StashTab;
+            if (!stash.IsShownTab(tab) || !stash.IsPublic(tab) || stash.TabType(tab) != StashRules.Trade
+                || stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == listing.StashItemId) is not { } current
+                || !MatchesListing(listing, stash.NameOf(tab), current, catalog)
+                || catalog.ByHash(item.Item.TypeHash) is not { ClassRow: >= 0 } type) return null;
+            return InstanceAsyncTrade.TargetHighlight(NpcShops.FirstTabId + (uint)key.TabOrdinal, item, type.ClassRow);
+        }
+        return null;
     }
 
     internal static async Task OpenNpcShop(Player player, uint npcObject, SpawnedNpc npc, VendorStock.Window? prepared = null,

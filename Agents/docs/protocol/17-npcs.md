@@ -344,12 +344,15 @@ Mercenaries' 0x285 marks are such calls (`0x61ad` = `merc_enemyinspect_dialogue`
   Maps use generic tier keys and Nightmare Map; Originator Maps carry `MapZanaInfluenced`.
   Unique maps have catalogue identities and open their own areas; full unique modifiers remain incomplete.
 - **Custom tab protocol**: development tabs fill row by row. 0x8c's u16 is the window kind (`0x140740840`, +0x5f0), not an NPCShop row: 0 buy, 1-4 haggle,
-  deal, exchange and expedition, 9 Azmeri, 10 black market, 11 unset; the Gateway sends 0. The window is chosen by the
+  deal, exchange and expedition, 9 Azmeri, 10 black market, 11 unset. The window is chosen by the
   NPC's DialogueStyle (`0x14072c7a0`: not LEGACY → UI +0x7b8), not by the u8. The u8 is the async trade mode (title
-  "Merchant", 78 more height, a report popup on the tabs; `0x14073ef50`, `0x1407417b0`); the Gateway sends 0. A tab's
+  "Merchant", 78 more height, a report popup on the tabs; `0x14073ef50`, `0x1407417b0`). A tab's
   compact value is its colour, not an index (+0x24: ARGB, 0 the default brown; a small number has alpha 0, which drew no
   tab background). Tabs have 11 rows: 12 pushed the tab bar over the "Purchase" title (live 2026-10-31). The window's own
   "Select Items To Buy" (`0x14073d8c0`) stays visible behind the first tabs; no server value removes it.
+- **Visiting a merchant** uses the zero-based displayed tab and offer id for purchases.
+  S→C 0x8e follows the manager-1 tabs and precedes 0x8c. Its raw class is `ItemClassesKey` + 1, little-endian.
+  Local visits carry no search result, so only a sole listing or an unchanged purchase retry is highlighted.
 
 - **Sell**: S→C 0xb8 (write `0x141d6e350`): u32 BE other party (0 = NPC sale → VendorSell, UI +0x7c8), u32 BE your offer,
   u32 BE their offer (both manager-1 inventories, grids `0x1403179d0` / `0x140c5e410`), u8 flags, wstr name, u32 BE
