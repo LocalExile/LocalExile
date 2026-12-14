@@ -82,6 +82,8 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     public readonly Dictionary<uint, (int Lane, MonsterRarity Rarity)> Monsters = [];
     public readonly Dictionary<uint, int> PathIndex = [];
     public readonly HashSet<uint> Resolved = [];
+    // Rebuilt from saved lane ids after hot reload. An empty queue means the sweep finished.
+    internal Queue<uint>? Departures;
     /// <summary>End-of-lane Blight reward chests, GigaChest, or salvaged tower chests spawned when the defence succeeds.</summary>
     public readonly Dictionary<uint, BlightChestState> Chests = [];
     /// <summary>Timed tower control debuff expiries by (monsterId, statsKey).</summary>
@@ -720,7 +722,7 @@ public sealed class BlightEncounter
             {
                 first = !d.Shown;
                 d.Shown = true;
-                spots = [.. d.Spots.Values.Select(View)];
+                spots = d.Phase is Phase.Won or Phase.Lost ? [] : [.. d.Spots.Values.Select(View)];
                 chests = [.. d.Chests.Values];
             }
             if (first)
@@ -1080,6 +1082,16 @@ public sealed class BlightEncounter
         return null;
     }
 
+    static void ScheduleLanes(Defence d, BlightLayout.Plan plan, double now)
+    {
+        // Some trees (e.g. DaisyChain5) inherit a long delay on every branch.
+        // Trim only the shared wait, retaining the usual 0–200 ms opening and lane spacing.
+        double trim = Math.Max(0, plan.Lanes[d.FirstLane].Delay - 0.2);
+        double start = now + Frames(BuildFrames);
+        for (int lane = 0; lane < plan.Lanes.Count; lane++)
+            d.LaneNext[lane] = start + (plan.Lanes[lane].Delay - trim);
+    }
+
     public async Task Start(Player player, Defence d)
     {
         double now = AreaTime(player);
@@ -1128,8 +1140,7 @@ public sealed class BlightEncounter
             d.BossLanes.Clear();
             d.BossLanes.UnionWith(BlightWaves.PickBossLanes(plan.Lanes.Count, d.Level, d.Blighted, d.UberBlighted, extraBosses, d.BossOnlyLanes, laneRng));
 
-            for (int lane = 0; lane < plan.Lanes.Count; lane++)
-                d.LaneNext[lane] = now + Frames(BuildFrames) + plan.Lanes[lane].Delay;
+            ScheduleLanes(d, plan, now);
             foreach (var (x, y) in plan.Foundations)
             {
                 uint id = player.Instance.World.TakeObjectId();
@@ -1174,7 +1185,12 @@ public sealed class BlightEncounter
             lock (d) phase = d.Phase;
             if (phase is Phase.Ready) continue;
             await Timeline(player, d, now);
-            if (phase is Phase.Won or Phase.Lost) { await RemoveFoundations(player, d, now); continue; }
+            if (phase is Phase.Won or Phase.Lost)
+            {
+                await RemoveTowerSpots(player, d, now);
+                await RemoveLaneRemnants(player, d, now, pump);
+                continue;
+            }
             await Settle(player, d, now, pump);
             await RaiseTowers(player, d, now);
             if (d.Phase == Phase.Running)
@@ -1259,12 +1275,13 @@ public sealed class BlightEncounter
     {
         using (ProjectileMutation(player))
         {
-            if (m.Dead || !player.Area.Monsters.ContainsKey(id)) return;
+            if (m.Dead || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), m)) return;
             m.Dead = true;
             m.Aggro = false;
             m.Life = 0;
             m.ActionGeneration++;
             player.Area.Monsters.Remove(id);
+            player.Instance?.World.MonsterOrigins.TryRemove(id, out _);
         }
         if (delaySeconds > 0)
         {
@@ -1307,6 +1324,7 @@ public sealed class BlightEncounter
             bool hasBoss, bossOnly;
             lock (d)
             {
+                if (d.Phase != Phase.Running) return;
                 totalPerLane = LaneTargetCount(d, lane);
                 if (timedOut) { d.LaneSpawned[lane] = totalPerLane; continue; }
                 if (now < d.LaneNext.GetValueOrDefault(lane) || d.LaneSpawned.GetValueOrDefault(lane) >= totalPerLane) continue;
@@ -1345,6 +1363,13 @@ public sealed class BlightEncounter
                 if (index == LaneWaveCount(d, lane, d.FirstWaveMonstersPerLane))
                     d.LaneNext[lane] = Math.Max(d.LaneNext[lane], now + Frames(AdditionalWaveDelayFrames));
                 d.Monsters[id] = (lane, rarity);
+                if (d.Phase is Phase.Won or Phase.Lost)
+                {
+                    // SpawnMonster awaited a send while the pump finished.
+                    d.Resolved.Add(id);
+                    d.Departures?.Enqueue(id);
+                    return;
+                }
                 d.PathIndex[id] = plan.Lanes[lane].Path.Count - 1;
             }
         }
@@ -1512,16 +1537,98 @@ public sealed class BlightEncounter
         }
     }
 
-    async Task RemoveFoundations(Player player, Defence d, double now)
+    // A kill settles the lane before the client finishes showing the death. Retire the
+    // remaining bodies after the animation, including on victory when every id is resolved.
+    internal static List<(uint Id, SpawnedMonster Monster)>? RetireLaneBatch(GameArea area, Defence d, double now)
+    {
+        lock (d)
+        {
+            if (d.Phase is not (Phase.Won or Phase.Lost) || now < d.EndedAt + Frames(FoundationsGoFrames)
+                || d.Departures is { Count: 0 }) return null;
+
+            if (d.Departures is null)
+            {
+                var ids = d.Monsters.Keys.ToHashSet();
+                d.Departures = new(ids);
+                if (ids.Count > 0)
+                {
+                    // An awakened child can precede its dormant parent in the area dictionaries.
+                    var children = area.Monsters.Concat(area.DormantMonsters)
+                        .Where(pair => pair.Value is { SummonerId: not null, OriginallyHostile: true, AlliedMinion: false, OwnerId: null })
+                        .ToLookup(pair => pair.Value.SummonerId!.Value, pair => pair.Key);
+                    Queue<uint> parents = new(ids);
+                    while (parents.TryDequeue(out uint parent))
+                        foreach (uint child in children[parent])
+                            if (ids.Add(child))
+                            {
+                                d.Departures.Enqueue(child);
+                                parents.Enqueue(child);
+                            }
+                }
+            }
+
+            // Bound removals per frame on dense Blighted maps. Never run the kill/reward path twice.
+            List<(uint, SpawnedMonster)>? removed = null;
+            for (int i = 0; i < 32 && d.Departures.TryDequeue(out uint id); i++)
+            {
+                bool awake = area.Monsters.TryGetValue(id, out var m);
+                if (!awake) area.DormantMonsters.TryGetValue(id, out m);
+                if (m is null || !m.OriginallyHostile || m.AlliedMinion || m.OwnerId is not null) continue;
+                if (awake) area.Monsters.Remove(id);
+                else area.DormantMonsters.Remove(id);
+                m.Dead = true;
+                m.Aggro = false;
+                m.Life = 0;
+                m.ActionGeneration++;
+                (removed ??= []).Add((id, m));
+            }
+            return removed;
+        }
+    }
+
+    static async Task RemoveLaneRemnants(Player player, Defence d, double now, PumpArea pump)
+    {
+        lock (d)
+            if (d.Departures is { Count: 0 } || now < d.EndedAt + Frames(FoundationsGoFrames)) return;
+        bool InPump(Player p) => ReferenceEquals(p.Area, pump.Area) && ReferenceEquals(p.Instance, pump.Instance);
+        if (!InPump(player)) return;
+        List<uint> visible = [];
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (!InPump(player) || RetireLaneBatch(pump.Area, d, now) is not { } removed) return;
+            var peers = player.Frames.Players();
+            foreach (var (id, m) in removed)
+            {
+                pump.Instance.World.MonsterOrigins.TryRemove(id, out _);
+                player.ReleaseCorpseBody(id, m);
+                foreach (var peer in peers)
+                    if (!ReferenceEquals(peer, player) && InPump(peer)) peer.ReleaseCorpseBody(id, m);
+                if (!m.CorpseConsumed) visible.Add(id);
+            }
+        }
+        // Shared sends use one frame publisher. If it leaves mid-batch, another member can finish.
+        var members = Members(player);
+        Player? sender = player;
+        foreach (uint id in visible)
+        {
+            if (!InPump(sender) || !Current(sender)) sender = members.FirstOrDefault(p => InPump(p) && Current(p));
+            if (sender is null) return;
+            await Remove(sender, id, $"Blight lane remnant 0x{id:x} removed");
+        }
+        if (InPump(sender)) await SendRemainingMonsters(sender);
+    }
+
+    async Task RemoveTowerSpots(Player player, Defence d, double now)
     {
         List<uint> go;
         lock (d)
         {
-            if (now < d.EndedAt + Frames(FoundationsGoFrames)) return;
-            go = [.. d.Spots.Where(s => s.Value.Row == 0).Select(s => s.Key)];
-            foreach (uint id in go) d.Spots.Remove(id);
+            // Built towers and unfinished upgrades own the same native build UI as empty foundations.
+            if (d.Spots.Count == 0 || now < d.EndedAt + Frames(FoundationsGoFrames)) return;
+            go = [.. d.Spots.Keys];
+            d.Spots.Clear();
         }
-        foreach (uint id in go) await Remove(player, id, $"Blight foundation 0x{id:x} goes");
+        foreach (uint id in go) await Remove(player, id, $"Blight tower spot 0x{id:x} goes");
         if (go.Count > 0 && Of(player) is { } run) Save(player, run);
     }
 

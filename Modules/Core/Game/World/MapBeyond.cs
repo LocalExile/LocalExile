@@ -593,6 +593,16 @@ public static partial class MapBeyond
         {
             string path = PortalTypePath(p.Kind);
             if (BeyondCatalog.Portal(path) is not { } spec) continue;
+            // The module cache is fresh after reload, but the connection can still have
+            // the restored portal. Reconcile per viewer before reserving another birth.
+            if (p.Published && !shown.ContainsKey(p.Id))
+            {
+                var output = player.Connection.WorldOutput;
+                if (output.IsPublished(p.Id) || player.Connection.IsAreaObjectPublished(p.Id))
+                    shown[p.Id] = byte.MaxValue; // resync the restored stage once
+                else if (output.Has(p.Id) && !output.PublishedObject(p.Id).Placeholder)
+                    continue; // pending creation/removal, retry on the next tick
+            }
             if (!shown.TryGetValue(p.Id, out byte sent))
             {
                 var obj = new QuestObject(p.X, p.Y, spec.Components, TransitionState: p.Stage) { StateMachine = spec.StateMachine };

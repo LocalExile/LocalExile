@@ -181,6 +181,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Strongbox quick-use can spend from a sent private Currency tab. Beyond reconciles portals on reload,
+  Ultimatum credits indirect kills and Blight preserves lane spacing while trimming shared opening delays.
+  Finished defences retire towers and remaining lane monsters. Party retests pending.
+
 - On entry, the map device drops expired runs before showing portals to owners or guests (live check pending).
 
 - Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.

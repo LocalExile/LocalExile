@@ -156,6 +156,7 @@ public sealed partial class UltimatumModule : IModule
         GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) => npc.Id == UltimatumTables.Trialmaster);
         GameEvents.ObjectUse.Add(id, TakeBossCurrency);
         GameEvents.MonsterKilled.Add(id, Killed);
+        GameEvents.Kill.Add(id, IndirectKill);
         GameEvents.HitReceived.Add(id, ReceiveRuin);
         GameEvents.MapRewardRequirement.Add(id, (player, stat) =>
             stat == Stat.MapReliquaryMustCompleteUltimatum && Of(player) is { Run.Completed: >= 10 });
@@ -561,7 +562,11 @@ public sealed partial class UltimatumModule : IModule
         await live.Gate.WaitAsync();
         try
         {
-            if (live.Run.Current == UltimatumRun.Stage.Failed) return true;
+            if (live.Run.Current == UltimatumRun.Stage.Failed)
+            {
+                await PlayerOf(p).Send(InstanceChat.ChatLine("This trial has ended. Find another Ultimatum in a new area."));
+                return true;
+            }
             if (live.Run.Current == UltimatumRun.Stage.Claimed)
             {
                 // Completed trials still offer dialogue. Bloodline selection has its own eligibility check.
@@ -1053,13 +1058,25 @@ public sealed partial class UltimatumModule : IModule
         finally { live.Gate.Release(); }
     }
 
-    async Task Killed(MonsterKill kill)
+    // Proxy kills skip MonsterKilled. A shattered guard can already be gone by the next area tick.
+    void IndirectKill(KillContext kill)
     {
-        if (Of(kill.Player) is not { } live) return;
+        if (kill.PlayerKill || stopped || kill.Player.Instance is not { } instance
+            || !runs.TryGetValue(instance, out var live) || !live.Members.ContainsKey(kill.Monster.ObjectId)) return;
+        var death = new MonsterKill(kill.Player, ModMonster(kill.Monster, kill.At));
+        kill.Later(() => CreditDeath(death, live));
+    }
+
+    Task Killed(MonsterKill kill) => Of(kill.Player) is { } live ? CreditDeath(kill, live) : Task.CompletedTask;
+
+    async Task CreditDeath(MonsterKill kill, Live live)
+    {
         await live.Gate.WaitAsync();
         try
         {
-            if (live.Run.Current != UltimatumRun.Stage.Fighting || !live.Run.Living.Contains(kill.Monster.ObjectId)) return;
+            if (stopped || kill.Player.Instance is not { } instance || !runs.TryGetValue(instance, out var current)
+                || current != live || live.Run.Current != UltimatumRun.Stage.Fighting
+                || !live.Run.Living.Contains(kill.Monster.ObjectId)) return;
             bool finished = live.Run.Killed(kill.Monster.ObjectId);
             if (!finished) await RaiseGraveyard(kill, live);
             if (finished) await Finish(kill.Player, live);

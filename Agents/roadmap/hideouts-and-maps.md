@@ -6,6 +6,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 1. Quality of life
 
+Retest strongbox quick-use and repeat with the stash closed, indirect Ultimatum kills, Beyond portal
+replay on reload and Blight tower and monster cleanup when a party member returns after the defence.
+
 Harvest, what is left: Refiner's Bargain's crops; the
 client questions (the Extractor/Irrigator state sequence after a crop starts, where seeds sit and what clears a hatched seed's plant; the crop label's button sends C→S 0x0275 with the Irrigator's id, which has no handler), and Oshabi's soul tree and boss state sequence captured live (the order of the three colours after
 Sacred, random here, and whether a Root Wall's TriggerableBlockage is sent blocked); opening
