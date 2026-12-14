@@ -2529,9 +2529,15 @@ public static partial class Game
         // darts: +19% became −52%).
         // Every such stat multiplies (a tether's tethered_movement_speed_+%_final, Bear Trap's
         // bear_trap_movement_speed_+%_final, Toxic Rain's vines'); no_movement_speed (Bear Trap's beartrap_debuff) stops it.
+        void ApplyFinalMovement(int percent)
+        {
+            if (percent != 0)
+                bonus = bonus with { MovementVelocityPct = ActorScale.Saturate(
+                    (long)Math.Round((100.0 + bonus.MovementVelocityPct) * Math.Max(0L, 100L + percent) / 100) - 100) };
+        }
         foreach (uint finalKey in BuffRows.FinalMovementKeys)
-            if (sources.GetValueOrDefault(finalKey) is int slowFinal and not 0)
-                bonus = bonus with { MovementVelocityPct = (int)Math.Round((100.0 + bonus.MovementVelocityPct) * Math.Max(0, 100 + slowFinal) / 100) - 100 };
+            ApplyFinalMovement(sources.GetValueOrDefault(finalKey));
+        ApplyFinalMovement(sources.GetValueOrDefault(Stat.MovementVelocityPlusPctFinalFromSupporterMapMod));
         int fixedMovement = EquipmentInput(Stat.MovementSpeedIsPctOfBase);
         if (fixedMovement > 0)
             bonus = bonus with { MovementVelocityPct = fixedMovement - 100 };
