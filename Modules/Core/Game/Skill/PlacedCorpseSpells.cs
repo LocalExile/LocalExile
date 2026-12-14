@@ -59,8 +59,8 @@ public static partial class Game
 
     public sealed partial class ProjectileSession
     {
-        const int DetonateDeadChainLimit = 8;
-        static double DetonateDeadChainGap(int index) => Math.Max(.04, .22 - .023 * index);
+        internal const int DetonateDeadChainLimit = 8;
+        internal static double DetonateDeadChainGap(int index) => Math.Max(.04, .22 - .023 * index);
 
         const string DetonateDeadArt = "Metadata/Effects/Spells/detonate_dead_v2/blast_scalable.ao";
 

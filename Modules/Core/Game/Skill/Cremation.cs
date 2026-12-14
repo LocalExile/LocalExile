@@ -161,24 +161,27 @@ public static partial class Game
             var lifetime = CombatLifetime;
             var source = SupportedSkill(Player, placed.Skill) with { Stats = placed.Own };
             var caster = placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(Player));
+            bool volcano = SkillsFor(Player).EffectId(placed.Effect) == "CremationAltY";
             bool Current() => Active && ReferenceEquals(lifetime, CombatLifetime) && current()
                 && !Player.Closed && !Player.LeavingArea && Player.PlayerLife > 0;
             ScheduleContact(ProjectileRuntime.Time(now), Current, () =>
-                ReleaseCremation(placed.Skill, placed.At, 0, false, ProjectileWorldTime(Player), Current,
+                ReleaseCremation(placed.Skill, placed.At, 0, volcano, ProjectileWorldTime(Player), Current,
                     (at, radius, time) => placement.Apply(Player, at, radius, time), more,
                     capturedGem: source, casterStats: caster, placement: placement));
         }
 
-        internal void ScheduleTotemCremation(TotemState.Totem totem, ushort sequence, double now, Func<bool> current,
-            double more)
+        internal void ScheduleTotemCremation(TotemState.Totem totem, ushort sequence, (int X, int Y) aim, bool volcano,
+            double now, Func<bool> current, double more)
         {
             var lifetime = CombatLifetime;
             var source = SupportedSkill(Player, totem.SkillId);
             var caster = TotemCasterStats(CharacterPlayerStats(Player));
             bool Current() => Active && ReferenceEquals(lifetime, CombatLifetime) && current()
                 && SpellTotemCurrent(Player, totem);
+            // Corpse Cremation keeps its corpse search around the totem; corpse-free Volcano casts at the aimed point.
+            var target = volcano ? aim : totem.At;
             ScheduleContact(ProjectileRuntime.Time(now), Current, () =>
-                ReleaseCremation(totem.SkillId, totem.At, 0, false, ProjectileWorldTime(Player), Current,
+                ReleaseCremation(totem.SkillId, target, 0, volcano, ProjectileWorldTime(Player), Current,
                     (at, radius, time) => TotemNovaLocked(Player, this, totem, at, radius, sequence),
                     more, capturedGem: source, casterStats: caster, totem: true));
         }

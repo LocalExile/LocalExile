@@ -601,15 +601,23 @@ public static partial class Game
                     TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
                 continue;
             }
-            // Targetless casts need a real state: Desecrate creates corpses anywhere; Detonate Dead and Cremation need
-            // a usable corpse; Affliction needs an eligible allied minion. Dark Bargain and Firestorm fall back to
-            // the ordinary enemy-target guard so a totem never drains itself or casts into empty air out of combat.
+            // Affliction targets the totem's own nearby minions, not the hostile it picked as a cast target.
+            var aim = formation?.At ?? (nova || target.Monster is null || affliction ? totem.At : target.Pos);
+            if (daggerDetonation && target.Monster is not null)
+                aim = SpellCentre(player, gem.Effect, totem.At, target.Pos);
+            if (!nova && summon is null && golem is null) aim = NonZeroTotemAim(totem.At, aim);
+            // Targetless casts need a real state: Desecrate creates corpses anywhere; Detonate Dead and corpse
+            // Cremation need a usable corpse; Cremation of the Volcano is corpse-free; Affliction needs an eligible
+            // allied minion in the cast area. Dark Bargain and Firestorm fall back to the ordinary enemy-target guard
+            // so a totem never drains itself or casts into empty air out of combat.
+            bool volcano = effect == "CremationAltY";
             bool afflictionState = affliction
-                && AfflictionTargetsMinionLocked(player, supported, totem.At, now);
+                && AfflictionTargetsMinionLocked(player, supported, aim, now);
             bool corpseState = detonateDead && TotemDetonateDeadCorpseNearLocked(player, totem.At, effect, range, now)
-                || cremation && PlacedCremationCorpseNearLocked(player, totem.At, now);
-            bool stateReady = (!affliction || afflictionState) && (!(detonateDead || cremation) || corpseState);
-            bool targetless = desecrate || affliction && afflictionState || (detonateDead || cremation) && corpseState;
+                || cremation && !volcano && PlacedCremationCorpseNearLocked(player, totem.At, now);
+            bool stateReady = (!affliction || afflictionState) && (!(detonateDead || cremation) || volcano || corpseState);
+            bool targetless = desecrate || affliction && afflictionState
+                || cremation && volcano || (detonateDead || cremation) && corpseState;
             if (!stateReady
                 || (formation is null && target.Monster is null && summon is null && golem is null && !zone && !targetless)
                 || TotemCastSeconds(player, totem, now) is not double seconds)
@@ -618,10 +626,6 @@ public static partial class Game
                 if (movement is not null) TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
                 continue;
             }
-            var aim = formation?.At ?? (nova || target.Monster is null ? totem.At : target.Pos);
-            if (daggerDetonation && target.Monster is not null)
-                aim = SpellCentre(player, gem.Effect, totem.At, target.Pos);
-            if (!nova && summon is null && golem is null) aim = NonZeroTotemAim(totem.At, aim);
             uint summonTarget = 0;
             if (summon is { Corpse: true } && SummonNeedsCorpse(summon, PlayerStatValues(player)))
             {
@@ -712,7 +716,7 @@ public static partial class Game
                 bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
                 var own = SupportedSkill(player, totem.SkillId).Stats;
                 double totemMore = Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
-                session.ScheduleTotemCremation(totem, sequence, totem.NextCast, Current, totemMore);
+                session.ScheduleTotemCremation(totem, sequence, aim, volcano, totem.NextCast, Current, totemMore);
                 continue;
             }
             if (affliction)
@@ -738,7 +742,7 @@ public static partial class Game
                     if (!Current()) return;
                     bool scavenging = effect == "DetonateDeadAltX";
                     bool chaining = effect == "DetonateDeadAltY";
-                    int limit = chaining ? 8
+                    int limit = chaining ? ProjectileSession.DetonateDeadChainLimit
                         : effect == "DetonateDead"
                             ? session.DetonateDeadCorpseCount(spell.Stats, TotemCasterStats(CharacterPlayerStats(player)))
                             : 1;
@@ -758,10 +762,10 @@ public static partial class Game
                         session.ShowCorpseExplosionEffect(at, radius);
                         if (!scavenging) TotemNovaLocked(player, session, totem, at, radius, sequence);
                         session.ApplyCorpseExplosion(totem.SkillId, found.Monster.MaxLife, at, radius, contactNow, totem: true, more: totemMore);
-                        index++;
+                        int completed = index++;
                         if (index >= limit) return;
                         if (chaining)
-                            session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(.12 + .05 * index), Current, Detonate);
+                            session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(ProjectileSession.DetonateDeadChainGap(completed)), Current, Detonate);
                         else Detonate();
                     }
                 });
