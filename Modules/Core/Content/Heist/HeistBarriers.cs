@@ -210,7 +210,8 @@ static class HeistBarriers
             var doors = new Dictionary<(int X, int Y), int>();
             for (int i = 1; i < plan.Route.Rooms.Count; i++)
                 if (HeistTrip.Door(p, plan, i) is { } at) doors[at] = i;
-            var tiles = layout.TileQuestObjects.Where(o => o.Type.StartsWith(Prefix, StringComparison.Ordinal)
+            // A desynced client's level never registered these types (HeistHazards.Placements).
+            var tiles = layout.TileQuestObjects.Where(o => !p.LevelDesynced && o.Type.StartsWith(Prefix, StringComparison.Ordinal)
                 && HeistTrip.WingAt(p, (o.X, o.Y))?.WingIndex == plan.WingIndex).ToArray();
             foreach (var tile in tiles)
             {

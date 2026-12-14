@@ -114,6 +114,9 @@ static partial class HeistHazards
 
     static IEnumerable<Placement> Placements(Player p, HeistContractPlan plan)
     {
+        // The client registers a level object's type only when its own level places it.
+        // After a level desync a create of such a type throws "Unknown object type".
+        if (p.LevelDesynced) yield break;
         var rooms = HeistTrip.Rooms(p, plan);
         var level = p.Layout.Level!;
         foreach (var tile in level.RoomObjects.Concat(level.TileQuestObjects))

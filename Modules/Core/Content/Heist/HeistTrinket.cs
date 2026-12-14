@@ -19,7 +19,8 @@ static partial class HeistTrinket
     static readonly Lazy<uint> Label = new(() => ClientTables.Table("ClientStrings")
         .Single(r => r.Text("Id") == "ObjectDisplayTextHeistTrinketUnlock").UInt("HASH32"));
 
-    static PlacedTileObject? Tile(Player p, HeistContractPlan plan) =>
+    // A desynced client never registered the tile's type either: fall back to the local gate.
+    static PlacedTileObject? Tile(Player p, HeistContractPlan plan) => p.LevelDesynced ? null :
         p.Layout.Level?.TileQuestObjects.FirstOrDefault(t => t.Type == Path
             && HeistTrip.WingAt(p, (t.X, t.Y))?.WingIndex == plan.WingIndex);
 
