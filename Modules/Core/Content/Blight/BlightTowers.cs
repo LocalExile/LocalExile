@@ -1019,7 +1019,7 @@ public static class BlightTowers
         double interval = (0.200 - 0.030 * empower)
             * Math.Max(0.01, 1.0 + ringStats.GetValueOrDefault(Stat.BlightLightningstormTowerDelayPlusPct) / 100.0);
         // GrantedEffectStatSets[1520]: each triggered explosion has a base radius of 10 grid units.
-        int impactArea = 0;
+        int impactArea = ringStats.GetValueOrDefault(Stat.BlightLightningstormTowerAreaOfEffectPlusPct);
         double impactRadius = 10 * SkillArea.RadiusMultiplier(impactArea);
         lock (d)
         {
