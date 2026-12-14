@@ -413,6 +413,10 @@ public static class DaressoKaomEncounters
                     continue;
                 }
 
+                // After a wipe the gates reopen for entry. Close them again once a player is back inside.
+                if (playerInside)
+                    foreach (var g in pit.Gates) if (!g.Locked) await SetGateLocked(runner, g, true);
+
                 bool anyAlive = pit.WaveMonsters.Any(id => runner.Area.Monsters.TryGetValue(id, out var m) && Alive(m));
                 if (anyAlive) continue;
 
