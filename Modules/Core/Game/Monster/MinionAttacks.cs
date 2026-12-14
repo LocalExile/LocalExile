@@ -220,10 +220,18 @@ public static partial class Game
                 poisonStacks: t.Poisons.Stacks(now), powerCharges: powerCharges, enduranceCharges: BeastChargeCount(player, id, m, now, ChargeType.Endurance));
             critical = CanCritTarget(t, effects.Stats, now) && GolemCriticalStrike(supported, m.Mods, random.Next(10_000),
                 additionalIncrease: MinionPowerChargeCritIncrease * powerCharges + IcicleMineCriticalChance(t, now),
-                additionalChance: t.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] + BrittleCriticalChance(t, now));
-            double crit = critical && !t.Effects.NoExtraCriticalDamage ? 1.3
-                + (effects[Stat.BaseCriticalStrikeMultiplierPlus] + effects[Stat.Of("critical_strike_multiplier_+")]
-                    + t.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf]) / 100d : 1;
+                additionalChance: BrittleCriticalChance(t, now),
+                additionalBaseChance: t.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf]);
+            double crit = 1;
+            if (critical && !t.Effects.NoExtraCriticalDamage)
+            {
+                double criticalBonus = .3
+                    + (effects[Stat.BaseCriticalStrikeMultiplierPlus] + effects[Stat.Of("critical_strike_multiplier_+")]
+                        + t.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf]) / 100d;
+                if (criticalBonus > 0)
+                    criticalBonus *= 1 - Math.Clamp(t.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct], 0, 100) / 100d;
+                crit = 1 + criticalBonus;
+            }
             offense = offense.Scale(ailmentFactor * conditional * Math.Max(0, crit));
         }
         if (m.BlightTowerDamageMore is double towerMore)
