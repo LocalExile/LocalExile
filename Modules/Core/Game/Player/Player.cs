@@ -346,6 +346,7 @@ public static partial class Game
         ClearTimedBuffsOnDeath(player);
         ClearUniqueCombatEffects(player);
         ClearCountedCharges(player);
+        ProtectLinkedPlayersOnDeath(player);
         RecoverAlliesOnPlayerDeath(player);
         player.PlayerDeaths++;
         int nearbyFrenzyCharges = PlayerStat(player, Stat.GrantXFrenzyChargesToNearbyAlliesOnDeath);
@@ -1612,6 +1613,7 @@ public static partial class Game
         double lifeCarry = 0, manaCarry = 0, burnCarry = 0, trapCarry = 0, physicalTrapCarry = 0, legacyChaosCarry = 0, elementalHealingCarry = 0, chaosHealingCarry = 0, flaskCarry = 0, last = updates.Schedule.Now(player);
         player.FlaskEffects.ResumeAt(last);
         double equipmentLifeLossCarry = 0;
+        double? passiveVaalSoulCarry = null;
         double lifeRate = 0, esFromLifeRate = 0, manaRate = 0, burnPerSecond = 0, preventedPerSecond = 0, lifeRegenFactor = 1;
         double dotOnset = double.NegativeInfinity;
         double? corpseRecoveryDue = null;
@@ -1681,6 +1683,7 @@ public static partial class Game
                     // A failed transfer can resume this connection. Do not catch up old cached rates through loading.
                     // These sessions accrue independently of 'last'; settle and discard their loading-time recovery.
                     DiscardLoadingRecovery(player, now);
+                    passiveVaalSoulCarry = null;
                     player.UtilityFlaskEffects.ForgetManaRestrictionsThrough(now);
                     periodicRegenStart = periodicShieldRegenStart = periodicCleanseStart = null;
                     masteryRecoveryStart = defenceRegenStart = null;
@@ -1797,6 +1800,7 @@ public static partial class Game
                     cachedSelfBurn = selfBurn;
                 }
                 double recoveryFrom = last;
+                passiveVaalSoulCarry = AdvancePassiveVaalSoulsLocked(player, recoveryFrom, now, recoveryStats, passiveVaalSoulCarry);
                 bool lifeFlaskActive = player.FlaskEffects.AnyLife;
                 double life, mana;
                 bool trackManaWaiver = player.BladefallTrarthus is { Ended: false, PaysLife: false };
@@ -2044,7 +2048,10 @@ public static partial class Game
                     double fortificationLife = fortification.TakeRecovery(fortificationTime, now);
                     int expiredFortification = fortification.TakeExpiredStacks(fortificationTime);
                     if (convertLifeRegen) player.EnergyShield.Gain(fortificationLife, esCeiling);
-                    double wardBreakLife = player.WardBreak.TakeRecovery(now) * (noRegeneration ? 0 : mapRecovery);
+                    var (wardBreakLife, stunEnergyShield) = player.WardBreak.TakeLifeAndEnergyShieldRecovery(now);
+                    wardBreakLife *= noRegeneration ? 0 : mapRecovery;
+                    if (stunEnergyShield > 0)
+                        player.EnergyShield.Gain(stunEnergyShield * EnergyShield.RegenerationMultiplier(RecoveryStat), esCeiling);
                     double wardBreakPoolFactor = PanelStats.FinalRecoverySpeedMultiplier(RecoveryStat,
                         convertLifeRegen ? Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap : Stat.LifeRecoverySpeedPlusPctFinalFromMap);
                     if (convertLifeRegen) player.EnergyShield.Gain(wardBreakLife * wardBreakPoolFactor, esCeiling);
@@ -2162,7 +2169,7 @@ public static partial class Game
                         bladefallPayment = Lifetap.PayOngoingLife(lifeAfter, blades.CostPerMinute * bladefallSeconds / 60,
                             ref blades.LifeCostCarry, out blades.OutOfLife);
                         player.PlayerLife = lifeAfter -= bladefallPayment;
-                        if (bladefallPayment > 0) player.RecentEvents.Record(StatConditions.SpentLife, now);
+                        RecordBladefallLifeSpent(player, blades, bladefallPayment, now);
                     }
                     // Blood Rage and other life degeneration that unspent excess recovery above already covers at the
                     // active ceiling: cancel the whole-point loss instead of wasting the recovery and then subtracting
@@ -2239,7 +2246,12 @@ public static partial class Game
                     lifeAfter = player.PlayerLife;
                     if (player.BladefallTrarthus is { } draining && (draining.OutOfMana || draining.OutOfLife))
                         StopBladefall(player, draining);
-                    if (survived) CheckTinctureResourceDeactivationLocked(player, now, recoveryStats, ref deactivatedTinctures);
+                    if (survived)
+                    {
+                        RecoverOnReachingLowLifeLocked(player, lifeBefore, recoveryStats);
+                        lifeAfter = player.PlayerLife;
+                        CheckTinctureResourceDeactivationLocked(player, now, recoveryStats, ref deactivatedTinctures);
+                    }
                     // The once-per-transition Loyalty triggers: Energy Shield Recharge started, Low Life reached.
                     LoyaltyResourceStateLocked(player, recoveryStats, now);
                     if (!survived)
@@ -2373,7 +2385,7 @@ public static partial class Game
         LeechOf(player).TakeRecovery(now);
         FortificationOf(player).TakeRecovery(now);
         FortificationOf(player).TakeExpiredStacks(now);
-        player.WardBreak.TakeRecovery(now);
+        player.WardBreak.TakeLifeAndEnergyShieldRecovery(now);
         player.Unhinged.HitRecovery.Take(now);
         player.HitRegenRecovery.Take(now);
         SiphonRegenerationByPlayer.Remove(player);
@@ -2728,8 +2740,9 @@ public static partial class Game
         var stats = SelfCurseConditionInputs(player, conditionTime: now);
         int fullShield = player.PlayerLife > 0 && player.EnergyShield.Full
             ? stats.GetValueOrDefault(Stat.SpellDamagePctSuppressedWhileOnFullEnergyShield) : 0;
+        int recent = stats.GetValueOrDefault(Stat.SpellDamagePctSuppressed);
         return (SpellDefences(player, stats, now).Suppression,
-            (int)Math.Clamp((long)player.Pools.SpellSuppressionEffect + fullShield, 0, 100),
+            (int)Math.Clamp((long)player.Pools.SpellSuppressionEffect + fullShield + recent, 0, 100),
             player.Pools.SpellSuppressionLucky, player.Pools.SpellSuppressionUnlucky);
     }
 

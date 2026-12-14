@@ -904,13 +904,48 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> passives)
     {
         bool IsQuiver(Item i) => catalog.ByHash(i.TypeHash)?.Class == "Quiver";
-        if (!active.Any(IsQuiver)) return active;
+        int first = 0;
+        while (first < active.Count && !IsQuiver(active[first])) first++;
+        if (first == active.Count) return active;
         int percent = passives.GetValueOrDefault(Stat.QuiverModEffectPlusPct);
         foreach (var item in active)
             if (!IsQuiver(item))
                 foreach (var (id, value) in ItemModStats.Values(item, catalog.Mods))
                     if (id == Stat.QuiverModEffectPlusPct) percent += value;
-        return percent == 0 ? active : [.. active.Select(i => IsQuiver(i) ? CachedScaledQuiver(i, percent) : i)];
+        if (percent == 0) return active;
+        var scaled = active.ToArray();
+        for (int i = first; i < scaled.Length; i++)
+            if (IsQuiver(scaled[i])) scaled[i] = CachedScaledQuiver(scaled[i], percent);
+        return scaled;
+    }
+
+    static readonly RuleTable<Item, ScaledJewel> BoundArmour = new();
+
+    static Item WithBoundModifierEffect(Item item, string? itemClass, int glovesEffect, int bootsEffect)
+    {
+        int percent = itemClass switch { "Gloves" => glovesEffect, "Boots" => bootsEffect, _ => 0 };
+        if (percent == 0) return item;
+        if (BoundArmour.TryGetValue(item, out var kept) && kept.Percent == percent) return kept.Item;
+        var scaled = ScaledModifiers(item, percent);
+        BoundArmour.AddOrUpdate(item, new(percent, scaled));
+        return scaled;
+    }
+
+    static IReadOnlyList<Item> WithWornModifierEffects(IReadOnlyList<Item> active, ItemCatalog catalog,
+        IReadOnlyDictionary<uint, int> passives)
+    {
+        active = WithQuiverModifierEffect(active, catalog, passives);
+        int gloves = passives.GetValueOrDefault(Stat.GlovesModEffectPlusPct);
+        int boots = passives.GetValueOrDefault(Stat.BootsModEffectPlusPct);
+        if (gloves == 0 && boots == 0) return active;
+        Item[]? scaled = null;
+        for (int i = 0; i < active.Count; i++)
+        {
+            var item = active[i];
+            var adjusted = WithBoundModifierEffect(item, catalog.ByHash(item.TypeHash)?.Class, gloves, boots);
+            if (!ReferenceEquals(item, adjusted)) (scaled ??= active.ToArray())[i] = adjusted;
+        }
+        return scaled ?? active;
     }
 
     sealed record ScaledJewel(int Percent, Item Item);

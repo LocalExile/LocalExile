@@ -1196,6 +1196,7 @@ public static partial class Game
             StatsTrailingFloat = 3.0f,
             StatsTrailingFlag = 1,
             ActorStance = carriesBoulder ? MonsterNativeCombatCues.BoulderStance
+                : ShavronneBrutusEncounter.StartsRestrained(player, variety) ? ShavronneBrutusEncounter.CradleStance
                 : MonsterCandidateCues.IsMalice(variety) ? MonsterCandidateCues.MaliceDeathStance : Arakaali.Stance(player, variety),
             AnimationSeed = animationSeed,
             HasDialogue = waitingForBanditChoice,
@@ -2685,7 +2686,7 @@ public static partial class Game
             if (pitLeap) beamAim = PitPrimordialLanding(player, m, from, playerAt);
             bool groundAim = karuiDash || pitLeap || namharimProwl || janaarDash || LioneyeDelayedBarrage.Handles(m.Variety, a.Effect);
             var aim = groundAim ? beamAim : a.AreaAtSelf ? from : playerAt;
-            uint? aimedObject = groundAim ? null : a.AreaAtSelf ? id : player.Id;
+            uint? aimedObject = groundAim || BetrayalVines.Handles(m.Variety, a.Effect) ? null : a.AreaAtSelf ? id : player.Id;
             if (scytheDash)
             {
                 aim = beamAim = ExpeditionScytheLanding(player, m, from, playerAt);
@@ -2717,7 +2718,14 @@ public static partial class Game
             }
             if (wheelAttack && a.Effect == MonsterNativeCombatCues.BoulderThrow) projectileAim = playerAt;
             byte[] actionBytes;
-            if (hillockSlam)
+            // Casticus's throw action can leave the client standing through the next chase. Play the
+            // same clip that times the server projectile without starting a second action on the client.
+            if (a.Effect == BossKits.BloodwingShieldThrow && m.Variety is { } bloodwingBoss
+                && a.Projectile?.AnimationKey is { } throwKey
+                && SkillsFor(player).MonsterContact(bloodwingBoss.Id, throwKey, seq) is { LengthMs: > 0 } shield)
+                actionBytes = MonsterNativeCombatCues.StartRigClip(id, shield.Index,
+                    (float)(shield.LengthMs / (seconds * 1000)), from, aim);
+            else if (hillockSlam)
                 actionBytes = MonsterNativeCombatCues.StartAnimation(id, seconds, MonsterNativeCombatCues.HillockSlamAnimation, from, aim);
             else if (a.ComboSteps is { Count: > 0 } && MonsterCandidateCues.IsDisgustVomit(m.Variety, a.Effect))
                 actionBytes = MonsterNativeCombatCues.StartAnimation(id, seconds, MonsterCandidateCues.DisgustVomitAnimation, from, aim);
@@ -2776,6 +2784,12 @@ public static partial class Game
         // A clip-only action (a dev command's NoContact) lands nothing: its hit or area belongs to the caller, which
         // sends it on its own clock. A zero-damage contact here would only play the clip's hit effect.
         if (a.NoContact) return true;
+        if (IsVaganSwordTornado(m.Variety?.Row, a.Effect))
+        {
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))
+                await StartVaganSwordTornado(player, id, m, a, seq);
+            return false;
+        }
         // A module that owns this contact lands the hit itself; returning here still runs the swing's normal completion
         // (a clip-only action would leave the AI cadence waiting).
         if (MonsterKitHooks.HasContactOwners && MonsterKitHooks.OwnsContact(player, id, m, a)) return false;
@@ -3103,6 +3117,11 @@ public static partial class Game
             await RunExpeditionRain(player, id, m, action, seq, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (BetrayalVines.Handles(m.Variety, a.Effect))
+        {
+            await ReleaseBetrayalVines(player, id, m, action, areaAim, startedAt + seconds * BetrayalVines.ContactFraction);
+            return false;
+        }
         if (ErsiVolatileRing.Handles(m.Variety, a.Effect))
         {
             await ErsiVolatileRing.Resolve(player, id, m, action, beamOrigin, beamAim, startedAt, seconds, seq);
@@ -3138,7 +3157,7 @@ public static partial class Game
         }
         if (a.Effect is int directed && MonsterDirectedAttacks.Handles(directed))
         {
-            await MonsterDirectedAttacks.Run(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
+            await MonsterDirectedAttacks.Run(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim, seq);
             return false;
         }
         if (a.Effect == HydraDoomArrowEffect && m.Variety?.Row == 5176)
@@ -3156,6 +3175,21 @@ public static partial class Game
             && a.Summon is null && a.Trap is null && a.AreaRadius > 0)
         {
             await RunMonsterChargedBlast(player, id, m, a, chargedEffect, action, areaAim, startedAt, seconds, seq);
+            return false;
+        }
+        if (a.Effect == MassSummonBloodRavensEffect && a.Summon is { } ravens && m.Variety is { } bloodwing
+            && SkillsFor(player).MonsterContact(bloodwing.Id, "SpellAreaOfEffect", seq)
+                is { LengthMs: > 0, Contacts: { } contacts } ravenClip && contacts.Count >= ravens.Count)
+        {
+            // BlackguardInquisitorBoss.act has six contacts in spellcast1. The skill requests only five birds.
+            var single = ravens with { Count = 1 };
+            for (int i = 0; i < ravens.Count; i++)
+            {
+                double releaseAt = startedAt + seconds * contacts[i].Ms / ravenClip.LengthMs;
+                var next = await WaitSharedMonsterAction(player, id, m, action, releaseAt);
+                if (!ContinueMonsterAction(ref player, next)) return false;
+                await MonsterSummon(player, id, m, single, beamOrigin, onSpawn: null, exactAim: true);
+            }
             return false;
         }
         // The contact: the clip's keyframe (the Spitter's attack1 spits at 37.5 % of the attack; GGG's melee hits land by
@@ -3492,7 +3526,7 @@ public static partial class Game
 
     internal static bool RetainsMonsterProjectileAim(SkillCatalog catalog, MonsterAttack attack) =>
         ShouldUseOrdinaryMonsterProjectileFlight(attack) || attack.Projectile is { Lobbed: false } shot
-        && (shot.Variation > 0 || OrdinaryRangedAttack.IsWeaponShot(catalog, attack, shot));
+        && (attack.Effect == BossKits.BloodwingShieldThrow || shot.Variation > 0 || OrdinaryRangedAttack.IsWeaponShot(catalog, attack, shot));
 
     static bool IsArcMinion(SpawnedMonster minion, uint summoner, ushort varietyHash) =>
         minion is { Hostile: true, Dead: false, Life: > 0, WorldHidden: false }
@@ -4727,8 +4761,11 @@ public static partial class Game
         // The player's passive enemy auras with a conversion: the hit and its ailment base convert alike, so ignite
         // sees the converted damage. Converting does not remove stun, so the hit recovery below reads a.Damage.
         var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now) * IntimidateOutgoingFactor(m, now));
-        if (EnemyAuraConversionLocked(player, m, here, now, StatOf) is { } auraConversion)
-            (rolled, baseHit) = (rolled.Convert(auraConversion), baseHit.Convert(auraConversion));
+        var outgoingConversion = EnemyAuraConversionLocked(player, m, here, now, StatOf);
+        if (PoisonedPhysicalToChaosPct(m, now) is > 0 and var poisonConversion)
+            (outgoingConversion ??= new()).AddGlobal(DamageType.Physical, DamageType.Chaos, poisonConversion);
+        if (outgoingConversion is not null)
+            (rolled, baseHit) = (rolled.Convert(outgoingConversion), baseHit.Convert(outgoingConversion));
         // Glacial Wave, Sap and Frigid Wake: less/reduced damage dealt scales both the hit and its ailment base.
         double lessened = m.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(m, now)
             * SigilEnemyDamageFactor(player, m, now)
@@ -4935,7 +4972,7 @@ public static partial class Game
         long lifeBefore = player.PlayerLife;
         int lifeDamage = DamagePlayerHitFrom(player, physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage), chaosDamage,
             now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile, reportHit: GameEvents.MonsterHitTaken.Any,
-            out var report, lifeAndShieldRecoup: recoup, recoupSuppressed: suppressed, blocked: blocked);
+            out var report, lifeAndShieldRecoup: recoup, recoupSuppressed: suppressed, blocked: blocked, recoupCritical: monsterCritical);
         player.PlayerLife = (uint)Math.Max(0, lifeBefore - lifeDamage);
         if (player.PlayerLife > 0 && report.LifeLeech > 0)
             ApplyOwnedLeechLocked(player, LeechOf(player), report.LifeLeech, 0, now);
@@ -5114,6 +5151,7 @@ public static partial class Game
         }
         if (!blocked && player.PlayerLife > 0)
             IncomingImpaleContactLocked(player, id, m, attackHit, rolled[DamageType.Physical].Min, now, here, stats);
+        RecoverOnReachingLowLifeLocked(player, (uint)lifeBefore, stats);
         uint life = player.PlayerLife;
         RageWhenHitLocked(player);
         int blindChance = m.Effects[Stat.GlobalChanceToBlindOnHitPct] + a.BlindChance;
@@ -5229,8 +5267,7 @@ public static partial class Game
         else
         {
             player.RecentEvents.Record(StatConditions.BeenStunned, now);
-            player.WardBreak.Stunned(now, PanelStats.ZealotsOath(Get) ? player.Pools.EnergyShield : player.PlayerMaxLife,
-                Get(WardBreakEffects.StunRecoverySource));
+            WardBreakOnStunLocked(player, now, Get);
             if (Get(Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou) is > 0 and var adrenalinePer100)
                 AdrenalineOnStunnedLocked(player, now, seconds, adrenalinePer100);
             RecordUniqueTriggerStunnedLocked(player, stats, now);

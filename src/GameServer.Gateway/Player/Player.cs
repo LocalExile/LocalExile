@@ -1107,7 +1107,7 @@ public sealed record BladefallTrarthusState(ushort CostBuff, ushort BladesBuff, 
     public bool Ended;
     public readonly List<(uint Id, (int X, int Y) At, double Landed, double Gone)> Blades = [];
     public GemSourceLifetimes.SourceLifetime? SourceLifetime;
-    public double PaidUntil, ManaCostCarry;
+    public double PaidUntil, ManaCostCarry, ManaNotificationCarry;
     public readonly Queue<(uint Id, double Until)> Impacts = [], Sounds = [];
 }
 

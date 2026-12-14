@@ -143,6 +143,22 @@ public static partial class Game
         state.LifeRechargeBeganAt = double.NegativeInfinity;
     }
 
+    static double LifeRechargePerMinute(Player player, Func<uint, int> get) =>
+        EnergyShield.BaseRechargePerMinute(player.PlayerMaxLife, get)
+        * Math.Max(0, 1 + get(Stat.LifeRecoveryRatePlusPct) / 100d)
+        * PanelStats.MapRecoveryMultiplier(get)
+        * PanelStats.FinalRecoverySpeedMultiplier(get, Stat.LifeRecoverySpeedPlusPctFinalFromMap);
+
+    static void StartLifeRechargeLocked(Player player, double now, Func<uint, int> get)
+    {
+        if (player.PlayerLife >= LifeCap(player) || LifeRecovery.NonLeechBlocked(get)
+            || get(Stat.CannotRecoverLife) != 0 || LifeRechargePerMinute(player, get) <= 0) return;
+        var state = KeystoneRecovery.GetOrCreateValue(player);
+        if (double.IsFinite(state.LifeRechargeBeganAt)) return;
+        state.LifeInterruptedAt = double.NegativeInfinity;
+        state.LifeRechargeBeganAt = now;
+    }
+
     /// <summary>Advance the keystones on the same time interval as the resource writer.</summary>
     public static double AdvanceKeystoneRecovery(Player player, double from, double now, bool needsLife, Func<uint, int> get)
     {
@@ -166,13 +182,11 @@ public static partial class Game
             return 0;
         }
 
-        double rechargeAt = EnergyShield.NotDelayed(get) ? from : state.LifeInterruptedAt + EnergyShield.Delay(get);
+        double rechargeAt = double.IsFinite(state.LifeRechargeBeganAt) ? state.LifeRechargeBeganAt
+            : EnergyShield.NotDelayed(get) ? from : state.LifeInterruptedAt + EnergyShield.Delay(get);
         double start = Math.Max(from, rechargeAt);
         if (now <= start) return 0;
-        double rate = EnergyShield.BaseRechargePerMinute(player.PlayerMaxLife, get)
-            * Math.Max(0, 1 + get(Stat.LifeRecoveryRatePlusPct) / 100d)
-            * PanelStats.MapRecoveryMultiplier(get)
-            * PanelStats.FinalRecoverySpeedMultiplier(get, Stat.LifeRecoverySpeedPlusPctFinalFromMap);
+        double rate = LifeRechargePerMinute(player, get);
         if (rate > 0 && !double.IsFinite(state.LifeRechargeBeganAt)) state.LifeRechargeBeganAt = start;
         return rate * (now - start) / 60;
     }

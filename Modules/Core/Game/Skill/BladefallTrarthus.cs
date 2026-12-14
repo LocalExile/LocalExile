@@ -82,6 +82,13 @@ public static partial class Game
         || stats.GetValueOrDefault(Stat.VirtualSpendEnergyShieldForCostsBeforeMana) != 0
         || stats.GetValueOrDefault(Stat.KeystoneEldritchBattery) != 0;
 
+    static void RecordBladefallLifeSpent(Player player, BladefallTrarthusState state, uint payment, double now)
+    {
+        if (payment == 0) return;
+        player.RecentEvents.Record(StatConditions.SpentLife, now);
+        CorruptingFeverOnLifeSpentLocked(player, payment, state.Skill, now);
+    }
+
     static bool PayBladefallPress(Player player, BladefallTrarthusState state, bool shieldFirst, out uint paidMana)
     {
         paidMana = 0;
@@ -91,7 +98,7 @@ public static partial class Game
         {
             uint life = Lifetap.PayOngoingLife(player.PlayerLife, due, ref state.LifeCostCarry, out state.OutOfLife);
             player.PlayerLife -= life;
-            if (life > 0) player.RecentEvents.Record(StatConditions.SpentLife, ProjectileWorldTime(player));
+            RecordBladefallLifeSpent(player, state, life, ProjectileWorldTime(player));
             return true;
         }
         uint shield = shieldFirst ? player.EnergyShield.Current : 0;

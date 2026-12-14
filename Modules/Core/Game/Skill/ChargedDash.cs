@@ -175,7 +175,7 @@ public static partial class Game
         var landing = SkillsFor(player).IsMovement(dash.Source.Effect)
             ? dash.Path.Landing(player.Layout, player.Barrier, player.Blockers)
             : player.Walk.Position(at);
-        player.Walk.Teleport(landing.X, landing.Y, at);
+        player.Walk.TeleportForSkill(landing.X, landing.Y, at);
         dash.Landing = landing;
         int focus = dash.Source.Stats.GetValueOrDefault(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct);
         double startedAt = player.PaidChannel?.StartedAt ?? dash.At;

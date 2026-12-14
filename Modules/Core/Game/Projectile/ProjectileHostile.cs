@@ -52,7 +52,7 @@ public static partial class Game
     public static ProjectileUse MonsterProjectileUse(ProjectileSession session, uint id, SpawnedMonster m, MonsterAttack a,
         SkillCatalog.MonsterProjectileInfo projectile, int action, uint? aimedActor = null,
         (int X, int Y)? orderedAim = null, ushort sequence = MonsterActionSequence, (int X, int Y)? releasedFrom = null,
-        bool turn = false, bool hideVisual = false)
+        bool turn = false, bool hideVisual = false, (double Angle, double Speed)? sharedRoll = null)
     {
         var player = session.Player;
         if (a.Effect == 4548)
@@ -104,11 +104,11 @@ public static partial class Game
         bool greustBarrage = a.Effect == BossMoves.GreustSpearBarrageEffect;
         if (greustBarrage)
         {
-            var random = AreaRng(player);
+            var roll = sharedRoll ?? RollSpear(player);
             double spread = SkillStat(Stat.GroundSlamConeAngleOverride) * Math.PI / 180;
             double variation = SkillStat(Stat.ProjectileSpeedVariationPlusPct) / 100d;
-            aim = from + (aim - from).Rotate((random.NextDouble() - .5) * spread);
-            speed = Math.Max(.1, speed * (1 + (random.NextDouble() * 2 - 1) * variation));
+            aim = from + (aim - from).Rotate(roll.Angle * spread);
+            speed = Math.Max(.1, speed * (1 + roll.Speed * variation));
         }
         double distance = Math.Max(1, (aim - from).Length);
         var toward = (aim - from).Unit;
@@ -258,6 +258,13 @@ public static partial class Game
             };
         if (a.Effect == 5572 && a.Summon is not null)
             profile = profile with { DirectDamage = false, EndArea = null };
+        if (VaganCleave.IsSword(m.Variety?.Row, nativeEffect))
+            profile = profile with
+            {
+                Legs = _ => new VaganCleave.SwordFlight(nativeEffect == VaganCleave.FirstSword,
+                    SkillStat(Stat.LunarisGlaiveAngle), SkillStat(Stat.LunarisGlaiveAccelerationX),
+                    SkillStat(Stat.LunarisGlaiveAccelerationY), speed),
+            };
         bool batSpine = UsesBreachBatSpines(m.Variety, grantedEffect);
         if (batSpine)
             profile = profile with { Count = 1, DirectDamage = true, LobbedEnemyContacts = true,
@@ -790,17 +797,25 @@ public static partial class Game
             () => MonsterProjectileUse(session, id, m, a, projectile, action, sequence: sequence, releasedFrom: origin));
     }
 
+    static (double Angle, double Speed) RollSpear(Player player)
+    {
+        var random = AreaRng(player);
+        return (random.NextDouble() - .5, random.NextDouble() * 2 - 1);
+    }
+
     // Each projectile session tests its own player. All sessions use the cast's aim and only one draws the volley.
     internal static void ReleaseSharedVolley(Player target, uint actor, SpawnedMonster source, MonsterAttack attack,
-        SkillCatalog.MonsterProjectileInfo shot, int action, (int X, int Y) aim, ushort sequence)
+        SkillCatalog.MonsterProjectileInfo shot, int action, (int X, int Y) aim, ushort sequence, double? releaseAt = null)
     {
+        // One spread and speed roll per spear keeps party collision on the visible trajectory.
+        (double Angle, double Speed)? roll = attack.Effect == BossMoves.GreustSpearBarrageEffect ? RollSpear(target) : null;
         var from = source.Walk.Position(AreaTime(target));
-        LaunchMonsterProjectile(target, actor, source, attack, shot, action, aim, sequence: sequence);
+        LaunchMonsterProjectile(target, actor, source, attack, shot, action, aim, releaseAt, sequence, sharedRoll: roll);
         foreach (var peer in target.Instance.PlayersExcept(target.Id))
         {
             if (!ReferenceEquals(peer.Instance, target.Instance) || peer.PlayerLife == 0 ||
                 !InWakeZone(from, peer.Walk.Position(AreaTime(peer)))) continue;
-            LaunchMonsterProjectile(peer, actor, source, attack, shot, action, aim, sequence: sequence, hideVisual: true);
+            LaunchMonsterProjectile(peer, actor, source, attack, shot, action, aim, releaseAt, sequence, hideVisual: true, sharedRoll: roll);
         }
     }
 
@@ -831,7 +846,8 @@ public static partial class Game
     public static void LaunchMonsterProjectile(Player player,
         uint id, SpawnedMonster m, MonsterAttack a, SkillCatalog.MonsterProjectileInfo projectile, int action,
         (int X, int Y)? orderedAim = null, double? releaseAt = null, ushort sequence = MonsterActionSequence,
-        bool turn = false, (int X, int Y)? releasedFrom = null, bool hideVisual = false)
+        bool turn = false, (int X, int Y)? releasedFrom = null, bool hideVisual = false,
+        (double Angle, double Speed)? sharedRoll = null)
     {
         if (a.Effect == ArchitectProjectiles.Nova && releaseAt is null && !hideVisual)
         {
@@ -844,7 +860,7 @@ public static partial class Game
         session.Schedule(releaseAt is { } at ? ProjectileRuntime.Time(at) : session.Runtime.Now,
             () => MonsterActionCurrent(player, id, m, action) && !InGracePeriod(player),
             () => MonsterProjectileUse(session, id, m, a, projectile, action, orderedAim: orderedAim, sequence: sequence,
-                turn: turn, releasedFrom: releasedFrom, hideVisual: hideVisual));
+                turn: turn, releasedFrom: releasedFrom, hideVisual: hideVisual, sharedRoll: sharedRoll));
         if (m.Variety?.Row == 7750 && a.Effect == RocMortarMarker.Mortar)
             RocMortarMarker.Release(player, id, m, a, action, orderedAim,
                 releaseAt ?? session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond,
