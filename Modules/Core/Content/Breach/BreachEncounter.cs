@@ -940,7 +940,7 @@ public sealed class BreachEncounter
                     await SyncMissedDeaths(runner, breach, atlas);
                     // Proximity activation of Stabilisers when player walks onto them
                     await CheckStabiliserProximity(runner, members, breach, atlas);
-                    await SpawnWave(runner, encounter, breach, atlas, now);
+                    await SpawnWave(runner, members, encounter, breach, atlas, now);
                     // Two bars (3.30 capture): the kill bar (the ring's target) moves only with the kills; the timer (the
                     // ground the client draws) runs on its own up to it. A full kill bar stabilises the Breach once the
                     // timer has run up to it; the timer catching the kill bar first collapses it.
@@ -1323,7 +1323,7 @@ public sealed class BreachEncounter
     /// on the outward-moving <see cref="WaveBand"/> around the Breach that its cell walks to. The members are created
     /// transitioned: every Breach variety inherits BrequelMonster.ot, whose create_untransitioned removes collision and rendering.
     /// </summary>
-    static async Task SpawnWave(Player runner, Encounter encounter, Breach breach, BreachAtlas atlas, double now)
+    static async Task SpawnWave(Player runner, List<Player> members, Encounter encounter, Breach breach, BreachAtlas atlas, double now)
     {
         if (breach.TouchedAt is not { } touched || BreachTables.Packs.Count == 0) return;
         double age = (now - touched) * atlas.TimeSpeedFactor;
@@ -1336,8 +1336,21 @@ public sealed class BreachEncounter
         var layout = runner.Layout;
         if (!encounter.Reach.TryGetValue(breach.Index, out var reach) && layout.Walkable is { } walkable)
             encounter.Reach[breach.Index] = reach = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (breach.X, breach.Y));
-        bool Open(int x, int y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 1)
-            && (reach is null || reach[y * layout.GridW + x]);
+        // The outer band reaches 320 cells. Packs created outside every player's wake zone can sleep
+        // through the entire encounter. Use the same constraint for the anchor and each scattered member.
+        var players = members.Where(m => m.PlayerLife > 0 && m.Area == runner.Area)
+            .Select(m => m.Walk.Position(now))
+            .Where(p => global::Game.InWakeZone((breach.X, breach.Y), p)
+                || double.Hypot(p.X - breach.X, p.Y - breach.Y) <= atlas.EffectiveMaxRadius).ToArray();
+        if (players.Length == 0) return;
+        bool Open(int x, int y)
+        {
+            if (x < 0 || y < 0 || x >= layout.GridW || y >= layout.GridH
+                || (reach is not null && !reach[y * layout.GridW + x])) return false;
+            foreach (var player in players)
+                if (global::Game.InWakeZone((x, y), player)) return layout.WalkableFor(x, y, 1);
+            return false;
+        }
         byte level = AreaLevel(runner);
         var extra = atlas.BuildMonsterMods(level, isBoss: false, breachesOpened: breach.OpenedOrder, enraged: breach.State == Enraged);
         int budget = MaxWavePerTick;
@@ -1369,10 +1382,11 @@ public sealed class BreachEncounter
                     for (double radius = outer; radius > best; radius -= 4)
                         if (Cell(angle, radius) is var at && Open(at.X, at.Y)) { centre = at; best = radius; break; }
                 }
+                if (!placed && best == 0 && !Open(centre.X, centre.Y)) break;
                 double packFactor = (MapModsOf(runner)?.PackSizeFactor ?? 1.0) * cascade * packSize;
                 var spawns = AreaPopulation.AtPacks([(pack, centre.X, centre.Y, rarity)], Open,
                     v => Monsters.Find(v.ToString()) is { Supported: true }, rng.Next(), packFactor);
-                breach.Spawned += Math.Max(1, spawns.Count);
+                // Failed placements spend the tick budget, but do not fill the wave quota.
                 budget -= Math.Max(1, spawns.Count);
                 foreach (var spawn in spawns)
                 {
@@ -1380,6 +1394,7 @@ public sealed class BreachEncounter
                     uint id = await SpawnMonster(runner, Risen(variety), level, spawn.Rarity, spawn.X, spawn.Y,
                         alone: false, extraMods: extra, bulk: true);
                     if (id == 0) continue;
+                    breach.Spawned++;
                     breach.Monsters.Add(id);
                     encounter.AllMonsterIds.Add(id);
                     if (runner.Area.Monsters.TryGetValue(id, out var monster)) monster.SummonerId = breach.Initiator;
