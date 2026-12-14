@@ -1625,6 +1625,8 @@ public static partial class Game
             var at = mate.Walk.Position(now);
             double dx = at.X - origin.X, dy = at.Y - origin.Y;
             if (dx * dx + dy * dy > r2) continue;
+            // A packmate behind a closed door does not hear the alarm: it would only walk to the door.
+            if (DoorSides.Separated(player, player.Walk.Position(now), at)) continue;
             MonsterBrains.SetAggro(mate, true);
             MonsterBrains.SetReturningHome(mate, false, now);
             MonsterBrains.Wake(mate, now);

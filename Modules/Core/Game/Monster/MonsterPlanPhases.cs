@@ -123,7 +123,7 @@ public static partial class Game
         if (m.Hostile && decoy is null && !(m.TauntedUntil > now && m.TauntingPlayerId == player.Id)
             && GolemEnemyOrderLocked(player, id, m, now, distance)) return new(true, null);
         if (!m.Aggro && (distance <= MonsterNoticeRange(m) * playerNoticeFactor
-            || (MonsterCanTargetOrdinaryTotem(m) && ClosestLivingTotemDistanceLocked(player, (mx, my), now) <= MonsterNoticeRange(m))))
+            || (playerNoticeFactor > 0 && MonsterCanTargetOrdinaryTotem(m) && ClosestLivingTotemDistanceLocked(player, (mx, my), now) <= MonsterNoticeRange(m))))
         {
             MonsterBrains.SetAggro(m, true);
             MonsterBrains.SetReturningHome(m, false, now);
