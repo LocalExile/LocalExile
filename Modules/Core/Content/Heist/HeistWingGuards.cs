@@ -368,6 +368,16 @@ static partial class HeistWingGuards
         var instance = player.Instance;
         string slot = CompanionSlot(plan, hired);
         if (instance.HasState(slot)) return;
+        // A rogue on more than one wing of a Grand Heist is one rogue: the one
+        // already out (it came along from the entrance) takes this wing's slot.
+        foreach (var other in HeistTrip.Current(player)?.Wings ?? [])
+            if (other.WingIndex != plan.WingIndex && CompanionId(player, other, hired) is uint shared && shared != 0
+                && player.Area.Monsters.TryGetValue(shared, out var rogue) && !rogue.Dead)
+            {
+                instance.SetState(slot);
+                instance.ContentState[slot] = shared.ToString();
+                return;
+            }
         int row = ClientTables.Table("HeistNPCs")[hired].Int("MonsterVarietiesKey");
         if (Monsters.Find(row.ToString()) is not { Supported: true } type) return;
         byte level = (byte)Math.Clamp(plan.AreaLevel + HeistCrew.Bonus(player, plan, Stat.HeistContractNpcLevelPlus, hired), 1, 100);
@@ -438,6 +448,7 @@ static partial class HeistWingGuards
                 foreach (byte hired in Watch(player, left).Following)
                     await FollowRogue(player, player, CompanionId(player, left, hired), false);
             }
+            else await Muster(player, run);
             return;
         }
         var party = player.Frames.Players();
@@ -453,6 +464,23 @@ static partial class HeistWingGuards
             }
             if (leader is not null) await FollowCrew(player, leader, plan, dt);
         }
+    }
+
+    // A contract starts in the entrance, a record of no wing: the crew comes
+    // out beside the player and walks along to the wing (every wing's crew in
+    // a Grand Heist, each rogue once).
+    static async Task Muster(Player player, HeistContractPlan run)
+    {
+        var instance = player.Instance;
+        HashSet<uint> following = [];
+        foreach (var plan in run.Wings)
+            foreach (byte hired in Watch(player, plan).Following)
+            {
+                await Companion(player, plan, hired);
+                if (instance != player.Instance || player.LeavingArea || player.Closed) return;
+                if (CompanionId(player, plan, hired) is uint id && following.Add(id))
+                    await FollowRogue(player, player, id, false);
+            }
     }
 
     static async Task FollowCrew(Player player, Player leader, HeistContractPlan plan, double dt)
