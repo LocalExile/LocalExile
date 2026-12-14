@@ -157,24 +157,17 @@ public static class HeistPlanning
             if (req.WingIndex >= bp.Wings.Count) return;
 
             int discount = BlueprintReveal.Discount(player, revealer);
-            if (BlueprintReveal.Quote(bp, req.WingIndex, req.RoomTarget, discount) is not { } quote)
-            {
-                failure = "That blueprint detail is already revealed or invalid.";
-                return;
-            }
+            // The window offers reveal buttons only for hidden details, so a stale target is dropped silently.
+            if (BlueprintReveal.Quote(bp, req.WingIndex, req.RoomTarget, discount) is not { } quote) return;
 
+            // Reveals and Markers can change between drawing the button and the request (the Markers may sit in the
+            // Heist Locker), so the server reports a shortfall with ClientStrings ItemErrorCantAffordReveal's text.
             var progress = HeistProgress.Load(player);
-            if (HeistProgress.RevealsFor(progress, req.RevealerRow) < quote.Reveals)
-            {
-                failure = quote.Reveals == 1 ? "No blueprint reveals remaining with this rogue."
-                    : $"Requires {quote.Reveals} blueprint reveals with this rogue.";
-                return;
-            }
-
             markerCost = quote.Markers;
-            if (!TryComputeMarkerSplit(items, coinHash, markerCost, out int fromMain, out int fromLocker))
+            if (HeistProgress.RevealsFor(progress, req.RevealerRow) < quote.Reveals
+                || !TryComputeMarkerSplit(items, coinHash, markerCost, out int fromMain, out int fromLocker))
             {
-                failure = $"Requires {markerCost} Rogue's Markers to reveal this detail.";
+                failure = "You don't have enough currency to afford to Reveal that.";
                 return;
             }
 
@@ -288,13 +281,10 @@ public static class HeistPlanning
             var bpEntry = items.Items(HeistTables.BlueprintMissionRow).FirstOrDefault();
             if (bpEntry?.Item.HeistBlueprint is not { Confirmed: false } bp) return;
 
+            // The client refuses an unfilled crew itself (HeistBlueprintButtonErrorInvalidTeam) and 0x027f refuses an
+            // unqualified one, so an invalid crew here is a stale request.
             var revealedWings = bp.Wings.Where(w => w.Revealed).ToArray();
-            var progress = HeistProgress.Load(player);
-            if (!CrewQualified(player, progress, revealedWings))
-            {
-                failure = "Assign qualified rogues to every job slot in your revealed wings first.";
-                return;
-            }
+            if (!CrewQualified(player, HeistProgress.Load(player), revealedWings)) return;
 
             revealedWingCount = revealedWings.Length;
             // Confirmation fixes the crew. Adiyah collects the quoted fees only on departure.
@@ -323,8 +313,6 @@ public static class HeistPlanning
                 items.NextRevision(HeistTables.BlueprintMissionRow), [removedBpId], [replaced]),
             $"0x00bf confirm blueprint {replaced.Id}");
         await HeistProgress.SendState(player, reason: "after blueprint confirmed");
-
-        await PlayerOf(player).Tell($"Grand Heist plans confirmed ({revealedWingCount} wing(s)).");
         module.Log($"{PlayerOf(player).Character}: confirmed blueprint {replaced.Id} ({revealedWingCount} wings)");
         return true;
     }
@@ -373,20 +361,22 @@ public static class HeistPlanning
         if (entry is null || ItemsFor(player).ByHash(entry.Item.TypeHash) is not { } type
             || (grand ? type.Class != "HeistBlueprint" : type.Class != "HeistContract" && !HeistQuest.IsContract(type)))
         {
-            await PlayerOf(player).Tell(grand ? "Place a confirmed Blueprint in Adiyah's blueprint slot first."
-                : "Place a Heist Contract into Adiyah's contract slot first.");
+            // A Grand Heist's Begin button needs a Blueprint in the slot, so only the contract side explains itself.
+            if (!grand) await PlayerOf(player).Tell("Place a Heist Contract into Adiyah's contract slot first.");
             return true;
         }
         var plan = grand ? HeistBlueprintPlan.Build(entry.Item, type.Row)
             : HeistContractPlan.Build(entry.Item, type.Row, rogues, LeagueFor(player).HardMode);
         if (plan is null)
         {
-            await PlayerOf(player).Tell(grand ? "Confirm the blueprint at the planning table first."
-                : "Select one rogue for every job on an unsigned contract.");
+            // The client refuses an unconfirmed Blueprint itself (HeistBlueprintButtonErrorRequiresConfirmation).
+            if (!grand) await PlayerOf(player).Tell("Select one rogue for every job on an unsigned contract.");
             return true;
         }
         if (!CrewQualified(player, plan))
         {
+            // Kept for Blueprints too: a rogue confirmed in time can lose a job level after confirmation (equipment
+            // taken off), and no client recheck of a confirmed crew is known.
             await PlayerOf(player).Tell("Assign a different qualified rogue to each job in a wing.");
             return true;
         }
