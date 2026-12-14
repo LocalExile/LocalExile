@@ -9,6 +9,12 @@ public sealed partial class BetrayalEncounter
 
     const string Abandoned = "safehouse-abandoned";
 
+    static void MarkFailed(Player player, string reason)
+    {
+        player.Instance.ContentState.TryAdd(FailedKey, reason);
+        BetrayalReceipts.Fail(player);
+    }
+
     // Opening a replacement Jun raid invalidates an earlier claim. The owner
     // can return through an old portal, or still have a confirmation open.
     // Once executed, the claim has already been spent and its caches stay valid.
@@ -16,7 +22,7 @@ public sealed partial class BetrayalEncounter
     {
         if (run.Plan.Raid is not { Invited: false } raid || run.Current >= BetrayalRun.Stage.Chosen
             || (board ?? BetrayalBoard.Load(owner)).Owns(raid)) return true;
-        owner.Instance.ContentState.TryAdd(FailedKey, Abandoned);
+        MarkFailed(owner, Abandoned);
         return false;
     }
 
@@ -26,7 +32,7 @@ public sealed partial class BetrayalEncounter
         // then let the area runner remove all members together on its next frame.
         var all = AllOf(player);
         if (all.Length > 0 && all[0].Run.OnInterventionDeath(all.Any(l => l.Reinforcement && l.Run.Current == BetrayalRun.Stage.Fight)))
-            player.Instance.ContentState.TryAdd(FailedKey, "1");
+            MarkFailed(player, "1");
         return CancelInteractions(player);
     }
 
@@ -58,7 +64,7 @@ public sealed partial class BetrayalEncounter
     async Task Retreat(Player player, Live[] all)
     {
         var job = all[0].Run.Plan.Job;
-        player.Instance.ContentState.TryAdd(FailedKey, "1");
+        MarkFailed(player, "1");
         int locked = 0;
         try
         {

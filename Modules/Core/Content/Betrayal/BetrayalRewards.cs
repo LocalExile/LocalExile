@@ -357,18 +357,30 @@ internal static class BetrayalRewards
         return placed;
     }
 
-    /// <summary>A bargain redeemed at Jun after its map was lost: the items land at the player's feet.</summary>
-    internal static Task DropRecovered(Player player, Member member, int level, int count, BetrayalRun.Due reward, int fractured)
+    /// <summary>A bargain redeemed at Jun after its map was lost: roll items first, then place them at the player's feet.</summary>
+    internal static List<Placed> PlaceRecovered(Player player, Member member, int level, int count, BetrayalRun.Due reward, int fractured)
     {
-        List<Placed> placed = [];
         var rng = AreaRng(player);
         var items = ItemsFor(player);
+        var drops = DropsFor(player);
+        var rolls = RollsFor(player);
         var cell = player.Walk.Position(AreaTime(player));
+        List<Item> rolled = [];
         for (int i = 0; i < count; i++)
-            if ((Bargain(DropsFor(player), reward, level, rng)
-                ?? Veiled(items, RollsFor(player), member, level, rng.Next(100) < fractured, rng)) is { } item)
-                placed.Add(PlaceItem(player, member.Id, items, item, cell, rng));
-        return Present(player, placed);
+        {
+            var item = Bargain(drops, reward, level, rng)
+                ?? Veiled(items, rolls, member, level, rng.Next(100) < fractured, rng);
+            if (item == null)
+            {
+                Console.WriteLine($"[betrayal] no eligible reward for {member.Id} at level {level}");
+                continue;
+            }
+            rolled.Add(item);
+        }
+        List<Placed> placed = [];
+        foreach (var item in rolled)
+            placed.Add(PlaceItem(player, member.Id, items, item, cell, rng));
+        return placed;
     }
 
     static Placed PlaceItem(Player player, string member, ItemCatalog items, Item item, (int X, int Y) cell, Random rng)
