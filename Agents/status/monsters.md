@@ -177,20 +177,36 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Shaper (`MapWorldsShapersRealm`, TheShaperBoss; `TheShaperBossUberElder` in the Uber Elder arena), the Elder
   (`MapWorldsElderArena`, TheElder; TheElderUber) and Sirus (`AtlasExilesBoss5` "Eye of the Storm", AtlasExile5;
   the Gauntlet and standalone rows fight the same way) fight with their own kits instead of one granted effect as a plain
-  swing. All are scripted (the ordinary AI skips them), own their whole effect list on the actor under ids 0x4000-0x4005
-  (Shaper), 0x4010-0x4015 (Elder) and 0x4020-0x402c (Sirus) — never a gem id — and play it from one controller per
+  swing. All are scripted (the ordinary AI skips them), own their whole effect list on the actor under ids 0x4000-0x400b
+  (Shaper, the client's twelve `GrantedEffectsKeys`), 0x4000-0x4007 (the Uber Elder Shaper's eight), 0x4010-0x4015
+  (Elder) and 0x4020-0x402c (Sirus) — never a gem id — and play it from one controller per
   monster: the Shaper's melee (481), Celestial Beam (6093, the action runs its whole 2.5 s charge and the three seconds
   it burns, because the client stretches the skill's effect over the action's time and the effect's rig is a 500 ms orb
   then the looping ray; the action alone carries the clip — a 0x1b2 on top of it made the client replay `beam_start` and
-  loop the charge — and the burn is the band from the Shaper along his aim, sixty cells by twelve either side),
+  loop the charge — and the burn runs from the Shaper along his aim, with the native width and extent not established
+  and the server's 2-cell half-width a development value),
   accelerating projectiles (6106, three of
   Projectiles.dat's `ShaperProjectile` — the skill names no `monster_projectile_variation`, so the shot is named in code
   and flown at 150 units/s (13.8 cells/s) because the server accelerates nothing, one orb per
   contact of the rig's `spellcast2` (433, 966 and 1533 ms), each from the hand that throws it), flicker slam (6091, the
-  impact on the clip's last frame, centred on the cell he blinks to and as wide as the ring the client draws, 20.8
-  cells, for the monster's default hit with the skill's +200 %), retreat (6089) and the
-  bullet-hell ring (6111,
-  twelve in a circle) behind `immune_shield.ao` at 75/50/25%; the Elder's melee (406), siphon (9058, a physical degen
+  impact on the clip's last frame, centred on the cell he blinks to, with the server's 9-cell radius a development
+  value (the native hit extent is not established), for the monster's default hit with the skill's +200 % — read from stat set 6099's
+  `active_skill_damage_+%_final`, ×3 at level 84 and ×5 at 85, so the trigger's lower bound meets the melee reach and the
+  13–14 cell dead zone is gone), retreat (6089) and the bullet-hell ring (6111, one 5 s `BarrageStart` action that
+  stretches the 3000 ms `bullethell_start` clip to the action duration, contacting at D × 2866/3000 — about 4.777 s at
+  D = 5000 ms, where the client creates all twelve nova projectiles synchronously; the server's own flights are hidden
+  and exist only for damage) behind
+  `immune_shield.ao` at 50/25% — the two thresholds are the client's two `Fighting / Banishing` states, so each one
+  banishes to the passageway and the ring is the fallback when the banish cannot run (no passageway area, or the Uber
+  Elder arena); the portal warp (6090) is in the kit and the rotation as well, 25 s of `portal_open` / `portal_hold` with
+  the fifteen `Shaped*` minions of `MonsterVarieties` 5295–5309 as its `inferred-from-caller` pool. The fight also
+  spawns a pursuing Anomaly (5253) every 12 s, which arms on contact, plays its suicide explosion (2684) and leaves a
+  cold vortex ground (5824); its client orb, the pursuit and the ground are live-verified, its damage value is not yet
+  measured with god mode off. The Uber Elder
+  Shaper (5281) runs its own effect list instead of the solo one (no 6089/6092/3429, but 6802/6115) and its own `1028`
+  immunity shield, where the solo fight uses `764`, and it does not repeat the shield-off art. The fight drives
+  `TheShaper.ot`'s 1..13 `Transitionable` states in order, marks the half-health `NoHood` stance and spawns the death
+  performance entities. The Elder's melee (406), siphon (9058, a physical degen
   that heals him a quarter of what it takes), slamming tentacles (9062, five portals around the player), expanding nova
   (9066), doom projectile (9351) and three-shot spellcast (9330) behind `eldershield` at the same thresholds; Sirus'
   beam blast (7008, his record's own skill — he never swings a weapon), corridor "Die" beam (10948, a five-unit corridor
@@ -210,8 +226,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   own `ArenaMiddle` marker (the layout's spawn is the map entrance, which put the Shaper at the door). Sirus' rows carry it as a fraction of
   the variety's damage (0.8-2.4, read as a multiplier, not as the flat hit the rounded row would suggest); every `.ao`
   path is checked against the client's metadata. Not yet: the Shaper's fragment summon (3429 names a GameObject, not a
-  monster variety), his teleport-the-player (6092) and portal warp (6090), the uber phase variants (6112-6114, 7905), the
-  Elder's super siphon (9061), the Uber Elder pairing's shared phases (each boss runs its own), Sirus' death storms and
+  monster variety — so the portal's real roster stays `inferred-from-caller` rather than table-proven), the uber phase
+  variants 6113/6114 (the automatic rotation uses ordinary 6111 only; the explicit `uberBulletHell` one-shot selects
+  6112/6113/6114 by completed solo phase and 6115 for Uber Elder, with projectile counts 6/7/8/7 rather than 12) and 7905,
+  the Elder's super siphon (9061), the Uber Elder pairing's shared phases (each boss runs its own), Sirus' death storms and
   the apparitions/clones (separate monsters and encounters) and his meteor's per-effect ground layers. The framework
   runs the Shaper, the Elder and the Sirus of the Gauntlet and the standalone arenas only: `AtlasExilesBoss5` belongs to
   the dedicated encounter (see the Sirus line under "Partly working" below). Code:

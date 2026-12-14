@@ -47,6 +47,10 @@ public static partial class BossMoves
     /// <summary>The barrage a skill fires, or null for a single shot.</summary>
     public static (int Count, double Seconds)? BarrageOf(SkillCatalog catalog, int effect)
     {
+        if (effect is AtlasBosses.BulletHellEffect or AtlasBosses.BulletHellUberPhase1Effect
+            or AtlasBosses.BulletHellUberPhase2Effect or AtlasBosses.BulletHellUberPhase3Effect
+            or AtlasBosses.BulletHellUberElderEffect)
+            return null;
         if (effect == 2361
             && catalog.EffectStats(effect, 1).FirstOrDefault(s => s.Item1 == Stat.SkillRepeatCount).Item2 is > 0 and var repeats)
             return (1 + Math.Min(repeats, 255), Math.Max(.033, catalog.CastTimeMs(effect) / 1000d));

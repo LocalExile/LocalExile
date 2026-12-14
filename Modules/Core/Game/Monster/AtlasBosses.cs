@@ -74,6 +74,15 @@ static class AtlasBosses
     internal const int FlickerSlamEffect = 6091;
     internal const int RetreatEffect = 6089;
     internal const int BulletHellEffect = 6111;
+    // The Shaper's scripted encounter steps and its Uber phases (GrantedEffects).
+    internal const int PortalWarpEffect = 6090;
+    internal const int BanishPlayerEffect = 6092;
+    internal const int ShaperSummonFragmentEffect = 3429;
+    internal const int BulletHellUberPhase1Effect = 6112;
+    internal const int BulletHellUberPhase2Effect = 6113;
+    internal const int BulletHellUberPhase3Effect = 6114;
+    internal const int BulletHellUberElderEffect = 6115;
+    internal const int TeleportShaperUberEffect = 6802;
     internal const int ElderMeleeEffect = 406;
     internal const int SiphonEffect = 9058;
     internal const int SuperSiphonEffect = 9061;
@@ -300,7 +309,10 @@ static class AtlasBosses
     internal const ushort MoveSkill = 0x2909;
 
     // Verified BuffDefinitions rows (data/client.db).
+    // Two different rows, two different arenas: the Uber Elder arena (5281) puts uber_shaper_immune_buff on the
+    // Shaper, the solo fight (5276) puts shaper_immune on him (BuffVisuals 649 -> immune_buff2.epk).
     internal const ushort ShaperImmunityRow = 1028, ElderImmunityRow = 1027;
+    internal const ushort ShaperSoloImmunityRow = 764;
     internal const ushort SirusImmunityRow = 1464;
     internal const ushort ZanaBubbleBuffRow = 1219; // zana_player_bubble ("Zana's Protection")
     internal const ushort MavenStasisBuffRow = 1696; // maven_boss_stasis
@@ -329,6 +341,38 @@ static class AtlasBosses
     internal const string FlickerSlamArt = ShaperArt + "teleport_slam/teleport_slam.ao";
     internal const string ShaperTeleportArt = ShaperArt + "instant_teleport/instant_teleport.ao";
     internal const string BulletHellCastArt = ShaperArt + "bullet_hell/cast/bullet_hell_cast.ao";
+    // The Shaper's death: his death effect, the escape effect he leaves behind, and the five portals.
+    internal const string ShaperDeathEffectType = "Metadata/Monsters/AtlasBosses/TheShaper/TheShaperDeathEffect";
+    internal const string ShaperDeathEscapeEffectType = "Metadata/Monsters/AtlasBosses/TheShaper/TheShaperDeathEscapeEffect";
+    internal static readonly string[] ShaperPortalTypes =
+    [
+        "Metadata/MiscellaneousObjects/TheShaperPortal1",
+        "Metadata/MiscellaneousObjects/TheShaperPortal2",
+        "Metadata/MiscellaneousObjects/TheShaperPortal3",
+        "Metadata/MiscellaneousObjects/TheShaperPortal4",
+        "Metadata/MiscellaneousObjects/TheShaperPortal5",
+    ];
+    // Candidate portal minion varieties (MonsterVarieties 5295-5309, all Shaped* with MonsterNoDropsOrExperience).
+    // Evidence level: inferred-from-caller (no client.db table edge connects TheShaperPortal1..5 to a monster roster).
+    // The paths are the client's own row Ids, verified against data/client.db MonsterVarieties.
+    internal static readonly string[] ShaperPortalMinions =
+    [
+        "Metadata/Monsters/KaomWarrior/KaomWarrior2ShaperMinion",
+        "Metadata/Monsters/KaomWarrior/KaomWarrior3ShaperMinion",
+        "Metadata/Monsters/KaomWarrior/KaomArcherShaperMinion",
+        "Metadata/Monsters/Cockerel/CockerelShaperMinion",
+        "Metadata/Monsters/Cockerel/CockerelBowShaperMinion",
+        "Metadata/Monsters/Pitbull/PitbullShaperMinion",
+        "Metadata/Monsters/Undying/CityStalkerMaleWorkerColdShaperMinion",
+        "Metadata/Monsters/Undying/CityStalkerMaleFreezingPulse2ShaperMinion",
+        "Metadata/Monsters/Grappler/GrapplerShaperMinion",
+        "Metadata/Monsters/Spiders/SpiderThornShaperMinion",
+        "Metadata/Monsters/Spiders/SpiderThornViperStrikeShaperMinion",
+        "Metadata/Monsters/Spiders/SpiderThornFlickerStrikeShaperMinion",
+        "Metadata/Monsters/Bandits/BanditMeleeMaulShaperMinion",
+        "Metadata/Monsters/Bandits/BanditMeleePunctureShaperMinion",
+        "Metadata/Monsters/Bandits/BanditMeleeSwordShaperMinion",
+    ];
     internal const string ElderShieldArt = ElderArt + "immune_shield/immune_shield.ao";
     internal const string ElderShieldOffArt = ElderArt + "immune_shield/immune_shield_off.ao";
     internal const string ElderSiphonArt = ElderArt + "siphon/siphon_cone.ao";
@@ -365,9 +409,25 @@ static class AtlasBosses
     internal const string SirusTeleportArt = SirusArt + "teleporting/orion_teleport.ao";
     internal const string SirusDoomGeyserArt = SirusArt + "doom_geyser.ao";
 
-    // Projectiles.dat rows (verified against data/client.db Projectiles table).
+    // Projectiles.dat row 223: the normal Shaper action is a twelve-projectile nova. Its native ShaperBulletHell
+    // action does not carry the spiral/barrage stats, so there is no sequential timer to reproduce here. The server's
+    // collision flights are scheduled at the body clip's contact; the client owns the visible nova objects.
     internal static SkillCatalog.MonsterProjectileInfo BulletHellShot { get; } =
-        new("Metadata/Projectiles/ShaperBulletHellProjectile", 375, false, 3) { Count = 12, SpreadRadians = Math.Tau };
+        new("Metadata/Projectiles/ShaperBulletHellProjectile", 375, false, 3)
+        {
+            Count = 12,
+            SpreadRadians = Math.Tau,
+        };
+    // ShaperProjectile (0x143310e50): constructor 0x1419f5f70 initializes +0x524 = 50.0f cells/s², 0x1419f6030 writes
+    // initial speed +0x53c = 5 * 0.092 = 0.46 cells/s from Projectiles.dat row 220 (Speed=5), and slot 35 (0x1419f6180)
+    // advances d(t) = v0*t + 0.5*50.0*t² every frame on the client's native orb spawned at each spellcast2 contact.
+    internal static SkillCatalog.MonsterProjectileInfo ShaperAcceleratingShot { get; } =
+        new("Metadata/Projectiles/ShaperProjectile", 5, false, 4)
+        {
+            AccelerationCellsPerSecondSquared = 50.0,
+            Pierce = -1,
+            AnimationKey = "SpellProjectileCold",
+        };
     internal static SkillCatalog.MonsterProjectileInfo DoomShot { get; } =
         new("Metadata/Projectiles/ElderProjectileDoom", 600, false, 2);
     internal static SkillCatalog.MonsterProjectileInfo BlackStarCometShot { get; } =
@@ -420,6 +480,10 @@ static class AtlasBosses
         new("Metadata/Projectiles/BenevolenceSuperProjectile", 180, false, 2) { Count = 10, SpreadRadians = Math.Tau };
 
     internal static bool IsShaper(MonsterCatalog.Variety? variety) => variety?.Id is Shaper or ShaperUberElder;
+    /// <summary>The solo Shaper encounter (5276): his own kit, his own immunity row, his own phases.</summary>
+    internal static bool IsShaperSolo(MonsterCatalog.Variety? variety) => variety?.Id == Shaper;
+    /// <summary>The Shaper as the Uber Elder arena (5281) spawns him: a different kit and a different immunity row.</summary>
+    internal static bool IsShaperUberElder(MonsterCatalog.Variety? variety) => variety?.Id == ShaperUberElder;
     internal static bool IsElder(MonsterCatalog.Variety? variety) => variety?.Id is Elder or ElderUber;
     internal static bool IsSirus(MonsterCatalog.Variety? variety) => variety?.Id is Sirus or SirusThrone or SirusGauntlet
         or SirusStandalone or SirusStandaloneMirage;
@@ -465,6 +529,8 @@ static class AtlasBosses
         : IsDread(variety) ? new(IsDreadUber(variety) ? [90, 60, 30] : [75, 50, 25])
         : IsInfiniteHunger(variety) || IsBlackStar(variety) ? new([66, 33])
         : IsMavenBrain(variety) || IsFragmentOfNeglect(variety) || IsFragmentOfFear(variety) || IsFragmentOfDread(variety) ? new([50])
+        // The Shaper's fight turns at 50% and 25% (his two bullet-hell phases), not the default 75/50/25 trio.
+        : IsShaper(variety) ? new([50, 25])
         : new([75, 50, 25]);
 
     internal static int BasicEffect(MonsterCatalog.Variety variety) =>
@@ -481,8 +547,14 @@ static class AtlasBosses
         !(IsSirus(variety) || IsMaven(variety) || IsMavenBrain(variety));
 
     // Disjoint 0x4000+ skill ID ranges per boss family.
+    // The solo Shaper (5276) and his Uber Elder appearance (5281) do not share a kit: the solo fight keeps the
+    // retreat, the banishing and the three uber-phase bullet hells; the Uber Elder arena keeps the Uber teleport and
+    // its own bullet hell, and drops the retreat and the banishing.
     internal static readonly int[] ShaperEffects = [ShaperMeleeEffect, CelestialBeamEffect, AcceleratingProjectilesEffect,
-        FlickerSlamEffect, RetreatEffect, BulletHellEffect];
+        RetreatEffect, BanishPlayerEffect, FlickerSlamEffect, PortalWarpEffect, BulletHellEffect,
+        ShaperSummonFragmentEffect, BulletHellUberPhase1Effect, BulletHellUberPhase2Effect, BulletHellUberPhase3Effect];
+    internal static readonly int[] ShaperUberElderEffects = [ShaperMeleeEffect, CelestialBeamEffect, AcceleratingProjectilesEffect,
+        FlickerSlamEffect, PortalWarpEffect, BulletHellEffect, TeleportShaperUberEffect, BulletHellUberElderEffect];
     internal static readonly int[] ElderEffects = [ElderMeleeEffect, SiphonEffect, SuperSiphonEffect, SlammingTentaclesEffect,
         ExpandingNovaEffect, DoomProjectileEffect, ProjectileSpellcastEffect];
     /// <summary>The client's `MonsterVarieties` 8376 `GrantedEffectsKeys`, in order. The wire skill id is
@@ -567,6 +639,7 @@ static class AtlasBosses
     internal static int[] EffectsFor(MonsterCatalog.Variety variety) =>
         IsSirus(variety) ? SirusKit(variety)
         : IsElder(variety) ? ElderEffects
+        : IsShaperUberElder(variety) ? ShaperUberElderEffects
         : IsShaper(variety) ? ShaperEffects
         : IsInfiniteHunger(variety) ? HungerEffects
         : IsBlackStar(variety) ? BlackStarEffects
@@ -625,9 +698,54 @@ static class AtlasBosses
         return [.. effects.Select(effect =>
         {
             var use = Attack(player, variety, level, effect, attack);
-            return catalog.FindByRow(Skill(variety, effect), effect, level,
-                WithBehaviourVariation(player, effect, use.SkillStats()));
+            int effectLevel = effect is BulletHellEffect or BulletHellUberPhase1Effect or BulletHellUberPhase2Effect
+            or BulletHellUberPhase3Effect or BulletHellUberElderEffect or AcceleratingProjectilesEffect
+            ? catalog.MonsterEffectLevel(effect, level) : level;
+            return catalog.FindByRow(Skill(variety, effect), effect, effectLevel,
+                SkillStatsFor(player, variety, level, effect, use));
         }).OfType<GrantedSkill>()];
+    }
+
+    internal static IReadOnlyList<(uint, int)> SkillStatsFor(Player player, MonsterCatalog.Variety variety, int level,
+        int effect, MonsterAttack use)
+    {
+        var catalog = Game.SkillsFor(player);
+        var own = WithBehaviourVariation(player, effect, use.SkillStats()).ToList();
+        int effectLevel = effect is BulletHellEffect or BulletHellUberPhase1Effect or BulletHellUberPhase2Effect
+            or BulletHellUberPhase3Effect or BulletHellUberElderEffect or AcceleratingProjectilesEffect
+            ? catalog.MonsterEffectLevel(effect, level) : level;
+        var raw = catalog.EffectStats(effect, effectLevel);
+        int Get(uint key) => raw.FirstOrDefault(s => s.Item1 == key).Item2;
+        if (Get(Stat.BaseSkillEffectDuration) is > 0 and int dur && own.All(s => s.Item1 != Stat.SkillEffectDuration))
+            own.Add((Stat.SkillEffectDuration, dur));
+        if (Get(Stat.BaseSecondarySkillEffectDuration) is > 0 and int secDur
+            && own.All(s => s.Item1 != Stat.SecondarySkillEffectDuration))
+            own.Add((Stat.SecondarySkillEffectDuration, secDur));
+        if (effect is BulletHellEffect or BulletHellUberPhase1Effect or BulletHellUberPhase2Effect
+            or BulletHellUberPhase3Effect or BulletHellUberElderEffect)
+        {
+            int count = Math.Max(1, use.Projectile?.Count ?? BulletHellCount(player, effect, level));
+            own.RemoveAll(s => s.Item1 is Stat.TotalNumberOfProjectilesToFire or Stat.VirtualTotalNumberOfProjectiles);
+            own.Add((Stat.TotalNumberOfProjectilesToFire, count));
+            own.Add((Stat.VirtualTotalNumberOfProjectiles, count));
+        }
+        // ShaperProjectile (0x143310e50) spawns its three native orbs on spellcast2 contacts (0x1419f16a0 -> 0x141ba73c0
+        // -> 0x141ba7c30 -> vt+0x5f0 0x141ba8b00) only when virtual_total_number_of_projectiles (19275) is non-zero.
+        if (effect == AcceleratingProjectilesEffect)
+        {
+            int count = Get(Stat.NumberOfProjectilesOverride) is > 0 and var fixedCount ? fixedCount
+                : Math.Max(1, Get(Stat.BaseNumberOfProjectiles)) + Get(Stat.NumberOfAdditionalProjectiles)
+                    + Get(Stat.NumberOfAdditionalArrows);
+            count = Math.Max(1, count);
+            own.Add((Stat.TotalNumberOfProjectilesToFire, count));
+            own.Add((Stat.VirtualTotalNumberOfProjectiles, count));
+            own.Add((Stat.TotalNumberOfArrowsToFire, count));
+            own.Add((Stat.VirtualTotalNumberOfArrows, count));
+        }
+        var taken = own.Select(s => s.Item1).Concat(MonsterSkillStatsNotSent).ToHashSet();
+        foreach (var s in raw)
+            if (!taken.Contains(s.Item1)) own.Add(s);
+        return own;
     }
 
     static readonly Dictionary<int, (double Min, double Max)> SirusFractions = new()
@@ -660,23 +778,36 @@ static class AtlasBosses
         var catalog = Game.SkillsFor(player);
         var (min, max) = Monsters.BaseDamage(variety, (byte)Math.Clamp(level, 1, 100)) ?? (1, 1);
         bool melee = effect == BasicEffect(variety) && MeleeLike(variety);
-        var damage = catalog.HitDamage(effect, level);
-        if (IsSirus(variety)) damage = SirusDamage(effect, min, max);
-        else if (damage.MaxTotal <= 0 && effect is not (CelestialBeamEffect or SiphonEffect or SuperSiphonEffect or FearGigaBeamEffect))
-            damage = DamagePacket.Of(DamageType.Physical, min, max);
-        double seconds = melee ? Math.Max(0.3, variety.AttackMs / 1000.0) : Math.Max(0.3, catalog.CastTimeMs(effect) / 1000.0);
-        double reach = melee ? variety.AttackRange : 45;
-        if (melee && swing is not null) return swing with { SkillId = Skill(variety, effect), Scripted = true };
-        var projectile = ProjectileFor(player, effect);
         // The skill's own stats: its physical-to-fire conversion (GAZAngerBurningGroundSlam 60%), its ailments
         // (chance_to_scorch_%, always_ignite) and Crush (GAZAngerStomp's chance_to_crush_on_hit_% 100), as BossKits.AttackFor
-        // hands a kit skill's to the incoming-hit path.
-        var stats = catalog.EffectStats(effect, level);
+        // hands a kit skill's to the incoming-hit path. Read before the damage so the skill's own
+        // active_skill_damage_+%_final can scale the fallback hit.
+        int effectLevel = effect is BulletHellEffect or BulletHellUberPhase1Effect or BulletHellUberPhase2Effect
+            or BulletHellUberPhase3Effect or BulletHellUberElderEffect or AcceleratingProjectilesEffect
+            ? catalog.MonsterEffectLevel(effect, level) : level;
+        var stats = catalog.EffectStats(effect, effectLevel);
         int Get(uint name)
         {
             foreach (var (key, value) in stats) if (key == name) return value;
             return 0;
         }
+        var damage = catalog.HitDamage(effect, effectLevel);
+        if (IsSirus(variety)) damage = SirusDamage(effect, min, max);
+        else if (damage.MaxTotal <= 0 && effect is not (CelestialBeamEffect or SiphonEffect or SuperSiphonEffect or FearGigaBeamEffect))
+        {
+            // A skill the tables give no damage still carries its own multiplier: AtlasBossFlickerSlam (6091) has
+            // active_skill_damage_+%_final 200 on its GrantedEffectStatSetsPerLevel row GemLevel 1 and 400 from
+            // GemLevel 2 on. PickLevel takes the highest row at or below the boss's level, so every real boss level
+            // (2..100) resolves to 400 and its fallback physical hit is ×5 of the variety's base; only a level-1 boss
+            // lands on 200 and ×3.
+            damage = DamagePacket.Of(DamageType.Physical, min, max);
+            int morePct = Get(Stat.ActiveSkillDamagePlusPctFinal);
+            if (morePct != 0) damage = damage.Scale(Math.Max(0, 1 + morePct / 100.0));
+        }
+        double seconds = melee ? Math.Max(0.3, variety.AttackMs / 1000.0) : Math.Max(0.3, catalog.CastTimeMs(effect) / 1000.0);
+        double reach = melee ? variety.AttackRange : 45;
+        if (melee && swing is not null) return swing with { SkillId = Skill(variety, effect), Scripted = true };
+        var projectile = ProjectileFor(player, effect, effectLevel);
         // action_attack_or_cast_time_uses_animation_length: the client plays the clip at its own length, not the
         // GrantedEffects cast time, and takes the actor's next order only once it has ended: an order sent sooner (the
         // orb summon 3.56 s into Fear's 3.93 s ice_groundpound_01) was dropped and the boss stood in its pose while the
@@ -684,7 +815,8 @@ static class AtlasBosses
         // fraction) follow the clip.
         // The memory bosses' clips hold the actor to their end whatever the stat says (AngerBossGigaBeam lacks it and
         // its 7.87 s tendril_attack_02 dropped the orders sent at 4.2 s).
-        if ((Get(Stat.ActionAttackOrCastTimeUsesAnimationLength) != 0 || IsFear(variety) || IsDread(variety))
+        if ((Get(Stat.ActionAttackOrCastTimeUsesAnimationLength) != 0 || IsFear(variety) || IsDread(variety)
+                || effect is CelestialBeamEffect or AcceleratingProjectilesEffect)
             && SkillCatalog.EffectAnimationName(effect) is { Length: > 0 } animation
             && catalog.MonsterContactPool(variety.Id, animation) is { Length: > 0 } pool)
             seconds = pool.Max(clip => clip.LengthMs) / 1000.0;
@@ -696,6 +828,9 @@ static class AtlasBosses
             Scripted = true,
             Ranged = projectile is not null,
             Projectile = projectile,
+            // The granted effect this attack is, and the effect whose rig contact a projectile release selects.
+            Effect = effect,
+            ReleaseEffect = projectile is null ? null : effect,
             Ailments = IncomingAilmentSettings(Get),
             // voll_slam_damage_+%_final_at_centre (GABenevolenceTeleSlam 100): more damage in the area's inner third.
             DamageMoreAtAreaCentre = Get(Stat.VollSlamDamagePlusPctFinalAtCentre),
@@ -726,9 +861,26 @@ static class AtlasBosses
         && Game.SkillsFor(player).MonsterContactPool(variety.Id, animation) is [{ ContactFraction: double fraction }, ..]
             ? fraction : null;
 
-    internal static SkillCatalog.MonsterProjectileInfo? ProjectileFor(Player player, int effect) => effect switch
+    /// <summary>How many projectiles one Bullet Hell nova creates: the skill's own count stats at the monster's level
+    /// (the normal 6111 yields 12; the Uber rows 6112-6115 carry their own).</summary>
+    static int BulletHellCount(Player player, int effect, int level)
     {
-        BulletHellEffect => BulletHellShot,
+        var catalog = Game.SkillsFor(player);
+        var stats = catalog.EffectStats(effect, catalog.MonsterEffectLevel(effect, level));
+        int Get(uint key) => stats.FirstOrDefault(s => s.Item1 == key).Item2;
+        int count = Get(Stat.NumberOfProjectilesOverride) is > 0 and var fixedCount
+            ? fixedCount
+            : Math.Max(1, Get(Stat.BaseNumberOfProjectiles)) + Get(Stat.NumberOfAdditionalProjectiles)
+                + Get(Stat.NumberOfAdditionalArrows);
+        return Math.Max(1, count);
+    }
+
+    internal static SkillCatalog.MonsterProjectileInfo? ProjectileFor(Player player, int effect, int level = 1) => effect switch
+    {
+        BulletHellEffect or BulletHellUberPhase1Effect or BulletHellUberPhase2Effect
+            or BulletHellUberPhase3Effect or BulletHellUberElderEffect
+            => BulletHellShot with { Count = BulletHellCount(player, effect, level) },
+        AcceleratingProjectilesEffect => ShaperAcceleratingShot,
         DoomProjectileEffect => DoomShot,
         BlackStarCometBarrageEffect => BlackStarCometShot,
         ExarchFireWallEffect => ExarchFireWallShot,

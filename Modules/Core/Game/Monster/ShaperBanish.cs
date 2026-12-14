@@ -32,8 +32,13 @@ static class ShaperBanish
         // The portal the beaten memory leaves behind: where it stands, the object drawing it, and whether it is up. The
         // player walks into it to leave, as in the original, rather than being pulled out the moment the boss dies.
         public (int X, int Y) DoorAt;
+        public (int X, int Y) ReturnCell;
         public uint Door;
         public bool DoorOpen;
+        public bool TeleportedToArena;
+        // `shaperDebug.fastBanishReturn`: open the way back beside the player on the first tick of the memory, so a
+        // test can walk the round trip without fighting the memory's boss.
+        public bool FastReturn;
     }
 
     static readonly Dictionary<string, Trip> trips = [];
@@ -41,7 +46,10 @@ static class ShaperBanish
     /// <summary>Throws the player into one of the memories and remembers where to bring him back to. False when no area
     /// of the pool is known: the caller then keeps the barrage instead, which is worse than the mechanic but never
     /// strands anybody in an area with no way out of it.</summary>
-    internal static async Task<bool> Send(Player player, double now, byte level)
+    /// <param name="fastReturn">Open the way back at the player's side on the first tick of the memory instead of
+    /// waiting for the memory's boss, so an automated run can check the round trip. Defaults to
+    /// <see cref="BossSkillTuning.ShaperDebug.FastBanishReturn"/>.</param>
+    internal static async Task<bool> Send(Player player, double now, byte level, bool? fastReturn = null)
     {
         var pool = AtlasBosses.BanishAreas
             .Where(a => AreaTransitionCatalog.HashOf(a) is not null && BossOf(a) is not null)
@@ -58,6 +66,8 @@ static class ShaperBanish
             Level = level,
             Boss = BossOf(area) ?? "",
             BackAt = now + AtlasBosses.BanishTimeoutSeconds,
+            ReturnCell = player.Walk.Position(player.Clock.Elapsed.TotalSeconds),
+            FastReturn = fastReturn ?? BossSkillTuning.ShaperDebug.FastBanishReturn,
         };
         lock (trips) trips[CharacterName(player)] = trip;
         await ChangeArea(player, new PendingTransfer(vault, 0, false, AtSpawn: true),
@@ -122,7 +132,22 @@ static class ShaperBanish
         string who = CharacterName(player);
         Trip? trip;
         lock (trips) trips.TryGetValue(who, out trip);
-        if (trip is null || player.Layout.Hash != trip.Vault || trip.Back) return;
+        if (trip is null) return;
+        if (trip.Back && player.Layout.Hash == trip.Arena && !trip.TeleportedToArena)
+        {
+            trip.TeleportedToArena = true;
+            var to = player.Layout.Near(trip.ReturnCell);
+            player.Walk.Teleport(to.X, to.Y, player.Clock.Elapsed.TotalSeconds);
+            await Program.Send(player, InstanceProtocol.Teleport(player.Id, to.X, to.Y), null);
+            return;
+        }
+        if (player.Layout.Hash != trip.Vault || trip.Back) return;
+        // A test trip opens the way back beside the player on its first tick instead of placing the memory's boss.
+        if (trip.FastReturn && !trip.DoorOpen)
+        {
+            await Open(player, trip, player.Walk.Position(player.Clock.Elapsed.TotalSeconds));
+            return;
+        }
         if (!trip.Placing)
         {
             trip.Placing = true;
@@ -149,6 +174,18 @@ static class ShaperBanish
             "the Shaper drags him back to the fight");
         Console.WriteLine($"[gateway] {player.Connection.Remote} [Shaper] {CharacterName(player)} takes the way back to the arena"
             + $"{(trip.DoorOpen ? " through the portal" : " (the timer)")}");
+    }
+
+    /// <summary>Drops every in-flight banishment when the module unloads: a trip left behind by a hot reload would
+    /// otherwise hold the player's character name in a dictionary the new module never reads.</summary>
+    internal static IDisposable CleanupOnUnload() => new UnloadCleanup();
+
+    sealed class UnloadCleanup : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (trips) trips.Clear();
+        }
     }
 
     // The memory's own boss, the monster WorldAreas names for the area, a dozen cells off the player's spawn.

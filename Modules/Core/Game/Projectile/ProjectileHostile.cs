@@ -116,6 +116,13 @@ public static partial class Game
             nativeTargets = Enumerable.Range(0, projectile.Count).Select(i => MonsterMortarTarget(from, origin, translated,
                 projectile.MinimumRange, spreadRadius, sequence, id, i)).ToArray();
         }
+        else if (!projectile.Lobbed && releasedFrom is null && release?.Point is { } handContact && Math.Abs(handContact.X) > 1e-3f)
+        {
+            // 0x141ba7840 rotates both forward (-Y) and lateral (X) contact coordinates into world space when
+            // projectile_uses_contact_position (4656) is set on a non-lobbed monster projectile (e.g. Shaper's spellcast2).
+            double lateral = handContact.X / WorldUnits.PerCell * (release.FacesAway ? 1 : -1);
+            origin += new ProjectileVector(toward.Y, -toward.X) * lateral;
+        }
         // Retain the legacy landing model for server-created lobbed skills. Native straight mortar attacks use
         // their cell-based minimum range and scattered destinations above, not this untraced lob model.
         double landing = Math.Max(0.5, Math.Max((aim - origin).Length, projectile.MinimumRange / WorldUnits.PerCell - ahead));
@@ -300,7 +307,8 @@ public static partial class Game
     public static ProjectileProfile MonsterProjectileProfile(SkillCatalog.MonsterProjectileInfo projectile, double speed,
         double landing, double straightRange) => new(projectile.Metadata)
     {
-        Speed = speed, Radius = projectile.CollisionRadius, Count = Math.Max(1, projectile.Count), Lobbed = projectile.Lobbed,
+        Speed = speed, Acceleration = projectile.AccelerationCellsPerSecondSquared,
+        Radius = projectile.CollisionRadius, Count = Math.Max(1, projectile.Count), Lobbed = projectile.Lobbed,
         SpreadRadians = projectile.SpreadRadians, Pierce = projectile.Pierce,
         Range = projectile.Lobbed ? landing : straightRange,
         DirectDamage = !projectile.Lobbed,

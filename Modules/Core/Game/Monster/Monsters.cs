@@ -2313,7 +2313,8 @@ public static partial class Game
 
     internal static async Task<bool> MonsterSwingCore(Player player, uint id,
         SpawnedMonster m, int action, MonsterAttack? use = null, bool area = false, double areaRadius = 0, ushort? sequence = null,
-        double? begunAt = null, MonsterAiCadence? cadence = null)
+        double? begunAt = null, MonsterAiCadence? cadence = null,
+        Action<double, double, ushort, int>? onActionStarted = null)
     {
         if ((use ?? m.Attack) is not { } a) return false;
         // Entry protection: a protected player is not attacked (the planner also skips hostile monsters meanwhile).
@@ -2447,6 +2448,7 @@ public static partial class Game
             ? (a.Summon is not null ? $"0x01d1 monster 0x{id:x} ({m.Label}) summons, cast time {seconds:0.00} s"
                 : $"0x01ab monster 0x{id:x} ({m.Label}) attacks the player with {(a.Effect is int used ? SkillsFor(player).EffectId(used) : null) ?? "its attack"} 0x{a.SkillId:x4}, attack time {seconds:0.00} s")
             : null)) return false;
+        onActionStarted?.Invoke(startedAt, seconds, seq, action);
         if (MonsterKitHooks.HasActionLifecycleObservers && BossKits.EffectOf(m, a) is int observedEffect)
         {
             MonsterKitHooks.NotifyActionLifecycle(player, id, m, observedEffect, MonsterKitHooks.ActionLifecyclePhase.Started, startedAt);

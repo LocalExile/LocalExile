@@ -200,6 +200,11 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(Rules.CleanupEncounters());
         module.Lifetime.Own(global::CampaignBossHelpers.CleanupOnUnload());
         module.Lifetime.Own(global::AtlasBosses.CleanupOnUnload());
+        // The threshold banishment runs off the connection, not the arena: it keeps ticking for a player thrown into
+        // the Shaper's memory after the area change, and the memory's boss kill opens the way back.
+        module.Lifetime.Own(global::ShaperBanish.CleanupOnUnload());
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => global::ShaperBanish.Tick(player)));
+        GameEvents.MonsterKilled.Add(module.Manifest.Id, global::ShaperBanish.Killed);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.EncounterLeaving(player));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::MonsterAiTrace.Clear(player); return Task.CompletedTask; });
         GameEvents.TransientClosing.Add(module.Manifest.Id, global::MonsterAiTrace.Clear);

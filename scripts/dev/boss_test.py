@@ -60,6 +60,13 @@ BOSSES = {
 SEED = "1720089000"
 STAND_OFF = 14  # cells from the boss: inside its reach, outside its body
 
+# The three buff rows the Shaper scaffolding is judged on, in 0x01c1 packets.
+BUFF_ROWS = {
+    "764": "banish immunity (the intermission shield's own row)",
+    "1028": "phase shield / transition invulnerability",
+    "1219": "Zana's Protection (zana_player_bubble)",
+}
+
 
 # --- the client -------------------------------------------------------------
 
@@ -232,6 +239,23 @@ def skill_names() -> dict[int, str]:
     return names
 
 
+def buff_row(line: str) -> int | None:
+    """The BuffDefinitions row of a 0x01c1 AddBuff packet, when it is one of the audited rows.
+
+    Layout, from `InstanceEntities.AddBuff`: u16 packet id, u32 object id, u32 (0), u16 (0), u16 buff instance,
+    **u16 buff row**, u32 source id, u16 source skill, u8 flags, then the optional fields. So the row is the
+    big-endian u16 at byte offset 14 of the packet. Only the audited rows come back, so a player's own buffs do
+    not fill the report."""
+    hexes = re.findall(r"\b(01C1[0-9A-Fa-f]{20,})\b", line)
+    if not hexes:
+        return None
+    blob = bytes.fromhex(hexes[-1])
+    if len(blob) < 16:
+        return None
+    row = int.from_bytes(blob[14:16], "big")
+    return row if str(row) in BUFF_ROWS else None
+
+
 class ActionLog:
     """Tails the Gateway log from now on and keeps what the bosses did."""
 
@@ -240,6 +264,20 @@ class ActionLog:
     BAR = re.compile(r"0x02bc monster 0x([0-9a-f]+) \((.*?)\) StateMachine")
     FIGHT = re.compile(r"0x([0-9a-f]+) (.*?): fight started")
     LIFE = re.compile(r"monster 0x([0-9a-f]+) \((.*?)\) life")
+    # --- scaffolding & protocol audit -------------------------------------
+    # The encounter's own one-line audit: the three clocks (action, effect lifetime, contact) plus the wire id.
+    AUDIT = re.compile(r"\[shaper-audit\] (?P<body>.*)$")
+    AUDIT_FIELD = re.compile(r"(\w+)=(\S+)")
+    # 0x02bc also carries the arena's Transitionable markers: one line per state the `TheShaper.ot` machine steps to.
+    # The log text is whatever the caller passed (Blight writes "… Transitionable 2"), so the state is the last
+    # plain integer on the line once the trailing packet dump is removed.
+    TRANSITION = re.compile(r"0x02bc\b.*Transitionable", re.I)
+    HEX_BLOB = re.compile(r"\b[0-9A-Fa-f]{16,}\b\s*$")
+    # 0x01c1 is the buff packet: 764 = banish immunity, 1028 = the phase shield, 1219 = Zana's bubble.
+    BUFF_PACKET = re.compile(r"0x01c1\b")
+    # The banish round trip: "banished <name> to <area>" then "<name> takes the way back to the arena".
+    BANISH = re.compile(r"\[Shaper\] banished (?P<who>.+?) to (?P<area>\S+)")
+    RETURN = re.compile(r"\[Shaper\] (?P<who>.+?) takes the way back")
 
     def __init__(self) -> None:
         self.offset = GATEWAY_LOG.stat().st_size if GATEWAY_LOG.exists() else 0
@@ -247,6 +285,10 @@ class ActionLog:
         self.actions: list[dict] = []
         self.tuning_actions: list[dict] = []
         self.bars: list[str] = []
+        self.audits: list[dict] = []
+        self.transitions: list[dict] = []
+        self.buffs: list[dict] = []
+        self.banish: list[dict] = []
         self.started = time.monotonic()
 
     def poll(self) -> None:
@@ -282,6 +324,8 @@ class ActionLog:
             if self.tuning_actions:
                 self.tuning_actions[-1]["accepted"] = line.split(result_prefix, 1)[1]
             return
+        if self._audit(line):
+            return
         if match := self.FIGHT.search(line):
             self.bosses[match.group(1)] = match.group(2)
             return
@@ -298,6 +342,59 @@ class ActionLog:
                 ids = [int(body[i:i + 4], 16) for i in range(0, len(body) - 3, 2)]
                 skill = next((i for i in ids if 0x4000 <= i <= 0x4030), None)
             self.actions.append({"at": when, "label": label, "monster": monster, "what": what, "skill": skill})
+            return
+        self._protocol(line)
+
+    def _audit(self, line: str) -> bool:
+        """`[shaper-audit] boss=0x… skill=… effect=… wire=0x… actionMs=… durationMs=… contact=… detail`"""
+        if not (match := self.AUDIT.search(line)):
+            return False
+        body = match.group("body")
+        fields = dict(self.AUDIT_FIELD.findall(body))
+        known = ("boss", "skill", "effect", "wire", "actionMs", "durationMs", "contact")
+        detail = body
+        for key in known:
+            detail = re.sub(rf"\b{key}=\S+\s*", "", detail, count=1).strip()
+        self.audits.append({
+            "at": self.stamp(line),
+            "boss": fields.get("boss", "?"),
+            "skill": fields.get("skill", "?"),
+            "effect": fields.get("effect", "?"),
+            "wire": fields.get("wire", "?"),
+            "actionMs": fields.get("actionMs", "?"),
+            "durationMs": fields.get("durationMs", "?"),
+            "contact": fields.get("contact", "none"),
+            "detail": detail,
+        })
+        return True
+
+    @staticmethod
+    def stamp(line: str) -> str:
+        """The Gateway's leading stamp, when the line has one. A bare `Console.WriteLine` line has none, and a
+        first token like `[shaper-audit]` is not a time."""
+        first = line.split(maxsplit=1)[0] if line.split() else ""
+        return first if re.fullmatch(r"\d\d:\d\d:\d\d\.\d+", first) else ""
+
+    def _protocol(self, line: str) -> None:
+        """The scaffolding's own traffic: Transitionable steps, the three audited buff rows, and the banish round trip."""
+        at = self.stamp(line)
+        if self.TRANSITION.search(line):
+            text = self.HEX_BLOB.sub("", line.split("[gateway]")[-1]).strip()
+            numbers = re.findall(r"\b(\d+)\b", text)
+            self.transitions.append({"at": at, "state": numbers[-1] if numbers else "?",
+                                     "raw": text})
+            return
+        if self.BUFF_PACKET.search(line):
+            row = buff_row(line)
+            if row is not None:
+                self.buffs.append({"at": at, "row": str(row), "raw": line.split("[gateway]")[-1].strip()})
+            return
+        if match := self.BANISH.search(line):
+            self.banish.append({"at": at, "event": "banished", "who": match.group("who").strip(),
+                                "area": match.group("area")})
+            return
+        if match := self.RETURN.search(line):
+            self.banish.append({"at": at, "event": "returned", "who": match.group("who").strip(), "area": ""})
 
 
 
@@ -394,13 +491,29 @@ def atomic_write(path: Path, content: bytes) -> None:
             pass
 
 
-def install_tuning_request(path: Path, skill: str) -> tuple[bytes, str]:
+# The one-shot skill vocabulary `BossSkillTuning.NormalizeSkill` accepts, so a request this tool writes is always one
+# the encounter can honour. `beam` and `flickerSlam` also have calibration profiles.
+TUNE_SKILLS = ("melee", "beam", "volley", "flickerSlam", "retreat", "bulletHell", "portal", "banish",
+               "uberBulletHell", "uberTeleport", "anomaly")
+
+
+def install_tuning_request(path: Path, skill: str, force_life: int | None = None,
+                           force_intermission: int | None = None,
+                           step_transition: int | None = None) -> tuple[bytes, str]:
     original = path.read_bytes()
     profile = json.loads(original)
     if not isinstance(profile, dict):
         raise ValueError(f"tuning profile must be a JSON object: {path}")
     request_id = uuid.uuid4().hex
-    profile["test"] = {"id": request_id, "skill": skill}
+    request: dict = {"id": request_id, "skill": skill}
+    # Only the fields that were asked for: an absent key is "no override", which is not the same as a null one.
+    if force_life is not None:
+        request["forceLifePercent"] = force_life
+    if force_intermission is not None:
+        request["forceIntermission"] = force_intermission
+    if step_transition is not None:
+        request["stepTransitionState"] = step_transition
+    profile["test"] = request
     atomic_write(path, (json.dumps(profile, indent=2) + "\n").encode("utf-8"))
     return original, request_id
 
@@ -419,6 +532,9 @@ def restore_tuning_request(path: Path, original: bytes, request_id: str) -> bool
 
 
 def boss_cell(replies: list[str]) -> tuple[int, int] | None:
+    for line in replies:
+        if match := re.search(r"(?:The Shaper|The Elder|Sirus)[^()]*\((\d+), (\d+)\)", line):
+            return int(match.group(1)), int(match.group(2))
     for line in replies:
         if match := re.match(r"0x[0-9a-f]+ .*?\((\d+), (\d+)\)", line):
             return int(match.group(1)), int(match.group(2))
@@ -467,7 +583,9 @@ def closest(at: str | None, frames: list[tuple[float, Path]], window: float = 0.
 
 def report(folder: Path, boss: str, area: str, character: str, actions: list[dict], names: dict[int, str],
            bars: list[str], frames: list[tuple[float, Path]], notes: list[str],
-           tuning_actions: list[dict] | None = None) -> Path:
+           tuning_actions: list[dict] | None = None, audits: list[dict] | None = None,
+           transitions: list[dict] | None = None, buffs: list[dict] | None = None,
+           banish: list[dict] | None = None) -> Path:
     def name_of(action: dict) -> str:
         skill = action.get("skill")
         return f"{names.get(skill, '?')} (0x{skill:04x})" if skill else "?"
@@ -492,6 +610,9 @@ def report(folder: Path, boss: str, area: str, character: str, actions: list[dic
             frame = closest(action.get("at"), frames)
             lines.append(f"| {action['at']} | {name_of(action)} | {action['duration']} | {action['area']} | "
                          f"{action['grace']} | {action['accepted']} | {frame} |")
+    scaffolding = scaffolding_section(frames, audits or [], transitions or [], buffs or [], banish or [])
+    if scaffolding:
+        lines += [""] + scaffolding
     lines += ["", "## Life bar", ""]
     lines += [f"- {line}" for line in bars] or ["- none: the 0x02bc boss_life_bar record never went out"]
     lines += ["", "## Frames", "", "| t (s) | file |", "|---|---|"]
@@ -499,6 +620,48 @@ def report(folder: Path, boss: str, area: str, character: str, actions: list[dic
     path = folder / "report.md"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
+
+
+def scaffolding_section(frames: list[tuple[float, Path]], audits: list[dict], transitions: list[dict],
+                        buffs: list[dict], banish: list[dict]) -> list[str]:
+    """The Stage 0 audit: what the scaffolding claimed (the `[shaper-audit]` clocks), what the protocol carried
+    (Transitionable steps and the three audited buff rows), and whether the banish round trip completed. Empty when
+    the run produced none of it, so a plain rotation run's report is unchanged."""
+    if not (audits or transitions or buffs or banish):
+        return []
+    lines = ["## Shaper Scaffolding & Protocol Audit", ""]
+    lines += ["| what | count |", "|---|---:|",
+              f"| `[shaper-audit]` actions | {len(audits)} |",
+              f"| Transitionable (0x02bc) steps | {len(transitions)} |",
+              f"| buff rows (0x01c1) seen | {len(buffs)} |",
+              f"| banish events | {len(banish)} |", ""]
+    if audits:
+        lines += ["### Three clocks & damage framing", "",
+                  "| at | boss | skill | effect | wire | action ms | effect ms | contact | detail | nearest frame |",
+                  "|---|---|---|---|---|---:|---:|---|---|---|"]
+        for row in audits:
+            frame = closest(row.get("at"), frames)
+            lines.append(f"| {row['at']} | `{row['boss']}` | {row['skill']} | {row['effect']} | `{row['wire']}` "
+                         f"| {row['actionMs']} | {row['durationMs']} | {row['contact']} | {row['detail']} | {frame} |")
+        lines.append("")
+    if transitions:
+        lines += ["### Transitionable (`TheShaper.ot` state machine)", "",
+                  "| at | state | log |", "|---|---|---|"]
+        for row in transitions:
+            lines.append(f"| {row['at']} | {row['state']} | {row['raw']} |")
+        lines.append("")
+    if buffs:
+        lines += ["### Audited buff rows (0x01c1)", "",
+                  "| at | row | meaning |", "|---|---|---|"]
+        for row in buffs:
+            lines.append(f"| {row['at']} | {row['row']} | {BUFF_ROWS.get(row['row'], '?')} |")
+        lines.append("")
+    if banish:
+        lines += ["### Banish round trip", "", "| at | event | character | area |", "|---|---|---|---|"]
+        for row in banish:
+            lines.append(f"| {row['at']} | {row['event']} | {row['who']} | {row['area'] or '-'} |")
+        lines.append("")
+    return lines
 
 
 def main() -> int:
@@ -514,7 +677,14 @@ def main() -> int:
                              "real clicks (walk, needs the operating system's cursor to move too)")
     parser.add_argument("--stand-off", type=int, default=STAND_OFF,
                         help=f"cells from boss when --approach tp (default: {STAND_OFF})")
-    parser.add_argument("--tune-skill", choices=("beam", "flickerSlam"), help="request one Shaper skill from the live tuning profile")
+    parser.add_argument("--tune-skill", choices=TUNE_SKILLS,
+                        help="request one Shaper skill from the live tuning profile")
+    parser.add_argument("--force-life", type=int, metavar="PCT",
+                        help="with --tune-skill: clamp the boss's life to 1..100%% so a phase threshold is one hit away")
+    parser.add_argument("--force-intermission", type=int, choices=(1, 2),
+                        help="with --tune-skill: run the first or second banish intermission next step")
+    parser.add_argument("--step-transition", type=int, metavar="1-13",
+                        help="with --tune-skill: drive TheShaper.ot's Transitionable state to this value")
     parser.add_argument("--stay", action="store_true",
                         help="do not change area or walk: watch the fight where the character stands")
     parser.add_argument("--no-montage", action="store_true")
@@ -523,6 +693,13 @@ def main() -> int:
 
     area, title = BOSSES[args.boss]
     tuning_path = tuning_profile_path()
+    if args.force_life is not None and not 1 <= args.force_life <= 100:
+        raise ValueError("--force-life: expected 1..100")
+    if args.step_transition is not None and not 1 <= args.step_transition <= 13:
+        raise ValueError("--step-transition: expected 1..13")
+    if (args.force_life is not None or args.force_intermission is not None
+            or args.step_transition is not None) and not args.tune_skill:
+        raise ValueError("--force-life, --force-intermission and --step-transition ride a --tune-skill request")
     if args.tune_skill:
         if args.boss != "shaper":
             raise ValueError("--tune-skill currently requires --boss shaper")
@@ -626,9 +803,19 @@ def main() -> int:
                 notes.append(f"reached the boss: {reached}")
 
         if args.tune_skill:
-            original, request_id = install_tuning_request(tuning_path, args.tune_skill)
+            original, request_id = install_tuning_request(tuning_path, args.tune_skill, args.force_life,
+                                                          args.force_intermission, args.step_transition)
             tuning_restore = (original, request_id)
-            notes.append(f"armed one-shot tuning action `{args.tune_skill}` after arena setup; verify a matching action in the report")
+            extra = []
+            if args.force_life is not None:
+                extra.append(f"forceLifePercent={args.force_life}")
+            if args.force_intermission is not None:
+                extra.append(f"forceIntermission={args.force_intermission}")
+            if args.step_transition is not None:
+                extra.append(f"stepTransitionState={args.step_transition}")
+            notes.append(f"armed one-shot tuning action `{args.tune_skill}`"
+                         + (f" ({', '.join(extra)})" if extra else "")
+                         + " after arena setup; verify a matching action in the report")
             ai = chat(bridge, "/ai on")
             if not any("Monster AI is on" in line for line in ai):
                 raise RuntimeError(f"could not resume monster AI for one-shot capture: {ai}")
@@ -663,8 +850,10 @@ def main() -> int:
     names = skill_names()
     sheet = None if args.no_montage else montage(saved, folder / "sheet.png")
     path = report(folder, args.boss, area, locals().get("character", "?"), log.actions, names, log.bars, saved,
-                  notes, log.tuning_actions)
+                  notes, log.tuning_actions, log.audits, log.transitions, log.buffs, log.banish)
     print(f"\n{len(saved)} frames, {len(log.actions)} actions, {len(log.bars)} life-bar packets")
+    print(f"scaffolding: {len(log.audits)} audit lines, {len(log.transitions)} transition steps, "
+          f"{len(log.buffs)} buff rows, {len(log.banish)} banish events")
     print(f"report {path}")
     if sheet:
         print(f"sheet  {sheet}")

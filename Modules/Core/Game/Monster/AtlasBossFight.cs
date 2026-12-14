@@ -100,12 +100,13 @@ abstract class AtlasBossFight
         // /ai off is the dev command's monster pause, and a scripted fight is monsters too. Timed effects above still
         // finish: they belong to the clip that started them, not to the rotation.
         if (!player.AiEnabled) return;
-        bool watched = players.Any(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0);
+        bool watched = players.Any(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && ReferenceEquals(p.Area, area));
         if (!watched)
         {
             // Nobody is left to fight: the arena idles. An intermission that was running ends and resets subclass phase
-            // state so a player who returns finds a clean boss instead of stale deadlines or leaked phase effects.
-            if (shielding || Phases is { Active: true })
+            // state so a player who returns finds a clean boss instead of stale deadlines or leaked phase effects, unless
+            // the intermission itself sent the player out of the arena (Shaper banishment).
+            if (!HoldsIntermissionWithoutWatchers && (shielding || Phases is { Active: true }))
             {
                 var actor = Present().FirstOrDefault() ?? player;
                 if (shielding) await Shield(actor, false);
@@ -143,7 +144,8 @@ abstract class AtlasBossFight
     /// <summary>The same, for a skill whose numbers the controller adjusts (a slam that hits harder than the melee it is
     /// built from); <paramref name="effect"/> still names the clip.</summary>
     protected void SwingWith(Player player, MonsterAttack attack, int effect, bool area = false, double radius = 0,
-        bool updateSkillRecord = false, bool traceTuning = false)
+        bool updateSkillRecord = false, bool traceTuning = false,
+        Action<double, double, ushort, int>? actionStarted = null)
     {
         double now = AreaTime(player);
         var at = boss.Walk.Position(now);
@@ -158,7 +160,7 @@ abstract class AtlasBossFight
             {
                 boss.ActionGeneration = action;
                 busyUntil = Math.Max(busyUntil, now) + attack.Seconds + 0.2;
-                return Run(player, action, attack, area, radius, effect, updateSkillRecord, traceTuning);
+                return Run(player, action, attack, area, radius, effect, updateSkillRecord, traceTuning, actionStarted);
             }) is null)
         {
             Console.WriteLine($"[gateway] {Name} 0x{id:x} skill {effect} rejected: another action owns the body");
@@ -166,17 +168,20 @@ abstract class AtlasBossFight
     }
 
     async Task Run(Player player,
-        int action, MonsterAttack attack, bool area, double radius, int effect, bool updateSkillRecord, bool traceTuning)
+        int action, MonsterAttack attack, bool area, double radius, int effect, bool updateSkillRecord, bool traceTuning,
+        Action<double, double, ushort, int>? actionStarted)
     {
         try
         {
             // A calibration can change the Actor skill's animation clock. Publish the replacement record before its
             // action; ordinary fights keep their original one-record wire sequence.
             if (updateSkillRecord)
-                await All(InstanceEntities.SkillStatsUpdate(id, attack.SkillId, 0, attack.SkillStats()), monster: true);
+                await All(InstanceEntities.SkillStatsUpdate(id, attack.SkillId, 0,
+                    AtlasBosses.SkillStatsFor(player, Variety, boss.Level, effect, attack)), monster: true);
             if (traceTuning)
                 Console.WriteLine($"[boss-tuning] {Name} sending skill=0x{attack.SkillId:x4} duration={attack.Seconds:0.###} area={area} grace={InGracePeriod(player)}");
-            bool sent = await MonsterSwingCore(player, id, boss, action, attack, area, radius);
+        bool sent = await MonsterSwingCore(player, id, boss, action, attack, area, radius,
+                onActionStarted: actionStarted);
             if (traceTuning) Console.WriteLine($"[boss-tuning] {Name} MonsterSwingCore returned {sent}");
             // A clip-only action reports whether its order went out: a dropped one leaves the caller's timed parts
             // (a marker, a blast) playing without the boss's clip.
@@ -248,7 +253,8 @@ abstract class AtlasBossFight
             {
                 var gone = shieldEffect;
                 shieldEffect = 0;
-                await Effect(player, boss.Walk.Position(AreaTime(player)), ShieldOffArt, 1.5, 1);
+                if (ShieldOffArt.Length > 0)
+                    await Effect(player, boss.Walk.Position(AreaTime(player)), ShieldOffArt, 1.5, 1);
                 await RemoveEffect(gone);
             }
         }
@@ -328,6 +334,7 @@ abstract class AtlasBossFight
     /// <summary>Called when an active intermission is aborted because no live watchers remain in the arena.
     /// Subclasses reset their intermission phase flags and remove any temporary phase effects.</summary>
     protected virtual Task OnIntermissionAborted(Player player) => Task.CompletedTask;
+    protected virtual bool HoldsIntermissionWithoutWatchers => false;
 
     /// <summary>The players currently in this instance (alive or dead, still connected and not leaving).</summary>
     protected Player[] Present()

@@ -1368,6 +1368,8 @@ public sealed class SkillCatalog
         public int SpreadRadius { get; init; }
         /// <summary>The spread of a multi-projectile release: a fan by default, a full turn for a ring.</summary>
         public double SpreadRadians { get; init; } = Math.PI / 6;
+        /// <summary>Optional server-side acceleration model for a monster projectile family whose native curve is not in Projectiles.dat.</summary>
+        public double AccelerationCellsPerSecondSquared { get; init; }
         /// <summary>Optional separate animation played at a server-owned mortar's landing.</summary>
         public string? LandingArt { get; init; }
         /// <summary>A lobbed shot's terminal area radius in cells (monster rows carry none; 10 is the development
@@ -1376,9 +1378,8 @@ public sealed class SkillCatalog
         /// <summary>How many targets the shot passes through (-1: all of them), from the skill's own
         /// <c>always_pierce</c> stat (the Shaper's orbs and his bullet hell).</summary>
         public int Pierce { get; init; }
-        /// <summary>The interval between the shots of one release, in quanta (a spiral nova's
-        /// <c>projectile_spiral_nova_time_ms</c> over its count; the Shaper's bullet hell spreads a ring's twelve
-        /// shots over the client's +992 window, one every 83 ms). 0: all at once.</summary>
+        /// <summary>The interval between the shots of one release, in quanta (for a server-modeled sequential barrage or
+        /// spiral). 0: all at once. The ordinary Shaper Bullet Hell uses the native nova path and must keep this at 0.
         public long SequentialDelay { get; init; }
         /// <summary>Spiral nova timing and arc metadata (<c>projectile_spiral_nova_*</c>) from the skill's stat set.</summary>
         public int SpiralTimeMs { get; init; }
