@@ -87,7 +87,6 @@ public static partial class MapBeyond
     // Non-core / supporter / Mirage stats not acted on; reported once on map opening if present.
     static readonly uint[] Unsupported =
     [
-        Stat.MapBeyondDemonDesecrateOnSpawnDamagePerSecond,
         Stat.MapBeyondBossEnrage,
         Stat.MapBeyondFaridunRecreateEnabled,
     ];
@@ -494,8 +493,7 @@ public static partial class MapBeyond
             {
                 var cell = player.Layout.Near((portal.X + rng.Next(-4, 5), portal.Y + rng.Next(-4, 5)));
                 var leaderRarity = rng.Next(100) < 60 ? MonsterRarity.Rare : MonsterRarity.Magic;
-                await SpawnMonster(player, leader, level, leaderRarity, cell.X, cell.Y,
-                    extraMods: extraMods, unrisen: false);
+                await SpawnDemon(player, leader, level, leaderRarity, cell, extraMods);
             }
         }
 
@@ -518,8 +516,7 @@ public static partial class MapBeyond
             var variety = Monsters.Find(entry.Variety.ToString())!;
             var cell = player.Layout.Near((portal.X + rng.Next(-7, 8), portal.Y + rng.Next(-7, 8)));
             var rarity = rareLeader && i == 0 ? MonsterRarity.Rare : followerRarity;
-            await SpawnMonster(player, variety, level, rarity, cell.X, cell.Y,
-                extraMods: extraMods, unrisen: false);
+            await SpawnDemon(player, variety, level, rarity, cell, extraMods);
         }
     }
 
@@ -540,11 +537,30 @@ public static partial class MapBeyond
                 : (portal.X + (int)Math.Round(6 * Math.Cos(Math.Tau * i / factions.Count)),
                    portal.Y + (int)Math.Round(6 * Math.Sin(Math.Tau * i / factions.Count)));
             var cell = player.Layout.Near(offset);
-            uint id = await SpawnMonster(player, variety, level, MonsterRarity.Unique, cell.X, cell.Y,
-                extraMods: extraMods, alone: true, unrisen: false);
+            uint id = await SpawnDemon(player, variety, level, MonsterRarity.Unique, cell, extraMods);
             if (id != 0)
                 Console.WriteLine($"[beyond] spawned boss {variety.Name} ({variety.Id}) 0x{id:x} at ({cell.X}, {cell.Y})");
         }
+    }
+
+    static async Task<uint> SpawnDemon(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
+        (int X, int Y) cell, MonsterModSet extraMods)
+    {
+        var area = player.Area;
+        uint id = await SpawnMonster(player, variety, level, rarity, cell.X, cell.Y,
+            extraMods: extraMods, unrisen: false);
+        int dps = AreaStat(player, Stat.MapBeyondDemonDesecrateOnSpawnDamagePerSecond);
+        if (id != 0 && dps > 0 && ReferenceEquals(area, player.Area) && area.Monsters.TryGetValue(id, out var demon)
+            && GroundKindOf("Desecration", variation: 1) is { ArtCells: > 0 } ground)
+        {
+            var stats = new Dictionary<uint, int>
+            {
+                [Stat.BaseChaosDamageTakenPerMinute] = ActorScale.Saturate(60L * dps),
+            };
+            // The map stat specifies damage. Use the red ground's native art radius and Desecrate's base duration.
+            await PlaceHostileGround(player, id, ground, stats, demon.SpawnAnchor, ground.ArtCells, 4);
+        }
+        return id;
     }
 
     static MonsterModSet LifeExtraMods(byte level) =>
