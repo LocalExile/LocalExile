@@ -107,7 +107,7 @@ public static class ThresholdJewels
                 effects.Add(new(attributes, required, key.Value, value));
             }
         }
-        return (radius > 0 ? radius : 1200, effects);
+        return (RadiusJewelCatalogue.EffectRadius(radius > 0 ? radius : 1200), effects);
     }
 
     /// <summary>Whether the summed attributes in radius reach this effect's threshold.</summary>

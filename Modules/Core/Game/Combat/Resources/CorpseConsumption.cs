@@ -80,6 +80,14 @@ static partial class Game
             : Quantities.OfDouble("corpse_mastery_life_recovery", code, CorpseLifeInputs, [player.PlayerMaxLife, pct], LeagueFor(player));
     }
 
+    static void TotemDevourOnKillLocked(SpawnedMonster corpse, IReadOnlyDictionary<uint, int> skill)
+    {
+        if ((skill.GetValueOrDefault(Stat.KillingBlowConsumesCorpseRestoreXLife) > 0
+                || skill.GetValueOrDefault(Stat.KillingBlowConsumesCorpseRestoreXMana) > 0)
+            && !corpse.Ailments.Shattered && IsCorpse(corpse))
+            corpse.DevourCorpse = true;
+    }
+
     /// <summary>The Devour-supported killing blow's corpse: true when it was consumed (the caller removes the corpse
     /// object). The support's life/mana recovery already happened when the hit landed; this takes the corpse from
     /// summoning, explosions and warcries and records the consumed-corpse recently event. A shattered or already

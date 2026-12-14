@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using GameServer.Core.Protocol.Instance;
 
 /// <summary>
 /// An area's awake monsters, by id: the area's frame owns them (Debug builds check that only it adds or removes one). A
@@ -58,6 +59,7 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
             if (monster.Life == 0) monster.LastLifeEndedAt = area.Time;
             area.Life.Changed(id);
         };
+        monster.LifeReservedChanged = () => area.Life.Changed(id, InstanceProtocol.LifeReasonClamp);
         marked.TryAdd(monster, 0);
     }
 

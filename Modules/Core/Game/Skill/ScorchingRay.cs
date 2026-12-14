@@ -144,7 +144,8 @@ public static partial class Game
 
     static void AdvanceRayBeam(ScorchingRayArea area, RayBeam beam, double now)
     {
-        if (beam.Length <= 0 || beam.Duration <= 0 || beam.Dps <= 0) return;
+        // Reaching the maximum stage can inflict Exposure even if the ray cannot deal fire damage.
+        if (beam.Length <= 0 || beam.Duration <= 0 || (beam.Dps <= 0 && beam.Exposure >= 0)) return;
         var player = beam.Caster;
         var origin = player.Walk.Position(now);
         var direction = beam.Channel.DirectionFrom(origin);

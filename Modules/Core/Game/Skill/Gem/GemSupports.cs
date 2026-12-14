@@ -24,7 +24,10 @@ public sealed class GemSupports
     {
         public int[] AddedMinionTypes { get; init; } = [];
     }
-    public sealed record Candidate(int Effect, int Level, int Quality, int Socket);
+    public sealed record Candidate(int Effect, int Level, int Quality, int Socket)
+    {
+        public string? ItemModifierId { get; init; }
+    }
     public sealed record Applied(Candidate Gem, Effect Effect, uint PerLevel, int CostMultiplier,
         IReadOnlyList<(uint Key, int Value)> Stats);
     readonly Effect[] _effects;
@@ -73,7 +76,7 @@ public sealed class GemSupports
                     int value = itemMod.Values[index];
                     if (!(stat.Min == 1 && stat.Max == 1 && value == 1 && grant.Level > 1)) level = value;
                 }
-                if (level > 0) yield return new(grant.Effect, level, 0, grantSocket);
+                if (level > 0) yield return new(grant.Effect, level, 0, grantSocket) { ItemModifierId = mod.Id };
             }
             foreach (var (effects, level) in _indexable.Rolls(mod, itemMod.Values))
             {

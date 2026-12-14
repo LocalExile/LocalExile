@@ -70,14 +70,14 @@ public static partial class Game
             int Get(uint stat) => Own(stat) + PlayerStat(stat);
             if (Own(Stat.BaseChaosDamageToDealPerMinute) <= 0) return;
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), PlayerStat,
-                k => k == Stat.SkillEffectDurationPlusPct ? Own(k) + Get(Stat.CausticArrowDurationPlusPct) : Own(k));
+                k => k == Stat.SkillEffectDurationPlusPct ? Own(k) + Get(Stat.CausticArrowDurationPlusPct) : Own(k),
+                DurationKinds(Player, shot.Effect));
             if (duration <= 0) return;
             bool trap = shot.FromTrapOrMine && !shot.FromMine;
             bool recentMine = shot.FromMine && Player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(Player));
-            double releaseMore = shot.FromTrapOrMine ? shot.DotProfileMore : 1;
-            double baseDps = ChaosGroundDps(Get, Own, Stat.CausticArrowDamagePlusPct, shot.FromTotem, trap, shot.FromMine, recentMine);
+                double baseDps = ChaosGroundDps(Get, Own, Stat.CausticArrowDamagePlusPct, shot.FromTotem, trap, shot.FromMine, recentMine);
             double dps = new SkillDamageContext(SkillHitKind.Attack, shot.ActualCaster ?? player)
-                .OverTime(new(DamageType.Chaos, baseDps * releaseMore * (shot.Mirage ? MirageDamageFactor(own) : 1), duration))
+                .OverTime(new(DamageType.Chaos, baseDps * shot.DotProfileMore * (shot.Mirage ? MirageDamageFactor(own) : 1), duration))
                 .DamagePerSecond;
             int worn = SkillCosmeticStat(Player, shot.Gem, Stat.GroundCausticArtVariation);
             int radius = shot.FromTrapOrMine

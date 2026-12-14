@@ -104,6 +104,8 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   The dev `/statue` command creates a stone Monster Statue of any MonsterVarieties row at the player and
   saves it per character/template; C→S 0x0209 replaces a targeted hideout monster the same way. The
   statues play their idle and are recreated on entry. See [21](../docs/protocol/21-hideouts.md), Monster Statue.
+- Check the reported permanent Trialmaster freeze with the original modifiers. Both stops ended in solo tests.
+  Multiple active challengers still fight at the altar. Verify shared travel and settlement before moving parties.
 - Client clips establish Trialmaster contacts. The rotation, spear pulse interval and round prize
   weights still rely on estimates. The boss pool has 203 observations across two older versions.
   Room Vial weights are known. Measuring their absolute chance needs runs with every room tier recorded.
@@ -112,8 +114,9 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   maps: retail calibration of Resplendent Tempest placement/decay and Wildwood Wisp selection/scaling;
   live checks of the Act 7 Trialmaster introduction and party re-entry at both campaign altars;
   retail calibration for Ultimatum density, hazard placement, remaining boss contacts and reward weights;
+  measure frame times near the Trialmaster after a capture trial with a rendered client,
   check both architect icons on a late join and their removal on a kill or timeout,
-  compare Alva’s dialogue at earlier sites with retail and check for a separate exit portal in timed rooms,
+  compare Alva’s dialogue, return portal placement and early party departures with retail,
   calibrate Alva’s one-entry fallback, cache and Vial odds, normal Sadist’s Den possession count,
   wall volleys, phantasm count and shield per sacrifice,
   Betrayal board calibration,

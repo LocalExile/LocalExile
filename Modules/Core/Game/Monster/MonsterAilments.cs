@@ -84,7 +84,8 @@ public static partial class Game
     static int MaledictionPct(SpawnedMonster monster, double now) =>
         (monster.HasCurses && monster.Curses.Malediction(now))
         || monster.Ignites.HasMalediction(now)
-        || (monster.HasSourceValues && monster.HasSourceValue(ProfaneMaledictionSourceKey))
+        || (monster.HasSourceValues && (monster.HasSourceValue(ProfaneMaledictionSourceKey)
+            || monster.HasSourceValue(NearbyMaledictionSourceKey)))
             ? 10 : 0;
 
     static double SurveillanceTakenPct(SpawnedMonster monster)

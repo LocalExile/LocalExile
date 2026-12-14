@@ -202,6 +202,9 @@ public static partial class Game
             FromMine = shot.FromMine || placedKind.Mine,
             Penetration = fromPlaced && !shot.FromTrapOrMine
                 ? WithPlacedPenetration(shot.Penetration, shot.ActualCaster ?? playerStats, own, placedKind.Mine) : shot.Penetration } };
+        if (actionStart.HasValue && !mirage && totem is null && !fromPlaced && use.Emitter.Id == player.Id
+            && use.Payload is ProjectileOffense { OwnerAttackProjectile: true, ActualCaster: null, Mirage: false, FromTotem: false, FromTrapOrMine: false })
+            NotePlayerAttackProjectile(player);
         if (id == ConflagrationEffect)
         {
             ReleaseConflagration(session, use, skill, gem.Effect, own, playerStats,
@@ -328,14 +331,16 @@ public static partial class Game
         // art, played once where the shot leaves.
         if (toxic) session.RainArt(use.Origin, down, 1, rotation: Facing(ProjectileSession.Vector(aim) - use.Origin), clip: 0);
         double spacing = blast ? Math.Max(0, Get(Stat.BlastRainArrowDelayMs)) / 1000d : toxic ? 0 : .04;
-        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own);
+        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own,
+            DurationKinds(player, gem.Effect));
         var damageContext = new SkillDamageContext(SkillHitKind.Attack, shot.ActualCaster ?? playerStats);
         bool recentMine = placedKind.Mine && player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player));
         double dps = toxic && id != "ToxicRainAltX" && !damageContext.Suppressed
             ? ToxicPodDps(Get, Own, totem is not null, placedKind.Trap, placedKind.Mine, recentMine)
                 * (mirage ? MirageDamageFactor(own) : 1) * podDamageFactor : 0;
         if (totem is not null && dps > 0)
-            dps *= Math.Max(0, 1 + Get(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+            dps *= DamageFactor(Own(Stat.SupportTotemDamagePlusPctFinal))
+                * DamageFactor(Own(Stat.SupportAdditionalTotemDamagePlusPctFinal));
         double? withered = Own(Stat.ToxicRainSporesApplyWithered) != 0
             ? WitheredPct * Math.Max(0, 1 + Get(Stat.WitheredEffectPlusPct) / 100d) : null;
         int witheredResistances = withered is null ? 0 : Math.Min(0, Get(Stat.EnemiesYouWitherHaveAllResistancesPct));

@@ -38,6 +38,7 @@ static partial class Game
         bool changed = false;
         if (target.Monster is not null)
         {
+            channel.UpdateHitFactor(supported);
             if (!channel.Active)
             {
                 bool firstStage = orb.Stages == 0;

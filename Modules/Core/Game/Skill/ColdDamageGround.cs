@@ -261,14 +261,15 @@ public static partial class Game
             int Get(uint key) => area.GetValueOrDefault(key);
             int Own(uint key) => own.GetValueOrDefault(key);
             int Caster(uint key) => caster.GetValueOrDefault(key);
-            double duration = durationOverride ?? SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Caster, Own);
+            bool vaal = SkillsFor(Player).EffectId(effectRow) == "VaalColdSnap";
+            var durationKind = vaal ? SkillDurationModifiers.Kinds.Vaal : SkillDurationModifiers.Kinds.None;
+            double duration = durationOverride ?? SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Caster, Own, durationKind);
             double dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(
                 new(DamageType.Cold, ColdGroundDps(Get, Own, spell: true, mine, trap, totem), duration)).DamagePerSecond
                 * damageMore;
             int start = SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)), Get, spell: true);
             int end = Math.Max(start, SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseTertiaryAreaOfEffectRadius)), Get, spell: true));
             if (duration <= 0 || start <= 0 || Own(Stat.BaseColdDamageToDealPerMinute) <= 0) return;
-            bool vaal = SkillsFor(Player).EffectId(effectRow) == "VaalColdSnap";
             // The worn skin's ground (SkillArtVariations cold_snap: Default, BigHands, Azurite, ProtoVaal, Overseer,
             // Blighted, Delirium), MiscAnimatedArtVariations by skill_art_variation; the default skin's when it has none.
             string artId = vaal ? "vaal_cold_snap_ground_effect" : "cold_snap_ground_effect";

@@ -20,6 +20,7 @@ public sealed partial class UltimatumModule : IModule
     static string PreviewKey(Player p) => $"Ultimatum/Preview/{p.Id}";
     readonly ConditionalWeakTable<InstanceState, Live> runs = new();
     readonly ConditionalWeakTable<Player, View> views = new();
+    readonly ConditionalWeakTable<PendingTransfer, StrongBox<bool>> begunBossTransfers = new();
     volatile bool stopped;
 
     sealed class View
@@ -30,7 +31,7 @@ public sealed partial class UltimatumModule : IModule
         public int RewardRound = -1;
         public int PanelRound = -1;
         public readonly HashSet<uint> Objects = [];
-        public readonly Dictionary<uint, uint> Animations = [];
+        public readonly Dictionary<uint, (uint Animation, float Progress)> Animations = [];
         public ushort[] Effects = [];
         public int DynamicPhase = -1;
         public readonly HashSet<ushort> Buffs = [];
@@ -79,6 +80,7 @@ public sealed partial class UltimatumModule : IModule
         public uint Altar = saved.Altar;
         public uint[] Runes = saved.Runes ?? [];
         public readonly Dictionary<uint, AltarContact> Contacts = [];
+        public volatile Player? BossTransferPlayer;
     }
     sealed record Kept(string Owner, int X, int Y, byte Level, byte Encounter, int Total,
         CharacterSaves.SavedItem Preview, UltimatumRun.Snapshot Run, uint[]? Members = null,
@@ -116,7 +118,7 @@ public sealed partial class UltimatumModule : IModule
             foreach (var (instance, fight) in standaloneTrialmasters)
                 StopTrialmaster(instance, fight);
             standaloneTrialmasters.Clear();
-            runs.Clear(); views.Clear();
+            runs.Clear(); views.Clear(); begunBossTransfers.Clear();
         }));
         GameEvents.ScriptedMonster.Add(id, StandaloneTrialmasterPlan);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(StandaloneTrialmasterArea, TickStandaloneTrialmaster));
@@ -130,7 +132,7 @@ public sealed partial class UltimatumModule : IModule
         GameEvents.Packet(0x0102).Add(id, MoveStake);
         GameEvents.InventoryChanged.Add(id, (p, row) => row == PlayerInventories.MainInventory
             ? RecoverStake(p) : Task.CompletedTask);
-        GameEvents.AreaRuleset.Add(id, p => p.Instance.ContentState.ContainsKey(StateKey) || Inscription(p) is not null
+        GameEvents.AreaRuleset.Add(id, p => HasTrial(p)
             || CanPlace(p) && Rolls(p, AreaPopulation.PopulationSeed(p.Layout.Hash, p.Seed))
                 ? (InstanceUltimatum.RulesetRow, preload) : null);
         GameEvents.AreaPopulated.Add(id, area => Place(module, area));
@@ -148,7 +150,7 @@ public sealed partial class UltimatumModule : IModule
             finally { fight.Gate.Release(); }
         });
         // The first player frame can bind its tick before population has placed the trial.
-        GameEvents.AreaTick.Add(id, p => p.Instance.ContentState.ContainsKey(StateKey) || Inscription(p) is not null || CanPlace(p)
+        GameEvents.AreaTick.Add(id, p => HasTrial(p) || CanPlace(p)
             ? (player, _) => Tick(player) : null);
         GameEvents.NpcTalk.Add(id, Talk);
         GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) => npc.Id == UltimatumTables.Trialmaster);
@@ -162,6 +164,7 @@ public sealed partial class UltimatumModule : IModule
             [Stat.UltimatumMonsterLifePlusPctFinal],
             [Stat.UltimatumMonsterDamagePlusPctFinal, Stat.UltimatumMonsterDamagePlusPctFinalFromAtlas]));
         GameEvents.PlayerDied.Add(id, (p, _) => Fail(p, deferIfBusy: true));
+        GameEvents.TransferResolved.Add(id, (p, transfer, result) => ResolveBossTravel(p, transfer, result.Ok));
         GameEvents.PlayerLeaving.Add(id, async (p, _) =>
         {
             ClearPlayerEffects(p); visibleTimeStopMarkers.Remove(p);
@@ -169,7 +172,11 @@ public sealed partial class UltimatumModule : IModule
             try
             {
                 if (p.Connection.PlayerSent) ReturnStake(p);
-                await Fail(p);
+                if (BossAdmission(p.PendingTransfer))
+                {
+                    if (begunBossTransfers.TryGetValue(p.PendingTransfer!, out var begun)) begun.Value = true;
+                }
+                else await Fail(p);
             }
             finally
             {
@@ -217,9 +224,18 @@ public sealed partial class UltimatumModule : IModule
 
     // Both Act 7 rooms place a forced NPC and an altar. Their ordinary league chance is zero.
     static bool CampaignTrial(Player p) => p.Layout.Id is "2_7_11" or "2_7_12_1";
-    static IReadOnlyDictionary<uint, int> Stats(Player p) => CampaignTrial(p)
-        ? System.Collections.Frozen.FrozenDictionary<uint, int>.Empty
-        : p.Instance.KeptAreaStats ?? AreaLeagueStats(p);
+    static bool HasTrial(Player p) => p.Instance.ContentState.ContainsKey(StateKey) || Inscription(p) is not null
+        || p.Layout.Id == BossArena && MapRunOf(p)?.ContentData?.ContainsKey(BossKey) == true;
+
+    // The side area has no Atlas of its own. Use the original roll for trial damage, radius and payout bonuses.
+    static readonly ConditionalWeakTable<MapDevice.Run, Dictionary<uint, int>> parentStats = new();
+    static IReadOnlyDictionary<uint, int> Stats(Player p)
+    {
+        if (CampaignTrial(p)) return System.Collections.Frozen.FrozenDictionary<uint, int>.Empty;
+        if (p.Layout.Id == BossArena && MapRunOf(p) is { } map && map.ContentData?.GetValueOrDefault(StatsKey) is { } json)
+            return parentStats.GetValue(map, _ => JsonSerializer.Deserialize<Dictionary<uint, int>>(json) ?? []);
+        return p.Instance.KeptAreaStats ?? AreaLeagueStats(p);
+    }
     static int S(Player p, string id) => Stats(p).GetValueOrDefault(Stat.Of(id));
     static UltimatumTables.OfferRules OfferRules(Player p)
     {
@@ -330,7 +346,7 @@ public sealed partial class UltimatumModule : IModule
     async Task Place(IModuleContext module, AreaPopulated area)
     {
         var p = area.Player;
-        if (stopped || p.Layout.Id == Arena || Of(p) is not null || !CanPlace(p) || !Rolls(p, area.Seed)) return;
+        if (stopped || p.Layout.Id is Arena or BossArena || Of(p) is not null || !CanPlace(p) || !Rolls(p, area.Seed)) return;
         var rng = new Random(area.Seed ^ 0x554c5449);
         if (Npcs.Find(UltimatumTables.Trialmaster) is not { Supported: true }
             || UltimatumTables.Monsters.Count == 0 || UltimatumTables.MonsterChoices.Count < 3) return;
@@ -364,8 +380,116 @@ public sealed partial class UltimatumModule : IModule
         live.Snapshot = saved;
     }
 
+    const string BossArena = "UltimatumBossArena";
+    const string StatsKey = "Ultimatum/ParentStats";
+    const string BossKey = "Ultimatum/BossAdmission";
+
+    static bool BossAdmission(PendingTransfer? transfer) =>
+        transfer?.Map is { DirectEntry: true, Area.Id: BossArena } map && map.ContentData?.ContainsKey(BossKey) == true;
+
+    static bool BossTransferAlive(Player p, Live live) =>
+        live.BossTransferPlayer is { } transferring && !transferring.Closed && !transferring.PendingCharacterSelectExit
+        && !transferring.Character.HardcoreDeathRecorded && ReferenceEquals(transferring.Instance, p.Instance)
+        && p.Instance.Player(transferring.Id) is not null;
+
+    async Task<bool> TravelToBoss(Player p, Live live)
+    {
+        // A direct admission has one occupant. Never split a party's votes and rewards across instances.
+        if (!live.Run.BossRound || live.Party.Active.Skip(1).Any() || MapRunOf(p) is not { Atlas: true } map
+            || AreaTransitionCatalog.HashOf(BossArena) is not ushort hash
+            || p.Closed || p.LeavingArea || p.PlayerLife == 0 || p.PendingTransfer is not null) return false;
+        var area = new MapDevice.MapArea(hash, BossArena, "The Tower of Ordeals", map.Area.Tier)
+            { Level = live.Level, UsesAtlas = false, TierStats = true };
+        // Carry the accepted modifiers and personal banks, never the altar, objects or clocks from the parent.
+        var admission = new Kept(live.Owner, 0, 0, live.Level, live.Encounter, 0, live.Preview,
+            live.Run.Save(), Party: live.Party.Save());
+        var run = new MapDevice.Run(map.Owner, area, map.Mods,
+            ReturnTo: new(p.Layout.Hash, p.InstanceNumber, live.X, live.Y))
+        {
+            Atlas = false, DirectEntry = true,
+            ContentData = new Dictionary<string, string>
+            {
+                [BossKey] = JsonSerializer.Serialize(admission),
+                [StatsKey] = JsonSerializer.Serialize(Stats(p)),
+            },
+        };
+        var transfer = new PendingTransfer(hash, 0, true, AtSpawn: true)
+        {
+            TransitionType = InstanceTransfer.TransitionMapPortal, Map = run,
+        };
+        var begun = begunBossTransfers.GetOrCreateValue(transfer);
+        live.BossTransferPlayer = p;
+        Keep(p, live);
+        await Pause(p, live);
+        bool disconnected = false;
+        try { await ChangeArea(p, transfer, "Trialmaster final round"); }
+        catch (Exception e) when (Disconnected(p, e)) { disconnected = true; }
+        if (!begun.Value)
+        {
+            if (ReferenceEquals(live.BossTransferPlayer, p)) live.BossTransferPlayer = null;
+            if (disconnected || p.Closed || p.LeavingArea || p.PlayerLife == 0)
+            {
+                await EndFight(p, live);
+                return true;
+            }
+            return false;
+        }
+        // ChangeArea skips scheduling RunTransfer if the player closed or died in Hardcore before 0x02b4 went out.
+        if ((disconnected || p.Closed || p.Character.HardcoreDeathRecorded) && ReferenceEquals(p.PendingTransfer, transfer))
+            await EndFight(p, live);
+        return true;
+    }
+
+    async Task ResolveBossTravel(Player p, PendingTransfer transfer, bool accepted)
+    {
+        if (!BossAdmission(transfer) || Of(p) is not { } live) return;
+        await live.Gate.WaitAsync();
+        try
+        {
+            if (ReferenceEquals(live.BossTransferPlayer, p)) live.BossTransferPlayer = null;
+            if (live.Run.Current != UltimatumRun.Stage.Building || !live.Run.BossRound || !Active(p, live)) return;
+            if (accepted)
+            {
+                live.Party.Withdraw(CharacterName(p));
+                live.Run.FinishTransfer();
+                Keep(p, live);
+                await ShowAllObjectives(p, live);
+                await Publish(p, live);
+            }
+            else if (!p.Closed && !p.LeavingArea && p.PlayerLife > 0)
+            {
+                await StartWave(p, live);
+                await Publish(p, live);
+            }
+            else
+            {
+                await EndFight(p, live);
+                await Publish(p, live);
+            }
+        }
+        finally { live.Gate.Release(); }
+    }
+
+    void AdmitBoss(Player p)
+    {
+        if (stopped || p.Layout.Id != BossArena || p.Instance.ContentState.ContainsKey(StateKey)
+            || MapRunOf(p)?.ContentData?.GetValueOrDefault(BossKey) is not { } json) return;
+        Kept? saved;
+        try { saved = JsonSerializer.Deserialize<Kept>(json); }
+        catch (JsonException) { return; }
+        if (saved is not { Party: { } party, Run: { } snapshot }
+            || UltimatumParty.Restore(party)?.Find(CharacterName(p))?.Status != UltimatumParty.Status.Active
+            || UltimatumRun.Restore(snapshot) is not { Current: UltimatumRun.Stage.Building, BossRound: true } run) return;
+        var altar = p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == AltarType + "Arena");
+        var (x, y) = altar is null ? p.Layout.Anchor : (altar.X, altar.Y);
+        var live = runs.GetValue(p.Instance, _ => new Live(saved with { X = x, Y = y }, run));
+        Keep(p, live);
+    }
+
+
     async Task Enter(Player p)
     {
+        AdmitBoss(p);
         if (p.Layout.Id != Arena && ItemsOf(p).Items(SacrificeSlot).Count > 0)
         {
             await RecoverStake(p);
@@ -395,7 +519,7 @@ public sealed partial class UltimatumModule : IModule
         view.Animations.Clear(); view.AltarMaximum = 0; view.AltarState = -1;
         lock (p.Npcs)
             view.Npc = p.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
-        if (view.Npc == 0)
+        if (view.Npc == 0 && p.Layout.Id != BossArena)
         {
             string? marker = CampaignTrial(p) ? UltimatumTables.Trialmaster + "Forced" : live.Inscription is null ? null : npc.Id;
             var at = marker is null ? null : p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == marker);
@@ -408,7 +532,12 @@ public sealed partial class UltimatumModule : IModule
         {
             await Pause(p, live);
             await ShowObjectives(p, live);
-            await RestoreTrialmaster(p, live.Fight);
+            bool ended = false;
+            if (p.Layout.Id == BossArena && live.Run.Current == UltimatumRun.Stage.Building && Active(p, live))
+                await StartWave(p, live);
+            else if (p.Layout.Id != BossArena && live.Run.Current == UltimatumRun.Stage.Building && !BossTransferAlive(p, live))
+            { await EndFight(p, live); ended = true; }
+            else await RestoreTrialmaster(p, live.Fight);
             if (live.Fight.Boss is { FreezeSeconds: > 0 } frozen)
                 await PresentTimeStopMarkers(p, frozen.Casts ?? []);
             if (live.Run.Current == UltimatumRun.Stage.Waiting)
@@ -417,7 +546,7 @@ public sealed partial class UltimatumModule : IModule
                 // The altar defaults to an empty Begin panel until it receives a stage.
                 else await PlayerOf(p).Send(Choices(live, ClosedStage));
             }
-            if (live.Run.Current == UltimatumRun.Stage.Failed) await EndFight(p, live);
+            if (!ended && live.Run.Current == UltimatumRun.Stage.Failed) await EndFight(p, live);
             if (live.Run.Current is UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Building
                 or UltimatumRun.Stage.Fighting or UltimatumRun.Stage.Complete or UltimatumRun.Stage.Claimed) await Present(p, live);
         }
@@ -432,7 +561,11 @@ public sealed partial class UltimatumModule : IModule
         {
             if (live.Run.Current == UltimatumRun.Stage.Failed) return true;
             if (live.Run.Current == UltimatumRun.Stage.Claimed)
+            {
+                // Completed trials still offer dialogue. Bloodline selection has its own eligibility check.
+                if (live.Run.Completed == live.Run.Limit) return false;
                 return !(Descendancies.Find("Trialmaster") is { } chaos && CanUseBloodlineAltar(p, chaos.Index));
+            }
             if (live.Run.Current == UltimatumRun.Stage.Waiting)
             {
                 if (!Owner(p, live) || p.PlayerLife == 0) return true;
@@ -639,7 +772,7 @@ public sealed partial class UltimatumModule : IModule
         if (challengers.Length != live.Party.Active.Count() || challengers.MinBy(peer => peer.Id) is not { } driver
             || live.Party.Resolve(live.Run.Seed ^ live.Run.Completed, live.Run.Offered.Count, expired) is not byte index
             || live.Run.Accept(index, true) is null) return;
-        await StartWave(driver, live);
+        if (!await TravelToBoss(driver, live)) await StartWave(driver, live);
     }
 
     async Task StartWave(Player p, Live live)
@@ -820,6 +953,7 @@ public sealed partial class UltimatumModule : IModule
         {
             UltimatumRun.Stage.Waiting when views.TryGetValue(p, out var view) && !view.ApproachShouted => TickApproach(p, live, view),
             UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Fighting => TickActive(p, live),
+            UltimatumRun.Stage.Building when p.Layout.Id != BossArena && !BossTransferAlive(p, live) => TickActive(p, live),
             _ => Task.CompletedTask,
         }
         : Task.CompletedTask;
@@ -850,6 +984,8 @@ public sealed partial class UltimatumModule : IModule
                 await TickDecision(p, live, paused: false);
                 return;
             }
+            if (p.Layout.Id != BossArena && live.Run.Current == UltimatumRun.Stage.Building && !BossTransferAlive(p, live))
+            { await EndFight(p, live); Keep(p, live); await Publish(p, live); return; }
             if (live.Run.Current != UltimatumRun.Stage.Fighting) return;
             bool changed = await FailRuined(p, live);
             foreach (uint id in live.Run.Living.ToArray())
@@ -861,7 +997,8 @@ public sealed partial class UltimatumModule : IModule
                 // BuildWave sets LastTick for a new round. A restored fight must reclaim its player buffs.
                 await PlayerEffects(peer, live);
                 string name = CharacterName(peer);
-                if (live.Inscription is not null || Distance(peer.Walk.Position(now), (live.X, live.Y)) <= Radius(p, live)) live.Outside.Remove(name);
+                if (live.Inscription is not null || p.Layout.Id == BossArena
+                    || Distance(peer.Walk.Position(now), (live.X, live.Y)) <= Radius(p, live)) live.Outside.Remove(name);
                 else if (!live.Outside.TryGetValue(name, out double since)) live.Outside[name] = now;
                 else if (now - since >= 5 && live.Party.Fail(name))
                 {
@@ -941,13 +1078,13 @@ public sealed partial class UltimatumModule : IModule
             live.Party.Bank(name => new Random(RewardSeed(live.Run.Seed, name, live.Run.Completed)).Next(100)
                 < Math.Clamp(S(p, "map_ultimatum_reward_duplicated_chance_%"), 0, 100));
         var challengers = Challengers(p, live).ToArray();
+        string[]? winners = null;
         if (live.Run.Current == UltimatumRun.Stage.Complete)
         {
             // Bank every winner before a disconnect can interrupt quest flags, speech or a peer's payout.
             Keep(p, live);
-            var winners = live.Party.Active.Select(member => member.Name).ToArray();
+            winners = live.Party.Active.Select(member => member.Name).ToArray();
             await Task.WhenAll(challengers.Select(peer => PayRewards(peer, live)));
-            await Task.WhenAll(winners.Select(name => TrialResult(p, name, won: true)));
         }
         else
         {
@@ -975,6 +1112,8 @@ public sealed partial class UltimatumModule : IModule
         }
         await Pause(p, live);
         await ShowAllObjectives(p, live);
+        if (winners is not null)
+            await Task.WhenAll(winners.Select(name => TrialResult(p, name, won: true)));
     }
 
     async Task RemoveFighters(Player p, Live live)
@@ -1021,6 +1160,7 @@ public sealed partial class UltimatumModule : IModule
     async Task EndFight(Player p, Live live, bool objectiveLost = false, bool fightersRemoved = false)
     {
         // Disconnect can reject output; the forfeiture is authoritative before any cleanup packet is awaited.
+        live.BossTransferPlayer = null;
         live.Run.Fail();
         var active = live.Party.Active.ToArray();
         foreach (var member in active) live.Party.Fail(member.Name);
@@ -1124,6 +1264,8 @@ public sealed partial class UltimatumModule : IModule
     {
         if (live.Run.Current == UltimatumRun.Stage.Complete && Active(p, live)) await PayRewards(p, live);
         await PlayerEffects(p, live);
+        // The arena has no decision panel or preview inventories. Loot is settled by PayRewards above.
+        if (p.Layout.Id == BossArena) return;
         var channel = PlayerOf(p);
         await ShowObjectives(p, live);
         await channel.Send(InstanceUltimatum.Encounter(live.Run.BossRound ? UltimatumTables.BossEncounter : live.Encounter));

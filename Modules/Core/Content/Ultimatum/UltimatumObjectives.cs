@@ -87,14 +87,17 @@ public sealed partial class UltimatumModule
         }
         int circles = Math.Min(4, 1 + live.Run.Completed / 3);
         var cells = new List<UltimatumObjective.Circle>();
-        (int X, int Y)[] offsets = [(18, 0), (-18, 0), (0, 18), (0, -18)];
+        // Alternate cardinal and diagonal sites. Consecutive waves used to reuse every earlier circle.
+        (int X, int Y)[] offsets = live.Run.Completed % 2 == 0
+            ? [(18, 0), (-18, 0), (0, 18), (0, -18)]
+            : [(14, 14), (-14, -14), (-14, 14), (14, -14)];
         foreach (var offset in offsets.Take(circles))
         {
             var at = p.Layout.Near((live.X + offset.X, live.Y + offset.Y));
             if (Distance(at, (live.X, live.Y)) > Radius(p, live)
                 || cells.Any(c => Distance(at, (c.X, c.Y)) < 20))
             {
-                var random = new Random(live.Run.Seed ^ cells.Count * 2017);
+                var random = new Random(live.Run.Seed ^ live.Run.Completed * 3571 ^ cells.Count * 2017);
                 for (int tries = 0; tries < 100; tries++)
                 {
                     at = p.Layout.Near((live.X + random.Next(-40, 41), live.Y + random.Next(-40, 41)));
@@ -110,13 +113,36 @@ public sealed partial class UltimatumModule
 
     async Task ResetObjectives(Player p, Live live)
     {
-        foreach (uint id in live.Runes)
+        await RemoveRunes(p, live);
+        live.Contacts.Clear(); live.Batches = 0; live.Outside.Clear();
+    }
+
+    async Task RemoveRunes(Player p, Live live)
+    {
+        if (live.Runes.Length == 0) return;
+        // Capture runes are created in each viewer's stream. Stage 4 hides the minimap icon only.
+        var previous = Program.ViewOf.Value;
+        try
         {
-            foreach (var peer in Clients(p)) if (views.TryGetValue(peer, out var view))
-                { view.Objects.Remove(id); view.Animations.Remove(id); }
-            await SendWorldRemoval(p, id, "Ultimatum previous rune");
+            foreach (var peer in Clients(p))
+            {
+                Program.ViewOf.Value = peer;
+                views.TryGetValue(peer, out var view);
+                bool tracked = peer.Connection.LockstepClient || (peer.Area.Owned && peer.Connection.WorldOutput.Started);
+                bool broken = false;
+                foreach (uint id in live.Runes)
+                {
+                    bool had = view?.Objects.Remove(id) == true;
+                    view?.Animations.Remove(id);
+                    if (broken || peer.Closed || peer.LeavingArea || (tracked && peer.Connection.WorldOutput.Closed)) continue;
+                    if (!peer.Connection.WorldOutput.Has(id) && (tracked || !had)) continue;
+                    try { await SendWorldRemoval(peer, id, "Ultimatum capture rune removed"); }
+                    catch (Exception e) when (Disconnected(peer, e) || e is ObjectDisposedException) { broken = true; }
+                }
+            }
         }
-        live.Runes = []; live.Contacts.Clear(); live.Batches = 0; live.Outside.Clear();
+        finally { Program.ViewOf.Value = previous; }
+        live.Runes = [];
     }
 
     async Task ShowAllObjectives(Player p, Live live)
@@ -126,6 +152,12 @@ public sealed partial class UltimatumModule
 
     async Task ShowObjectives(Player p, Live live)
     {
+        if (live.Runes.Length > 0
+            && live.Run.Current is UltimatumRun.Stage.Complete or UltimatumRun.Stage.Claimed or UltimatumRun.Stage.Failed)
+        {
+            await RemoveRunes(p, live);
+            Keep(p, live);
+        }
         var previous = Program.ViewOf.Value;
         Program.ViewOf.Value = p;
         try { await ShowObjectiveView(p, live); }
@@ -147,6 +179,23 @@ public sealed partial class UltimatumModule
     async Task ShowObjectiveView(Player p, Live live)
     {
         var view = views.GetValue(p, _ => new());
+        // Keep the map altar and its decision UI out of the arena. The NPC returns after victory
+        // so the winner can use the bloodline altar in the instance that recorded the defeat.
+        if (p.Layout.Id == BossArena)
+        {
+            if (view.Npc == 0 && live.Run.Current == UltimatumRun.Stage.Claimed && live.Run.Completed == live.Run.Limit
+                && Npcs.Find(UltimatumTables.Trialmaster) is { Supported: true } host)
+            {
+                lock (p.Npcs)
+                    view.Npc = p.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
+                if (view.Npc == 0)
+                {
+                    var at = p.Layout.Near((live.X + 16, live.Y));
+                    view.Npc = await SpawnNpc(p, host with { StateMachine = NpcStates(host, live) }, at.X, at.Y, 0);
+                }
+            }
+            return;
+        }
         int npcState = NpcAreaState(live) + (live.Run.HasBoss && live.Run.Completed == live.Run.Limit ? 16 : 0);
         if (view.Npc != 0 && view.NpcState != npcState && Npcs.Find(UltimatumTables.Trialmaster) is { } npc
             && NpcStates(npc, live) is { } npcStates && npc.Components?.ToList().IndexOf("StateMachine") is >= 0 and var component)
@@ -184,7 +233,7 @@ public sealed partial class UltimatumModule
         if (view.AltarLife != life) await SendWorldRecord(p, live.Altar, InstanceProtocol.LifeUpdate(live.Altar, life), null);
         view.AltarState = state; view.AltarMaximum = maximum; view.AltarLife = life;
 
-        if (objective?.State.Kind != UltimatumObjective.Kind.Conquer) return;
+        if (terminal || live.Run.Current == UltimatumRun.Stage.Complete || objective?.State.Kind != UltimatumObjective.Kind.Conquer) return;
         var runeType = RuneData;
         if (runeType.States is null) return;
         if (live.Runes.Length != objective.State.Circles.Length)
@@ -204,15 +253,17 @@ public sealed partial class UltimatumModule
                     { Awake = true, StateMachine = sm, Scale = (float)(objective.State.CircleRadius / 8) };
                 await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(RuneType), body.Blob()), "Ultimatum capture rune", awaitBirth: false);
             }
-            if (!view.Animations.TryGetValue(id, out uint prior) || prior != animation)
+            float progress = objective.State.Target > 0 ? (float)(circle.Seconds / objective.State.Target) : 1f;
+            bool changed = !view.Animations.TryGetValue(id, out var prior) || prior.Animation != animation;
+            if (changed)
             {
                 await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id,
                     (byte)runeType.Components.ToList().IndexOf("StateMachine"), sm), null);
                 await SendWorldRecord(p, id, InstanceProtocol.AnimationUpdate(id, 0, animation, animation == 2 ? 0 : 1), null);
-                view.Animations[id] = animation;
             }
-            if (animation == 2) await SendWorldRecord(p, id, InstanceProtocol.AnimationUpdate(id, 2,
-                speed: (float)(circle.Seconds / objective.State.Target)), null);
+            if (animation == 2 && (changed || progress != prior.Progress))
+                await SendWorldRecord(p, id, InstanceProtocol.AnimationUpdate(id, 2, speed: progress), null);
+            view.Animations[id] = (animation, progress);
         }
     }
 

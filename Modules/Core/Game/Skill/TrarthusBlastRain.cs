@@ -47,7 +47,9 @@ public static partial class Game
             more *= Math.Max(0, 1 + Get(Stat.SkitterbotsTrapMineDamagePlusPctFinal) / 100d);
             foreach (uint stat in PlacedChaosGroundMoreStats) more *= Math.Max(0, 1 + Get(stat) / 100d);
         }
-        if (shot.FromTotem) more *= Math.Max(0, 1 + Get(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+        if (shot.FromTotem)
+            more *= DamageFactor(own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal))
+                * DamageFactor(own.GetValueOrDefault(Stat.SupportAdditionalTotemDamagePlusPctFinal));
         double dotMultiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)
             + Get(Stat.DotMultiplierPlusWithBowSkills)) / 100);
         double dps = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100)

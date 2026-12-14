@@ -45,6 +45,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Verify normal and Uber Sirus storm radii and projection timing in co-op, then calibrate AI and reward weights.
   Act 11 pinnacle bosses (Maven, Infinite Hunger, Black Star, Eater of Worlds, Searing Exarch, and Incarnations of
   Neglect, Fear, and Dread) have dedicated multi-phase controllers and boss drop tables.
+  Check the Infinite Hunger's pre-submerge visual and mire timing against retail. Verify party exits and late joins.
   Neglect's Sky Fall and dodges and Dread's tendrils and beam lanes have live coverage.
   Check the remaining encounters and tune Neglect's beam width and lock delay against a reference.
   Check Fear's Orb Fire values and late arrivals in the memory ([status](../status/monsters.md#partly-working)).

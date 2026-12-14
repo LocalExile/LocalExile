@@ -30,12 +30,13 @@ public static partial class Game
         if (gem.WornGrant is { EffectId: JunBloodRageEffect })
             return !gem.Supports.Any(s => s.Effect.Added.Any(t => t is 25 or 32 or 35 or 36));
         if (gem.WornGrant is { } consecrate && IsConsecrateGrant(consecrate)) return true;
+        if (payload is FrostShieldEffect or SigilOfPowerEffect) return gem.Stats.GetValueOrDefault(Stat.IsTotem) == 0;
         if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect or AmbushEffect or "FrostblinkAltX"
             or MirrorArrowTriggeredEffect or BlinkArrowTriggeredEffect or BloodSandTriggeredEffect or BoneCorpsesTriggeredEffect
             || IsRegularLightningWarp(payload) || TriggerChaosDebuff(payload) || TriggeredArrowRain(payload)) return true;
         if (SpatialSpellEffect(payload)) return SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality).CanHit;
         if (TriggerGuardSpell(player, gem) || TriggerSummonSpell(player, gem)
-            || TriggerBrandSpell(player, gem.Effect) || MinionUtility(SkillsFor(player).EffectId(gem.Effect))) return true;
+            || TriggerBrandSpell(player, gem.Effect) || IsBrandRecall(player, gem.Effect) || MinionUtility(payload)) return true;
         string? effect = SkillsFor(player).EffectId(gem.Effect);
         if (TimedAreaSpellEffect(effect) && effect is not ("VaalDetonateDead" or VaalBladeVortexEffect) || PlacedArcPayload(effect)) return true;
         if (effect == "Portal") return true;
@@ -49,7 +50,7 @@ public static partial class Game
     // Prepare without payment or a player action. The caller commits the primary cast's cost before release.
     internal static Action? PrepareTriggeredPayload(Player player, ProjectileSession session, ushort id,
         (int X, int Y) aim, Func<bool> current, (int X, int Y)? brandOrigin = null, SpawnedMonster? brandedTarget = null,
-        uint triggerTarget = 0, bool allowDead = false, bool damageTaken = false)
+        uint triggerTarget = 0, bool allowDead = false, bool damageTaken = false, bool triggerbotsMayReplaceOrigin = false)
     {
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
@@ -79,6 +80,12 @@ public static partial class Game
             {
                 if (current()) await StartBloodRage(player, id);
             });
+        string? effectId = SkillsFor(player).EffectId(gem.Effect);
+        if (effectId is FrostShieldEffect or SigilOfPowerEffect)
+        {
+            if (allowDead) return null;
+            return () => CastZoneSpell(player, effectId, id, aim, current);
+        }
         if (TriggeredArrowRain(SkillsFor(player).EffectId(gem.Effect)))
         {
             var critical = CaptureSkillCriticalRoll(player, id);
@@ -87,8 +94,14 @@ public static partial class Game
                 if (current()) ReleaseArrowRain(session, id, skill, aim, critical, 0);
             };
         }
-        if (brandOrigin is null && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget, out var botRelease, allowDead))
+        if ((brandOrigin is null || triggerbotsMayReplaceOrigin)
+            && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget, out var botRelease, allowDead))
             return botRelease;
+        if (IsBrandRecall(player, gem.Effect))
+            return () => session.Enqueue(async () =>
+            {
+                if (current()) await CastBrandRecallFrom(player, id, current, brandOrigin);
+            });
         if (SkillsFor(player).EffectId(gem.Effect) == "Portal")
         {
             var portalOrigin = brandOrigin ?? player.Walk.Position(AreaTime(player));

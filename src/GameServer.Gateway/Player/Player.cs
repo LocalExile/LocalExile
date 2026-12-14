@@ -899,9 +899,38 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int StopRange => stopRange;
     public uint MaxLife { get; set; } = maxLife;
     public uint? MaxLifeWithoutParty { get; init; }
+    uint life = maxLife;
     /// <summary>Its life; a change goes to every client at the frame's end (AreaLife).</summary>
-    public uint Life { get; set { if (field == value) return; field = value; LifeChanged?.Invoke(); } } = maxLife;
+    public uint Life
+    {
+        get => life;
+        set
+        {
+            value = ClampToUnreservedLife(value);
+            if (life == value) return;
+            life = value;
+            LifeChanged?.Invoke();
+        }
+    }
+    uint ClampToUnreservedLife(uint value) =>
+        LifeReservedPct > 0 && value > 0 && MaxLife > 0
+            ? Math.Min(value, Math.Max(1u, (uint)(MaxLife * (long)(100 - LifeReservedPct) / 100)))
+            : value;
+    /// <summary>Share of its maximum Life a nearby player reserves (0..99%); no recovery goes above the rest.</summary>
+    public int LifeReservedPct
+    {
+        get;
+        set
+        {
+            value = Math.Clamp(value, 0, 99);
+            if (field == value) return;
+            field = value;
+            life = ClampToUnreservedLife(life);
+            if (!Dead) LifeReservedChanged?.Invoke();
+        }
+    }
     internal Action? LifeChanged;
+    internal Action? LifeReservedChanged;
     public double? LastLifeEndedAt { get; internal set; }
     // Until when its last flinch plays (Clock seconds; HitReaction): no new action or flinch before.
     // Owned by the area's frame.

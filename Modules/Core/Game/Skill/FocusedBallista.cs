@@ -29,11 +29,11 @@ public static partial class Game
         lock (count) return (count.Count, count.Epoch);
     }
 
-    /// <summary>Record that the owner used an attack. Called where a use is admitted (the default attack's swing
-    /// and an attack gem's use, on a monster or on the ground), not at the press, so a use refused for mana, a cooldown,
-    /// the weapon or reach arms nothing. A triggered skill does not come this way, and neither does a trap or mine
-    /// being placed or a totem being planted. A non-lockstep default attack at the ground is a Move, not an attack.</summary>
-    public static void NotePlayerAttack(Player player)
+    /// <summary>Record that the owner attacked (compatibility overload forwarding to <see cref="NotePlayerAttackProjectile"/>).</summary>
+    public static void NotePlayerAttack(Player player) => NotePlayerAttackProjectile(player);
+
+    /// <summary>Grant credit after a player's own attack projectile enters actual flight.</summary>
+    static void NotePlayerAttackProjectile(Player player)
     {
         var count = OwnerAttackCounts.GetOrCreateValue(player);
         lock (count) count.Count++;
@@ -43,7 +43,6 @@ public static partial class Game
     static void NoteGemAttackUse(Player player, ushort skill, int effect, (int X, int Y) aim)
     {
         if (!SkillsFor(player).IsAttack(effect) || IsTotemSkill(player, skill)) return;
-        NotePlayerAttack(player);
         QueueAsenathBowSpell(player, aim, skill);
         QueueMaloneyBowAttack(player, aim);
     }

@@ -218,6 +218,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
      own landing spots, where the server places the guardians).
      Curse Fonts (Cruel/Merciless/Eternal) and their surviving return objects are implemented.
   2. Done: Izaro's chests in the last arena (LabyrinthIzaroChests at the IzaroChestMarkers), opened by Treasure Keys.
+     Verify the loot distribution of directly placed Hidden Coffers and check keyed and puzzle rewards separately.
      Calibrate the base quantity and pools for chests without explicit reward mods, gem experience, map tiers
      and the exact distribution of the additional magic items.
   3. The Merciless Labyrinth (its select-window choice) and trials, then the secret rooms' objects (hidden doors, the Gauntlet, and the Payload room's cart `LabyrinthTrapKeyDelivery`, `pushed_by_player`, whose rail leads to the door: live, the user, it goes on while the player stands in its radius, goes back a little slower when they leave, and monsters seem to spawn round it) and darkshrines, the Divine Font (LabyrinthCraftOptions),

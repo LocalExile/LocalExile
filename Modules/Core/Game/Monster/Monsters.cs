@@ -883,7 +883,10 @@ public static partial class Game
         // and MonsterMapDifficulty, both adding to map_hidden_monster_life_+%_final / map_hidden_monster_damage_+%_final):
         // level 83 is 20.73× life (109 + 1864 = +1973%), 1.15× damage (15 + 0 = +15%), applied once via mods.Effects.
         bool mapBoss = !friendly && rarity == MonsterRarity.Unique
-            && MapDevices.IsMapArea(player.Layout.Hash)
+            // A tiered boss arena entered directly from a map retains the parent map's boss scaling.
+            && (MapDevices.IsMapArea(player.Layout.Hash)
+                || MapRunOf(player) is { DirectEntry: true, Area.TierStats: true, ReturnTo: { } parent }
+                    && MapDevices.IsMapArea(parent.Area))
             && IsMapBossVariety(player, variety);
         if (mapBoss && !HasAppliedSource(mods.AppliedSources, "MapBossDifficulty"))
         {
@@ -4799,9 +4802,11 @@ public static partial class Game
             * SigilEnemyDamageFactor(player, m, now)
             * PlaguebringerEnemyDamageFactorLocked(player, m, now)
             * (ActiveMinionTaunter(player, id, m, now) is not null ? .9 : CompanionTauntedHitAgainstOtherFactor(player, m, now))
-            * TauntedEnemyNonTauntTargetFactor(player, m, now)
-            * EnemyAuraHitDamageFactorLocked(player, m, here, now);
-        if (lessened != 1) (rolled, baseHit) = (rolled.Scale(lessened), baseHit.Scale(lessened));
+            * TauntedEnemyNonTauntTargetFactor(player, m, now);
+        if (lessened != 1) baseHit = baseHit.Scale(lessened);
+        // Frigid Wake is the exception: its nearby chilled enemy penalty explicitly applies to hits only.
+        double hitFactor = lessened * EnemyAuraHitDamageFactorLocked(player, m, here, now);
+        if (hitFactor != 1) rolled = rolled.Scale(hitFactor);
         double tauntedAreaFactor = LabBootEnchantMechanics.TauntedEnemyAreaDamageFactor(player, m, a, now, stats);
         if (tauntedAreaFactor != 1) (rolled, baseHit) = (rolled.Scale(tauntedAreaFactor), baseHit.Scale(tauntedAreaFactor));
         double eleAuraFactor = EnemyAuraElementalDamageFactorLocked(player, m, here, now);
@@ -4991,7 +4996,7 @@ public static partial class Game
         var recoup = ailmentTaken.Select((_, r) =>
             new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats)));
         // Ghost Dance: when Hit, lose 1 Ghost Shroud to recover ES equal to 3% of Evasion Rating before taking the hit.
-        ConsumeGhostShroudOnHitLocked(player, now, stats);
+        if (!blocked) ConsumeGhostShroudOnHitLocked(player, now, stats);
         // Retail PoE: having > 0 Energy Shield at the time of the hit grants 50% chance to avoid stun,
         // even if the hit depletes Energy Shield to 0.
         bool hadEnergyShield = player.EnergyShield.Current > 0
@@ -5105,12 +5110,15 @@ public static partial class Game
                 AreaRng(player), ownerStats: stats);
         ReservationWhenHitLocked(player, id, m, blocked, now);
         OnPlayerHitAscendancyLocked(player, now, stats);
+        if (player.PlayerLife > 0 && StatOf(Stat.DamageTakenPlusPctToAnElementFor4SecondsWhenHitByDamageFromAnElement) != 0)
+            ElementalAdaptationOnHitLocked(player, ailmentTaken, now, stats);
         if (player.PlayerLife == 0) { ClearIncomingHitTriggers(player); player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
         RecordHardcoreDeath(player);
         if (player.PlayerLife > 0)
         {
             TriggerGloveEnchantsWhenHitLocked(player, now, id, incomingCritical: monsterCritical);
             TriggerItemElementalWhenHitLocked(player, now, id);
+            TryTriggerShadeFormWhenHitLocked(player, now);
             if (blocked)
             {
                 TriggerShieldShatterOnBlockLocked(player, now);

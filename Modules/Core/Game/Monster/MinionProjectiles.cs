@@ -43,6 +43,7 @@ public static partial class Game
         if (attack.TemporaryAllyUntil is not null) return TemporaryAllyAttackCurrent(attack, AreaTime(player));
         // An NPC ally is nobody's minion: being there and fighting for the players is enough.
         if (AllyNpc(player, id, m)) return m.FightsForPlayers;
+        if (m.Attack?.Effect == AkoyaJadeSpray) return AkoyaSprayCurrent(player, id, m, AreaTime(player));
         if (player.PlayerLife == 0 || !player.Minions.Fights(id) || !player.Minions.Owns(id, m)
             || player.Beasts.Active is not { } active || active.Id != id || !ReferenceEquals(active.Monster, m)
             || !ReferenceEquals(active.Area, player.Instance) || !ReferenceEquals(active.Lifetime, CombatLifetime))
@@ -51,6 +52,13 @@ public static partial class Game
         return player.Beasts.Active is { } current && ReferenceEquals(current, active)
             && BeastSourceGenerationCurrentLocked(player, current.Source);
     }
+
+    static bool AkoyaSprayCurrent(Player player, uint id, SpawnedMonster source, double now) =>
+        !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && !source.Dead && source.Life > 0
+        && source.Variety?.Row == AkoyaSpiritVariety
+        && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), source)
+        && player.Minions.All.Any(minion => minion.Id == id && ReferenceEquals(minion.Monster, source)
+            && minion.Fights && minion.SpiritChieftain && now < minion.Until);
 
     static ProjectileUse MinionProjectileUse(ProjectileSession session, PlayerMinions.Attack attack,
         SkillCatalog.MonsterProjectileInfo projectile, double now)
@@ -123,6 +131,10 @@ public static partial class Game
         {
             if (!shot.Monster.FightsForPlayers || !player.Area.Monsters.TryGetValue(shot.MinionId, out var ally)
                 || !ReferenceEquals(ally, shot.Monster)) return ProjectileHitResult.Miss;
+        }
+        else if (shot.Attack.Effect == AkoyaJadeSpray)
+        {
+            if (!AkoyaSprayCurrent(player, shot.MinionId, shot.Monster, now)) return ProjectileHitResult.Miss;
         }
         else if (!HasSourceValidBeastMinion(player) || player.Beasts.Active is not { } active
             || active.Id != shot.MinionId || !ReferenceEquals(active.Monster, shot.Monster))

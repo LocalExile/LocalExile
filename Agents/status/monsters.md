@@ -200,8 +200,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   own `ArenaMiddle` marker. The Atlas variants of Sirus use a fraction of
   the variety's damage (0.8-2.4, read as a multiplier, not as the flat hit the rounded row would suggest); every `.ao`
   path is checked against the client's metadata.
-  Missing mechanics include the Elder's super siphon (9061), the Uber Elder pairing's shared phases and the Atlas
-  variants' death storms.
+  Missing mechanics include the Elder's super siphon (9061), the Uber Elder pairing's shared phases, the Atlas
+  variants' death storms and the Shaper's `TheShaper.ot` phase states (its thirteen `Transitionable` states and the
+  half-health NoHood stance); the client's contract for them, with the per-state timings, is in
+  [shaper](../docs/game/shaper.md).
   `Modules/Core/Game/Monster/AtlasBosses.cs`, `AtlasBossFight.cs`, `ShaperFight.cs`, `ElderFight.cs`, `SirusFight.cs`.
   The client's side of Sirus (his action classes and the rows that pick his art) is in
   [game/sirus-client](../docs/game/sirus-client.md).
@@ -349,6 +351,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Nucleus and Ruleset 112 memory game), The Infinite Hunger (drown swamp), The Black Star (astral polarity), The Eater
   of Worlds (energising orbs), The Searing Exarch (ball phase), and the Zana Memory Incarnations of Neglect, Fear, and
   Dread run dedicated multi-phase controllers with `world.db` `drop_boss_items` tables.
+  In Seething Chyme, both Infinite Hunger intermissions use the side room and its exit. A 3.29.3d client
+  returned on the 14-second timer and by reaching the exit. The server applies damage and slow without
+  the Drowning visual that crashed the client during submersion.
   Code: `Modules/Core/Game/Monster/PinnacleBosses/`, `ItemDrops.cs`, `sql/updates/pending_world/`.
   Docs: [21](../docs/protocol/21-hideouts.md).
 - Memory Incarnations use staged attacks. Moving under Mark of the Synthete draws turret fire in Augmented Memory.
