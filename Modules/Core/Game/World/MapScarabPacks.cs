@@ -9,6 +9,7 @@ public static class MapScarabPacks
     public static void LoadGameData()
     {
         Fragments = LoadFragments();
+        TraitorPacks = LoadPacks(Stat.MapContainsXAdditionalPacksOnTheirOwnTeam);
         CloisterPacks = LoadPacks(CountStat);
         IncursionPacks = LoadPacks(IncursionCountStat);
         AtlasPacks = LoadPacks(Stat.MapContainsXAdditionalAtlasPacks);
@@ -23,6 +24,10 @@ public static class MapScarabPacks
 
     static MapRunCatalog Fragments = default!;
     static MapRunCatalog LoadFragments() => MapRunCatalog.Load("data");
+    static IReadOnlyList<PackCatalog.Pack> TraitorPacks = [];
+    public static bool IsTraitor(MonsterCatalog.Variety? variety) =>
+        variety?.Id.StartsWith("Metadata/Monsters/Undying/SextantCityStalker", StringComparison.Ordinal) == true;
+
     static IReadOnlyList<PackCatalog.Pack> CloisterPacks = default!, IncursionPacks = default!, AtlasPacks = default!;
 
     public static IReadOnlyList<PackCatalog.Pack> LoadPacks(uint countStat)
@@ -54,6 +59,11 @@ public static class MapScarabPacks
         if (opening.Mods.Get(AdversariesCountStat) > 0 && Game.Packs.For(opening.Area.Id) is { } area
             && area.Scattered.Concat(area.Pool).Any(p => p.Weight > 0 && ReadyPacks([p.Pack]) && p.Pack.BossVarieties.Count == 0))
             request.HandledContent.Add(Adversaries);
+        if (ReadyPacks(TraitorPacks))
+        {
+            request.HandledContent.Add("HuntedTraitors");
+            RollFragmentCount(request, Stat.MapContainsXAdditionalPacksOnTheirOwnTeam, random);
+        }
         if (ReadyPacks(IncursionPacks))
         {
             request.HandledContent.Add(Incursion);
@@ -85,6 +95,8 @@ public static class MapScarabPacks
     {
         var result = new List<AreaPopulation.AdditionalPacks>();
         if (mods is null) return result;
+        if (mods.Get(Stat.MapContainsXAdditionalPacksOnTheirOwnTeam) is int traitors and > 0 && ReadyPacks(TraitorPacks))
+            result.Add(new(Program.Stats.Name(Stat.MapContainsXAdditionalPacksOnTheirOwnTeam), TraitorPacks, traitors, mods.PackSizeFactor));
         if (mods.Get(CountStat) is int cloister and > 0 && Ready)
             result.Add(new(Program.Stats.Name(CountStat), Packs, cloister, mods.PackSizeFactor));
         if (mods.Get(IncursionCountStat) is int incursion and > 0 && ReadyPacks(IncursionPacks))
