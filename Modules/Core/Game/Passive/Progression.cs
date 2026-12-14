@@ -1032,10 +1032,9 @@ public static partial class Game
                 if (node == thresholdSocket || tree.Find(node) is not { IsAscendancy: false, IsStart: false,
                     IsJewelSocket: false, IsMastery: false, IsProxy: false, IsExpansion: false } passive)
                     continue;
-                IReadOnlyList<(uint Key, int Value)> stats =
-                    allocated.Contains(node) && nodeStats.TryGetValue(node, out var allocatedStats)
-                        ? allocatedStats : UnallocatedStats(node, passive);
-                AddCounts(thresholdAttributes, stats);
+                if (allocated.Contains(node) && nodeStats.TryGetValue(node, out var stats))
+                    AddCounts(thresholdAttributes, stats);
+                else AddCounts(thresholdAttributes, UnallocatedStats(node, passive));
             }
             foreach (var effect in thresholdEffects)
                 if (ThresholdJewels.Met(effect, thresholdAttributes))
