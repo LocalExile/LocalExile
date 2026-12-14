@@ -48,6 +48,8 @@ public sealed class HeistMissionController
         public bool LockdownFinished { get; set; }
         public float LockdownRemaining { get; set; }
         public int LastSentTimerSeconds { get; set; }
+        /// <summary>The highest alert warning the crew has said (event 5 or 6), so each plays once per wing.</summary>
+        public int Warned { get; set; }
 
         [System.Text.Json.Serialization.JsonIgnore] public readonly SemaphoreSlim Gate = new(1, 1);
 
@@ -164,7 +166,7 @@ public sealed class HeistMissionController
         var state = For(player, plan);
         float before, alert;
         bool triggered, finished, early;
-        int seconds;
+        int seconds, warning = 0;
         await state.Gate.WaitAsync();
         try
         {
@@ -182,6 +184,11 @@ public sealed class HeistMissionController
             alert = state.AlertLevel;
             if (alert == before && !finished) return;
             seconds = state.LastSentTimerSeconds;
+            // The crew warns once as the meter crosses 65% and 90% (events 3
+            // and 4, 25% and 50%, have no HeistNPCDialogue rows). Past both at
+            // once only the higher plays; the lockdown line replaces them.
+            int reached = alert >= .9f ? HeistJobs.Alert90Line : alert >= .65f ? HeistJobs.Alert65Line : 0;
+            if (reached > state.Warned && !triggered && !finished) warning = state.Warned = reached;
             Save(player, plan, state);
         }
         finally { state.Gate.Release(); }
@@ -192,6 +199,7 @@ public sealed class HeistMissionController
             if (triggered || finished) await Timer(peer, seconds);
             if (finished || (int)(before * 4) != (int)(alert * 4)) await HeistAlertModifiers.Apply(peer, plan, state);
         });
+        if (warning != 0) await HeistJobs.SayCrew(player, plan, warning);
         if (triggered || finished && early)
             await HeistJobs.SayCrew(player, plan, finished ? HeistJobs.AlarmEarlyLine : HeistJobs.AlarmLine);
         if ((triggered || finished) && LiveAreaPlayer(player, player.Instance) is { } runner)
