@@ -44,6 +44,15 @@ public static class BlightTowers
     public const ushort BlightreachBuffRow = 2512;   // blight_touched (Fungal Horizons)
     static readonly ushort[] ImbuingBuffRows = [1392, 1393, 1394, 1395]; // blight_tower_aura_buff_players*
 
+    // GrantedEffectStatSets 10719–10730: rows are Empowering tiers, columns are Chilling Tower ranks.
+    static readonly (int Targets, int Seconds)[,] ChillingBeamTiers =
+    {
+        { (9, 4), (12, 5), (15, 6) },
+        { (11, 5), (13, 6), (16, 7) },
+        { (13, 7), (16, 7), (19, 7) },
+        { (16, 7), (19, 7), (22, 7) },
+    };
+
     // Summoned minion varieties (MonsterVarieties rows 7942..7946).
     const double ShockGroundRadius = 8;
     const double ShockGroundSeconds = 1;
@@ -743,11 +752,11 @@ public static class BlightTowers
             {
                 int tier = tower.Id[^1] - '0';
                 // The tower's chill starts at 30/50/75% and its ring anoint scales that magnitude.
-                int maxTargets = (tier switch { 1 => 9, 2 => 12, _ => 15 }) + empower * 2;
+                var (maxTargets, durationSeconds) = ChillingBeamTiers[empower, tier - 1];
                 int baseChill = tier switch { 1 => 30, 2 => 50, _ => 75 };
                 int chillPct = Math.Clamp((int)Math.Round(baseChill * (1.0 + ringStats.GetValueOrDefault(Stat.BlightChillingTowerChillEffectPlusPct) / 100.0),
                     MidpointRounding.AwayFromZero), 0, 100);
-                double chillDur = (4.0 + empower) * Math.Max(0.25, 1.0 + ringStats.GetValueOrDefault(Stat.BlightChillingTowerDurationPlusPct) / 100.0);
+                double chillDur = durationSeconds * Math.Max(0.25, 1.0 + ringStats.GetValueOrDefault(Stat.BlightChillingTowerDurationPlusPct) / 100.0);
                 int freezeMs = ringStats.GetValueOrDefault(Stat.BlightChillingTowerFreezeForMs);
                 for (int i = 0; i < Math.Min(maxTargets, inRange.Count); i++)
                 {
