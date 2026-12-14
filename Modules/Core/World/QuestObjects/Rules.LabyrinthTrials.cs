@@ -39,6 +39,7 @@ static partial class QuestobjectsRules
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} the font's points refused: {ex.Message}");
         }
+        await global::Game.AwardAchievementItem(player, $"DeepwaterAchieveAscension1_{tier}");
         await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.AscendancySelectUi), "0x007b open the ascendancy class selector");
     }
 
