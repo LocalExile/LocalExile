@@ -693,7 +693,9 @@ static class PortalsFeature
             return;
         }
         await SendDeviceMove(player, items, request.ItemId, move, "0x00e8 Ctrl + click");
-        if (move.To == PlayerInventories.MapDevice) await EjectScarabsBesideMaplessSet(player);
+        // As a drag does (PortalsModule ejects scarabs beside a mapless set; Blight keys a Blighted map).
+        if (move.To == PlayerInventories.MapDevice || move.From == PlayerInventories.MapDevice)
+            await GameEvents.RunInventoryChanged(player, PlayerInventories.MapDevice);
     }
 
     static async Task SendDeviceMove(Player player, PlayerInventories items, uint itemId, ItemMoves.BenchMove move, string why)

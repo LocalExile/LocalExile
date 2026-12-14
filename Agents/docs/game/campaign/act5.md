@@ -612,7 +612,7 @@ There is no reward offer. The quest's "reward" is a penalty:
 - **Server today:** `Modules/Core/Game/Player/Player.cs` `ResistancePenaltyAct5 = ["a5q6-CompletedBoss", "SinOnKitavaDefeat"]` already
   mirrors −30% from either flag. That matches QSR 38's flag; `SinOnKitavaDefeat` is an extra trigger that never fires
   without `a5q6-CompletedBoss` in normal play.
-- Showing the ClientStrings 2910 message is not done; it is cosmetic.
+- The ClientStrings 2910 message is sent as an S→C 0x0018 ClientStrings notice when the flag is set.
 
 ### Quest log check
 

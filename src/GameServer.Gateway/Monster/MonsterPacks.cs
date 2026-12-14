@@ -70,7 +70,7 @@ public sealed class PackCatalog
         /// (<see cref="MapBossOverride"/>).</summary>
         public IReadOnlySet<int> Absent { get; init; } = new HashSet<int>();
 
-        /// <summary>How much denser than the ordinary its scattered packs stand (the Labyrinth's: LabyrinthTrials.PackDensity).</summary>
+        /// <summary>How much denser than the ordinary its scattered packs stand (the Labyrinth's: LabyrinthTrials.PackDensity; measured areas: GameHooks.AreaPackDensity).</summary>
         public double Density { get; init; } = 1;
 
         /// <summary>WorldAreas.Act for this area (1..10 for campaign areas, 0 otherwise).</summary>

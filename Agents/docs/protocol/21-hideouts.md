@@ -7,6 +7,11 @@ Stash, Nessa and a map device that opens the map device window. The HUD shows th
 opened. The map device runs maps (§5, live 2026-10-20): a map goes into its slots, Activate opens the map's area and
 six portals appear around the device, each taking the player into that map once. Not done yet: the decorations,
 editing, logging in to the hideout, where the player arrives in a map.
+`/hideout` works only from a town, a hideout or a non-combat hub (such as The Rogue Harbour), as in retail. The client
+sends typed `/hideout <name>` as the same 0x16 command 45 (robot 2026-12-10), so it is refused too; inside a hub its
+argument resolves the target like 0x17a (an online character in the same league that the player may visit). Elsewhere
+the client shows ClientStrings `CommandMustBeUsedInTownOrHideout` (S→C 0x0018 ClientStrings, row + 1). The Gateway
+accepts 0x17a only while the area's waypoint object (0x2f00) is in walk-up range.
 
 ```mermaid
 sequenceDiagram

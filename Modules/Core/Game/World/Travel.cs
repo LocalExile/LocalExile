@@ -1267,6 +1267,14 @@ public static partial class Game
             { TransitionType = transitionType }, $"{why}: {hideout.Name}");
     }
 
+    // The World panel opens only from the area's waypoint (Travel.UseWaypoint sends its object id with 0x7b kind 0);
+    // the Hideout pin is accepted while that waypoint is still in reach, not from anywhere in the area.
+    static bool AtWaypoint(Player player, uint waypointObject)
+    {
+        if (waypointObject != WaypointCatalog.ObjectId || player.Layout.Waypoint is not { } waypoint) return false;
+        return PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (waypoint.GridX, waypoint.GridY), WaypointObjectSize);
+    }
+
     // C→S 0x17a: visit a named character's hideout (self, same party, friend, or invited via 0x179).
     public static async Task WarpToPlayerHideout(Player player, string rawTarget, string why)
     {

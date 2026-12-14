@@ -167,7 +167,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   the campaign have no campaign hook yet:
   - **Vaal Side Areas** (Acts 1–10 corruption side areas and Vaal Vessel bosses).
   - **Bestiary / Einhar** (Act 2+ campaign beast spawns, Einhar appearances and capture encounters).
-  - **Blight / Cassia** (live-verified on 3.29.3d for maps/Blighted/Blight-ravaged; HUD packets `0x0266`–`0x0269` and campaign live check pending).
+  - **Blight / Cassia** (live-verified on 3.29.3d for maps/Blighted/Blight-ravaged; the 20 s build countdown and
+    Blighted-map layout repair are in; HUD packets `0x0266`–`0x0269` and campaign live check pending).
   - **Delirium Mirrors** (Act 5+ campaign Delirium Mirror spawns and fog scaling).
 - **Done when:** each league module is implemented and wired into campaign area generation at its retail act threshold.
 
