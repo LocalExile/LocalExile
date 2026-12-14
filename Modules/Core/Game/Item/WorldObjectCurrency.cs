@@ -19,12 +19,20 @@ internal readonly record struct WorldObjectCurrency(uint TargetId, InstanceItems
         OpenStashOrNull(player) is { IsTrade: false } stash && (!stash.IsGuild || GameEvents.CanManageGuildStash(player))
             ? stash : null;
 
-    internal sealed record Stack(InventoryItem Used, byte Row, AccountStash? Stash = null, int Tab = -1)
+    internal sealed record Stack(InventoryItem Used, byte Row, AccountStash? Stash = null, int Tab = -1, bool Quick = false)
     {
         public uint InventoryId => Stash?.InventoryOf(Tab) ?? PlayerInventories.InventoryId(Row);
     }
 
-    internal Stack? Find(Player player)
+    // A strongbox quick button can refer to the player's private Currency tab without opening the stash.
+    static AccountStash? QuickStash(Player player) =>
+        player.StashOpen || player.GuildStashOpen || player.TradeStashOpen ? null : PersonalStashOf(player);
+
+    static bool QuickTab(Player player, AccountStash stash, int tab) =>
+        stash.TabType(tab) == StashRules.Currency && HasTabSent(player, stash, tab)
+        && stash.IsShownTab(tab) && !stash.IsPublic(tab);
+
+    internal Stack? Find(Player player, bool strongbox = false)
     {
         var items = ItemsOf(player);
         var click = Click;
@@ -35,15 +43,19 @@ internal readonly record struct WorldObjectCurrency(uint TargetId, InstanceItems
             if (items.Items(row).LastOrDefault(i => (click is null ? i.Item.TypeHash == hash : i.Id == click.ItemId)
                 && !i.Item.Stolen && !items.IsOffered(i.Id)) is { } stack) return new(stack, row);
         }
-        if (UsableStash(player) is not { } stash) return null;
+        var open = UsableStash(player);
+        var stash = open ?? (strongbox ? QuickStash(player) : null);
+        if (stash is null) return null;
         int first = click is null ? 0 : stash.TabOf(click.InventoryId) ?? -1;
         if (first < 0) return null;
         int end = click is null ? stash.Count : first + 1;
         for (int tab = first; tab < end; tab++)
         {
             if (!stash.IsShownTab(tab) || stash.TabType(tab) == StashRules.Trade || click is null && stash.IsPublic(tab)) continue;
+            if (open is null && !QuickTab(player, stash, tab)) continue;
             if (stash.Inventory(tab).Items.FirstOrDefault(i => click is null ? i.Item.TypeHash == hash : i.Id == click.ItemId)
-                is { } stack) return new(stack, 0, stash, tab);
+                is { } stack && (open is not null || !stack.Item.Stolen && ItemsFor(player).ByHash(stack.Item.TypeHash)?.Class == "StackableCurrency"))
+                return new(stack, 0, stash, tab, Quick: open is null);
         }
         return null;
     }
@@ -58,8 +70,12 @@ internal readonly record struct WorldObjectCurrency(uint TargetId, InstanceItems
         Func<Task> notify;
         if (stack.Stash is { } stash)
         {
-            if (!ReferenceEquals(UsableStash(player), stash)
-                || stash.PayOne(stack.Tab, used, allowPublic: Click is not null) is not { } paid) return null;
+            if (stack.Quick)
+            {
+                if (!ReferenceEquals(QuickStash(player), stash) || !QuickTab(player, stash, stack.Tab)) return null;
+            }
+            else if (!ReferenceEquals(UsableStash(player), stash)) return null;
+            if (stash.PayOne(stack.Tab, used, allowPublic: !stack.Quick && Click is not null) is not { } paid) return null;
             notify = () => SendStashPayment(player, stash, paid);
         }
         else

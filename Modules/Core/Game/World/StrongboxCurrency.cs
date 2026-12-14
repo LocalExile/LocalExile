@@ -7,7 +7,7 @@ using static Program;
 /// Currency used on a box (C→S 0x74, <see cref="InstanceItems.UseItemOnObject"/>): the orbs that change an item's rarity
 /// and explicit mods change a closed, uncorrupted box's the same way; one leaves its stack only when the box changed, and
 /// the box's rarity and mods are updated in place (ObjectMagicProperties' S→C 0x2bc reader), as when it opens. The orb may
-/// sit in a character inventory or in the open stash / currency tab — the client sends the tab's inventory id either way —
+/// sit in a character inventory or in an open stash or a sent private Currency tab for the strongbox quick buttons
 /// and is consumed from whichever source holds it (character <c>ConsumeOne</c>, stash <c>PayOne</c> + <c>SendStashPayment</c>).
 /// </summary>
 public static partial class MapStrongboxes
@@ -48,7 +48,7 @@ public static partial class MapStrongboxes
                 return await use.Refuse(player, "You are too far from the strongbox.");
             if (StrongboxCatalog.Find(box.Type) is not { } type)
                 return await use.Refuse(player, "This strongbox cannot be modified.");
-            if (use.Find(player) is not { } stack)
+            if (use.Find(player, strongbox: true) is not { } stack)
                 return await use.Refuse(player, "The item is unavailable. Carry the currency in your inventory.");
             var currency = ItemsFor(player).ByHash(stack.Used.Item.TypeHash);
             var (changed, refusal) = Change(ItemsFor(player).Mods, type, box, currency?.Id, AreaLevel(player), AreaMods(player), AreaRng(player));
