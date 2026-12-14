@@ -172,6 +172,22 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 g.Key, 1, g.Select(j => j.Row).Distinct().ToArray()))
             .Where(c => c.EntityId != 0).ToArray();
         await PlayerOf(p).Send(InstanceHeist.ContractCrew(contractRules, crew), $"Heist wing {plan.WingIndex} crew ({crew.Length})");
+        // HeistEnterContract (0): the crew's first word on reaching the wing.
+        if (p.Instance.SetState($"Heist.voice.enter.{plan.WingIndex}")) await HeistJobs.SayCrew(p, plan, HeistJobs.EnterLine);
+    }
+
+    // HeistEnterFinalRoom (8) plays once per wing when the player first stands
+    // in the target room (the last room before the reward rooms, as Show's
+    // goal). Estimated: the room's placed bounds stand for the trigger area.
+    internal static Task FinalRoom(Player p, HeistContractPlan plan)
+    {
+        string key = $"Heist.voice.final.{plan.WingIndex}";
+        int goal = plan.Route.Rooms.TakeWhile(r => r.Reward < 0).Count() - 1;
+        if (goal < 0 || p.Instance.HasState(key) || HeistTrip.Rooms(p, plan).ElementAtOrDefault(goal) is not { } room)
+            return Task.CompletedTask;
+        var (x, y) = p.Walk.Position(AreaTime(p));
+        bool inside = x >= room.X * 23 && x < (room.X + room.Width) * 23 && y >= room.Y * 23 && y < (room.Y + room.Height) * 23;
+        return inside && p.Instance.SetState(key) ? HeistJobs.SayCrew(p, plan, HeistJobs.FinalRoomLine) : Task.CompletedTask;
     }
 
     async Task Activate(Player p, HeistContractPlan plan)

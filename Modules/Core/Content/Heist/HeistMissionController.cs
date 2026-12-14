@@ -238,6 +238,7 @@ public sealed class HeistMissionController
             var wing = HeistTrip.WingAt(player);
             await HeistAlertModifiers.Apply(player, wing, wing is null ? null : For(player, wing));
         }
+        if (HeistTrip.WingAt(player) is { } at) await HeistWingEncounter.FinalRoom(player, at);
         if (!IsMonsterRunner(player)) return;
         int passive = MapRunOf(player)?.Mods.Get(Stat.HeistAlertLevelGainedPer10Sec) ?? 0;
         int? soloWing = passive != 0 && player.Frames.MemberCount == 1 ? HeistTrip.WingAt(player)?.WingIndex : null;
