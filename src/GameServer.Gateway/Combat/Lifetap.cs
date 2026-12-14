@@ -89,8 +89,11 @@ public static class Lifetap
     /// One supported skill's upfront Life cost: adds it to the spent-Life counter and grants or refreshes Lifetap
     /// when the counter reaches the skill's threshold. The counter keeps the remainder, so a large cost is not lost.
     /// </summary>
+    public static void Spend(Player player, IReadOnlyDictionary<uint, int> stats, int life, double now) =>
+        Spend(player, stats, life, now, scaleDuration: null);
+
     public static void Spend(Player player, IReadOnlyDictionary<uint, int> stats, int life, double now,
-        Func<double, double>? scaleDuration = null)
+        Func<double, double>? scaleDuration)
     {
         if (life <= 0 || !Supported(stats)) return;
         var state = player.Lifetap;

@@ -255,6 +255,7 @@ public static partial class Game
         double now, double interval, (int X, int Y) aim, out TotemChannel channel)
     {
         channel = TotemChannels.GetValue(totem, static _ => new());
+        channel.UpdateHitFactor(SupportedSkill(player, totem.SkillId));
         totem.NextCast = now + interval;
         if (!channel.Active)
         {
@@ -682,7 +683,7 @@ public static partial class Game
             var curse = CurseCatalog.All.GetValueOrDefault(effect);
             bytes.World(totem.Id, InstanceProtocol.ActionStarted(totem.Id, totem.At.X, totem.At.Y, aim.X, aim.Y,
                 0x4000, sequence, player.MonsterOrderFlags, targetObjectId: arc || hexblast || curse?.Mark == true ? target.Id : null));
-            if (nativeChannel)
+            if (nativeChannel || scourgeStages > 0)
             {
                 var channel = TotemChannels.GetValue(totem, static _ => new());
                 channel.Active = true;
@@ -1159,6 +1160,8 @@ public static partial class Game
                         use = use with { Profile = use.Profile with { Range = 3 * Dist(totem.At, aim) } };
                     if (scourgeStages > 0)
                     {
+                        if (TotemChannels.TryGetValue(totem, out var scourgeChannel) && scourgeChannel.Sequence == sequence)
+                            scourgeChannel.Active = false;
                         session.World(totem.Id, InstanceProtocol.ChannelFinished(totem.Id, sequence));
                         use = use with { Payload = ScourgeWithStages((ProjectileOffense)use.Payload!, scourgeStages, scourgeStages) };
                     }

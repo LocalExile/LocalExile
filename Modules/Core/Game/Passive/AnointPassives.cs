@@ -32,7 +32,11 @@ public static class AnointPassives
 
     /// <summary>An anoint grants the current version of its passive, including tattoo and timeless jewel changes.</summary>
     public static IReadOnlyList<(uint Key, int Value)> StatsFor(ushort node, PassiveTree tree,
-        IReadOnlyDictionary<ushort, string> tattoos, TimelessJewelEngine.AlternateNode? alternate = null)
+        IReadOnlyDictionary<ushort, string> tattoos) =>
+        StatsFor(node, tree, tattoos, alternate: null);
+
+    public static IReadOnlyList<(uint Key, int Value)> StatsFor(ushort node, PassiveTree tree,
+        IReadOnlyDictionary<ushort, string> tattoos, TimelessJewelEngine.AlternateNode? alternate)
     {
         if (tree.Find(node) is not { } passive) return [];
         if (alternate is { Replaces: true }) return alternate.Stats;
@@ -47,7 +51,12 @@ public static class AnointPassives
     /// <c>Progression.RawAttributes</c> so anointed attributes count toward item requirements without double-counting.</summary>
     public static void AddAttributes(IEnumerable<Item> activeItems, ModCatalog mods, PassiveTree tree,
         IReadOnlySet<ushort> allocated, IReadOnlyDictionary<ushort, string> tattoos, Dictionary<uint, long> rawAttributes,
-        IReadOnlySet<ushort>? excluded = null, Func<ushort, TimelessJewelEngine.AlternateNode?>? alternateFor = null)
+        IReadOnlySet<ushort>? excluded = null) =>
+        AddAttributes(activeItems, mods, tree, allocated, tattoos, rawAttributes, excluded, alternateFor: null);
+
+    public static void AddAttributes(IEnumerable<Item> activeItems, ModCatalog mods, PassiveTree tree,
+        IReadOnlySet<ushort> allocated, IReadOnlyDictionary<ushort, string> tattoos, Dictionary<uint, long> rawAttributes,
+        IReadOnlySet<ushort>? excluded, Func<ushort, TimelessJewelEngine.AlternateNode?>? alternateFor)
     {
         var granted = Granted(activeItems, mods, allocated, excluded);
         if (granted.Count == 0) return;
@@ -65,8 +74,13 @@ public static class AnointPassives
     /// granted node IDs.</summary>
     public static IReadOnlyList<ushort> Apply(IEnumerable<Item> activeItems, ModCatalog mods, PassiveTree tree,
         IReadOnlySet<ushort> allocated, IReadOnlyDictionary<ushort, string> tattoos,
-        Dictionary<uint, int> passives, bool hardMode = false, IReadOnlySet<ushort>? excluded = null,
-        Func<ushort, TimelessJewelEngine.AlternateNode?>? alternateFor = null)
+        Dictionary<uint, int> passives, bool hardMode = false, IReadOnlySet<ushort>? excluded = null) =>
+        Apply(activeItems, mods, tree, allocated, tattoos, passives, hardMode, excluded, alternateFor: null);
+
+    public static IReadOnlyList<ushort> Apply(IEnumerable<Item> activeItems, ModCatalog mods, PassiveTree tree,
+        IReadOnlySet<ushort> allocated, IReadOnlyDictionary<ushort, string> tattoos,
+        Dictionary<uint, int> passives, bool hardMode, IReadOnlySet<ushort>? excluded,
+        Func<ushort, TimelessJewelEngine.AlternateNode?>? alternateFor)
     {
         var granted = Granted(activeItems, mods, allocated, excluded);
         if (granted.Count == 0) return granted;

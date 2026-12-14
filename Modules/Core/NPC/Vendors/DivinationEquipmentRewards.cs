@@ -149,18 +149,19 @@ static class DivinationEquipmentRewards
         if (rule.Special == "delirium")
         {
             const int layers = 5;
+            // Active 3.29 Delirium reward types (matching DeliriumMirrorEncounter.MirrorRewardPool; excludes retired Abyss=7, Generic=18, Talismans=19, Incubators=22 and includes Delirium=25).
+            ReadOnlySpan<int> rewards = [0, 1, 2, 3, 4, 5, 6, 8, 10, 11, 13, 14, 15, 17, 20, 23, 24, 25];
             if (items.Mods.ById("MapDeliriumEverywhere") is not { } delirium
                 || items.Mods.ById("AfflictionMapDeliriumStacks") is not { } stacks) return null;
             var slots = ClientTables.TableOrEmpty("AfflictionRewardMapMods").Take(layers)
                 .Select(row => items.Mods.Row(row.Int("ModsKey"))).OfType<ModCatalog.Mod>().ToArray();
-            // Each visual's first row is the current reward type. The remaining rows are aliases and stacked visuals.
-            int[] rewards = ClientTables.TableOrEmpty("AfflictionRewardTypeVisuals")
-                .DistinctBy(row => row.Text("Id")).Select(row => row.Int("AfflictionRewardTypes")).ToArray();
-            if (slots.Length != layers || rewards.Length == 0) return null;
+            if (slots.Length != layers) return null;
+            int[] chosen = new int[layers];
+            for (int i = 0; i < layers; i++) chosen[i] = rewards[random.Next(rewards.Length)] + 1;
             item = item with { Mods = [.. item.Mods,
                 delirium.With(ModSection.Implicit, [random.Next(1, int.MaxValue), 0], random),
                 stacks.With(ModSection.Enchant, [20 * layers], random),
-                .. slots.Select(slot => slot.With(ModSection.Enchant, [rewards[random.Next(rewards.Length)] + 1], random))] };
+                .. slots.Select((slot, i) => slot.With(ModSection.Enchant, [chosen[i]], random))] };
         }
         if (rule.Special == "blueprint") return DivinationBlueprintRewards.Create(item, type, random, hardMode);
         return item;

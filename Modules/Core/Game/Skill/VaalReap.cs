@@ -40,13 +40,18 @@ public static partial class Game
 
     static void RetimeVaalReapCapacity(Player player, double now, double rate)
     {
-        if (!VaalReapCapacities.TryGetValue(player, out var capacity) || capacity.ExpiryRate == rate) return;
-        var session = ProjectilesFor(player);
-        long at = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now));
-        if (capacity.Expires <= at) return;
-        long expiry = Math.Max(at + 1, (long)Math.Round(
-            RecipientEffectTime.RetimedDeadline(capacity.Expires, at, capacity.ExpiryRate, rate)));
-        ScheduleVaalReapCapacity(player, session, capacity with { Expires = expiry, ExpiryRate = rate }, at);
+        if (!VaalReapCapacities.TryGetValue(player, out var existing) || existing.ExpiryRate == rate) return;
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (!VaalReapCapacities.TryGetValue(player, out var capacity) || capacity.ExpiryRate == rate) return;
+            var session = ProjectilesFor(player);
+            if (!session.Active) return;
+            long at = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now));
+            if (capacity.Expires <= at) return;
+            long expiry = Math.Max(at + 1, (long)Math.Round(
+                RecipientEffectTime.RetimedDeadline(capacity.Expires, at, capacity.ExpiryRate, rate)));
+            ScheduleVaalReapCapacity(player, session, capacity with { Expires = expiry, ExpiryRate = rate }, at);
+        }
     }
 
     static void ScheduleVaalReapCapacity(Player player, ProjectileSession session, VaalReapCapacity capacity, long at)

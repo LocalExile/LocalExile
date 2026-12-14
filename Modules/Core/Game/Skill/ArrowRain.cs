@@ -202,6 +202,9 @@ public static partial class Game
             FromMine = shot.FromMine || placedKind.Mine,
             Penetration = fromPlaced && !shot.FromTrapOrMine
                 ? WithPlacedPenetration(shot.Penetration, shot.ActualCaster ?? playerStats, own, placedKind.Mine) : shot.Penetration } };
+        if (actionStart.HasValue && !mirage && totem is null && !fromPlaced && use.Emitter.Id == player.Id
+            && use.Payload is ProjectileOffense { OwnerAttackProjectile: true, ActualCaster: null, Mirage: false, FromTotem: false, FromTrapOrMine: false })
+            NotePlayerAttackProjectile(player);
         if (id == ConflagrationEffect)
         {
             ReleaseConflagration(session, use, skill, gem.Effect, own, playerStats,

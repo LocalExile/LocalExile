@@ -29,6 +29,9 @@ public static partial class Game
         lock (count) return (count.Count, count.Epoch);
     }
 
+    /// <summary>Record that the owner attacked (compatibility overload forwarding to <see cref="NotePlayerAttackProjectile"/>).</summary>
+    public static void NotePlayerAttack(Player player) => NotePlayerAttackProjectile(player);
+
     /// <summary>Grant credit after a player's own attack projectile enters actual flight.</summary>
     static void NotePlayerAttackProjectile(Player player)
     {

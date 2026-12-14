@@ -47,7 +47,8 @@ static partial class Game
         double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells)
             + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.EssenceDrainDamagePlusPct);
-        double more = EssenceDrainSupportMore.Aggregate(EnergyLeechDotMore(player, Own),
+        double leechMore = actualCaster is null && placedMine is null && !fromTotem ? EnergyLeechDotMore(player, Own) : 1;
+        double more = EssenceDrainSupportMore.Aggregate(leechMore,
             (m, name) => m * DamageFactor(Own(name)));
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
             more *= PlayerHitDamage.SpellDamageMore(Player, DamageTypeHistory.Chaos);

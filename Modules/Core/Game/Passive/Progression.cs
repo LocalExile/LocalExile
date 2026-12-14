@@ -1324,7 +1324,7 @@ public static partial class Game
         if (incompatible is { Count: > 0 }) inactive.UnionWith(incompatible);
         var equippedActive = active;
         var anointedNodes = AnointPassives.Apply(equippedActive, catalog.Mods, tree, allocated, tattoos, passives,
-            LeagueFor(player).HardMode, alternateFor: anointedAlternate);
+            LeagueFor(player).HardMode, excluded: null, alternateFor: anointedAlternate);
         // Bound By Destiny counts the reflected ring's influence as well as the original's.
         if (RingReflections(equipment, i => !inactive.Contains(i.Id), catalog.Mods).FirstOrDefault() is { } reflectedRing)
             active = [.. active, reflectedRing];

@@ -212,7 +212,10 @@ public static partial class Game
             if (!state.Counters.TryGetValue(skill.Id, out var counter) || !SameTriggerSource(counter.Gem, gem))
                 state.Counters[skill.Id] = counter = new(gem);
             if (TriggerGuardSpell(player, gem) && !GuardAvailableForTrigger(player, at)) continue;
-            if (counter.Pending || at < counter.ReadyAt || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, at)) continue;
+            bool isolatedDamageTaken = kind == IncomingTriggerKind.DamageTaken
+                && TriggeredSpellCooldownMilliseconds(player, skill.Id, gem, 0) <= 0;
+            if (counter.Pending || at < counter.ReadyAt
+                || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, at, sharedLinkedReady: !isolatedDamageTaken)) continue;
             if (kind == IncomingTriggerKind.DamageTaken
                 && at < state.ImposedReadyAt.GetValueOrDefault(CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level))) continue;
             if (kind == IncomingTriggerKind.Stunned)
@@ -289,7 +292,9 @@ public static partial class Game
                 var counter = request.Counter; counter.Pending = false;
                 var gem = SupportedSkill(player, request.Skill);
                 double now = Math.Max(request.At, AreaTime(player));
-                if (!TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now)) continue;
+                bool isolatedDamageTaken = kind == IncomingTriggerKind.DamageTaken
+                    && TriggeredSpellCooldownMilliseconds(player, skillId, gem, 0) <= 0;
+                if (!TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now, sharedLinkedReady: !isolatedDamageTaken)) continue;
                 if (!state.Counters.TryGetValue(request.Skill, out var current) || !ReferenceEquals(current, counter)
                     || !SameTriggerSource(counter.Gem, gem)
                     || GemSkillInstanceDisabled(player, gem.Effect, request.Skill, triggered: true) is not null
@@ -379,7 +384,8 @@ public static partial class Game
     {
         readyAt = 0;
         int triggerKey = CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level);
-        if (!current() || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now)
+        bool isolatedImposed = imposed is not null && TriggeredSpellCooldownMilliseconds(player, skillId, gem, 0) <= 0;
+        if (!current() || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now, sharedLinkedReady: !isolatedImposed)
             || imposed is not null && now < imposed.GetValueOrDefault(triggerKey)) return false;
         var release = PrepareTriggeredPayload(player, session, skillId, aim, current, triggerTarget: triggerTarget,
             allowDead: allowDead, damageTaken: support?.Effect.Id == DamageTakenTriggerSupport);

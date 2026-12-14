@@ -741,7 +741,7 @@ public static partial class Game
             {
                 Origin = origin,
                 Aim = targets[0],
-                Payload = shot,
+                Payload = launched == 0 ? shot : shot with { OwnerAttackProjectile = false },
                 Profile = baseUse.Profile with { Count = count },
                 ProjectileTargets = targets,
                 ProjectileSpeeds = speeds

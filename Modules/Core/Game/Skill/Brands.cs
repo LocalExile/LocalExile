@@ -198,6 +198,7 @@ public static partial class Game
         public readonly SpawnedMonster Monster = monster;
         readonly List<Effect> effects = [];
         double last = now, carry;
+        Player? carryOwner;
         public double ShownUntil;
         public double Until => effects.Count == 0 ? 0 : effects.Max(e => e.Until);
         public bool NeedsAdvance(double now) => now > last;
@@ -206,7 +207,11 @@ public static partial class Game
 
         public bool HasOwner(Player owner) => effects.Exists(e => ReferenceEquals(e.Owner, owner));
 
-        public void RemoveOwner(Player owner) => effects.RemoveAll(e => ReferenceEquals(e.Owner, owner));
+        public void RemoveOwner(Player owner)
+        {
+            effects.RemoveAll(e => ReferenceEquals(e.Owner, owner));
+            if (ReferenceEquals(carryOwner, owner)) { carry = 0; carryOwner = null; }
+        }
 
         public void Retime(double now, double previousRate, double rate)
         {
@@ -217,11 +222,16 @@ public static partial class Game
             }
         }
 
-        public void RemoveUnavailableOwners(GameArea area)
+        public void RemoveUnavailableOwners(GameArea area, Player? keepOwner = null)
         {
             for (int i = effects.Count - 1; i >= 0; --i)
-                if (effects[i].Owner is { } owner && (owner.Closed || owner.LeavingArea || owner.PlayerLife == 0
-                    || !ReferenceEquals(owner.Area, area))) effects.RemoveAt(i);
+                if (effects[i].Owner is { } owner && !ReferenceEquals(owner, keepOwner)
+                    && (owner.Closed || owner.LeavingArea || owner.PlayerLife == 0
+                        || !ReferenceEquals(owner.Area, area)))
+                {
+                    if (ReferenceEquals(carryOwner, owner)) { carry = 0; carryOwner = null; }
+                    effects.RemoveAt(i);
+                }
         }
 
         public int Advance(double now, double factor, Func<double, double, double>? factorBetween = null,
@@ -229,7 +239,7 @@ public static partial class Game
         {
             if (now <= last) return 0;
             int dealt = 0;
-            Player? owner = null;
+            Player? owner = carryOwner;
             double damage = carry;
             void Settle()
             {
@@ -251,8 +261,12 @@ public static partial class Game
                 }
                 if (strongest.Dps > 0)
                 {
-                    if (!ReferenceEquals(owner, strongest.Owner)) Settle();
-                    owner = strongest.Owner;
+                    if (!ReferenceEquals(owner, strongest.Owner))
+                    {
+                        Settle();
+                        damage = 0;
+                        owner = strongest.Owner;
+                    }
                     damage += (next - last) * strongest.Dps * (factorBetween?.Invoke(last, next) ?? factor);
                 }
                 last = next;
@@ -261,6 +275,7 @@ public static partial class Game
             last = now;
             Settle();
             carry = damage;
+            carryOwner = damage > 0 ? owner : null;
             return dealt;
         }
     }
@@ -310,6 +325,7 @@ public static partial class Game
     static readonly RuleTable<Player, BrandState> BrandStates = new();
     static readonly RuleTable<SpawnedMonster, MonsterBrandMark> BrandMonsterMarks = new();
     static readonly RuleTable<SpawnedMonster, WintertideEndDot> WintertideEndsOf = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, HashSet<uint>> WintertidePresentedBuffs = new();
     static int _globalActiveBrandCount;
 
     sealed record PendingTotemBrand(TotemState.Totem Totem, int Effect, (int X, int Y) Aim, double ReleaseAt);
@@ -562,7 +578,18 @@ public static partial class Game
 
     sealed class BrandUnloadHandle : IDisposable
     {
-        public void Dispose() => Interlocked.Exchange(ref _globalActiveBrandCount, 0);
+        public void Dispose()
+        {
+            Interlocked.Exchange(ref _globalActiveBrandCount, 0);
+            foreach (var (area, ids) in WintertidePresentedBuffs)
+            {
+                uint[] snapshot;
+                lock (ids) { snapshot = [.. ids]; ids.Clear(); }
+                foreach (uint id in snapshot)
+                    area.Buffs.Clear(id, WintertideSecondaryBuffRow);
+            }
+            WintertidePresentedBuffs.Clear();
+        }
     }
 
     public static void ClearBrands(Player player)
@@ -883,7 +910,7 @@ public static partial class Game
                 for (int i = state.TempObjects.Count - 1; i >= 0; i--) bytes.Remove(state.TempObjects[i].ObjectId);
                 state.TempObjects.Clear();
                 ClearAllBrandVisualsLocked(state, bytes);
-                ClearWintertideEndsLocked(player, state, now);
+                ClearWintertideEndsLocked(player, state, now, settleBeforeRemove: true);
                 ReconcileBrandPresentationLocked(player, state, now, bytes);
                 return bytes.Count > 0 ? bytes.Build() : null;
             }
@@ -1804,35 +1831,42 @@ public static partial class Game
         }
     }
 
+    static void AdvanceWintertideEndLocked(GameArea area, uint id, WintertideEndDot end, double now, Player? keepOwner = null)
+    {
+        var m = end.Monster;
+        bool alive = area.Monsters.TryGetValue(id, out var live) && ReferenceEquals(live, m)
+            && m is { Hostile: true, Dead: false, Life: > 0 };
+        if (!alive || !end.NeedsAdvance(now)) return;
+        end.RemoveUnavailableOwners(area, keepOwner);
+        double factor = m.Invulnerable ? 0 : MonsterDotTaken(m, DamageType.Cold, now);
+        end.Advance(now, factor, !m.Invulnerable && MaimDotTaken.TryGetValue(m, out _)
+            ? (from, until) => MonsterDotTakenOver(m, DamageType.Cold, from, until, now)
+            : null, (owner, damage) =>
+        {
+            if (owner is null || ApplyMonsterIndirectDamageLocked(owner, m, damage, damageOverTimeType: DamageType.Cold) is not { } hit) return;
+            if (hit.StageStarts) { CommitBossStage(owner, id, m, now); hit = hit with { StageStarts = false }; }
+            CommitAcceptedHitLocked(owner, id, m, hit, damage, now, "Wintertide's End", playerKill: true, damageOverTime: true);
+        });
+    }
+
     static void TickWintertideEndsLocked(Player player, BrandState state, double now)
     {
         foreach (var (id, end) in state.WintertideEnds.ToArray())
         {
             var m = end.Monster;
+            AdvanceWintertideEndLocked(player.Area, id, end, now);
             bool alive = player.Area.Monsters.TryGetValue(id, out var live) && ReferenceEquals(live, m)
                 && m is { Hostile: true, Dead: false, Life: > 0 };
-            if (alive && end.NeedsAdvance(now))
-            {
-                end.RemoveUnavailableOwners(player.Area);
-                double factor = m.Invulnerable ? 0 : MonsterDotTaken(m, DamageType.Cold, now);
-                end.Advance(now, factor, !m.Invulnerable && MaimDotTaken.TryGetValue(m, out _)
-                    ? (from, until) => MonsterDotTakenOver(m, DamageType.Cold, from, until, now)
-                    : null, (owner, damage) =>
-                {
-                    if (owner is null || ApplyMonsterIndirectDamageLocked(owner, m, damage, damageOverTimeType: DamageType.Cold) is not { } hit) return;
-                    if (hit.StageStarts) { CommitBossStage(owner, id, m, now); hit = hit with { StageStarts = false }; }
-                    CommitAcceptedHitLocked(owner, id, m, hit, damage, now, "Wintertide's End", playerKill: true, damageOverTime: true);
-                });
-            }
-            if (!alive || m.Dead || m.Life == 0 || !end.HasOwner(player)) state.WintertideEnds.Remove(id);
+            if (!alive || !end.HasOwner(player)) state.WintertideEnds.Remove(id);
             PresentWintertideEndLocked(player.Area, id, end, now);
         }
     }
 
-    static void ClearWintertideEndsLocked(Player player, BrandState state, double now)
+    static void ClearWintertideEndsLocked(Player player, BrandState state, double now, bool settleBeforeRemove = false)
     {
         foreach (var (id, end) in state.WintertideEnds)
         {
+            if (settleBeforeRemove) AdvanceWintertideEndLocked(player.Area, id, end, now, keepOwner: player);
             end.RemoveOwner(player);
             PresentWintertideEndLocked(player.Area, id, end, now);
         }
@@ -1853,6 +1887,7 @@ public static partial class Game
         if (!area.Monsters.TryGetValue(id, out var live) || !ReferenceEquals(live, m))
         {
             WintertideEndsOf.Remove(m);
+            if (WintertidePresentedBuffs.TryGetValue(area, out var stale)) lock (stale) stale.Remove(id);
             return;
         }
         double until = end.Until;
@@ -1860,11 +1895,14 @@ public static partial class Game
         {
             area.Buffs.Clear(id, WintertideSecondaryBuffRow);
             WintertideEndsOf.Remove(m);
+            if (WintertidePresentedBuffs.TryGetValue(area, out var stale)) lock (stale) stale.Remove(id);
         }
         else if (end.ShownUntil != until)
         {
             end.ShownUntil = until;
             area.Buffs.Set(id, new(WintertideSecondaryBuffRow, U68: Buff.Seconds(until - now)));
+            var presented = WintertidePresentedBuffs.GetOrCreateValue(area);
+            lock (presented) presented.Add(id);
         }
     }
 
