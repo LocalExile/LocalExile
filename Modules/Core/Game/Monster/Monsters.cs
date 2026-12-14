@@ -3684,7 +3684,7 @@ public static partial class Game
             {
                 if (!Present()) return;
                 await Task.WhenAll(AreaPlayers(player).Select(peer => ArenaHazards.Hit(peer, id, monster, push,
-                    target => Dist(target, point) <= 5 || Dist(target, previous) <= 5, Present,
+                    target => KitavaActTen.LineDistance(target, previous, point) <= 5, Present,
                     minionFactor: 1, actorSource: true, affectsMinions: true, contact: target => contacts.TryAdd(target, 0))));
             });
         }
