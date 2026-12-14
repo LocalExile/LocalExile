@@ -3951,9 +3951,10 @@ public static partial class Game
     // The radius in cells of a gem skill's hit around its aimed point (AreaSkillHit): its own
     // active_skill_base_area_of_effect_radius, else Cyclone's 16 or the generic 12, grown by the player's area stats
     // (SkillArea). The radius stat is in cells (Righteous Fire's 18 is its 1.8 m, verified against the real game 2026-10-23).
-    public static int SkillRadius(Player player, IReadOnlyDictionary<uint, int> skillStats, bool spell, int effect)
+    public static int SkillRadius(Player player, IReadOnlyDictionary<uint, int> skillStats, bool spell, int effect,
+        IReadOnlyDictionary<uint, int>? playerStats = null)
     {
-        var areaStats = SkillAreaStats(player, skillStats, effect);
+        var areaStats = SkillAreaStats(player, skillStats, effect, playerStats);
         int Get(uint k) => areaStats.GetValueOrDefault(k);
         return SkillArea.Radius(SkillArea.BaseRadius(SkillsFor(player).EffectId(effect), Get), Get, spell);
     }

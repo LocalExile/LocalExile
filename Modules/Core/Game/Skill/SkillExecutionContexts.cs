@@ -101,7 +101,7 @@ public static partial class Game
     // explicitly in proxy contexts instead of executing as a generic hit.
     static bool IsUnsupportedVaalEffectId(string? id, bool totem)
     {
-        if (totem && id is VaalReapEffect or VaalBladeVortexEffect or "VaalSummonSkeletons" or "VaalAnimateWeapon")
+        if (totem && id is VaalReapEffect or VaalBladeVortexEffect or "VaalSummonSkeletons" or "VaalAnimateWeapon" or "VaalDetonateDead")
             return false;
         if (!totem && id is "VaalSummonSkeletons" or VaalReapEffect) return false;
         return id is VaalArcEffect or "VaalIceNova" or VaalStormCallEffect or VaalFirestormEffect or "VaalDetonateDead"
@@ -159,7 +159,7 @@ public static partial class Game
             || IsLightningConduit(effectId) || IsBloodSpell(effectId)
             || effectId is ManabondEffect or IcestormEffect or "StormCall" or "StormCallAltX"
             || IsVortex(effectId) || IsColdSnap(effectId)
-            || IsVoltaxicBurst(effectId) || IsFrostWall(effectId) || effectId == StormCascadeEffect
+            || IsVoltaxicBurst(effectId) || IsFrostWall(effectId)
             || UsesProjectileRuntime(effect) && ResolveProjectileDefinition(effect) is not null;
     }
 
@@ -202,6 +202,7 @@ public static partial class Game
         }
         if (IsUnsupportedVaalProxy(player, gem, totem: true)) return "this Vaal skill has no spell-totem executor";
         if (id is StormCascadeEffect or "StormCascade") return "this item-triggered cascade has no spell-totem executor";
+        if (IsBrandsurge(player, effect)) return "brand detonation skills have no spell-totem executor";
         if (IsProxyMovementEffect(player, gem)) return "travel skills have no spell-totem executor";
         if (skills.IsAura(effect) || skills.HasType(effect, "Aura")) return "aura skills have no spell-totem executor";
         if (skills.IsGuard(effect) || skills.HasType(effect, "Guard"))
@@ -232,6 +233,7 @@ public static partial class Game
             return "This Vaal minion skill has no executor for the linked proxy";
         if (IsUnsupportedVaalProxy(player, gem, totem: false)) return $"this Vaal skill has no {kind} executor";
         if (id is StormCascadeEffect or "StormCascade") return "this item-triggered cascade has no " + kind + " executor";
+        if (IsBrandsurge(player, effect)) return $"brand detonation skills have no {kind} executor";
         if (IsProxyMovementEffect(player, gem)) return $"travel skills have no {kind} executor";
         if (skills.IsAura(effect) || skills.HasType(effect, "Aura")) return $"aura skills have no {kind} executor";
         if (skills.IsGuard(effect) || skills.HasType(effect, "Guard")) return $"guard skills have no {kind} executor";

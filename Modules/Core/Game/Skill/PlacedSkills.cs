@@ -1426,8 +1426,9 @@ public static partial class Game
             else if (darkBargain)
             {
                 if (!Current()) return;
-                // A placed device has one life and cannot sacrifice its last point; skeleton blasts still use the owner's.
-                var (blasts, self, _) = DarkBargainPrepare(player, placed.Own, placed.At, placed.At, now, 1, 1);
+                // A placed device pays no life under the one-point device rule (DarkBargain.PlacedDeviceLife); skeleton
+                // blasts still use the owner's.
+                var (blasts, self, _) = DarkBargainPlacedPrepare(player, placed.Own, placed.At, now);
                 double selfMore = self ? DarkBargainSelfMore(placed.Own) : 1;
                 var critical = CaptureSkillCriticalRoll(player, placed.Skill);
                 for (int i = 0; i < blasts.Count; i++)
@@ -1597,8 +1598,8 @@ public static partial class Game
                 session.ReleasePlacedGlacialCascade(effect!, placed, aim, releaseMore, Current);
             else if (ruin && Current())
             {
-                // A placed device owns its Ruin. Its one point of life cannot be sacrificed.
-                GainTrarthanRuin(player, placed.Id, 0x4000, placed.Own, 1, 1, out _);
+                // A placed device owns its Ruin. Its one point of life cannot be sacrificed (PlacedDeviceLife).
+                GainTrarthanRuin(player, placed.Id, 0x4000, placed.Own, PlacedDeviceLife, PlacedDeviceLife, out _);
                 PlacedAreaDamageLocked(player, placed, placed.At, radius, now, releaseMore, currentSkill: true,
                     spellDamage: true, ruinSession: session);
             }
@@ -1633,6 +1634,7 @@ public static partial class Game
             return;
         }
         // These releases require their current linked source; stale placements must not deal generic area damage.
+        if (!currentSkill || (placed.Source is { } gemLifetime && !player.GemSourceLifetimes.IsCurrent(gemLifetime))) return;
         if (arc || shockNova || cascade || ruin || voltaxicBurst || purifyingFlame || conviction || bladeBlast || unloading || lance
             || manabond || zone || darkBargain || cremation || affliction || flameSurge)
             return;
@@ -1806,6 +1808,12 @@ public static partial class Game
             : null;
         int conduitHitPct = shockConduit ? placed.Own.GetValueOrDefault(Stat.EnergyReleaseDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShockOnTarget) : 0;
         bool fireTrap = effect is "FireTrap" or "FireTrapAltX" or "VaalFireTrap";
+        int flameSurgeBurningMore = effect == "FlameSurge"
+            ? GolemStat(placed.Own, Stat.FlameWhipDamagePlusPctFinalVsBurningEnemies) : 0;
+        int flameSurgeExistingIgnite = effect == "FlameSurge"
+            ? GolemStat(placed.Own, Stat.FlameSurgeIgniteDamageAsBurningGroundDamagePct) : 0;
+        int flameSurgeNewIgnite = effect == "FlameSurgeAltX"
+            ? GolemStat(placed.Own, Stat.FlameSurgeBurningGroundOnIgniteDamagePct) : 0;
         bool targetedSpell = spatialSpell || fireTrap || hexblast || arcSplit is not null || shockNova is not null
             || cascade is not null || ruinSession is not null;
         bool resolveHit = targetedSpell || placed.Own.GetValueOrDefault(Stat.HitsIgnoreAllEnemyMonsterResistances) != 0
@@ -1861,7 +1869,12 @@ public static partial class Game
                     HasWeapon: spider.Local is not null,
                     EffectId: effect);
                 var tsEffects = TargetStateModifiers.Evaluate(in tsSnapshot, tsContext, spider.Stats, null, spider.Local);
-                profile = SpiderDamageProfile(spider, m.SpiderWebs.Count(now), blinded,
+                // The target-state path rebuilds the hit from the frozen spider source, so it must carry the same
+                // extra raw Chaos the ordinary profile adds for Dark Bargain (added before conversion/scaling).
+                var effectiveSpider = baseChaos > 0
+                    ? spider with { Raw = spider.Raw.Add(DamageType.Chaos, new(baseChaos, baseChaos)) }
+                    : spider;
+                profile = SpiderDamageProfile(effectiveSpider, m.SpiderWebs.Count(now), blinded,
                     m.Ignites.IgnitedAt(now), m.Bleeds.IgnitedAt(now), EnemyOnLowLife(m), EnemyMaimed(m, now),
                     spider.Melee && TargetAccuracy.InCloseRange(Dist(centre, m.Walk.Position(now))),
                     ContactDamage(player, m, now, spider.Stats) with { AddedPhysical = addedPhysical },
@@ -1872,6 +1885,8 @@ public static partial class Game
             var rolled = skillRolls.RollBeforeDamageMultiplier(profile.Hit.Scale(hitMore), AreaRng(player));
             if (fireTrap) rolled = GameEvents.WithOutgoingDamage(player, owner, m, rolled);
             rolled = WithConditionalSupportDamageLocked(player, placed.Own, !spell, m, rolled, now);
+            if (flameSurgeBurningMore != 0 && BurningTarget(player, m, now))
+                rolled = rolled.Scale(Math.Max(0, 1 + flameSurgeBurningMore / 100d));
             if (targetMore != 1) rolled = rolled.Scale(targetMore);
             if (morePerCurse != 0 && m.HasCurses)
             {
@@ -1934,8 +1949,13 @@ public static partial class Game
             double igniteMore = fireTrap && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0
                 ? Math.Max(0, 1 + placed.Own.GetValueOrDefault(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal) / 100d) : 1;
             var cull = fireTrap ? Cull.Of(null, placed.Own, critical, spell) with { RecoverLifePct = 0 } : default;
+            double flameSurgeGroundDps = flameSurgeExistingIgnite > 0
+                ? m.Ignites.PerSecond(now) * flameSurgeExistingIgnite / 100d : 0;
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: centre, cull: cull,
                 critical: critical, breakdown: mitigated, impaleBonus: damage - directDamage) is not { } hit) continue;
+            if (flameSurgeGroundDps > 0)
+                ProjectilesFor(player).PlaceFlameSurgeGround(m, placed.Effect, combusting: false, now,
+                    flameSurgeGroundDps, placed.Own, playerStats, proxy: true);
             if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, now);
             if (ElementalOverloadCritLocked(player, placed.Skill, SkillsFor(player).EffectId(placed.Effect), owner, critical)
                 is { } overload)
@@ -1965,8 +1985,15 @@ public static partial class Game
             if (!m.Dead && profile.Ignite.Max > 0)
             {
                 var ignite = RepeatAilment(profile.Ignite, targetAilmentMore * igniteMore);
-                foreach (var packet in IgniteOnHitLocked(player, id, m, ignite, critical, now, playerIgnite: false) ?? [])
-                    player.Minions.OutputQueue.Add(new(packet, "trap/mine ignite", id, m));
+                if (IgniteOnHitLocked(player, id, m, ignite, critical, now, default, out double igniteDps,
+                        playerIgnite: false) is { } ignitePackets)
+                {
+                    foreach (var packet in ignitePackets)
+                        player.Minions.OutputQueue.Add(new(packet, "trap/mine ignite", id, m));
+                    if (!m.Dead && flameSurgeNewIgnite > 0)
+                        ProjectilesFor(player).PlaceFlameSurgeGround(m, placed.Effect, combusting: true, now,
+                            igniteDps * flameSurgeNewIgnite / 100d, placed.Own, playerStats, proxy: true);
+                }
             }
             bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
             if (!m.Dead && !spell && (physicalBleedHit || CanAggravateBleed(profile.Bleed, m, now)))

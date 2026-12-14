@@ -700,9 +700,7 @@ public static partial class Game
             if (cremation)
             {
                 bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
-                var own = SupportedSkill(player, totem.SkillId).Stats;
-                double totemMore = Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
-                session.ScheduleTotemCremation(totem, sequence, totem.NextCast, Current, totemMore);
+                session.ScheduleTotemCremation(totem, sequence, totem.NextCast, Current);
                 continue;
             }
             if (affliction)
@@ -720,41 +718,17 @@ public static partial class Game
             if (detonateDead)
             {
                 bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
-                var spell = SupportedSkill(player, totem.SkillId);
-                int radius = SkillRadius(player, spell.Stats, spell: true, totem.Effect);
-                double totemMore = Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
                 session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
                 {
                     if (!Current()) return;
-                    double contactNow = ProjectileWorldTime(player);
-                    bool scavenging = effect == "DetonateDeadAltX";
-                    bool chaining = effect == "DetonateDeadAltY";
-                    bool vaal = effect == "VaalDetonateDead";
-                    int limit = vaal ? 22 : chaining ? 8
-                        : effect == "DetonateDead"
-                            ? session.DetonateDeadCorpseCount(spell.Stats, TotemCasterStats(CharacterPlayerStats(player)))
-                            : 1;
-                    int index = 0;
-                    Detonate();
-                    void Detonate()
-                    {
-                        if (!Current()) return;
-                        var corpse = player.Area.SyncDeadMonsters()
-                            .Where(p => DetonateDeadUsable(p.Monster, effect) && Dist(p.Monster.Walk.Position(contactNow), totem.At) <= range)
-                            .OrderBy(p => Dist(p.Monster.Walk.Position(contactNow), totem.At)).ThenBy(p => p.Id)
-                            .Select(p => ((uint Id, SpawnedMonster Monster)?)p).FirstOrDefault();
-                        if (corpse is not { } found) return;
-                        var at = found.Monster.Walk.Position(contactNow);
-                        session.ConsumeSpellCorpse(found.Id, found.Monster, contactNow, playerConsumes: false);
-                        session.ShowCorpseExplosionEffect(at, radius);
-                        if (!scavenging) TotemNovaLocked(player, session, totem, at, radius, sequence);
-                        session.ApplyCorpseExplosion(totem.SkillId, found.Monster.MaxLife, at, radius, contactNow, totem: true, more: totemMore);
-                        index++;
-                        if (index >= limit) return;
-                        if (chaining || vaal)
-                            session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(.12 + .05 * index), Current, Detonate);
-                        else Detonate();
-                    }
+                    var spell = SupportedSkill(player, totem.SkillId);
+                    var caster = TotemCasterStats(CharacterPlayerStats(player));
+                    double totemMore = Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+                    session.ScheduleDetonateDeadSequence(totem.SkillId, spell, effect, totem.At,
+                        ProjectileWorldTime(player), caster, playerConsumes: false, Current,
+                        (at, radius, when) => TotemNovaLocked(player, session, totem, at, radius, sequence),
+                        (skill, corpse, at, radius, when) =>
+                            session.ApplyCorpseExplosion(skill, corpse.MaxLife, at, radius, when, totem: true, more: totemMore));
                 });
                 continue;
             }

@@ -24,6 +24,15 @@ public static partial class Game
     const double DarkBargainChainSeconds = 0.1;
     const int DarkBargainArtMs = 1500;
 
+    // Traps and mines are life actors with one point (the same rule Blood Offering uses for placed devices in
+    // MinionUtility.cs). Dark Bargain's no-skeleton branch sacrifices a percentage of the caster's maximum life and
+    // never takes the last point: 12% of 1 life floors to 0, so a placed device pays no life, but still takes the
+    // no-skeleton skill part and its skeletal_chains_no_minions_damage_+%_final more multiplier. Native reports for
+    // trap/mine Dark Pact agree it sacrifices no life; PoB's preDamageFunc substitutes TotemLife only for totems and
+    // models no trap/mine life pool, so this one-point device rule is the data-driven proxy policy for both Dark
+    // Bargain and Dark Bargain of Trarthus.
+    public const uint PlacedDeviceLife = 1;
+
     public static bool IsDarkBargain(Player player, int effect) =>
         SkillsFor(player).EffectId(effect) is "DarkPact" or "DarkPactRoyale" or "DarkPactAltY";
 
@@ -32,8 +41,8 @@ public static partial class Game
 
     // Shared skeleton selection and life payment for direct, totem, trap/mine and trigger casts. The owner's skeletons
     // always pay (and are mutated once); life is the caster's own pool: the player's, a totem's, or a placed device's
-    // one point (which cannot be sacrificed, matching Trarthan Bargain). Returns the blasts, whether the caster paid
-    // itself, and the caster's remaining life.
+    // one point (PlacedDeviceLife: which cannot be sacrificed, matching Trarthan Bargain). Returns the blasts, whether
+    // the caster paid itself, and the caster's remaining life.
     static (List<((int X, int Y) At, int Sacrificed, uint Skeleton)> Blasts, bool Self, uint RemainingLife) DarkBargainPrepare(
         Player player, IReadOnlyDictionary<uint, int> skillStats, (int X, int Y) aim, (int X, int Y) casterAt,
         double now, uint life, uint maxLife, int extraChains = 0)
@@ -64,6 +73,10 @@ public static partial class Game
         }
         return (blasts, false, life);
     }
+
+    static (List<((int X, int Y) At, int Sacrificed, uint Skeleton)> Blasts, bool Self, uint RemainingLife) DarkBargainPlacedPrepare(
+        Player player, IReadOnlyDictionary<uint, int> skillStats, (int X, int Y) aim, double now) =>
+        DarkBargainPrepare(player, skillStats, aim, aim, now, PlacedDeviceLife, PlacedDeviceLife);
 
     static long GainTrarthanRuin(Player owner, uint caster, ushort skill, IReadOnlyDictionary<uint, int> stats,
         uint life, uint maxLife, out uint sacrificed)

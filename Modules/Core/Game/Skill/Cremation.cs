@@ -89,7 +89,7 @@ public static partial class Game
             if (duration <= 0 || interval <= 0) return;
 
             var at = aim;
-            int radius = SkillRadius(Player, gem.Stats, spell: true, gem.Effect);
+            int radius = SkillRadius(Player, gem.Stats, spell: true, gem.Effect, stats);
             if (!volcano)
             {
                 var corpse = target == 0 ? PlacedSpellCorpses(aim, PlacedCorpseSearchRadius, now).FirstOrDefault()
@@ -163,24 +163,29 @@ public static partial class Game
             var caster = placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(Player));
             bool Current() => Active && ReferenceEquals(lifetime, CombatLifetime) && current()
                 && !Player.Closed && !Player.LeavingArea && Player.PlayerLife > 0;
+            bool volcano = SkillsFor(Player).EffectId(source.Effect) == "CremationAltY";
             ScheduleContact(ProjectileRuntime.Time(now), Current, () =>
-                ReleaseCremation(placed.Skill, placed.At, 0, false, ProjectileWorldTime(Player), Current,
+                ReleaseCremation(placed.Skill, placed.At, 0, volcano, ProjectileWorldTime(Player), Current,
                     (at, radius, time) => placement.Apply(Player, at, radius, time), more,
                     capturedGem: source, casterStats: caster, placement: placement));
         }
 
-        internal void ScheduleTotemCremation(TotemState.Totem totem, ushort sequence, double now, Func<bool> current,
-            double more)
+        internal void ScheduleTotemCremation(TotemState.Totem totem, ushort sequence, double now, Func<bool> current)
         {
             var lifetime = CombatLifetime;
-            var source = SupportedSkill(Player, totem.SkillId);
-            var caster = TotemCasterStats(CharacterPlayerStats(Player));
             bool Current() => Active && ReferenceEquals(lifetime, CombatLifetime) && current()
                 && SpellTotemCurrent(Player, totem);
             ScheduleContact(ProjectileRuntime.Time(now), Current, () =>
-                ReleaseCremation(totem.SkillId, totem.At, 0, false, ProjectileWorldTime(Player), Current,
+            {
+                if (!Current()) return;
+                var source = SupportedSkill(Player, totem.SkillId);
+                var caster = TotemCasterStats(CharacterPlayerStats(Player));
+                double totemMore = Math.Max(0, 1 + source.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+                bool volcano = SkillsFor(Player).EffectId(source.Effect) == "CremationAltY";
+                ReleaseCremation(totem.SkillId, totem.At, 0, volcano, ProjectileWorldTime(Player), Current,
                     (at, radius, time) => TotemNovaLocked(Player, this, totem, at, radius, sequence),
-                    more, capturedGem: source, casterStats: caster, totem: true));
+                    totemMore, capturedGem: source, casterStats: caster, totem: true);
+            });
         }
 
         void ClearCremationGeysers()
