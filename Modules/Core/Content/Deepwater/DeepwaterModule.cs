@@ -151,7 +151,11 @@ public sealed partial class DeepwaterModule : IModule
         module.Lifetime.Own(new UnloadCleanup(() =>
         {
             _states.Clear();
-            foreach (var (instance, run) in _runs) DeepwaterLanterns.UnloadTransfer(instance, run);
+            foreach (var (instance, run) in _runs)
+            {
+                DeepwaterLanterns.UnloadTransfer(instance, run);
+                DeepwaterExtraction.UnloadExtraction(instance, run);
+            }
             _runs.Clear();
             _plans.Clear();
             _hubOwners.Clear();

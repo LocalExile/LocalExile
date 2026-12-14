@@ -115,7 +115,7 @@ public static partial class Game
                 }
                 if (chillNearby)
                     InflictedLocked(player, enemy, enemy.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
-                        4, now, Get, Target, area, stated: 30));
+                        2, now, Get, Target, area, stated: 30));
             }
         }
 

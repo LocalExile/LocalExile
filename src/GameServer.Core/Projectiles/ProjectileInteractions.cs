@@ -36,6 +36,11 @@ public sealed partial class ProjectileRuntime
         if (wall.Capacity <= 0) return;
         wall.Capacity--;
         if (wall.Capacity == 0) wall.Depleted?.Invoke();
+        // Ordinary contact precedes the Wall of Force's modifier for the continuing flight.
+        if (wall.Kind == ProjectileInteractionKind.ForceWall && p.Profile.ContactAreaOnForceWall
+            && AllowsTerminalArea(p) && (p.Phase == 0 || p.Profile.ContactAreaOnReturn)
+            && p.Profile.ContactArea is { RequiresEnemyHit: false } area)
+            Area(p, area);
         p.DamageMultiplier *= wall.DamageMultiplier;
         if (wall.Kind == ProjectileInteractionKind.Augment) wall.OnAugment?.Invoke(p);
         if (wall.Kind == ProjectileInteractionKind.Solid) End(p, ProjectileEndReason.Terrain);

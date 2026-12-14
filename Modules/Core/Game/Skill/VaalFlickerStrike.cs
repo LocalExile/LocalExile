@@ -94,7 +94,7 @@ public static partial class Game
                     if (swing == 0 && firstHopCommitted) landing = from;
                     if (landing != from)
                     {
-                        player.Walk.Teleport(landing.X, landing.Y, now);
+                        player.Walk.TeleportForSkill(landing.X, landing.Y, now);
                         var next = landing;
                         world.Enqueue(() => FlickerArt(player, gem.Gem, from, next));
                         world.World(player.Id, InstanceProtocol.Teleport(player.Id, next.X, next.Y, worldZ: InstanceProtocol.FollowTerrainZ),

@@ -139,14 +139,22 @@ public static partial class Game
             int nativeArrowSpeed = SkillsFor(Player).Projectile(arrow.Profile.Id)?.Speed ?? 4890;
             int nativeThornSpeed = SkillsFor(Player).Projectile(ScourgeThorn)?.Speed ?? 2000;
             double thornSpeed = arrow.Speed * nativeThornSpeed / Math.Max(1, nativeArrowSpeed);
-            const double bloom = .55, thornLife = .45;
+            // The thorn has a fixed lifetime. About 55% increased speed lets it reach the flight cap before expiry.
+            const double bloom = .55, thornLife = .527;
+            double rangeCap = SystemSettings.Default.ProjectileMaximumRangeCells;
+            double reachBeforeExpiry = thornSpeed * thornLife;
             int variation = SkillArtVariation(Player, shot.Gem);
             var thorn = new ProjectileProfile(Art.Projectile(ScourgeThorn, variation))
             {
-                Speed = thornSpeed, Range = thornSpeed * thornLife, Count = Math.Min(256, thorns),
+                Speed = thornSpeed, Range = Math.Min(rangeCap, reachBeforeExpiry), Count = Math.Min(256, thorns),
                 Lifetime = ProjectileRuntime.Time(thornLife), NativeVolley = new() { Nova = true },
                 Pierce = -1, CannotPierce = arrow.Profile.CannotPierce,
-                HitRule = new(ProjectileHitScope.Emission)
+                HitRule = new(ProjectileHitScope.Emission),
+                Returns = arrow.Profile.Returns && reachBeforeExpiry > rangeCap,
+                ReturnSpeedMultiplier = arrow.Profile.ReturnSpeedMultiplier,
+                PierceAllOnReturn = arrow.Profile.PierceAllOnReturn,
+                SkipDeniedReturnContacts = arrow.Profile.SkipDeniedReturnContacts,
+                ExcludeTurnaroundTarget = arrow.Profile.ExcludeTurnaroundTarget,
             };
             double thornMore = Math.Max(0, 1 + shot.SkillStats.GetValueOrDefault(Stat.VirulentArrowPodProjectileDamagePlusPctFinal) / 100d);
             var thornOffense = shot.ScaleDamage(thornMore) with

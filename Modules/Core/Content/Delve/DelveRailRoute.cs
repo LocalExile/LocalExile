@@ -11,6 +11,7 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
 {
     public sealed record Encounter(string Pack, int X, int Y, int Room = -1, bool Destination = false);
     public IReadOnlyList<Encounter> Encounters { get; init; } = [];
+    public PlacedArmRoom? DestinationRoom { get; init; }
     public string Shape()
     {
         var trip = new DelveJourney(Points, 0);
@@ -173,6 +174,7 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
         var links = new List<(int A, int B)>();
         var encounters = new List<Encounter>();
         var checkpoints = new List<int>();
+        var railRooms = new List<PlacedArmRoom>();
         int start = -1, end = -1, roomNumber = 0;
         var byPath = sources.ByPath;
         var spawnsOf = sources.Spawns;
@@ -205,6 +207,7 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
             }
             foreach (var link in linksOf[graph])
                 if (indexes.TryGetValue(link.Int("from"), out int a) && indexes.TryGetValue(link.Int("to"), out int b)) links.Add((a, b));
+            railRooms.Add(room);
             roomNumber++;
         }
         var anchors = start >= 0 ? checkpoints.Prepend(start).ToList() : checkpoints;
@@ -318,8 +321,12 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
                 + (points.Count > 0 ? $" at {points[0]}" : ""));
             return null;
         }
-        return new(points) { Encounters = encounters.Where(e => seed == 1 || e.Room != nodes[start].Room)
-            .Select(e => e with { Destination = e.Room == nodes[end].Room && Distance((e.X, e.Y), nodes[end].At) <= 60 }).ToArray() };
+        return new(points)
+        {
+            DestinationRoom = railRooms[nodes[end].Room],
+            Encounters = encounters.Where(e => seed == 1 || e.Room != nodes[start].Room)
+                .Select(e => e with { Destination = e.Room == nodes[end].Room && Distance((e.X, e.Y), nodes[end].At) <= 60 }).ToArray()
+        };
     }
 
     static bool ClearSegment(byte[] cells, int w, int h, (int X, int Y) from, (int X, int Y) to)

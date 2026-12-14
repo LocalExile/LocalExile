@@ -221,7 +221,7 @@ public static partial class Game
         if (effect is "LancingSteel" or "LancingSteelAltX"
             && context.Own(Stat.LancingSteelDamagePlusPctFinalAfterFirstHitOnTarget) is not 0 and var repeatPct)
             shot = shot with { LancingSteelHits = new(Math.Max(0, 1 + repeatPct / 100d)) };
-        if (effect == "LancingSteel" && spent > 0)
+        if (effect == "LancingSteel" && spent > 0 && context.Get(Stat.MaximumNumberOfProjectilesToFireIs1) == 0)
         {
             long bonus = context.Own(Stat.NumberOfProjectilesToFirePlusPctFinalPerSteelAmmoConsumed) * (long)spent;
             profile = profile with { Count = (int)Math.Clamp(profile.Count * (100 + bonus) / 100, 1, 256) };

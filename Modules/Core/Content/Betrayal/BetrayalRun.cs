@@ -17,7 +17,7 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
     {
         // Numeric values are part of the retained encounter. Keep the field timer
         // range separate from rewards as new actions are added.
-        RemovePortal = 0, RemoveSpawners = 1, Shackles = 2, Interrogate = 3, Leave = 4,
+        RemovePortal = 0, RemoveSpawners = 1, Shackles = 2, Interrogate = 3, Leave = 4, FinishWalkEmerge = 5,
         Medallion = 6, Cache = 7, Unique = 8, Currency = 9, Map = 10, Scarabs = 11, Reward = 16,
     }
 

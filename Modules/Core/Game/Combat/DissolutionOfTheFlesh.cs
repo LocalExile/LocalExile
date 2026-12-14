@@ -144,7 +144,7 @@ public static class DissolutionOfTheFlesh
         int normalReserved = Game.LifeReservationFor(player, player.Auras.Values).Reserved;
         long maxLife = player.PlayerMaxLife;
         long newDissolution = Math.Min(maxLife, s.ReservedLife + lifeDamage);
-        bool keepOneLife = leaveOneLife || Game.VaalImmortalCallActive(player, now);
+        bool keepOneLife = leaveOneLife || Game.DeathProtected(player, now);
         if ((newDissolution < maxLife || keepOneLife) && normalReserved + newDissolution >= maxLife && player.Auras.Count > 0)
         {
             while (normalReserved + newDissolution >= maxLife)

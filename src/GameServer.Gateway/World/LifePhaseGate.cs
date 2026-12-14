@@ -12,9 +12,11 @@ public sealed class LifePhaseGate(IReadOnlyList<int> thresholds)
         uint floor = NextPercent == 0 ? 0 : Math.Max(1, (uint)((ulong)maximum * (uint)NextPercent / 100));
         return (uint)Math.Max(Math.Min(life, floor), (long)life - (long)damage * Math.Clamp(DamageTakenPercent, 0, 100) / 100);
     }
+    public bool CanBegin(uint life, uint maximum) =>
+        !Active && NextPercent > 0 && life <= Math.Max(1, (ulong)maximum * (uint)NextPercent / 100);
     public bool Begin(uint life, uint maximum)
     {
-        if (Active || NextPercent == 0 || life > Math.Max(1, (ulong)maximum * (uint)NextPercent / 100)) return false;
+        if (!CanBegin(life, maximum)) return false;
         Active = true;
         return true;
     }

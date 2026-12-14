@@ -55,7 +55,20 @@ public static partial class Game
                 session.Enqueue(() => SendNativeCooldownRefresh(player));
             }
 
-            ApplyWeaponAreaTriggerHitLocked(player, session, skillId, live, at, baseRadius: 20, now,
+            var origin = player.Walk.Position(now);
+            const int radius = 20;
+            const int distance = radius / 2;
+            const int count = 3;
+            double heading = Math.Atan2(at.Y - origin.Y, at.X - origin.X);
+            Span<(int X, int Y)> centres = stackalloc (int, int)[count];
+            for (int i = 0; i < centres.Length; i++)
+            {
+                double angle = heading + i * Math.Tau / count;
+                centres[i] = (origin.X + (int)Math.Round(Math.Cos(angle) * distance),
+                    origin.Y + (int)Math.Round(Math.Sin(angle) * distance));
+            }
+
+            ApplyWeaponAreaTriggerHitsLocked(player, session, skillId, live, centres, radius, now,
                 AttackHand.Main, "Tentacle Whip");
 
             var action = InstanceProtocol.InstantAction(player.Id, skillId, at.X, at.Y,

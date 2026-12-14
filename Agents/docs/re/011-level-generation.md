@@ -690,7 +690,7 @@ entries, tile hash 1294234863, all 4 134 draws up to the doodads, every room of 
   then the whole tile-graph pipeline (`0x14211cf00`, §3d–3g) on that view over the tiles already there; the
   walkability pass (`0x14202f1f0`) only for the first generator +0x30 +9 records (the first and the queued sub-areas:
   MapWorldsGraveyard's hideout claim is flooded, the subgraphs graph nodes add later are not; 2026-10-27) or a master with
-  +0x164 (taken to be CountAsPrimary); the post-unique tiles and the outer stages are the driver's, as for `.dgr`
+  +0x164 (`FillOutside`, `0x141ff7120`); the post-unique tiles and the outer stages are the driver's, as for `.dgr`
   records (a `.tgr` record's outer ground and margins are not ported). All stages take separate x and y offsets now
   (`SpecialNodes`, `EdgeRouter`, `EdgeTiling`, `GroundStages`, `HeightLevels`, `Overlays`, `Fill`, `Storeys`).
   **MapWorldsGorge seed 1 (`mapglacier_01.dgr`, 14 × 14 units of 5, its "graph" node at (0, 0) 5 × 11 units taking
@@ -1303,7 +1303,7 @@ value, so the order does not matter.
   outside the map are left out.
 - **Vertex flag 8** comes from the walkability pass (`0x14202f1f0`, §3g), which runs twice: in the tile-graph
   pipeline on the view, and in `0x14204b780` after the outer stages over each primary record's whole rectangle (the
-  buffer included; records with CountAsPrimary too), followed by `0x14202f0c0` (the map's border vertices). The
+  buffer included; records with `FillOutside` `+0x164` too, skipping `DoNotFillOutside` `+0x166`), followed by `0x14202f0c0` (the map's border vertices, unless record 0 sets `DoNotFillOutside`). The
   second run is what makes a tile graph's outer buffer unwalkable. Then `0x14204fc70` flags the vertices under a
   room's `outside_tiles` sector (`0x14202b9e0`; none in the areas checked, not ported). A tile the pass flags whole
   (`0x14202ed60`) that holds an area transition (tile data +0x16f bit 0) is fatal, "Area transition tile is
@@ -1687,7 +1687,8 @@ This enables manual recording and Gateway `/tour`; `tourloop.py` and `client_con
   ("Could not permute edges" in the port) ends the client (uncaught C++ exception 0xe06d7363, no failure logged).
   The tour was stopped after 475 stops (101 areas): 469 match in every layer and in the monster points; 4 do not
   match by tile hash. 1_2_15 at 3 of 5 seeds (985067295, 493643698, 474438120): first difference at the client's
-  `n(2137)` from `0x14211bc2d` (the port draws `n(1)`), before the area unique rooms, with a shrine feature.
+  `n(2137)` from `0x14211bc2d` (the port draws `n(1)`), before the area unique rooms, with a shrine feature (fixed
+  2026-12-13: master `+0x164` is `FillOutside`, not `CountAsPrimary`, so `macro_ruins2.tgr` now runs walkability).
   1_2_14_2 496072668: the client's `n(1)` from `0x1420386d8` (the port `n(100)`), in the dungeon layout.
 - **Area level (2026-11-01):** the client generates at the 0x1d area level (an opened map's tier level), and the level
   changes the topology pick: MapWorldsChateau 1174023763 is `chateau_1.dgr` at its WorldAreas level 71 (tile hash
