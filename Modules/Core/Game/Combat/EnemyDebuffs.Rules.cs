@@ -152,7 +152,8 @@ public static partial class Game
 
         void Forget(SpawnedMonster m)
         {
-            bool hadProfaneMalediction = m.HasSourceValues && m.HasSourceValue(player.Id, ProfaneMaledictionSourceKey);
+            bool hadProfaneMalediction = m.HasSourceValues && (m.HasSourceValue(player.Id, ProfaneMaledictionSourceKey)
+                || m.HasSourceValue(player.Id, NearbyMaledictionSourceKey));
             m.ForgetSource(player.Id);
             // Leaving drops the owner's zones before their next aura step, including on dormant monsters.
             if (m.PlayerAuras.Count != 0)
@@ -362,12 +363,16 @@ public static partial class Game
     const uint FleshZone = 0x10000, BlindZone = 0x10001, AegisBlindZone = 0x10002, DoryaniZone = 0x10003, CurseZone = 0x20000;
     const uint NearbyChillZone = 0x10004, NearbyFireExposureZone = 0x10005, NearbyColdExposureZone = 0x10006,
         NearbyLightningExposureZone = 0x10007, RamakoZone = 0x10008, SettlingAshZone = 0x10009, ChampionTauntZone = 0x1000A,
-        FortifyTakenZone = 0x1000B, OriginalSinZone = 0x1000C, PresenceZone = 0x1000D, MaddeningPresenceZone = 0x10012;
+        FortifyTakenZone = 0x1000B, OriginalSinZone = 0x1000C, PresenceZone = 0x1000D, MaddeningPresenceZone = 0x10012,
+        MaledictionZone = 0x10013;
+    // Bog Shaman's Vile Imprecations: the same reach as the other nearby-enemy stat auras.
+    const int MaledictionAuraRadius = 60;
     static readonly uint[] NearbyExposureZones = [NearbyFireExposureZone, NearbyColdExposureZone, NearbyLightningExposureZone];
     const int OriginalSinAuraTemplate = 280, OriginalSinAuraRadius = 60;
     const uint TyrantCrownZone = 0x1000E, NearbyFlaskShockZone = 0x1000F, FlaskDespairZone = 0x10010, FlaskVulnerabilityZone = 0x10011;
     const string TyrantCrownResistance = "tyrant_crown_resistance";
     const string OriginalSinZeroChaosResistance = "original_sin_zero_chaos_resistance";
+    const string NearbyMaledictionSourceKey = "nearby_enemies_have_malediction";
     const string FortifyPhysicalTaken = "nearby_enemies_physical_damage_taken_+%_per_2fortification_on_you";
     const string SurveillanceDamageTaken = "near_live_totem_damage_taken";
     // Mine Mastery: "near" a mine is the usual 60 cells (Slayer.NearbyRadius); the effect adds up to 10%.
@@ -670,7 +675,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? ChillStats, int ChillRadius, IReadOnlyDictionary<uint, int>? FlaskShockStats,
         (int Fire, int Cold, int Lightning) NearbyExposures,
         int TotemDamageTaken, TotemState.Totem[] SurveillanceTotems, int FortifyDamageTaken, bool TrackPresence, bool Maddening,
-        int TyrantResistance, int MineTaken, int MineDealt, uint[] SabotageMines, int Hash);
+        int TyrantResistance, bool Malediction, int MineTaken, int MineDealt, uint[] SabotageMines, int Hash);
 
     static EnemyDebuffScope PrepareEnemyDebuffs(Player player, double now, IReadOnlyList<PassiveBuffAuras.Aura> current,
         ushort[] currentNodes, bool hardMode, DebuffSteps steps)
@@ -829,6 +834,7 @@ public static partial class Game
                 new(ReachesHostileMonsters(player, body: false), Changed: id => MonsterDebuffsChanged(player, id.Value)));
         steps.HadSabotageMines = mines.Length > 0;
         bool zeroChaosResistance = cursing && playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemyNoChaosDamageResistance) != 0;
+        bool malediction = cursing && playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesHaveMalediction) != 0;
         // Who each aura reaches follows the walkers' moves; entering or leaving one steps that monster.
         SyncZones(player, player.Id, EnemyAuraZones, !alive ? []
             : [.. auras.Select(a => ((uint)a.Definition, a.Radius, here)),
@@ -838,6 +844,7 @@ public static partial class Game
                 .. tyrantResistance < 0 ? [(TyrantCrownZone, UniqueHelmetAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. lightningEquals is not null ? [(DoryaniZone, DoryaniAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. zeroChaosResistance ? [(OriginalSinZone, OriginalSinAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
+                .. malediction ? [(MaledictionZone, MaledictionAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. ramakoFireDotResist is not null ? [(RamakoZone, RamakoRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. settlingAsh ? [(SettlingAshZone, SettlingAshRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. championTauntRadius > 0 ? [(ChampionTauntZone, championTauntRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
@@ -878,7 +885,7 @@ public static partial class Game
             hash.Add(playerStats.GetValueOrDefault(Stat.ElementalistChillMaximumMagnitudeOverride));
             hash.Add(playerStats.GetValueOrDefault(Stat.PermanentDamagePlusPctPerSecondOfChill));
         }
-        hash.Add(pride?.Buff); hash.Add(pride?.SkillId); hash.Add(prideValues); hash.Add(fleshRadius); hash.Add(fleshPhysical); hash.Add(lightningEquals); hash.Add(zeroChaosResistance);
+        hash.Add(pride?.Buff); hash.Add(pride?.SkillId); hash.Add(prideValues); hash.Add(fleshRadius); hash.Add(fleshPhysical); hash.Add(lightningEquals); hash.Add(zeroChaosResistance); hash.Add(malediction);
         if (impurities is not null)
             foreach (var (row, until) in impurities) { hash.Add(row); hash.Add(until); }
         hash.Add(nearbyFlaskShock);
@@ -900,7 +907,7 @@ public static partial class Game
             ramakoFireDotResist, settlingAsh, championTauntRadius, perAilmentType, curses, flaskCurses, curseStats,
             [.. cursedCorpses.Select(c => c.Id)], alive && StatOf(playerStats, Stat.EnemiesNearMarkedEnemyAreBlinded) > 0,
             impurities, nearbyChill ? playerStats : null, chillRadius, nearbyFlaskShock ? playerStats : null, nearbyExposures,
-            totemDamageTaken, surveillance, fortifyDamageTaken, trackPresence, maddening, tyrantResistance, mineTaken, mineDealt, mines,
+            totemDamageTaken, surveillance, fortifyDamageTaken, trackPresence, maddening, tyrantResistance, malediction, mineTaken, mineDealt, mines,
             hash.ToHashCode());
     }
 
@@ -1222,6 +1229,12 @@ public static partial class Game
             living && scope.LightningEquals is int ownResist && In(DoryaniZone) ? ownResist + DoryaniResistOffset : 0);
         m.SetSourceValue(player.Id, TyrantCrownResistance, living && In(TyrantCrownZone) ? scope.TyrantResistance : 0);
         m.SetSourceValue(player.Id, OriginalSinZeroChaosResistance, living && scope.ZeroChaosResistance && In(OriginalSinZone) ? 1 : 0);
+        bool maledicted = living && scope.Malediction && In(MaledictionZone);
+        if (maledicted != (m.HasSourceValues && m.HasSourceValue(player.Id, NearbyMaledictionSourceKey)))
+        {
+            m.SetSourceValue(player.Id, NearbyMaledictionSourceKey, maledicted ? 1 : 0);
+            PresentMaledictionLocked(player, id, m, now);
+        }
         // Ramako, Sun's Light: while stationary, nearby enemies' Fire Resistance against DoT is -20% (0% Hardmode).
         m.SetSourceValue(player.Id, RamakoFireDotResistKey,
             living && scope.RamakoFireDotResist is int ramako && In(RamakoZone) ? ramako + RamakoResistOffset : 0);

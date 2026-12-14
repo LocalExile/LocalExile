@@ -369,6 +369,10 @@ public static partial class Game
         poisonStacks = player.IncomingAilments.PoisonStacks(AreaTime(player));
         foreach (var (stat, value) in IncomingAilmentEffects.Expand(Coefficient, poisonStacks))
             finalAdded[stat] = finalAdded.GetValueOrDefault(stat) + value;
+        // Bog Shaman's Venom Drinker: maximum resistances while poisoned.
+        if (poisonStacks > 0 && Get(Stat.AdditionalMaximumAllResistancesPctWhilePoisoned) is int poisonedMaximum and not 0)
+            finalAdded[Stat.AdditionalMaximumAllResistancesPct] = ActorScale.Saturate(
+                (long)finalAdded.GetValueOrDefault(Stat.AdditionalMaximumAllResistancesPct) + poisonedMaximum);
         // Game_STAT_SNAPSHOT_VERIFY: a reused expansion must be the one computed now, in order.
         Dictionary<uint, int> Verified(Dictionary<uint, int> reused)
         {
