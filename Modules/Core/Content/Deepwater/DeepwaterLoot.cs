@@ -908,10 +908,12 @@ internal static class DeepwaterLoot
             }
             case Kind.GoldPile or Kind.Clam:
             {
-                // G: level × 8-15 gold; a Treasure Clam half (its rare uniques are not built).
+                // G: level × 8-15 gold, halved for a Treasure Clam.
                 int amount = level * rng.Next(8, 16) / (thing.Kind == Kind.Clam ? 2 : 1);
                 if (catalog.Find(ItemDrops.GoldId) is { Supported: true } gold && amount > 0)
                     await Drop(player, thing, [new(ItemCatalog.Create(gold) with { StackSize = (ushort)Math.Min(amount, ushort.MaxValue) }, gold)]);
+                if (thing.Kind == Kind.Clam && RollClamAmulet(player, thing, level, rng) is { } amulet)
+                    await Drop(player, thing, [amulet]);
                 break;
             }
             case Kind.Bottle:
@@ -965,6 +967,27 @@ internal static class DeepwaterLoot
                 break;
             }
         }
+    }
+
+    static ItemDrops.Drop? RollClamAmulet(Player player, Thing thing, int level, Random rng)
+    {
+        // ESTIMATE: the clam is a source of Rotmother's Mutiny. Use one ordinary container
+        // rarity roll until the dedicated drop rate is known. Keep the guaranteed gold separate.
+        var scale = ContainerLoot.Of(player, areaLevel: level, at: (thing.X, thing.Y));
+        var rules = LeagueFor(player).Rules;
+        var settings = SystemSettings.Default;
+        double multiplier = Math.Max(0, rules.EquipmentRarityMultiplier) * scale.UniqueChanceRatio
+            * settings.DropUniqueChanceMultiplier * settings.DropMultiplier("unique_rarity");
+        var chance = ItemDrops.WithIncreasedRarity(ItemDrops.RarityChances(MonsterRarity.Normal),
+            scale.IncreasedRarity(), multiplier).Unique;
+        if (rng.NextDouble() >= chance) return null;
+
+        var uniques = UniquesFor(player);
+        if (uniques.Find("Rotmother's Mutiny") is not { } definition
+            || ItemsFor(player).Find(definition.BaseTypeId) is not { Supported: true } basis
+            || level < Math.Max(basis.DropLevel, definition.MinDropLevel ?? 0)
+            || uniques.Create(definition with { ItemLevel = (byte)level }, rng) is not { } item) return null;
+        return new(item with { Identified = false }, basis);
     }
 
     // loot_constants (deepwater.rare_chest.*): rolls (inclusive range) and increased rarity of the class and jewellery chests.

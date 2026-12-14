@@ -1223,7 +1223,7 @@ public static partial class Game
     }
 
     static bool TotemTargetable(SpawnedMonster m) =>
-        m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, OwnerId: null, Asleep: false };
+        m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, OwnerId: null, Asleep: false } && MinionMayTarget(m);
 
     // Devouring Totem: while the player is missing Life or Mana it eats the nearest corpse within its totem range once
     // per cast (1.0 s base, over its cast speed), giving the gem's own life and mana. The corpse is the totem's, not the

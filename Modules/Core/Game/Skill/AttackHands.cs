@@ -98,6 +98,9 @@ public static class AttackHands
 
 public static partial class Game
 {
+    static bool OffHandInvertsElementalResistance(AttackHand hand, IReadOnlyDictionary<uint, int> stats) =>
+        hand == AttackHand.Off && stats.GetValueOrDefault(Stat.OffHandTreatEnemyResistancesAsNegatedOnElementalDamageHit) != 0;
+
     static int InherentAttackSpeedMore(WeaponProfile weapons, Func<uint, int> get)
     {
         int dualWield = !weapons.DualWield && !weapons.Unarmed ? 0
@@ -304,6 +307,9 @@ public static partial class Game
         return suppression == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, suppression);
     }
 
+    static double OffHandRunegraftSpeedMultiplier(IReadOnlyDictionary<uint, int> stats) =>
+        Math.Max(.01, 1 + stats.GetValueOrDefault(Stat.RunegraftOffhandAttackSpeedPlusPctFinal) / 100d);
+
     /// <summary>The default attack's attack time with the swinging hand, before the action factor: the off hand's own
     /// duration at the off-hand increased speed, as its panel row.</summary>
     public static double DefaultAttackSeconds(Player player, AttackHand hand, IReadOnlyDictionary<uint, int> playerStats)
@@ -316,7 +322,8 @@ public static partial class Game
         }
         int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, WeaponProfileFor(player, activeSet: true),
             playerStats, main.IncreasedAttackSpeed(playerStats), AccuracyAttackSpeedDelta(player, playerStats, off, null, effect: -1));
-        return DualWieldPanel.OffHandSeconds(off, offSpeed);
+        return Math.Max(TickSeconds,
+            DualWieldPanel.OffHandSeconds(off, offSpeed) / OffHandRunegraftSpeedMultiplier(playerStats));
     }
 
     static int UnarmedClawAttackSpeed(Func<uint, int> get) =>

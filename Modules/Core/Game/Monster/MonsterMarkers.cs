@@ -81,7 +81,7 @@ public static partial class Game
             if (strike.MarkerArt is not { } art) return null;
             var bytes = new WorldRecordBuilder(player, admission);
             bytes.Create(marker, InstanceEntities.CreateObject(marker, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                new EffectObject(aim.X, aim.Y, art) { Flags0 = EffectObject.FixedRotation }.Blob()));
+                new EffectObject(aim.X, aim.Y, art) { Flags0 = EffectObject.FixedRotation, AnimatedFlags = strike.StationaryPulses ? (byte)8 : (byte)0 }.Blob()));
             bytes.Presentation(marker, InstanceProtocol.EnterWakeZone(marker));
             return bytes.Build();
         });
@@ -122,7 +122,7 @@ public static partial class Game
                     if (interval > 0 && now >= marker.NextPulseAt)
                     {
                         marker.NextPulseAt += (1 + Math.Floor((now - marker.NextPulseAt) / interval)) * interval;
-                        if (MonsterMarkerPulseTarget(player, marker, now) is { } target)
+                        if ((marker.Strike.StationaryPulses ? marker.At : MonsterMarkerPulseTarget(player, marker, now)) is { } target)
                             Strike(pending with { Marker = marker with
                             {
                                 At = target, Payload = marker.Payload with { AreaRadius = marker.Strike.PulseRadius },
@@ -145,7 +145,7 @@ public static partial class Game
                 var gone = pending.Marker;
                 placed.Markers.Remove(gone.Id);
                 if (gone.Strike.MarkerArt is not null) bytes.Remove(gone.Id);
-                if (strike) Strike(pending);
+                if (strike && !gone.Strike.StationaryPulses) Strike(pending);
             }
 
             void Strike(PendingStrike pending)

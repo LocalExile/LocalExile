@@ -912,7 +912,8 @@ public static partial class Game
                 bool cannotSuppress = TargetStateModifiers.CannotBeBlockedOrSuppressed(m, at, player.Id, playerStats, ownPenetration);
                 (damage, resistance, var mitigated, var takenRules) = ResolveMonsterHit(m, ownRolled, critical, attack: true, at, resistanceMods,
                     PenetrationAgainst(player, targetId, at, pen),
-                    damageRoll.InvertsResistance(AreaRng(player)), AreaRng(player), additionalElementalTakenPct: witheredElemental,
+                    OffHandInvertsElementalResistance(hand, playerStats) || damageRoll.InvertsResistance(AreaRng(player)),
+                    AreaRng(player), additionalElementalTakenPct: witheredElemental,
                     overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress);
                 if (!monsterBlocked && (damage > 0 || m.Impale.Stacks > 0) && AvoidsMonsterHit(m)) return true;
                 if (!monsterBlocked && !isSplash) splashOrigins?.Add((targetId, m.Walk.Position(contactAt)));
@@ -1627,16 +1628,16 @@ public static partial class Game
                     var (dashTo, moving) = (landing, castAction);
                     AfterSeconds(player, dashMoveDelay, () =>
                     {
-                        if (PlayerActionCurrent(player, moving)) player.Walk.Teleport(dashTo.X, dashTo.Y, AreaTime(player));
+                        if (PlayerActionCurrent(player, moving)) player.Walk.TeleportForSkill(dashTo.X, dashTo.Y, AreaTime(player));
                     });
                 }
-                else player.Walk.Teleport(landing.X, landing.Y, castAt);
+                else player.Walk.TeleportForSkill(landing.X, landing.Y, castAt);
                 player.Walk.Face(stand, aim);
             }
             else if (moves && chargeBonus == 0)
             {
                 landing = MovementLanding(player, gem.Effect, stand, aim, use.SkillId, use.Flags);
-                player.Walk.Teleport(landing.X, landing.Y, castAt);
+                player.Walk.TeleportForSkill(landing.X, landing.Y, castAt);
             }
         }
         CooldownUseTicket? spellUse;
@@ -1715,7 +1716,7 @@ public static partial class Game
                 {
                     double t = ProjectileWorldTime(player);
                     double walkAt = player.Connection.LockstepClient ? t : Math.Max(requestedAt, t);
-                    player.Walk.Teleport(landing.X, landing.Y, walkAt);
+                    player.Walk.TeleportForSkill(landing.X, landing.Y, walkAt);
                     player.Walk.Face(landing, aim);
                 }
                 return [started, InstanceProtocol.ActionEnded(player.Id),
@@ -1955,7 +1956,7 @@ public static partial class Game
             else
             {
                 if (beginAction) player.Walk.Order(from.X, from.Y, acceptedAt);
-                player.Walk.Teleport(to.X, to.Y, acceptedAt);
+                player.Walk.TeleportForSkill(to.X, to.Y, acceptedAt);
             }
             PhaseRunOnSkillUse(player, skillId);
             WitheringStepOnSkillUse(player, skillId);
@@ -2219,7 +2220,7 @@ public static partial class Game
             ? () =>
             {
                 var session = ProjectilesFor(player);
-                StartTriggeredGuard(player, session, skillId, AreaTime(player));
+                StartTriggeredGuard(player, session, skillId, AreaTime(player), cooldownUse?.CooldownReset == true);
             }
             : focus ? () => StartFocus(player, skillId, aim ?? at) : null;
         if (await CastGemSkillWithAdmission(player, null, skillId, at, aim ?? at, targetId ?? 0, cooldownUse: cooldownUse,
@@ -2230,7 +2231,8 @@ public static partial class Game
             // already exists, so the bar's ring does not sweep before the freeze (issue #1127). The instant action's
             // native use refresh then briefly restores the recovery rate, which StartTriggeredGuard's held entry behind
             // it freezes again; the remaining time stays full throughout, so neither flicker moves the ring.
-            if (guard && GuardCooldownPreEntry(player, skillId, gem.Effect) is { Length: > 0 } preEntry)
+            if (guard && cooldownUse?.CooldownReset != true
+                && GuardCooldownPreEntry(player, skillId, gem.Effect) is { Length: > 0 } preEntry)
                 await SendOwnWorldRecord(player, preEntry, "0x02bc guard cooldown held before its instant action");
             bool committed = false;
             await SendWorldRecord(player, player.Id, [],
@@ -2375,7 +2377,7 @@ public static partial class Game
                     if (cooldownUse?.CommitNativeUse(player, skillId) == false) return null;
                     if (!player.Connection.LockstepClient && player.Walk.ArrivesAt > acceptedAt)
                         BlinkWalks.AddOrUpdate(player, new(epoch, player.ActionCount, System.Diagnostics.Stopwatch.GetTimestamp(), rawAim));
-                    player.Walk.Teleport(to.X, to.Y, acceptedAt);
+                    player.Walk.TeleportForSkill(to.X, to.Y, acceptedAt);
                     if (cooldownUse is { } blink) FinishFrostblinkCooldown(player, skillId, blink, from, to);
                     ChargesOnSkillUse(player, gem.Effect, false, to, skillId);
                     PhaseRunOnSkillUse(player, skillId);
@@ -2542,7 +2544,7 @@ public static partial class Game
             origin = player.Walk.Position(now);
             landing = WintryBlastLanding(player, skillId, origin, aim, targetId, now);
             if (landing != origin)
-                player.Walk.Teleport(landing.X, landing.Y, now);
+                player.Walk.TeleportForSkill(landing.X, landing.Y, now);
         }
         foreach (var centre in landing != origin ? new[] { origin, landing } : new[] { origin })
             await ExecuteAreaSkillHitAsync(new SkillCastContext
@@ -3070,7 +3072,7 @@ public static partial class Game
                     var bytes = new WorldRecordBuilder(player, admission);
                     if (next.Landing != departFrom)
                     {
-                        player.Walk.Teleport(next.Landing.X, next.Landing.Y, walkAt);
+                        player.Walk.TeleportForSkill(next.Landing.X, next.Landing.Y, walkAt);
                         teleported = true;
                         bytes.World(player.Id, InstanceProtocol.Teleport(player.Id, next.Landing.X, next.Landing.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                             $"0x01b7 {gem.Name} repeat {repeat} to ({next.Landing.X}, {next.Landing.Y}) for monster 0x{next.Id:x} at ({next.At.X}, {next.At.Y})");
@@ -3118,7 +3120,7 @@ public static partial class Game
                     landing = FlameDashLanding(player, current, previous, skillId, minRange: 0);
                     if (landing == current) return null;
                     var segment = FlameDashGroundSegment(player, skillId, gem.Effect, sequence, current, landing);
-                    player.Walk.Teleport(landing.X, landing.Y, now);
+                    player.Walk.TeleportForSkill(landing.X, landing.Y, now);
                     PlaceFlameDashGround(player, current, landing, skillId, gem.Effect, now);
                     var bytes = new WorldRecordBuilder(player, admission);
                     bytes.World(player.Id, InstanceProtocol.Teleport(player.Id, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ),
@@ -3415,7 +3417,7 @@ public static partial class Game
                 await SnipeStart(player, skillId, gem, action, initialAim);
             else if (scourge)
                 StartScourgeChannel(player, gem, action, generation, channelSequence, initialAim, initialCostPaid);
-            else if (initialCostPaid && divine is not null)
+            else if (initialCostPaid && divine is not null && SkillsFor(player).EffectId(gem.Effect) != "DivineIre")
                 PulseDivineIre(player, divine, gem, lycia?.Pact.DamageMore ?? 1);
             else if (initialCostPaid && storm is not null)
                 PulseStormbind(player, storm, storm.InitialMana, lycia?.Pact.DamageMore ?? 1);
@@ -3950,10 +3952,22 @@ public static partial class Game
     // around the caster wherever it was aimed, as the client's action does (FUN_1419439e0). A Nova among them goes off at
     // the aim when the caster has nova_spells_cast_at_target_location (Devout of Lunaris: "Nova Spells Cast at the
     // targeted location instead of around you"; the client's 0x2a6e).
-    public static (int X, int Y) SpellCentre(Player player, int effect, (int X, int Y) from, (int X, int Y) to) =>
-        !SkillsFor(player).IsSelfTargeted(effect) || SkillsFor(player).IsNova(effect)
-            && Stat.NovaSpellsCastAtTargetLocation is var key && CharacterPlayerStats(player).GetValueOrDefault(key) != 0
-            ? to : from;
+    public static (int X, int Y) SpellCentre(Player player, int effect, (int X, int Y) from, (int X, int Y) to)
+    {
+        var skills = SkillsFor(player);
+        if (skills.IsNova(effect))
+        {
+            var caster = CharacterPlayerStats(player);
+            if (caster.GetValueOrDefault(Stat.NovaSpellsCastAtMarkedTarget) != 0)
+            {
+                double now = AreaTime(player);
+                if (ActiveMarkTarget(player, now) is { WorldHidden: false } marked)
+                    return marked.Walk.Position(now);
+            }
+            if (caster.GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0) return to;
+        }
+        return skills.IsSelfTargeted(effect) ? from : to;
+    }
 
     // A gem skill without a projectile (strikes, slams, area spells): a first, simple hit (2026-10-23). It lands once, after
     // the attack contact (attacks) or the area cast clip's contact (spells: AnimationContacts.SpellAreaRelease), on every
@@ -4569,7 +4583,7 @@ public static partial class Game
         if (!dot && m is { Hostile: true, Invulnerable: false, EntranceGrace: false } && (ownHit ?? (allyAt is null)))
         {
             player.RecentEvents.Record(OwnedEnemyHitRecently, hitNow);
-            if (!player.Reservations.Secondary) TriggerIntuitivePlayerLinkLocked(player, m, hitNow);
+            if (hitContact && !player.Reservations.Secondary) TriggerIntuitivePlayerLinkLocked(player, m, hitNow);
         }
         if (!dot && allyAt is null)
         {
@@ -4857,8 +4871,7 @@ public static partial class Game
         player.LastStunnedOrBlockedStunAt = now;
         player.RecentEvents.Record(StatConditions.BeenStunned, now);
         RecordUniqueTriggerStunnedLocked(player, stats, now);
-        player.WardBreak.Stunned(now, PanelStats.ZealotsOath(Get) ? player.Pools.EnergyShield : player.PlayerMaxLife,
-            Get(WardBreakEffects.StunRecoverySource));
+        WardBreakOnStunLocked(player, now, Get);
         if (Get(Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou) is > 0 and var adrenalinePer100)
             AdrenalineOnStunnedLocked(player, now, seconds, adrenalinePer100);
         bool stunnedNearby = StunNearbyEnemiesWhenStunnedLocked(player, now, Get(Stat.StunNearbyEnemiesWhenStunnedChancePct));
@@ -5026,6 +5039,12 @@ public static partial class Game
             await Send(player, InstanceNpcs.TextAudio(id, 7, line),
                 $"0x01c7 Brutus intro dialogue {line}");
         }
+        // Act 4's Harvest guardians and Daresso greet the player as the fight starts (NPCTextAudio *FightIntro*, Daresso3Intro).
+        else if (BossIntroLines(m.Variety?.Id) is { } intro)
+        {
+            ushort line = intro.Length == 1 ? intro[0] : intro[AreaRng(player).Next(intro.Length)];
+            await Send(player, InstanceNpcs.TextAudio(id, 7, line), $"0x01c7 {m.Label} intro dialogue {line}");
+        }
         else if (m.Variety?.Id == "Metadata/Monsters/seawitchillusion/BossMerveil")
         {
             // Hold Merveil invulnerable and idle while her Transitionable 1 -> 2 speech_intro + MerveilStartFight
@@ -5038,6 +5057,14 @@ public static partial class Game
                 $"0x02bc Merveil 0x{id:x} fight intro Transitionable → 2");
         }
     }
+
+    static ushort[]? BossIntroLines(string? variety) => variety switch
+    {
+        "Metadata/Monsters/Maligaro/Maligaro" => [881, 882, 883],      // MaligaroFightIntroRandom, 2, 3
+        "Metadata/Monsters/Shavronne/Shavronne" => [887, 888, 889],    // ShavronneFightIntroRandom, 2, 3
+        "Metadata/Monsters/Daresso/DaressoBoss" => [896],              // Daresso3Intro
+        _ => null,
+    };
 
     internal static byte[]? BossLifeBarRecord(Player player, uint id, SpawnedMonster m)
     {

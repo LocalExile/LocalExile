@@ -54,6 +54,7 @@ public readonly record struct TargetStateSnapshot(
     int CurseCount = 0)
 {
     internal bool Abyssal { get; init; }
+    public bool AttackerHasLowerLifePercentage { get; init; }
     internal LeagueRuntime? League { get; init; }
     public int ImpaleStacks { get; init; }
     internal int MaimCriticalChanceMorePct { get; init; }
@@ -284,6 +285,7 @@ public static class TargetStateModifiers
     public static bool HasAnyHitModifier(Func<uint, int> get, IReadOnlyDictionary<uint, int>? weaponLocal = null) =>
         get(Stat.ElementalDamagePlusPctPerDifferentEnemyElementalAilment) != 0
         || get(Stat.BleedDotMultiplierPlusPerImpaleOnEnemy) != 0
+        || get(Stat.AttackDamagePlusPctWhenLowerPercentageLifeThanTarget) != 0
         || get(Stat.AttackDamageVsBleedingEnemiesPlusPct) != 0
         || get(Stat.MeleeDamageVsBleedingEnemiesPlusPct) != 0
         || get(Stat.MeleePhysicalDamagePlusPctVsIgnitedEnemies) != 0
@@ -354,6 +356,9 @@ public static class TargetStateModifiers
         int physicalIncreased = 0;
         int elementalIncreased = 0;
         int generalMorePct = Sum(Game.RadiantDamage);
+
+        if (context.Attack && state.AttackerHasLowerLifePercentage)
+            hitIncreased += Sum(Stat.AttackDamagePlusPctWhenLowerPercentageLifeThanTarget);
 
         // The Taming: elemental_damage_+%_per_different_enemy_elemental_ailment
         int perElementalAilment = Sum(Stat.ElementalDamagePlusPctPerDifferentEnemyElementalAilment);

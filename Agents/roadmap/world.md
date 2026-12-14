@@ -140,7 +140,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Start** (remaining polish and follow-ups):
   1. Encounter levels: run the levelgen gate on the seed-1 traces of `DeepwaterEncounter` and `DeepwaterEncounterVoyage`
      ([server-side level generation](#server-side-level-generation)).
-  2. Chart & Voyage polish: Friendly Jellyfish behaviour after spawning, the remaining chart stats
+  2. Calibrate the Treasure Clam drop rate for Rotmother's Mutiny.
+     Chart & Voyage polish: Friendly Jellyfish behaviour after spawning, the remaining chart stats
      (Pantheon rare mods, rare fracture-on-death, highly fishy),
      and account+league shared Chart
      Locker / charted storage (`Inventories.__col6` = 1) once an account-wide inventory store exists.
@@ -218,7 +219,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
      own landing spots, where the server places the guardians).
      Curse Fonts (Cruel/Merciless/Eternal) and their surviving return objects are implemented.
   2. Done: Izaro's chests in the last arena (LabyrinthIzaroChests at the IzaroChestMarkers), opened by Treasure Keys.
-     Left: their themed contents (a chest drops a rich chest's roll).
+     Calibrate the base quantity and pools for chests without explicit reward mods, gem experience, map tiers
+     and the exact distribution of the additional magic items.
   3. The Merciless Labyrinth (its select-window choice) and trials, then the secret rooms' objects (hidden doors, the Gauntlet, and the Payload room's cart `LabyrinthTrapKeyDelivery`, `pushed_by_player`, whose rail leads to the door: live, the user, it goes on while the player stands in its radius, goes back a little slower when they leave, and monsters seem to spawn round it) and darkshrines, the Divine Font (LabyrinthCraftOptions),
      enchantments, and remaining polish for the Eternal Labyrinth.
      Those two have Sentinel traps (wiki, 2.3.0): monsters (`Metadata/Monsters/Totems/LabyrinthPopUpTotem*`, type

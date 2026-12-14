@@ -583,9 +583,13 @@ public sealed partial class PlayerInventories
     /// null with the reason.
     /// </summary>
     public (InventoryItem Item, InventoryItem HeldBefore, InventoryItem? HeldNow)? Socket(byte row, uint itemId, int socket,
-        Func<Item, Shape?> shapeOf, Func<uint> newId, out string why)
+        Func<Item, Shape?> shapeOf, Func<uint> newId, out string why) =>
+        Socket(row, itemId, socket, shapeOf, newId, out why, null);
+
+    public (InventoryItem Item, InventoryItem HeldBefore, InventoryItem? HeldNow)? Socket(byte row, uint itemId, int socket,
+        Func<Item, Shape?> shapeOf, Func<uint> newId, out string why, Func<Item, Item, int, Item?>? transform)
     {
-        var result = SocketCore(row, itemId, socket, shapeOf, newId, out why);
+        var result = SocketCore(row, itemId, socket, shapeOf, newId, out why, transform: transform);
         if (result is not null) Persist();
         return result;
     }
@@ -612,7 +616,12 @@ public sealed partial class PlayerInventories
     /// <c>Saves.Atomically</c> with the store's own save. <paramref name="store"/> is invoked outside <c>_lock</c>.
     /// </summary>
     public (InventoryItem Item, InventoryItem HeldBefore, InventoryItem? HeldNow)? SocketInto(InventoryItem host, int socket,
-        Func<Item, Shape?> shapeOf, Func<uint> newId, Action<InventoryItem> store, out string why)
+        Func<Item, Shape?> shapeOf, Func<uint> newId, Action<InventoryItem> store, out string why) =>
+        SocketInto(host, socket, shapeOf, newId, store, out why, null);
+
+    public (InventoryItem Item, InventoryItem HeldBefore, InventoryItem? HeldNow)? SocketInto(InventoryItem host, int socket,
+        Func<Item, Shape?> shapeOf, Func<uint> newId, Action<InventoryItem> store, out string why,
+        Func<Item, Item, int, Item?>? transform)
     {
         InventoryItem held, changed;
         Item? old;
@@ -622,6 +631,8 @@ public sealed partial class PlayerInventories
             if (!PrepareSocketLocked(host, socket, shapeOf, null, out held, out old, out changed, out splitStack, out why))
                 return null;
         }
+        if (transform?.Invoke(host.Item, held.Item, socket) is { } transformed)
+            changed = host with { Item = transformed };
         store(changed);
         uint? displacedId = !splitStack && old is not null ? newId() : null;
         (InventoryItem, InventoryItem, InventoryItem?)? result;
@@ -641,7 +652,8 @@ public sealed partial class PlayerInventories
     }
 
     (InventoryItem Item, InventoryItem HeldBefore, InventoryItem? HeldNow)? SocketCore(byte row, uint itemId, int socket,
-        Func<Item, Shape?> shapeOf, Func<uint> newId, out string why, Item? incoming = null, bool preview = false)
+        Func<Item, Shape?> shapeOf, Func<uint> newId, out string why, Item? incoming = null, bool preview = false,
+        Func<Item, Item, int, Item?>? transform = null)
     {
         lock (_lock)
         {
@@ -655,6 +667,8 @@ public sealed partial class PlayerInventories
             if (!PrepareSocketLocked(host, socket, shapeOf, incoming, out var held, out var old, out var changed, out bool splitStack, out why))
                 return null;
             if (preview) return (host, held, old is null ? null : new InventoryItem(0, 0, 0, old));
+            if (transform?.Invoke(host.Item, held.Item, socket) is { } transformed)
+                changed = host with { Item = transformed };
             items[at] = changed;
             _gemSourceLifetimes.RetireSocket(changed.Id, socket);
             uint? displacedId = !splitStack && old is not null ? newId() : null;

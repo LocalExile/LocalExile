@@ -223,6 +223,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Packs with only fixed entries now roll their extra slots from those entries when the size range is positive.
 - Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.
+- Vorici returns after his slam. His five slashes can hit or miss independently as the target moves.
 - Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
   Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.
@@ -425,8 +426,23 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Act 1–10 boss encounters have dedicated staged controllers (Hillock through Kitava, including Act 6–10 Pantheon gods,
   Ryslatha, Abberath, Tukohama, Shavronne/Brutus, Tolman, General Adus, Basilisk and Plaguewing) and multi-skill AI
   (not all verified live).
+  Casticus summons five ravens, throws a shattering shield and hits with two overlapping Lacerate waves.
+  The boss bar turns gold during Avarius's and Innocence's summons, Tukohama's shield and the Brine King's floods.
+  Shavronne and Brutus each show their own immunity during the handoff and possession.
+  Avarius and Innocence shield themselves during summons. Active Guardians Maim on hit. Dormant Guardians block
+  Divine Beam and Purging Orb projectiles ([Act 5](../docs/game/campaign/act5.md)).
+  Tukohama keeps chasing and attacking at half life until the last Protection totem falls, then loses his shield.
+  In the Reef, Nessa speaks while Tsoagoth is disguised. His emergence hits before the life bar opens. The
+  fight includes both claw sweeps, moving warnings for cold cascades, a slowing Tidal Rush and three floods with a
+  damaging tide.
+  On the Act 6 rooftop, Shavronne channels over Brutus, supports him with a beam, lightning and tomes, then
+  leaves her shield to cast volleys, pulses and marked teleports before possessing him. Brutus uses his
+  empowered aura, melee, wall hooks, three tracking slam waves and a locked levitation landing.
+  Greust waits for both beasts, charges in a fixed line with Maim on hit and throws a spear that causes Bleeding.
+  Below 75% life, his five-second Blessing reduces damage taken by 75% and enables a 12-spear barrage.
+- Act 5 Kitava uses hand contacts for slams, swipes and debris, shows a gold bar during immunity, exposes the heart
+  twice and destroys the Sign before [Sin's rescue](../docs/game/campaign/act5.md).
 - In [Act 7](../docs/game/campaign/act7.md), Maligaro's life bar returns after both Black Death and Fidelitas.
-- Act 5 Kitava: body/heart sequence and rescue; AI tuning provisional ([Act 5](../docs/game/campaign/act5.md)).
 - Doedre: cauldron and effluent modes; AI tuning provisional ([Act 8](../docs/game/campaign/act8.md)).
 - Erythrophagia (Phantasmagoria map boss) lays out her Vulnerability, Temporal Chains and Enfeeble curse zones
   around the arena middle and curses players inside; the zones' layout follows a live-game screenshot.

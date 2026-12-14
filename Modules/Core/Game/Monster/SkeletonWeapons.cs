@@ -14,7 +14,7 @@ public static partial class Game
 
     static void CopySkeletonWeapon(Player player, GolemState.Golem fighter, MonsterCatalog.Variety variety)
     {
-        bool warrior = fighter.Definition.Id == "SummonSkeletons"
+        bool warrior = fighter.Definition.Kind == "Skeleton" && fighter.Definition.Id == "SummonSkeletons"
             || fighter.Definition.Kind == "VaalSkeleton" && variety.Id.Contains("Melee", StringComparison.Ordinal);
         if (!warrior) return;
         var hand = ActiveMainHand(player);
