@@ -812,6 +812,7 @@ public static partial class Game
         bool anyUnique = false;
         bool duplicateUnique = false;
         int colouredSockets = 0;
+        int corruptedGems = 0;
         List<IReadOnlyList<uint>>? uniqueNames = null;
         List<ushort>? marakethRows = null;
 
@@ -821,6 +822,8 @@ public static partial class Game
             if (worn.Count == 0 || IsInactive(player, worn[0].Id)) continue;
             var item = worn[0].Item;
             colouredSockets += item.Sockets.Count(socket => socket.Colour is SocketColour.Red or SocketColour.Green or SocketColour.Blue);
+            foreach (var socket in item.Sockets)
+                if (socket.Gem is { Corrupted: true }) corruptedGems++;
             if (item.Rarity == ItemRarity.Unique)
             {
                 anyUnique = true;
@@ -842,6 +845,7 @@ public static partial class Game
         if (anyUnique) await AwardAchievementItem(player, "EquipUnique");
         if (duplicateUnique) await AwardAchievementItem(player, "EquipTwoOfTheSameUnique");
         if (colouredSockets >= 15) await AwardAchievementItem(player, "DeepwaterCraftingChromatic1_2");
+        if (corruptedGems >= 20) await AwardAchievementItem(player, "DeepwaterGemCrafting1_2");
         if (marakethRows is not null)
             foreach (ushort row in marakethRows)
                 await AwardAchievementItem(player, row);
