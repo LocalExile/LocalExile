@@ -7,7 +7,7 @@ namespace GameServer.Modules.Bestiary;
 /// <summary>The Cove's burrow and summon cycle supplements the regular melee, slam, charge and rockstorm kit.</summary>
 static class Craiceann
 {
-    const string Boss = "Metadata/Monsters/LeagueBestiary/NessaCrabBestiarySpiritBoss";
+    internal const string Boss = "Metadata/Monsters/LeagueBestiary/NessaCrabBestiarySpiritBoss";
     const string Path = "Metadata/Terrain/Leagues/Bestiary/CreatureBosses/Crab/Objects/CrabPath";
     const int Burrow = 9413, Roar = 7920, Summon = 3468;
 
