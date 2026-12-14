@@ -1,3 +1,4 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
 static class DivinationEquipmentRewards
@@ -128,11 +129,19 @@ static class DivinationEquipmentRewards
         }
         if (rule.Special == "delirium")
         {
+            const int layers = 5;
             if (items.Mods.ById("MapDeliriumEverywhere") is not { } delirium
-                || items.Mods.ById("AfflictionMapReward1__") is not { } rewards) return null;
+                || items.Mods.ById("AfflictionMapDeliriumStacks") is not { } stacks) return null;
+            var slots = ClientTables.TableOrEmpty("AfflictionRewardMapMods").Take(layers)
+                .Select(row => items.Mods.Row(row.Int("ModsKey"))).OfType<ModCatalog.Mod>().ToArray();
+            // Each visual's first row is the current reward type. The remaining rows are aliases and stacked visuals.
+            int[] rewards = ClientTables.TableOrEmpty("AfflictionRewardTypeVisuals")
+                .DistinctBy(row => row.Text("Id")).Select(row => row.Int("AfflictionRewardTypes")).ToArray();
+            if (slots.Length != layers || rewards.Length == 0) return null;
             item = item with { Mods = [.. item.Mods,
                 delirium.With(ModSection.Implicit, [random.Next(1, int.MaxValue), 0], random),
-                rewards.With(ModSection.Enchant, [5], random)] };
+                stacks.With(ModSection.Enchant, [20 * layers], random),
+                .. slots.Select(slot => slot.With(ModSection.Enchant, [rewards[random.Next(rewards.Length)] + 1], random))] };
         }
         if (rule.Special == "blueprint") return DivinationBlueprintRewards.Create(item, type, random, hardMode);
         return item;
