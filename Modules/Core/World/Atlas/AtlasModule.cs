@@ -109,6 +109,10 @@ public sealed class AtlasModule : IModule
                 var modPeer = PlayerOf(peer);
                 var data = WorldOf(modPeer).AccountData;
                 var mapRun = global::Game.MapRunOf(peer);
+                if (mapRun is { } completedRun
+                    && completedRun.Mods.Get(Stat.MapZanaInfluence) == 1
+                    && completedRun.Mods.Get(Stat.AstrolabeEnabledMap) == 1)
+                    await global::Game.AwardAchievementItem(peer, "DeepwaterCrossContamination1_3");
                 bool again = AtlasProgress.Completed(data).Contains(node.Id);
                 bool completed = AtlasProgress.Complete(data, [node]);
                 bool meetsBonus = mapRun is { Atlas: true } run && AtlasProgress.MeetsBonusObjective(run, node);
