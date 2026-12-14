@@ -105,8 +105,11 @@ static partial class HeistWingGuards
         ally.Walk.Order(at.X, at.Y, now);
         // A rogue spawned before the skill was granted still gets the buff.
         if (ally.SkillIds.FirstOrDefault(s => s.Effect == ready.Effect).Id is not (> 0 and var skill)) return;
-        _ = SendWorldRecord(player, id, InstanceProtocol.ActionStarted(id, at.X, at.Y, at.X, at.Y, skill,
-            ally.NextSequence(), player.MonsterOrderFlags), $"Heist Huck 0x{id:x} casts Combat-Ready with skill 0x{skill:x}");
+        // 0x1ac in the same tick releases the server-created action (protocol/07, 0x1ab): without it the
+        // client keeps Huck in the warcry, waiting, and he plays none of his later swings.
+        _ = SendWorldRecord(player, id, [.. InstanceProtocol.ActionStarted(id, at.X, at.Y, at.X, at.Y, skill,
+            ally.NextSequence(), player.MonsterOrderFlags), .. InstanceProtocol.ActionEnded(id)],
+            $"Heist Huck 0x{id:x} casts Combat-Ready with skill 0x{skill:x}");
     }
 
     // The allied fighters near Huck (the rogues, Huck himself) take the same stats
