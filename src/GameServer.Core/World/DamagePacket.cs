@@ -546,15 +546,35 @@ public sealed class DamageConversion
 
     private bool HasRedirects => (_finalElementalTo | _finalPhysicalTo | _finalChaosTo) != 0;
 
-    private DamageType RedirectFinal(DamageType source)
+    // Each final rule can fire once per path, after normal conversion and gain. Consume the
+    // rule locally so a cycle can return to its starting type without repeating or affecting
+    // other paths. The three elements share one rule. History also includes intermediate types.
+    private DamageType RedirectFinal(DamageType type, out DamageTypeHistory visited)
     {
-        byte destination = source switch
+        byte physical = _finalPhysicalTo, elemental = _finalElementalTo, chaos = _finalChaosTo;
+        visited = DamageTypeHistory.None;
+        while (true)
         {
-            DamageType.Physical => _finalPhysicalTo,
-            DamageType.Chaos => _finalChaosTo,
-            _ => _finalElementalTo,
-        };
-        return destination == 0 ? source : (DamageType)(destination - 1);
+            byte destination;
+            switch (type)
+            {
+                case DamageType.Physical:
+                    destination = physical;
+                    physical = 0;
+                    break;
+                case DamageType.Chaos:
+                    destination = chaos;
+                    chaos = 0;
+                    break;
+                default:
+                    destination = elemental;
+                    elemental = 0;
+                    break;
+            }
+            if (destination == 0) return type;
+            type = (DamageType)(destination - 1);
+            visited |= DamageTypes.HistoryOf(type);
+        }
     }
 
     /// <summary>Roll a random element (Fire, Cold, or Lightning) for any pending random-element conversion and/or gain.</summary>
@@ -665,8 +685,8 @@ public sealed class DamageConversion
 
     /// <summary>
     /// Trace raw conversion/gain quantities without applying damage modifiers. A path retains every visited type,
-    /// including intermediate elemental types after conversion to chaos. Merge only matching history/final-type
-    /// pairs: at most 31 nonempty histories exist because conversions only move forward through five types.
+    /// including intermediate elemental types after conversion to chaos. The forward pass has at most 31 nonempty histories.
+    /// Final rules then extend each path independently, including paths that return to their starting type.
     /// </summary>
     public IReadOnlyList<DamageConversionPath> Trace(DamagePacket packet)
     {
@@ -705,9 +725,8 @@ public sealed class DamageConversion
             for (int i = 0; i < result.Count; i++)
             {
                 var p = result[i];
-                var dst = RedirectFinal(p.Type);
-                if (dst != p.Type)
-                    result[i] = new(dst, p.History | DamageTypes.HistoryOf(dst), p.Range);
+                var dst = RedirectFinal(p.Type, out var visited);
+                result[i] = new(dst, p.History | visited, p.Range);
             }
         }
         return result.AsReadOnly();
@@ -729,8 +748,13 @@ public sealed class DamageConversion
             double max = source.Max + incomingMax[from];
 
             var converted = NormalizedConversions(from, out double kept);
-            int destination = (int)RedirectFinal(type);
-            result[destination] = result[destination].Add(new DamageRange(min * kept, max * kept));
+            var remaining = new DamageRange(min * kept, max * kept);
+            if (HasRedirects)
+            {
+                int destination = (int)RedirectFinal(type, out _);
+                result[destination] = result[destination].Add(remaining);
+            }
+            else result[from] = remaining;
 
             for (int to = from + 1; to < 5; to++)
             {
