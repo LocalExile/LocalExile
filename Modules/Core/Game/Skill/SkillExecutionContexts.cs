@@ -353,30 +353,44 @@ public static partial class Game
             if (triggerExecutable) executable |= SkillExecutionCaps.Trigger;
             else triggerRefusal = "this trigger payload has no server executor";
         }
+        string? brandRefusal = null, linkRefusal = null, minionRefusal = null, auraRefusal = null;
         if (SkillHasType(gem, 64) || skills.IsBrand(effect))
         {
             data |= SkillExecutionCaps.Brand;
             if (TriggerBrandSpell(player, effect) || IsBrandRecall(player, effect) || IsBrandsurge(player, effect))
                 executable |= SkillExecutionCaps.Brand;
+            else brandRefusal = id == "BrandSupport"
+                ? "Arcanist Brand trigger payload is released by its linked spell, not a standalone brand executor"
+                : "this brand skill has no standalone brand executor";
         }
         if (SkillHasType(gem, 106))
         {
             data |= SkillExecutionCaps.Link;
             if (id is not null && IsLinkSkill(player, effect)) executable |= SkillExecutionCaps.Link;
+            else linkRefusal = "this skill has no link executor";
         }
         if (SkillHasType(gem, 5) || SkillHasType(gem, 76))
         {
             data |= SkillExecutionCaps.Minion;
+            bool reservationMinion = id is "HeraldOfAgony" or "HeraldOfPurity" or "SummonSkitterbots";
             if (id is not null && (SummonData.Find(id) is not null || GolemData.Find(id) is not null
                 || MinionUtility(id) || IsVaalMinion(id) || IsAfflictionEffect(id)
-                || HitSummonDefinition(id) is not null)) executable |= SkillExecutionCaps.Minion;
+                || HitSummonDefinition(id) is not null || reservationMinion)) executable |= SkillExecutionCaps.Minion;
+            else minionRefusal = id is "DarkPact" or "BodyswapAltX"
+                ? "this skill uses minions in its cast/proxy recipe, not as a standalone minion executor"
+                : "this skill has no minion summon executor";
         }
         if (SkillHasType(gem, 38) || skills.IsAura(effect))
         {
             data |= SkillExecutionCaps.Aura;
-            if (id is not null && AuraCatalog.Supported(id)) executable |= SkillExecutionCaps.Aura;
+            if (id is not null && (AuraCatalog.Supported(id) || IsTemporaryAuraEffect(id)))
+                executable |= SkillExecutionCaps.Aura;
+            else if (id is not null && IsUnsupportedVaalEffectId(id, totem: false))
+                auraRefusal = "this Vaal aura has no proxy/persistent aura executor";
+            else auraRefusal = "this skill's aura is delivered by its attack/proxy executor, not a persistent aura executor";
         }
-        return new(data, executable, directRefusal, totemRefusal, trapRefusal, mineRefusal, triggerRefusal);
+        return new(data, executable, directRefusal, totemRefusal, trapRefusal, mineRefusal, triggerRefusal,
+            brandRefusal, linkRefusal, minionRefusal, auraRefusal);
     }
 
     /// <summary>Refuses a data-compatible but server-unsupported proxy combination before cost and cooldown are spent,
