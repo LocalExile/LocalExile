@@ -70,7 +70,8 @@ public static partial class Game
             int Get(uint stat) => Own(stat) + PlayerStat(stat);
             if (Own(Stat.BaseChaosDamageToDealPerMinute) <= 0) return;
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), PlayerStat,
-                k => k == Stat.SkillEffectDurationPlusPct ? Own(k) + Get(Stat.CausticArrowDurationPlusPct) : Own(k));
+                k => k == Stat.SkillEffectDurationPlusPct ? Own(k) + Get(Stat.CausticArrowDurationPlusPct) : Own(k),
+                DurationKinds(Player, shot.Effect));
             if (duration <= 0) return;
             bool trap = shot.FromTrapOrMine && !shot.FromMine;
             bool recentMine = shot.FromMine && Player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(Player));
