@@ -80,7 +80,8 @@ public static partial class Game
         for (int jump = 0; jump <= chains; jump++)
         {
             visited.Add(id);
-            GolemHitLocked(player, minion, ability, id, current, now);
+            if (GolemHitLocked(player, minion, ability, id, current, now))
+                GolemMeleeSplashLocked(player, minion, ability, id, current, now);
             if (jump == chains) break;
             var last = current.Walk.Position(now);
             var next = player.Area.MonstersNear(last, ability.Attack.Range)
