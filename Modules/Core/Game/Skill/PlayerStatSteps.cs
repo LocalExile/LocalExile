@@ -225,9 +225,17 @@ public static partial class Game
                 && !player.Walk.Moving(now))
                 AddTo(stats, Stat.ElementalDamageTakenPlusPct, stationaryElemental);
             if (player.ResourceEffectsState is ResourceEffectsState state
-                && (state.Kalisa.Started || state.ReplicaKalisa.Started)
+                && (state.Kalisa.Started || state.ReplicaKalisa.Started || state.FoulbornKalisa.Started)
                 && ResourceEffectsCurrent(player, state))
             {
+                int efficiency = GetIn(stats, Stat.BaseManaCostEfficiencyPlusPctFor2SecondsWhenYouSpend800Mana);
+                int cost = GetIn(stats, Stat.ManaCostPlusPctFor2SecondsWhenYouSpend800Mana);
+                if (KalisaRemaining(player, ref state.FoulbornKalisa, efficiency != 0 || cost != 0 ? 1 : 0) > 0)
+                {
+                    AddTo(stats, Stat.BaseManaCostEfficiencyPlusPct, efficiency);
+                    AddTo(stats, Stat.ManaCostPlusPct, cost);
+                    StatsChangeAt(state.FoulbornKalisa.Until, () => ResourceEffectsTime(player));
+                }
                 int crit = GetIn(stats, Stat.GainCriticalStrikeChancePctFor2SecondsWhenYouSpend800Mana);
                 int area = GetIn(stats, Stat.GainAreaOfEffectPlusPctFor2SecondsWhenYouSpend800Mana);
                 if (KalisaRemaining(player, ref state.Kalisa, crit) > 0)
