@@ -223,6 +223,7 @@ public static class HeistPlanning
         var items = ItemsOf(player);
         uint removedBpId = 0;
         InventoryItem? replaced = null;
+        byte[] added = [];
 
         Saves.Atomically(() =>
         {
@@ -234,6 +235,7 @@ public static class HeistPlanning
             if (!wing.Revealed || req.Crew.Length != wing.Jobs.Count) return;
 
             var assigned = wing with { Crew = req.Crew };
+            added = req.Crew.Except(wing.Crew).ToArray();
             if (!ValidAssignments(player, HeistProgress.Load(player), assigned, allowEmpty: true)) return;
             var nextWings = bp.Wings.ToList();
             nextWings[req.WingIndex] = assigned;
@@ -260,6 +262,11 @@ public static class HeistPlanning
                 items.NextRevision(HeistTables.BlueprintMissionRow), [removedBpId], [replaced]),
             $"0x00bf update blueprint {replaced.Id} wing {req.WingIndex} crew");
         module.Log($"{PlayerOf(player).Character}: set blueprint wing {req.WingIndex} crew [{string.Join(", ", req.Crew)}]");
+        // HeistSelectedForContract (31): a rogue newly put on a wing answers,
+        // at no entity (the planning screen). Estimated: a contract's crew is
+        // picked in the client and only reaches the server when signed, which
+        // leaves the harbour at once, so only a Blueprint's crew plays it.
+        if (added.Length > 0) await HeistJobs.Speak(player, added[^1], 0, HeistJobs.SelectedLine, loud: false);
         return true;
     }
 
