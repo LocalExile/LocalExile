@@ -44,7 +44,7 @@ public static partial class Game
                 values[(int)type] = GameServer.Core.World.DamageModel.Capped(Resistance(source, type), MaxResistance(source, type));
         }
     }
-    const uint SharedResistanceMarker = 0xF000_0011u;
+    static readonly uint SharedResistanceMarker = Stat.Of("server_shared_resistance");
 
     sealed record StandingGrant(string Key, string Name, string To, IReadOnlyDictionary<uint, int> Stats, double Radius, Func<bool> On)
     {

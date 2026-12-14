@@ -598,7 +598,7 @@ public static partial class Game
                     ("chaos", "physical") => DamageStats.ConvertAllChaosToPhysical,
                     _ => 0,
                 };
-                if (stat != 0) GainStandingStats(standing.Conn, [(stat, 1)], standing.On);
+                if (stat != 0) GainStandingStats(standing.Conn, [(DamageStats.HasFinalConversion, 1), (stat, 1)], standing.On);
             },
             StandOnly = true,
         });
