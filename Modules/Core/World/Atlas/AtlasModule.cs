@@ -1120,6 +1120,7 @@ public static class AtlasFeature
         });
         if (!accepted) return;
         ScryOffers.Remove(player);
+        await global::Game.AwardAchievementItem(player, "DeepwaterDivinationCards1_4");
         await SendScryPairs(player, data);
         if (player.Layout.Id == AtlasAnomalies.NamelessSeerArea)
             await AtlasAnomalies.ConsumeAnomaly(player, 1836);
@@ -1272,7 +1273,7 @@ public static class AtlasFeature
         var stash = global::Game.StashOf(player);
         var data = WorldOf(PlayerOf(player)).AccountData;
         AstrolabesAndVaults.NodeApplyOutcome applyOutcome = default;
-        var inventoryUpdate = Saves.Atomically<byte[]?>(() =>
+        var result = Saves.Atomically<(byte[] InventoryUpdate, bool Scried)?>(() =>
         {
             var (spot, used) = global::Game.Locate(items, stash, req.InventoryId, req.ItemId);
             if (used is null || used.Item.StackSize == 0 || (requiredType.HasValue && used.Item.TypeHash != requiredType)) return null;
@@ -1285,6 +1286,7 @@ public static class AtlasFeature
                     && !(spot.Row == PlayerInventories.ExpandedInventory && ExpandedInventoryGranted(player)))) return null;
 
             var itemType = ItemsFor(player).ByHash(used.Item.TypeHash);
+            bool scried = false;
             switch (itemType?.Id)
             {
                 case ScryingOrb:
@@ -1292,7 +1294,9 @@ public static class AtlasFeature
                         || AtlasProgress.FindByAreaHash16(origin) is not { IsNormalMap: true } source
                         || !source.AreaHashes.Contains(origin) || source.Id == node.Id) return null;
                     var completed = AtlasProgress.Completed(data);
-                    if (!completed.Contains(source.Id) || !completed.Contains(node.Id) || !AtlasProgress.SetScry(data, source, node)) return null;
+                    if (!completed.Contains(source.Id) || !completed.Contains(node.Id)) return null;
+                    scried = AtlasProgress.ScryTarget(data, source) != node.Id;
+                    if (!AtlasProgress.SetScry(data, source, node)) return null;
                     break;
                 case ScouringOrb:
                     if (!AtlasProgress.RemoveScry(data, node)) return null;
@@ -1316,14 +1320,15 @@ public static class AtlasFeature
                 if (remaining is null) throw new InvalidOperationException("Atlas currency disappeared during its transaction");
             }
             uint revision = spot.Tab is int t ? stash.NextRevision(t) : items.NextRevision(spot.Row);
-            return InstanceItems.InventoryChange(req.InventoryId, revision, [used.Id], remaining is null ? [] : [remaining]);
+            return (InstanceItems.InventoryChange(req.InventoryId, revision, [used.Id], remaining is null ? [] : [remaining]), scried);
         });
-        if (inventoryUpdate is null)
+        if (result is not { } applied)
         {
             if (applyOutcome.Label is { Length: > 0 }) await PlayerOf(player).Tell($"Failed to apply item: {applyOutcome.Label}");
             return;
         }
-        await Send(player, inventoryUpdate, $"0x00bf consume Atlas currency on {node.Name}");
+        if (applied.Scried) await global::Game.AwardAchievementItem(player, "DeepwaterDivinationCards1_4");
+        await Send(player, applied.InventoryUpdate, $"0x00bf consume Atlas currency on {node.Name}");
         if (applyOutcome.Kind != AstrolabesAndVaults.NodeApplyKind.None)
             await AstrolabesAndVaults.NotifyApplied(player, applyOutcome);
         else
