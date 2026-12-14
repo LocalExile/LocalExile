@@ -399,6 +399,18 @@ static partial class HeistWingGuards
         if (plan.Quest?.Index == 33 && hired == 10 && type.Row == 8776) Grant(HeistQuest.KuraiExecute);
         foreach (int effect in type.GrantedEffects ?? [])
             if (HeistJobs.IsJobSkill(effect) || IsHuckCry(player, effect)) Grant(effect);
+        // Vinderi's swing sets off his triggered explosion where it lands: the
+        // client draws it only as that granted skill's triggered action.
+        int explosion = skills.EffectRow("GAHeistVinderiTriggeredExplosion");
+        if (explosion >= 0 && (type.GrantedEffects ?? []).Contains(explosion))
+        {
+            ushort explosionSkill = (ushort)(0x4000 + kit.Length + added);
+            Grant(explosion);
+            if (actor.Count > 0 && actor[^1].Id == explosionSkill)
+                foreach (var k in kit)
+                    if (skills.EffectId(k.Effect) == "HeistVinderiMelee")
+                        MinionContactSkill[k.Effect] = explosionSkill;
+        }
         await SpawnRogue(player, slot, type, level, gear, kit, player.Walk.Position(AreaTime(player)),
             added > 0 ? actor : null);
     }

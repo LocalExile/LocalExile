@@ -43,6 +43,12 @@ public static partial class Game
     /// own rig. Plain .ao paths only, so no module's code outlives a reload in it.</summary>
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> MinionContactArt = new();
 
+    /// <summary>A triggered skill a minion's melee contact sets off where it lands, by the swing's granted effect row:
+    /// the minion's granted skill id, sent as a triggered instant action (0x80) so the client plays that skill's own
+    /// effect. The server's hit stays the swing's; the action only shows it. Takes the place of
+    /// <see cref="MinionContactArt"/> for the same swing.</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<int, ushort> MinionContactSkill = new();
+
     static DamagePacket EquippedAllyHit(Player player, SpawnedMonster source, MonsterAttack attack,
         IReadOnlyDictionary<uint, int> gear, DamagePacket hit, SpawnedMonster target, double now, Random random, out bool critical)
     {
@@ -485,7 +491,11 @@ public static partial class Game
                         var beast = owned && player.Beasts.Active is { } active && active.Id == id ? active : null;
                         IReadOnlyDictionary<uint, int>? skill = (IReadOnlyDictionary<uint, int>?)fighter?.Own ?? beast?.SkillStats;
                         CommitContact(target.Id, target.Monster, accepted, to);
-                        if (a.Effect is int swingEffect && MinionContactArt.TryGetValue(swingEffect, out var contactArt))
+                        if (a.Effect is int triggerEffect && MinionContactSkill.TryGetValue(triggerEffect, out var contactSkill))
+                            player.Minions.OutputQueue.Add(new(InstanceProtocol.InstantAction(id, contactSkill, to.X, to.Y,
+                                targetObjectId: target.Id, triggered: true),
+                                $"0x{InstanceProtocol.InstantActionId:x4} minion 0x{id:x} ({m.Label}) contact triggers skill 0x{contactSkill:x}"));
+                        else if (a.Effect is int swingEffect && MinionContactArt.TryGetValue(swingEffect, out var contactArt))
                             QueueExplosionEffect(player, to, contactArt, $"0x02bb minion 0x{id:x} ({m.Label}) contact art {contactArt}");
                         if (beast is not null && supported is not null && MinionMelee(player, supported)
                             && MinionSupportMatches(supported.Effect, "SupportMeleeSplash")
