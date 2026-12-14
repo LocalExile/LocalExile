@@ -390,7 +390,8 @@ public static partial class Game
             if (quiver >= 0) classes[7] = looks[quiver].Type - 1;
             classes[1] = bow.ClassRow;
             looks.RemoveAll(l => l.Slot is 0 or 1 or 7);
-            looks.AddRange(BowSetup.Entries(bow, ItemsFor(player).Visual("DefaultArrow") ?? 0xb2f6, quiverArt));
+            byte quiverType = quiver >= 0 && looks[quiver].Type != 0 ? looks[quiver].Type : BowSetup.NoWeaponType;
+            looks.AddRange(BowSetup.Entries(bow, ItemsFor(player).Visual("DefaultArrow") ?? 0xb2f6, quiverArt, quiverType));
         }
         var cosmeticSlots = CosmeticEffects.CosmeticOnlySlots.ToDictionary(s => s, VisibleItem.Empty);
         foreach (var worn in WornCosmetics(player))

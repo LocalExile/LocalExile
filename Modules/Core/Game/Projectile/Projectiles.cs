@@ -1933,7 +1933,9 @@ public static partial class Game
             if (value.Kind == ProjectileEventKind.Spawn && p.Profile.HideVisual) return;
             if (value.Kind == ProjectileEventKind.Spawn && p.Use.Payload is ProjectileOffense primary
                 && ((p.ParentId == 0 && (primary.ClientPredicted
-                        || !primary.FromTotem && !primary.FromTrapOrMine
+                        // A mirage's shot is not the player's own action: the client draws nothing for it (Caustic Arrow
+                        // from a Mirage Archer flew invisible).
+                        || !primary.FromTotem && !primary.FromTrapOrMine && !primary.Mirage
                             && ActionDrawsPrimaryProjectile(SkillsFor(Player).EffectId(primary.Effect), primary.PlayerAction)))
                     || (primary.ClientPredicted && p.Profile.HidePredictedVisual))) return;
             if (value.Kind == ProjectileEventKind.Spawn)

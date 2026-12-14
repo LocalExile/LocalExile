@@ -170,7 +170,10 @@ public static partial class Game
         // bar belongs to its AtlasBossFight: Bind sends one viewer-scoped 0x02bc per viewer, so the generic intent
         // would only duplicate it.
         if (m.Aggro && !m.BossBarShown && !m.EntranceGrace && m.Variety is { BossHealthBar: true }
-            && !AtlasBosses.IsBoss(m.Variety) && m.States?.IndexOf("boss_life_bar") >= 0)
+            && !AtlasBosses.IsBoss(m.Variety) && m.States?.IndexOf("boss_life_bar") >= 0
+            // Aggro needs no line of sight, so a boss behind its arena wall (Piety in the Belly of the Beast) noticed the
+            // player in the corridor outside: the bar waits until the player can see the boss.
+            && MeleeArcSight(player, ((int)player.Walk.Position(now).X, (int)player.Walk.Position(now).Y), ((int)mx, (int)my)))
         {
             m.BossBarShown = true;
             plan.BossBars.Add((id, m));
