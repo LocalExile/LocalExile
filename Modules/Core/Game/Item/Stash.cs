@@ -670,22 +670,22 @@ public static partial class Game
     // transaction; on refusal or partial stack remainder the inventory item keeps the note it had.
     public static async Task ListInMerchantTab(Player player, InstanceItems.ListWithPrice request)
     {
-        string what = $"0x01a2 item {request.ItemId} \"{request.Note}\" to merchant inventory 0x{request.InventoryId:x}";
+        string what = $"0x01a2 item {request.ItemId} to merchant inventory 0x{request.InventoryId:x}";
         if (!player.TradeStashOpen || player.Character.Ssf || player.Closed || player.LeavingArea || player.PlayerLife == 0)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= {what}: refused (merchant window closed)");
+            Console.WriteLine($"[gateway] {what}: refused (merchant window closed)");
             return;
         }
         var trade = TradeStashOf(player);
         if (trade.TabOf(request.InventoryId) is not int tab || !trade.IsShownTab(tab) || trade.TabType(tab) != StashRules.Trade)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= {what}: refused (no merchant tab)");
+            Console.WriteLine($"[gateway] {what}: refused (no merchant tab)");
             return;
         }
         byte sourceRow = request.Expanded ? PlayerInventories.ExpandedInventory : PlayerInventories.MainInventory;
         var items = ItemsOf(player);
         var moved = ItemMoves.ListInMerchantTab(trade, items, tab, sourceRow, request.ItemId, request.Note, ShapeOf, out string refused);
-        Console.WriteLine($"[gateway] {player.Connection.Remote} <= {what}: move item {request.ItemId} from row {sourceRow} to merchant tab {tab}"
+        Console.WriteLine($"[gateway] {what}: move item {request.ItemId} from row {sourceRow} to merchant tab {tab}"
             + (moved is null ? $": refused ({refused})" : ""));
         if (moved is not null) await SendTransfer(player, items, trade, moved, tabFirst: false);
     }

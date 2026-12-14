@@ -303,7 +303,7 @@ static class VendorsFeature
                 : items.PreviewPurchase(requested, x, y, bought with { Price = [] }, ShapeOf, expandedAllowed, allowDisplace: isEquipDest)?.Displaced;
             if (GameEvents.FirstInventoryRefusal(player, requested, bought, displacedPreview, x, y) is { } objection)
             {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0088 vendor purchase {id}: refused ({objection})");
+                Console.WriteLine($"[gateway] 0x0088 vendor purchase {id}: refused ({objection})");
                 return;
             }
         }
@@ -385,7 +385,7 @@ static class VendorsFeature
         await Send(player,InstanceEntities.Gold(PersonalStashOf(player).Gold),"0x02aa vendor gold balance");
         if (isAsyncTrade && asyncListing is not null)
             await NotifyAsyncTradeOwnerSale(asyncShop!, asyncListing, catalog);
-        Console.WriteLine($"[gateway] {player.Connection.Remote} vendor purchased {id} from {shop.Npc.Npc.Name}; finite={finite}; asyncTrade={isAsyncTrade}");
+        Console.WriteLine($"[gateway] vendor purchased {id} from {shop.Npc.Npc.Name}; finite={finite}; asyncTrade={isAsyncTrade}");
     }
 
     static async Task PurchaseAndSocket(Player player, InstanceNpcs.BuyAndSocket buy)
@@ -864,7 +864,7 @@ static class VendorsFeature
                     var price = TryParseAsyncTradePrice(invItem.Item.Note, catalog) ?? tabPrice;
                     if (price is not { } p) continue;
                     uint offerId = ItemsOf(player).NewItemId();
-                    var pricedItem = invItem.Item with { Price = [(p.CurrencyHash, p.Amount)] };
+                    var pricedItem = invItem.Item with { Note = null, Price = [(p.CurrencyHash, p.Amount)] };
                     tabItems.Add(new InventoryItem(offerId, invItem.X, invItem.Y, pricedItem));
                     listings[offerId] = new AsyncTradeListing(t, invItem.Id, p.CurrencyHash, p.Amount, p.IsGold,
                         CanonicalAsyncTradeItem(invItem.Item, catalog.Mods));
@@ -880,11 +880,11 @@ static class VendorsFeature
         lock (player.Npcs) player.Shop = openShop;
         for (int i = 0; i < tabs.Count; i++)
             await Send(player, InstanceInventories.AddInventory(ids[i], AsyncTradeTab, NpcShops.Manager, tabs[i].Items),
-                $"0x00c0 async-trade shop tab {ids[i]} \"{tabs[i].Name}\" (manager {NpcShops.Manager}) of {ownerAccount ?? "?"}: {tabs[i].Items.Count} item(s)");
+                $"0x00c0 async-trade shop tab {ids[i]} (manager {NpcShops.Manager}): {tabs[i].Items.Count} item(s)");
         player.InNpcTalk = false;
         await Send(player, InstanceNpcs.Dialogue(npcObject, 0, flag: true, ids,
             [.. tabs.Select(t => new InstanceNpcs.Choice(unchecked((int)t.TabColour), t.Name))]),
-            $"0x008c open async-trade merchant window of {ownerAccount ?? npc.Npc.Name} with {tabs.Count} tab(s), {listings.Count} listing(s)");
+            $"0x008c open async-trade merchant window with {tabs.Count} tab(s), {listings.Count} listing(s)");
     }
 
     internal static async Task OpenNpcShop(Player player, uint npcObject, SpawnedNpc npc, VendorStock.Window? prepared = null,
