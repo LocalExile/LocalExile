@@ -43,6 +43,8 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
 
 ### Maps and the Atlas (3.29)
 
+- Live checks remaining for a party entering the Depths from a completed pit, a fresh Polaric Void with
+  Twice Tempted and Paranormal Meeting, and Inspired Learning after a Mirage Archer kills a rare monster.
 - **Boss placement** now follows the markers in Precinct, Whakawairua Tuahu, Olmec's Sanctum and The Coward's Trial.
   See [map encounters](../docs/game/maps.md#in-this-server-today). The Ancient Seal interaction remains to be checked.
 
