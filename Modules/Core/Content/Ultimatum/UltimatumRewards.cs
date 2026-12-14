@@ -213,7 +213,11 @@ public sealed partial class UltimatumModule
             : category == "divination_cards" ? DropsFor(p).Card(rng, level, areaId: null, mapTier: 0) : null;
         var type = category is "currency_items" or "divination_cards" ? weighted?.Type : PickBase(p, level, category, rng);
         if (type is null) return null;
-        int tier = Math.Max(1, round + S(p, "map_ultimatum_reward_tiers_+"));
+        int tier = Math.Clamp(round + S(p, "map_ultimatum_reward_tiers_+"), 1, 10);
+        if (category == "currency_items" && tier < 9 && type.Id is
+            "Metadata/Items/Currency/CurrencyModValues" or "Metadata/Items/Currency/CurrencyAddModToRare"
+            or "Metadata/Items/Currency/CurrencyRemoveMod" or "Metadata/Items/Currency/CurrencyRerollDefences"
+            or "Metadata/Items/Currency/CurrencyDuplicate") return null;
         int stackCount;
         if (category == "currency_items")
         {
