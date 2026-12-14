@@ -3234,20 +3234,40 @@ public static partial class Game
     // is still allocated; skipItemId simulates taking that jewel out before the item move validates the remaining
     // tree.
     public static Dictionary<ushort, HashSet<ushort>> AllocationBypassNodes(Player player, IEnumerable<ushort> candidate,
-        uint? skipItemId = null)
+        uint? skipItemId = null, IReadOnlySet<ushort>? newlyAllocated = null)
     {
         var allocated = candidate.ToHashSet();
         return AllocationBypassNodes(allocated, ItemsOf(player).Items(PlayerInventories.PassiveJewels)
-            .Where(item => item.Id != skipItemId).Select(item => (item.X, item.Item)), ItemsFor(player).Mods, PassivesFor(player));
+            .Where(item => item.Id != skipItemId).Select(item => (item.X, item.Item)), ItemsFor(player).Mods, PassivesFor(player),
+            newlyAllocated);
     }
 
     public static Dictionary<ushort, HashSet<ushort>> AllocationBypassNodes(IReadOnlySet<ushort> allocated,
-        IEnumerable<(byte X, Item Item)> jewels, ModCatalog mods, PassiveTree tree)
+        IEnumerable<(byte X, Item Item)> jewels, ModCatalog mods, PassiveTree tree,
+        IReadOnlySet<ushort>? newlyAllocated = null)
     {
         var result = new Dictionary<ushort, HashSet<ushort>>();
         // No socket is allocated, so no jewel counts. A character with no save gets here from the read-only admission
         // preflight, and its first item load would build and save its start kit.
         if (allocated.Count == 0) return result;
+        HashSet<ushort>? conquered = null;
+        // New allocations must use the current source. Keep existing detached allocations readable in older saves.
+        if (newlyAllocated is { Count: > 0 })
+        {
+            jewels = jewels as IReadOnlyCollection<(byte X, Item Item)> ?? jewels.ToArray();
+            var timeless = jewels.OrderBy(item => item.X)
+                .Where(item => tree.ClusterNodeForSlot(item.X) is null)
+                .Select(item => (Socket: tree.JewelNodeForSlot(item.X), item.Item))
+                .Where(item => item.Socket is ushort socket && allocated.Contains(socket))
+                .Select(item => (Socket: item.Socket!.Value, Spec: TimelessJewelCatalog.Read(item.Item, mods)))
+                .FirstOrDefault(item => item.Spec is not null);
+            if (timeless.Spec is { } spec)
+                foreach (ushort node in newlyAllocated)
+                    if (tree.Find(node) is { } passive && TimelessJewelEngine.CanConquer(passive)
+                        && tree.DistanceSquared(timeless.Socket, node) is double distanceSquared
+                        && distanceSquared <= spec.Radius * spec.Radius)
+                        (conquered ??= []).Add(node);
+        }
         foreach (var item in jewels)
         {
             if (tree.ClusterNodeForSlot(item.X) is not null) continue;
@@ -3271,8 +3291,8 @@ public static partial class Game
                 ? tree.NodesInRing(socket, inner, outer)
                 : tree.NodesInRadius(socket, conversion.Radius);
             foreach (ushort node in nodes)
-                if (tree.Find(node) is { IsAscendancy: false, IsStart: false, IsMastery: false,
-                    IsProxy: false, IsExpansion: false } passive
+                if (conquered?.Contains(node) != true && tree.Find(node) is { IsAscendancy: false, IsStart: false,
+                    IsMastery: false, IsProxy: false, IsExpansion: false } passive
                     && RadiusJewelCatalogue.BypassIncludes(conversion, passive))
                 {
                     if (!result.TryGetValue(node, out var providers)) result[node] = providers = [];
@@ -3957,7 +3977,12 @@ public static partial class Game
             }
             if (error is null)
             {
-                try { ValidateOrdinaryPassives(player, next, ascendancy); }
+                try
+                {
+                    var newlyAllocated = allocate ? next.Except(player.Character.Passives).ToHashSet() : null;
+                    var bypass = AllocationBypassNodes(player, next, newlyAllocated: newlyAllocated);
+                    ValidateOrdinaryPassives(player, next, ascendancy, bypass);
+                }
                 catch (AscendancyRuleException e) { error = e.Message; }
             }
             // The second ascendancy layer shares the same earned points; its nodes count against them.
