@@ -40,6 +40,12 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
     const int DoedrePillarVuln = 2981;       // TriggerDoedreStonePillarVulnerability
     const int DoedrePillarTemp = 2982;       // TriggerDoedreStonePillarTemporalChains
     const int DoedrePillarEnfeeble = 2983;   // TriggerDoedreStonePillarEnfeeble
+    static readonly int[] DoedrePillarVarieties = [6239, 6241, 6243];
+    static readonly MonsterModSet DoedrePillarMods = new([], [], new MonsterModEffects(new Dictionary<uint, int>
+    {
+        [Stat.ImmuneToCurses] = 1,
+        [Stat.CannotBeKnockedBack] = 1,
+    }));
     const int DoedreScreech = 8696;          // DoedreScreech
     const int DoedreZombies = 4965;          // DoedreUnholySummonZombiesHandCast
     static readonly int[] DoedreEffects =
@@ -154,7 +160,9 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
         // Doedre state
         bool doedreInit, doedreCleaned;
         int activePillar = -1;
+        uint pillarId, pillarEffectId;
         (int X, int Y) activePillarPos;
+        double pillarUntil;
         double nextPillarSwitch, nextScreech, nextZombies, nextDoedreWarp, nextCurseCheck;
 
         // Maligaro state
@@ -208,6 +216,36 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
 
         // ---- 1. Doedre, Darksoul ----
 
+        async Task EndDoedrePillar(Player runner, bool expired)
+        {
+            uint id = pillarId;
+            pillarId = 0;
+            if (id != 0)
+            {
+                bool expiredAlive = false;
+                if (expired)
+                {
+                    using (Game.ProjectileMutation(runner))
+                        if (runner.Area.Monsters.GetValueOrDefault(id) is { Dead: false, Life: > 0 } pillar)
+                        {
+                            pillar.Life = 0;
+                            pillar.Dead = true;
+                            Game.StopCorpseBlocking(runner, id, pillar);
+                            expiredAlive = true;
+                        }
+                }
+                if (expiredAlive)
+                    await Game.SendWorldRecord(runner, id, InstanceProtocol.LifeUpdate(id, 0), "Doedre monolith expires");
+                await RetireMonsters(runner, [id]);
+            }
+            if (pillarEffectId != 0 && effects.RemoveAll(effect => effect.Id == pillarEffectId) > 0)
+                await Game.SendWorldRemoval(runner, pillarEffectId, null);
+            pillarEffectId = 0;
+            foreach (var p in cursedPlayers.Keys.ToArray())
+                await Combat.ReleasePlayerDebuff(p, curseHolder);
+            cursedPlayers.Clear();
+        }
+
         async Task StepDoedre(Player runner, double now)
         {
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == DoedreSoul);
@@ -220,11 +258,9 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
                 {
                     doedreCleaned = true;
                     activePillar = -1;
+                    await EndDoedrePillar(runner, false);
                     await RetireMonsters(runner, doedreAdds);
                     doedreAdds.Clear();
-                    foreach (var p in cursedPlayers.Keys.ToArray())
-                        await Combat.ReleasePlayerDebuff(p, curseHolder);
-                    cursedPlayers.Clear();
                 }
                 return;
             }
@@ -251,6 +287,9 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
                         new Dictionary<uint, int> { [stat] = stacks * perStack }, stacks);
                 }
             }
+
+            if (pillarId != 0 && (now >= pillarUntil || !Alive(runner.Area.Monsters.GetValueOrDefault(pillarId))))
+                await EndDoedrePillar(runner, now >= pillarUntil);
 
             await EnsureNativeSkills(runner, bossId, boss, DoedreEffects, boundBosses);
             var pos = boss.Walk.Position(now);
@@ -282,9 +321,23 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
                 activePillar = (activePillar + 1) % 3;
                 int pillarEffect = activePillar == 0 ? DoedrePillarVuln : activePillar == 1 ? DoedrePillarTemp : DoedrePillarEnfeeble;
                 string pillarArt = activePillar == 0 ? PillarVulnArt : activePillar == 1 ? PillarTempArt : PillarEnfeebleArt;
-                activePillarPos = pillarSpots[activePillar] ?? RingSpot(runner, pos, activePillar * (Math.Tau / 3.0), 16);
-                await CastAction(runner, bossId, boss, DoedreEffects, pillarEffect, activePillarPos, now, DamageType.Chaos, 0.7, 16, "DoedreSoul");
-                await SpawnTimedEffect(runner, effects, activePillarPos, pillarArt, now + 12.5, scale: 1.4f);
+                activePillarPos = WalkableNear(runner,
+                    pillarSpots[activePillar] ?? RingSpot(runner, pos, activePillar * (Math.Tau / 3.0), 16));
+                if (await CastAction(runner, bossId, boss, DoedreEffects, pillarEffect, activePillarPos, now,
+                        DamageType.Chaos, 0.7, 16, "DoedreSoul") is not null
+                    && Game.Monsters.Find(DoedrePillarVarieties[activePillar].ToString()) is { Supported: true } variety)
+                {
+                    variety = variety with { LifeData = variety.LifeData with { CorpseUsable = false } };
+                    pillarId = await Game.SpawnMonster(runner, variety, boss.Level, MonsterRarity.Normal,
+                        activePillarPos.X, activePillarPos.Y, scripted: true, instanceOwned: true,
+                        extraMods: DoedrePillarMods, owned: (_, pillar) => pillar.NoRewards = true,
+                        ownedCurrent: () => !stopped && !doedreCleaned && Alive(boss));
+                    if (pillarId != 0)
+                    {
+                        pillarUntil = now + 12.5;
+                        pillarEffectId = await SpawnTimedEffect(runner, effects, activePillarPos, pillarArt, pillarUntil, scale: 1.4f);
+                    }
+                }
                 return;
             }
 
