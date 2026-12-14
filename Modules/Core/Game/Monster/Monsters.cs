@@ -5102,7 +5102,9 @@ public static partial class Game
         // including blocked hits; mitigated by monster PDR/resistances; cannot crit, inflict ailments or re-reflect.
         if (attackHit && !a.Ranged && !projectile)
         {
-            ApplyMeleeThornsToMonsterLocked(player, id, m, stats, now);
+            int reflectPct = map?.Get(Stat.MapMeleePhysicalDamageTakenPctToDealToAttacker) ?? 0;
+            int reflected = ActorScale.Saturate((long)report.PhysicalBeforeResources * Math.Max(0, reflectPct) / 100);
+            ApplyMeleeThornsToMonsterLocked(player, id, m, stats, now, reflectedPhysical: reflected);
             if (physicalDamage > 0)
                 ApplyMeleePhysicalReflectToAttackerLocked(player, id, m, physicalDamage, stats, now);
         }
