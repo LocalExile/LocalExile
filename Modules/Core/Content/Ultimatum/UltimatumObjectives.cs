@@ -87,14 +87,17 @@ public sealed partial class UltimatumModule
         }
         int circles = Math.Min(4, 1 + live.Run.Completed / 3);
         var cells = new List<UltimatumObjective.Circle>();
-        (int X, int Y)[] offsets = [(18, 0), (-18, 0), (0, 18), (0, -18)];
+        // Alternate cardinal and diagonal sites. Consecutive waves used to reuse every earlier circle.
+        (int X, int Y)[] offsets = live.Run.Completed % 2 == 0
+            ? [(18, 0), (-18, 0), (0, 18), (0, -18)]
+            : [(14, 14), (-14, -14), (-14, 14), (14, -14)];
         foreach (var offset in offsets.Take(circles))
         {
             var at = p.Layout.Near((live.X + offset.X, live.Y + offset.Y));
             if (Distance(at, (live.X, live.Y)) > Radius(p, live)
                 || cells.Any(c => Distance(at, (c.X, c.Y)) < 20))
             {
-                var random = new Random(live.Run.Seed ^ cells.Count * 2017);
+                var random = new Random(live.Run.Seed ^ live.Run.Completed * 3571 ^ cells.Count * 2017);
                 for (int tries = 0; tries < 100; tries++)
                 {
                     at = p.Layout.Near((live.X + random.Next(-40, 41), live.Y + random.Next(-40, 41)));
