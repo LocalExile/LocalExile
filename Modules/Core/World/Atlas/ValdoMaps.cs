@@ -1,3 +1,4 @@
+using System.Globalization;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
@@ -23,6 +24,10 @@ public static class ValdoMaps
     const string AreaKey = "valdo.area", RewardKey = "valdo.reward", FoilKey = "valdo.foil";
     const string VoidModId = "MapSupporterVoidOnDeath";
     const string OublietteNodeId = "ValdoMap";
+    const string LethalStartKey = "Valdo/LethalStart", LethalSafeKey = "Valdo/LethalSafe";
+    // BackendErrors rows 650–655 use one-based ids on the wire.
+    const ushort LethalDeath = 651, LethalQuarterExpired = 652, LethalHalfExpired = 653,
+        LethalThreeQuartersExpired = 654, LethalCompleted = 655, LethalEntrance = 656;
     const int Tier = 17, AreaLevel = 84;
     /// <summary>The map is cleared with at most 1/10 of its monsters alive (90% killed).</summary>
     const int ClearedDivisor = 10;
@@ -90,6 +95,7 @@ public static class ValdoMaps
         GameEvents.ObjectUse.Add(owner, OpenChest);
         GameEvents.CurrencyRefusal.Add(owner, RefuseCurrency);
         GameEvents.AreaTick.Add(owner, player => RewardOf(global::Game.MapRunOf(player)) is null ? null : TickClear);
+        GameEvents.AreaTick.Add(owner, LethalTimerBinding);
     }
 
     /// <summary>Valdo Maps cannot be modified with currency items (poewiki, Valdo Map): none is used on one. (Nightmare
@@ -287,6 +293,69 @@ public static class ValdoMaps
         request.Reason = "";
     }
 
+    static Func<Player, double, Task>? LethalTimerBinding(Player player)
+    {
+        if (player.Instance is not { } instance || global::Game.MapRunOf(player) is not { } run || RewardOf(run) is null
+            || run.Mods.Get(Stat.MapLethalAfterXSeconds) is not (> 0 and var seconds)) return null;
+
+        // The world's own clock is shared by everybody and remains attached to the instance on a return visit.
+        string saved = instance.ContentState.GetOrAdd(LethalStartKey, _ => AreaTime(player).ToString("R", CultureInfo.InvariantCulture));
+        if (!double.TryParse(saved, NumberStyles.Float, CultureInfo.InvariantCulture, out double startedAt))
+            startedAt = AreaTime(player);
+
+        int announced = -1;
+        bool safe = false;
+        return async (member, _) =>
+        {
+            if (safe || !ReferenceEquals(member.Instance, instance) || member.Closed || member.LeavingArea) return;
+            if (instance.ContentState.ContainsKey(LethalSafeKey))
+            {
+                safe = true;
+                if (announced >= 0) await SendLethalMessage(member, LethalCompleted);
+                return;
+            }
+
+            double elapsed = Math.Max(0, AreaTime(member) - startedAt);
+            if (elapsed >= seconds)
+            {
+                await KillAfterLethalTimer(member);
+                return;
+            }
+
+            int stage = (int)(elapsed * 4 / seconds);
+            if (stage <= announced) return;
+            announced = stage;
+            ushort message = stage switch
+            {
+                1 => LethalQuarterExpired,
+                2 => LethalHalfExpired,
+                3 => LethalThreeQuartersExpired,
+                _ => LethalEntrance,
+            };
+            await SendLethalMessage(member, message);
+        };
+    }
+
+    static Task SendLethalMessage(Player player, ushort message) =>
+        Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError, message),
+            $"0x0018 Valdo lethal timer message {message}");
+
+    static async Task KillAfterLethalTimer(Player player)
+    {
+        int epoch;
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
+            epoch = player.IncomingHitEpoch;
+            player.PlayerLife = 0;
+            player.EnergyShield.Empty();
+        }
+        await SendLethalMessage(player, LethalDeath);
+        await SendWorldRecord(player, player.Id, InstanceProtocol.LifeUpdate(player.Id, 0, player.PlayerReservedLife),
+            "0x02bc player life 0 (Valdo lethal timer)");
+        await PlayerDiedAtEpoch(player, "Valdo map became lethal", epoch);
+    }
+
     // ---- Clearing the map -----------------------------------------------------------------------------------------------
 
     static async Task TickClear(Player player, double _)
@@ -315,6 +384,7 @@ public static class ValdoMaps
         {
             if (state.Rewarded) return;
             state.Rewarded = true;
+            if (run.Mods.Get(Stat.MapLethalAfterXSeconds) > 0) instance.ContentState[LethalSafeKey] = "1";
         }
         await Reward(player, run, reward);
     }
