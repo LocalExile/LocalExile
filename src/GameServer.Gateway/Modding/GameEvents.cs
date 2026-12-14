@@ -1352,6 +1352,16 @@ public static class GameEvents
     /// <summary>Why this currency (its type HASH32) may not be used on the target item, for the log; null for no
     /// objection. The first objection wins, before anything is spent.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, string?>> CurrencyRefusal = new();
+    /// <summary>Opening an owned Mystery Box record (C→S 0x0206, record id). Return <c>true</c> to claim handling
+    /// before the local offline-shop mystery box handler runs.</summary>
+    public static readonly GameEvent<Func<Player, uint, Task<bool>>> OpenMysteryBox = new();
+    /// <summary>Display label for standalone non-Atlas Map Device activation when the player has a matching invitation,
+    /// boss key, Reliquary Key, or fragment set ready in Map Device slots; returns null when unavailable.</summary>
+    public static readonly GameEvent<Func<Player, string?>> MapDeviceOpenableLabel = new();
+    /// <summary>Activates standalone non-Atlas Map Device slots (or an item by exact name).</summary>
+    public static readonly GameEvent<Func<Player, string[], Task>> ActivateMapDevice = new();
+    /// <summary>Offers rolled for a Grand Heist Blueprint Curio Display Case before persisting the curio item.</summary>
+    public static readonly GameEvent<Action<HeistCurioRollContext>> HeistCurioRoll = new();
     /// <summary>Whether an inventory row keeps the items the server put there (a window's server-filled slot): true
     /// refuses the transfers out of it that are not a pick, which the row's own pick hook cannot see (Ctrl+click into
     /// the stash, a vendor sell offer, a trade offer). What may go into a row is <see cref="InventoryRefusal"/>.</summary>
@@ -1973,6 +1983,50 @@ public static class GameEvents
         foreach (var (owner, run) in CurrencyCrafted.Subscribers(player))
             GameEventOwners.Guard(owner, nameof(CurrencyCrafted), () => run(context));
         return context.Result;
+    }
+
+    public static async Task<bool> RunOpenMysteryBox(Player player, uint recordId)
+    {
+        if (!OpenMysteryBox.Any) return false;
+        foreach (var (owner, run) in OpenMysteryBox.Subscribers(player))
+        {
+            bool handled = false;
+            if (await GameEventOwners.Guard(owner, nameof(OpenMysteryBox), async () => handled = await run(player, recordId))
+                && handled)
+                return true;
+        }
+        return false;
+    }
+
+    public static string? ResolveMapDeviceOpenableLabel(Player player)
+    {
+        if (!MapDeviceOpenableLabel.Any) return null;
+        foreach (var (owner, run) in MapDeviceOpenableLabel.Subscribers(player))
+        {
+            string? label = null;
+            if (GameEventOwners.Guard(owner, nameof(MapDeviceOpenableLabel), () => label = run(player))
+                && !string.IsNullOrWhiteSpace(label))
+                return label;
+        }
+        return null;
+    }
+
+    public static async Task<bool> RequestMapDeviceActivation(Player player, string[]? args = null)
+    {
+        if (!ActivateMapDevice.Any) return false;
+        foreach (var (owner, run) in ActivateMapDevice.Subscribers(player))
+        {
+            if (await GameEventOwners.Guard(owner, nameof(ActivateMapDevice), () => run(player, args ?? [])))
+                return true;
+        }
+        return false;
+    }
+
+    public static void RunHeistCurioRoll(HeistCurioRollContext context)
+    {
+        if (!HeistCurioRoll.Any) return;
+        foreach (var (owner, run) in HeistCurioRoll.Subscribers(context.Player))
+            GameEventOwners.Guard(owner, nameof(HeistCurioRoll), () => run(context));
     }
 
     /// <summary>The active league for ambient item/skill hooks (<see cref="ItemModsWire"/>, <see cref="ItemExtraMods"/>,

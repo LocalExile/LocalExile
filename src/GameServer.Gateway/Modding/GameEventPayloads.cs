@@ -697,3 +697,31 @@ public readonly record struct EquipmentHandRules(bool IgnoreHandConflict = false
 
 /// <summary>Result of storing an inventory item into a league locker via stash affinity (C→S 0x00e1, tab 0xffff).</summary>
 public readonly record struct LockerAffinityResult(bool Stored, byte CellX);
+
+/// <summary>A single rolled curio offer inside a Grand Heist display case (<see cref="HeistCurioRollContext"/>). Mods may
+/// replace its <see cref="Item"/>, <see cref="Type"/>, <see cref="Category"/>, and <see cref="Label"/>.</summary>
+public sealed class HeistCurioOffer(
+    GameServer.Core.Protocol.Instance.Item item,
+    ItemCatalog.BaseType? type,
+    string category,
+    string label)
+{
+    public GameServer.Core.Protocol.Instance.Item Item { get; set; } = item;
+    public ItemCatalog.BaseType? Type { get; set; } = type;
+    public string Category { get; set; } = category;
+    public string Label { get; set; } = label;
+}
+
+/// <summary>Offers rolled for a Grand Heist Blueprint Curio Display Case (<see cref="GameEvents.HeistCurioRoll"/>).</summary>
+public sealed class HeistCurioRollContext(
+    Player player,
+    int areaLevel,
+    Random random,
+    IList<HeistCurioOffer> offers)
+{
+    public Player Player { get; } = player;
+    public IPlayer ModPlayer => Program.PlayerOf(Player);
+    public int AreaLevel { get; } = areaLevel;
+    public Random Random { get; } = random;
+    public IList<HeistCurioOffer> Offers { get; } = offers;
+}

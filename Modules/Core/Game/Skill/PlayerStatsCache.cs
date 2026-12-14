@@ -139,7 +139,12 @@ public static partial class Game
     /// <summary>The area's stat buffs on a player's entity changed (AreaStatBuffs): its pools and sources are built again.</summary>
     internal static void PlayerStatBuffsChanged(Player player)
     {
-        if (!FrameStatsOf.TryGetValue(player, out var frame) || frame.Graph is not { } graph) return;
+        if (!FrameStatsOf.TryGetValue(player, out var frame) || frame.Graph is not { } graph)
+        {
+            if (!player.Closed && !player.LeavingArea && player.Pools.Level > 0 && player.Area is not null)
+                RebuildPools(player);
+            return;
+        }
         RebuildPools(player);
         graph.MarkRule((int)PlayerStatStep.Sources);
         // The client's panel and skills follow them, once for the frame.

@@ -35,13 +35,9 @@ public static class JewelPathEffects
     }
     static readonly Store<Player, Cache> Caches = new();
 
-    public static List<InventoryItem> Apply(Player player, PassiveTree tree, ItemCatalog catalog,
-        AscendancyFamily family, ushort[] nodes, ushort[] clusters, IReadOnlyList<InventoryItem> jewels,
-        List<InventoryItem> active)
+    public static Dictionary<int, int> PathCounts(Player player, PassiveTree tree, ItemCatalog catalog,
+        AscendancyFamily family, ushort[] nodes, ushort[] clusters, IReadOnlyList<InventoryItem> jewels)
     {
-        var targets = active.Select(j => (Jewel: j, Percent: ItemModStats.Local(j.Item, catalog.Mods).GetValueOrDefault(EffectStat)))
-            .Where(j => j.Percent != 0).ToArray();
-        if (targets.Length == 0) return active;
         int cls = Program.Skills.ClassFor(player.Character.ClassRow).IntegerId;
         if (!Caches.TryGetValue(player, out var cache) || !cache.Matches(tree, catalog, family, cls, nodes, clusters, jewels))
         {
@@ -49,8 +45,19 @@ public static class JewelPathEffects
             cache = new(tree, catalog, family, cls, [.. nodes], [.. clusters], [.. jewels], counts);
             Caches.AddOrUpdate(player, cache);
         }
+        return cache.Counts;
+    }
+
+    public static List<InventoryItem> Apply(Player player, PassiveTree tree, ItemCatalog catalog,
+        AscendancyFamily family, ushort[] nodes, ushort[] clusters, IReadOnlyList<InventoryItem> jewels,
+        List<InventoryItem> active)
+    {
+        var targets = active.Select(j => (Jewel: j, Percent: ItemModStats.Local(j.Item, catalog.Mods).GetValueOrDefault(EffectStat)))
+            .Where(j => j.Percent != 0).ToArray();
+        if (targets.Length == 0) return active;
+        var counts = PathCounts(player, tree, catalog, family, nodes, clusters, jewels);
         var scaled = targets.ToDictionary(t => t.Jewel.Id, t => Scale(t.Jewel.Item, catalog.Mods,
-            (long)t.Percent * cache.Counts.GetValueOrDefault(t.Jewel.X)));
+            (long)t.Percent * counts.GetValueOrDefault(t.Jewel.X)));
         return [.. active.Select(j => scaled.TryGetValue(j.Id, out var item) ? j with { Item = item } : j)];
     }
 
