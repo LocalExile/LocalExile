@@ -80,7 +80,7 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   ([Legion](../docs/game/legion.md)). Client checks cover scarab inputs, breakouts, drops and crystal redemption.
   Earlier logs show Lioneye's volleys and fire circle and Aukuna's thrusts. Party visuals still need verification.
   The Enshrouding Crystals drop from the Generals in maps (no Domain roll); the 3% General gem chance is ESTIMATED.
-- **Start:** close the crystal panel on direct transfers, calibrate power and rarity weights, then
+- **Start:** check crystal dismissal on controllers, calibrate power and rarity weights, then
   faction-vs-faction fighting and Domain rewards. Verify Legion sequences in parties and tune the estimated
   Imperial Banner bonuses against retail.
 - **Done when:** the monoliths, scarabs, Domain and crystals match the real client.
@@ -120,7 +120,8 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   Betrayal board calibration,
   and retail calibration of Essence enhancement scaling (#505);
   Bestiary follow-up: the recipes' two unlock groups (BestiaryRecipes `Achievements`), exact red-beast weights and
-  party capture rules, Craiceann's path order, phase timing, minion selection and water barrier trigger.
+  party capture rules, Craiceann's path order, phase timing and minion selection. Check the burrow seal
+  and death unlock against a retail capture of the pool and both cave exits.
   Check the boss's SpellAreaOfEffectFire animation and pair the croaker's leap with its landing damage.
   Torment spirits' and Grips' skills (#1129);
   Harbinger follow-up: The Beachhead unique map (`HarbingerPortal` boss encounter, Harbinger unique piece drops,

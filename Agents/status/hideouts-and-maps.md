@@ -339,8 +339,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   the challenges panel's Bestiary book lists, names, releases and itemises them.
   Client checks cover Farric Hellion fire spray, the Farric Ursa ambush and Saqawine Retch corpse consumption.
   In Craiceann's Cove the boss burrows between path markers, emerges, roars and summons up to six
-  rewardless minions. The encounter shares one cycle across players. Both cave exits notify local gate
-  listeners, including cosmetic pets, and share the arena destination pending water barrier calibration.
+  rewardless minions. The shared burrow state seals the Cove entrance until the boss surfaces.
+  The regular cave exit stays available. Killing the boss drains the pool and opens the shortcut
+  for the instance. The seal and drain timing are estimates.
   Selection weights, party capture chance, full-store replacement and Fumes placement retain local approximations
   ([encounter boundaries](../docs/game/league-encounters.md#bestiary-and-sulphite-scarab-boundaries)).
   Essence supports Vaal corruption, Adaptation transfers, low-life enrage, Decay, Toughness (damage-taken, not life),
@@ -480,7 +481,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   3.29: Timeless Splinters only from Legion, no Incubators, no Abyss reward icon (not checked in the client).
   3.29: each General can drop its Exceptional gem (3% ESTIMATED); Enshrouding Crystals only from Generals in maps.
   Enshrouded items can charge across Domain runs and yield a Vestigial unique of the same class.
-  The power conversion and rarity weights are estimates.
+  Direct transfers dismiss the crystal panel at handoff. The power conversion and rarity weights are estimates.
   Docs: [Legion](../docs/game/legion.md).
 
 - Blight: pump, lanes, Fast-Forward (`0x0264`), Blight HUD (`0x0266`–`0x0269`, decoded from 3.29.3d readers), all 30
@@ -642,6 +643,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vesper's Allflame Crafting (`0x7b` kind `0x69`, C→S `0x010f`, ruleset 172 op 2), all 11 crafting Ducats,
   Intangibility and the four `GhostflameCraftingOutput` display-case vats with hover mod-diff and relog persistence
   work ([03](../docs/protocol/03-area-and-world.md) §8, [05](../docs/protocol/05-inventories-and-ui.md) §3).
+  Treasure Clams can drop Rotmother's Mutiny alongside their gold, using an estimated container roll.
   Cursed Ducats (inventories 115/116, C→S `0x0115`, area stats on Charts and Voyages, all six drops including Velka's
   `Ducat of Tsoatha's Gift` and Valerie's reclaimable "TAKE ALL" offer via C→S `0x008b`) and Messages in a Bottle
   (`0x0058` → `Cursor1` + `0x7b` kind `0x6d`) work ([05](../docs/protocol/05-inventories-and-ui.md) §3).

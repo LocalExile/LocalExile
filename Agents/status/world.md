@@ -356,6 +356,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Checked live 2026-11-03: the class chosen there stays after a relog.
   Cruel (C→S 0x212 = 2) requires level 40, Normal completion and the three Act 6–7 trials. The door and destination
   are per player, and the run keeps the selected day. In both, defeating Izaro in the last arena unlocks the font and its two points.
+  Izaro's Treasure reads the selected chest's implicit mods for additional uniques, maps, gems, Vaal fragments,
+  equipment, rarity, sockets and links. Chests with no named pool keep the existing container rolls.
   Eternal with Tribute, Gift or Dedication to the Goddess (C→S 0x212 = its LabyrinthBonusItems row + 1 in the high
   nibble, tier 4 in the low one) opens the door and takes that item. The run is played at the row's AreaLevel (83:
   0x1d, monsters, drops, Izaro, his chests); Fortune draws Izaro's Treasure from chest tier 5, Opportunity adds 6
