@@ -114,13 +114,33 @@ internal static class OlmecsSanctum
         return player.Instance.HasState(Defeated(wing));
     }
 
+    static bool IsWingBoss(string variety, out int wing)
+    {
+        wing = variety.Length == WingBossPrefix.Length + 1
+            && variety.StartsWith(WingBossPrefix, StringComparison.Ordinal) && variety[^1] is >= '1' and <= '4'
+            ? variety[^1] - '0' : 0;
+        return wing != 0;
+    }
+
     internal static async Task OnMonsterKilled(MonsterKill kill)
     {
         var player = kill.Player;
-        string variety = kill.Monster.VarietyId;
-        if (player.Layout.Id != Area || variety.Length != WingBossPrefix.Length + 1
-            || !variety.StartsWith(WingBossPrefix, StringComparison.Ordinal) || variety[^1] is < '1' or > '4'
-            || !player.Instance.SetState(Defeated(variety[^1] - '0'))) return;
+        if (player.Layout.Id != Area || !IsWingBoss(kill.Monster.VarietyId, out int wing)
+            || !player.Instance.SetState(Defeated(wing))) return;
+        await UpdateWingGates(player);
+    }
+
+    // Minion, totem, trap and mine kills reach GameEvents.Kill without MonsterKilled.
+    internal static void OnIndirectKilled(KillContext kill)
+    {
+        var player = kill.Player;
+        if (kill.PlayerKill || player.Layout.Id != Area || !IsWingBoss(kill.VarietyId, out int wing)
+            || !player.Instance.SetState(Defeated(wing))) return;
+        kill.Later(() => UpdateWingGates(player));
+    }
+
+    static async Task UpdateWingGates(Player player)
+    {
         foreach (var peer in CampaignBossHelpers.ActivePlayers(player))
             await Game.UpdateShownTransitions(peer, "Olmec's Sanctum wing defeated");
     }

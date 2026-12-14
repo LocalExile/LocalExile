@@ -582,6 +582,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::ShaperNexus.Area, global::ShaperNexus.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::ShaperNexus.AtlasArea, global::ShaperNexus.Tick));
         GameEvents.MonsterKilled.Add(id, global::OlmecsSanctum.OnMonsterKilled);
+        GameEvents.Kill.Add(id, global::OlmecsSanctum.OnIndirectKilled);
         GameEvents.PlayerLeaving.Add(id, (player, _) => { global::Game.EndTimedSkillBuffs(player); return Task.CompletedTask; });
         module.Lifetime.Own(new global::Game.TimedSkillBuffCleanup());
         GameEvents.SkillCastAt.Add(id, Rules.CastZoneSpell);
