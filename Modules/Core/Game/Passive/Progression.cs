@@ -3131,7 +3131,9 @@ public static partial class Game
             SpellSuppressionWhileFullEnergyShield: Get(Stat.SpellSuppressionChancePctWhileOnFullEnergyShield),
             // Item mods state movement as movement_velocity_+% (the conditional "when on low/full life" ones fold onto
             // it); passives and base-speed mods use base_movement_velocity_+%. Both are speed inputs.
-            MovementVelocityPct: Get(Stat.BaseMovementVelocityPlusPct) + Get(Stat.MovementVelocityPlusPct),
+            MovementVelocityPct: ActorScale.Saturate(
+                (100L + Get(Stat.BaseMovementVelocityPlusPct) + Get(Stat.MovementVelocityPlusPct))
+                * Math.Max(0L, 100L + Get(Stat.GraspingVinesMovementSpeedPlusPctFinal)) / 100 - 100),
             BlockChance: Get(Stat.AdditionalBlockPct) + Get(Stat.AttackBlockPct) + Get(Stat.MonsterBaseBlockPct)
                 + blockWhileDualOrShield + shieldBlock + staffBlock + dualBlock + bowBlock,
             SpellBlockChance: Get(Stat.BaseSpellBlockPct) + Get(Stat.AdditionalSpellBlockPct) + staffOrShieldSpell
