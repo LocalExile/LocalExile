@@ -395,11 +395,7 @@ public static partial class Game
                 if (cast && gem.Name is not null && IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect)))
                 {
                     if (!TryCommitDashUse(player, use.SkillId, gem.Effect, (use.X, use.Y), out var dashUse, at, flags: use.Flags))
-                    {
-                        Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name}: Dash refused before action admission " +
-                            $"at ({use.X}, {use.Y}) (t={AreaTime(player):0.000})");
                         continue;
-                    }
                     await CastGemSkill(player, use.SkillId, dashUse!.From, (use.X, use.Y), sequence: use.Slot, dashReceipt: dashUse);
                     continue;
                 }
@@ -1453,12 +1449,16 @@ public static partial class Game
             return RollsFor(player).ReflectRefusal(target.Item) is null
                 ? RollsFor(player).Reflect(target.Item, random).Kept : null;
         Item? raw;
-        if (!target.Item.Mirrored && !target.Item.Vestigial
+        var currencyEvent = target.Item.Mirrored ? GameEvents.MirroredCurrencyUse : GameEvents.CurrencyUse;
+        if (!target.Item.Vestigial
             && currencyId is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)
-            && GameEvents.CurrencyUse.Any)
+            && currencyEvent.Any)
         {
             var currencyContext = new CurrencyUseContext(player, currency.Item, target.Item, random, preview: true);
-            if (await GameEvents.RunCurrencyUse(currencyContext))
+            bool claimed = target.Item.Mirrored
+                ? await GameEvents.RunMirroredCurrencyUse(currencyContext)
+                : await GameEvents.RunCurrencyUse(currencyContext);
+            if (claimed)
                 raw = currencyContext.Refusal is not null ? null : currencyContext.Result;
             else
                 raw = RefusedByState(player, currency.Item, target.Item) is not null ? null

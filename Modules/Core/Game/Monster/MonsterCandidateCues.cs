@@ -92,7 +92,7 @@ public static class MonsterCandidateCues
         : Game.ArchitectStomps.Bindings(variety, parentEffect);
 
     internal static bool IsDirectCombo(MonsterCatalog.Variety? variety, int effect) =>
-        effect == SewerCascade || IsDisgustVomit(variety, effect);
+        effect is SewerCascade or 10061 || IsDisgustVomit(variety, effect);
 
     internal static bool IsDisgustVomit(MonsterCatalog.Variety? variety, int? effect) =>
         effect == DisgustVomit && variety?.Id == Disgust;

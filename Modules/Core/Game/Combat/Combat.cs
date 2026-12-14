@@ -1553,10 +1553,7 @@ public static partial class Game
             (int X, int Y) dashAim;
             dashAim = m.Walk.Position(ProjectileWorldTime(player));
             if (!TryCommitDashUse(player, use.SkillId, gem.Effect, dashAim, out var dashUse, requestedAt, flags: use.Flags))
-            {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name}: Dash refused before object admission");
                 return;
-            }
             await CastGemSkill(player, use.SkillId, dashUse!.From, dashAim, use.TargetId, use.Sequence, dashReceipt: dashUse);
             return;
         }
@@ -1859,6 +1856,39 @@ public static partial class Game
         return source;
     }
 
+    sealed class DashRefusal
+    {
+        public ushort Skill;
+        public string? Reason;
+        public double At;
+    }
+    static readonly Store<Player, DashRefusal> DashRefusals = new();
+
+    // A held request retries every frame, sometimes with a new cursor cell. Limit only the diagnostic.
+    static bool RefuseDash(Player player, ushort skill, (int X, int Y) aim, string reason, double remaining = 0)
+    {
+        if (!DashRefusals.TryGetValue(player, out var last)) last = DashRefusals.GetOrCreateValue(player);
+        double now = AreaTime(player);
+        if (last.Skill == skill && last.Reason == reason && now - last.At is >= 0 and < 1) return false;
+        (last.Skill, last.Reason, last.At) = (skill, reason, now);
+        if (reason == "cost") reason = DashCostRefusal(player, skill);
+        string delay = remaining > 0 ? $" ({remaining * 1000:0} ms remaining)" : "";
+        Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skill:x4} Dash refused: {reason}{delay} at {aim} (t={now:0.000})");
+        return false;
+    }
+
+    static string DashCostRefusal(Player player, ushort skill)
+    {
+        if (SkillCostLocked(player, skill, SupportedSkill(player, skill), out uint mana, out int life, out uint es,
+                out uint fromEs, out int rage, out var stats)) return "reservation refused";
+        if (es > player.EnergyShield.Current) return "insufficient energy shield";
+        if (rage > 0 && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, stats.GetValueOrDefault)).Current < rage)
+            return "insufficient rage";
+        if (mana - fromEs > player.PlayerMana) return "insufficient mana";
+        if (life > 0 && life >= player.PlayerLife) return "insufficient life";
+        return "payment refused";
+    }
+
     // Dash admission is its own transaction because unlike the ordinary cooldown ticket its movement is part of the
     // accepted use. Resolve the exact current source, landing, readiness and cost first; only then spend cooldown and
     // resources and commit displacement plus its original-time recents in the same Monsters critical section.
@@ -1869,12 +1899,15 @@ public static partial class Game
         using (ProjectileMutation(player))
         {
             using var sourceAdmission = AscendancyPolicies.Enter(player, player.Character.MainAscendancy.Selection);
-            if (!CurrentGameRules || player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0
-                || player.Paused || InTown(player) || requestedAt is double asked
-                    && PlayerActionBlocked(player, asked, AreaTime(player)))
-                return false;
+            if (!CurrentGameRules || player.Closed || player.LeavingArea || player.RageRetired || player.PendingTransfer is not null)
+                return RefuseDash(player, skillId, aim, "inactive player or area");
+            if (player.PlayerLife == 0) return RefuseDash(player, skillId, aim, "dead");
+            if (player.Paused) return RefuseDash(player, skillId, aim, "paused");
+            if (InTown(player)) return RefuseDash(player, skillId, aim, "in town");
+            if (requestedAt is double asked && PlayerActionBlocked(player, asked, AreaTime(player)))
+                return RefuseDash(player, skillId, aim, "action blocked");
             var source = CurrentDashSourceLocked(player, skillId, effect, out var supported);
-            if (source is null) return false;
+            if (source is null) return RefuseDash(player, skillId, aim, "no active source");
             var cooldown = CooldownPlan(player, supported, CharacterPlayerStats(player));
             int key = CooldownKey(player, effect, skillId);
             bool quickDodge = IsDashEffect(SkillsFor(player).EffectId(effect));
@@ -1886,17 +1919,20 @@ public static partial class Game
             }
             else
                 acceptedAt = ProjectileWorldTime(player);
-            if (!TryDashLanding(player, effect, aim, out var from, out var to, acceptedAt, skillId, flags)) return false;
-
-            if (cooldown is not { } plan || !CanPaySkillCost(player, skillId)) return false;
+            if (!TryDashLanding(player, effect, aim, out var from, out var to, acceptedAt, skillId, flags))
+                return RefuseDash(player, skillId, aim, "blocked landing");
+            if (cooldown is not { } plan) return RefuseDash(player, skillId, aim, "no cooldown plan");
+            if (!CanPaySkillCost(player, skillId)) return RefuseDash(player, skillId, aim, "cost");
             var state = CooldownStateLocked(player, key, plan, acceptedAt);
-            if (!state.Ready
-                || acceptedAt < player.SkillReadyAt.GetValueOrDefault(key))
-                return false;
+            double readyAt = player.SkillReadyAt.GetValueOrDefault(key);
+            if (!state.Ready || acceptedAt < readyAt)
+                return RefuseDash(player, skillId, aim, "cooldown", Math.Max(state.RemainingSeconds, readyAt - acceptedAt));
             var peers = SharedCooldownPeers(player, effect, key, plan, acceptedAt);
-            if (!PayMana(player, skillId, out uint manaCost, out uint lifeCost)) return false;
+            if (!PayMana(player, skillId, out uint manaCost, out uint lifeCost))
+                return RefuseDash(player, skillId, aim, "payment refused");
 
             // Nothing below can refuse: payment, cooldown use, action, displacement and recents are one commit.
+            if (DashRefusals.TryGetValue(player, out var last)) last.Reason = null;
             state.Refresh(acceptedAt, plan.RecoveryRate);
             state.Capacity(plan.Uses);
             bool cooldownReset = CooldownResetTriggered(player, effect, skillId, AreaRng(player));
@@ -1948,9 +1984,14 @@ public static partial class Game
         await SendWorldRecords(player, player.Id, () =>
         {
             if (!(acknowledged = dash.ConfirmNativeUse(player))) return null;
+            // 0x141b41145 projects the full distance, applies reverse and traces terrain from the aim.
+            // Re-projecting the rounded landing can change that line. In lockstep freeze an object aim
+            // too: 0x14219aa10 would otherwise replace it with the target's cell at playback.
+            // 0x1ac balances the pending count and does not stop a lockstep Dash (protocol/07 §6).
             return [InstanceProtocol.ActionStarted(player.Id, dash.From.X, dash.From.Y, aim.X, aim.Y,
-                dash.SkillId, sequence, dash.Flags, targetObjectId: targetId), InstanceProtocol.ActionEnded(player.Id)];
-        }, $"0x01ab player skill 0x{dash.SkillId:x4} {name}: accepted from {dash.From} to {dash.To} (t={dash.AcceptedAt:0.000})");
+                dash.SkillId, sequence, dash.Flags, targetObjectId: player.Connection.LockstepClient ? null : targetId),
+                InstanceProtocol.ActionEnded(player.Id)];
+        }, $"0x01ab player skill 0x{dash.SkillId:x4} {name}: accepted from {dash.From} to {dash.To}, aim {aim} (t={dash.AcceptedAt:0.000})");
         if (!acknowledged) return false;
         ResyncAfter(player, Math.Max(dash.MovementDuration, MovementSeconds(player, dash.Effect, level, dash.SkillId)), name);
         await SendNativeCooldownRefresh(player);
@@ -3383,10 +3424,15 @@ public static partial class Game
             int overheatPerThree = overheatStat is var overheatKey
                 ? SupportedSkill(player, skillId).Stats.GetValueOrDefault(overheatKey) : 0;
             byte channelActionByte = 0;
+            // A deadline exactly three frames away can subtract to 0.09900000000000375.
+            // AreaDelay rounds up to frames, so tolerate the same roundoff on both sides
+            // of the wait. Keep the fractional deadline for the next hit.
+            const double frameEpsilon = 1e-9;
             while (true)
             {
                 if (!Running()) return;
-                double wait = player.NextChannelHitAt - AreaTime(player);
+                double tolerance = player.Frames.Running ? frameEpsilon : 0;
+                double wait = player.NextChannelHitAt - AreaTime(player) - tolerance;
                 if (wait > 0)
                 {
                     if (snipe)
@@ -3410,7 +3456,7 @@ public static partial class Game
                             session.Enqueue(() => SendNativeCooldownRefresh(player));
                     }
                 uint cost, lifeCost;
-                if (!Running() || player.Paused || now < player.NextChannelHitAt) continue;
+                if (!Running() || player.Paused || now + tolerance < player.NextChannelHitAt) continue;
                 // A freeze or a stun's hit recovery interrupts the channelled action: no stage is paid or swept until it
                 // ends. The client's updates are dropped meanwhile, so a longer one ends the channel by silence.
                 bool blocked = PlayerActionBlocked(player, now, now);

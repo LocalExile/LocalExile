@@ -511,6 +511,98 @@ public static partial class Game
             NameDefaults = new Dictionary<string, string> { ["at"] = "self", ["of"] = "self" },
         });
 
+        // Standing data-driven resistance override ("zero" or "equal_to_source") on self or nearby enemies (any damage type).
+        EffectRules.Register(new("override_resistance", ["radius"], ["damage_type", "mode", "to"], _ => { },
+            (parameter, word) => parameter switch
+            {
+                "damage_type" => word is "fire" or "cold" or "lightning" or "chaos" or "elemental" or "physical",
+                "mode" => word is "zero" or "equal_to_source",
+                "to" => word is "self" or "enemies_near" or "enemies_area",
+                _ => true,
+            })
+        {
+            Defaults = new Dictionary<string, double> { ["radius"] = 60 },
+            NameDefaults = new Dictionary<string, string> { ["damage_type"] = "chaos", ["mode"] = "zero", ["to"] = "enemies_near" },
+            Prepare = effect =>
+            {
+                if (effect.TryGetProperty("mode", out var mode) && mode.GetString() == "equal_to_source"
+                    && ((effect.TryGetProperty("to", out var to) && to.GetString() == "self")
+                        || (effect.TryGetProperty("damage_type", out var type) && type.GetString() == "physical")))
+                    throw new FormatException("equal_to_source needs an enemy target and elemental or chaos resistance");
+                return null;
+            },
+            Stand = standing =>
+            {
+                string dt = standing.Word("damage_type") ?? "chaos";
+                string mode = standing.Word("mode") ?? "zero";
+                string to = standing.Word("to") ?? "enemies_near";
+                double radius = to == "enemies_area" ? 0 : standing.Values[0] > 0 ? standing.Values[0] : 60;
+                uint zeroStat = dt switch
+                {
+                    "fire" => Stat.ZeroFireResistance,
+                    "cold" => Stat.ZeroColdResistance,
+                    "lightning" => Stat.ZeroLightningResistance,
+                    "chaos" => Stat.ZeroChaosResistance,
+                    "elemental" => Stat.ZeroElementalResistance,
+                    "physical" => Stat.NoPhysicalDamageReduction,
+                    _ => 0,
+                };
+                if (zeroStat == 0) return;
+                if (to == "self")
+                {
+                    GainStandingStats(standing.Conn, [(zeroStat, 1)], standing.On);
+                    return;
+                }
+                Dictionary<uint, int> dict = mode == "equal_to_source"
+                    ? new SharedResistance(dt) : new Dictionary<uint, int> { [zeroStat] = 1 };
+                var set = GrantSets.GetOrCreateValue(standing.Conn);
+                string key;
+                lock (set)
+                {
+                    key = $"fx:{standing.Conn.Id}:{++set.Serial}:{mode}:{dt}";
+                    set.Standing = [.. set.Standing, new(key, $"{mode} {dt} Resistance", to, dict, radius, standing.On)];
+                }
+                StartGrantSteps(standing.Conn, set);
+            },
+            StandOnly = true,
+        });
+
+        // Standing data-driven full damage conversion across any damage types (including reverse-order twisted conversions).
+        EffectRules.Register(new("convert_all", [], ["from", "to"], _ => { },
+            (parameter, word) => parameter switch
+            {
+                "from" => word is "elemental" or "physical" or "chaos",
+                "to" => word is "fire" or "cold" or "lightning" or "chaos" or "physical",
+                _ => true,
+            })
+        {
+            NameDefaults = new Dictionary<string, string> { ["from"] = "elemental", ["to"] = "chaos" },
+            Stand = standing =>
+            {
+                string from = standing.Word("from") ?? "elemental";
+                string to = standing.Word("to") ?? "chaos";
+                uint stat = (from, to) switch
+                {
+                    ("elemental", "fire") => DamageStats.ConvertAllElementalToFire,
+                    ("elemental", "cold") => DamageStats.ConvertAllElementalToCold,
+                    ("elemental", "lightning") => DamageStats.ConvertAllElementalToLightning,
+                    ("elemental", "physical") => DamageStats.ConvertAllElementalToPhysical,
+                    ("elemental", "chaos") => DamageStats.ConvertAllElementalToChaos,
+                    ("physical", "fire") => Stat.ConvertAllPhysicalDamageToFire,
+                    ("physical", "cold") => DamageStats.ConvertAllPhysicalToCold,
+                    ("physical", "lightning") => DamageStats.ConvertAllPhysicalToLightning,
+                    ("physical", "chaos") => DamageStats.ConvertAllPhysicalToChaos,
+                    ("chaos", "fire") => DamageStats.ConvertAllChaosToFire,
+                    ("chaos", "cold") => DamageStats.ConvertAllChaosToCold,
+                    ("chaos", "lightning") => DamageStats.ConvertAllChaosToLightning,
+                    ("chaos", "physical") => DamageStats.ConvertAllChaosToPhysical,
+                    _ => 0,
+                };
+                if (stat != 0) GainStandingStats(standing.Conn, [(DamageStats.HasFinalConversion, 1), (stat, 1)], standing.On);
+            },
+            StandOnly = true,
+        });
+
             Volatile.Write(ref _effectKinds, true);
         }
     }

@@ -337,6 +337,7 @@ public static partial class Game
         if (player.Closed || player.LeavingArea || player.PlayerLife != 0
             || expectedEpoch is int expected && expected != player.IncomingHitEpoch
             || player.DeathNotificationEpoch == player.IncomingHitEpoch) return;
+        DetonateMonsterFusesOnPlayerDeath(player);
         RecordHardcoreDeath(player);
         player.InvalidateIncomingHits();
         ClearIncomingHitTriggers(player);
@@ -947,6 +948,8 @@ public static partial class Game
         float Final(uint name) => Factor(get(name));
         bool totem = get(Stat.IsTotem) != 0, handCast = get(Stat.CastingSpell) != 0 && get(Stat.IsNotHandCast) == 0;
         float modules = 1;
+        if (player is not null && get(Stat.CastSpeedPlusPctFinalWhileHoldingFishingRod) != 0)
+            modules *= Factor(PhreciaNodeStats.CastSpeedWithFishingRodUnlessMod(player, get));
         if (player is not null && GameEvents.CastSpeedMore.Any)
             foreach (var run in GameEvents.CastSpeedMore.For(player)) modules *= Factor(run(player, get));
         float final = Final(Stat.ActiveSkillCastSpeedPlusPctFinal) * 100 * Final(Stat.RighteousFireCastSpeedPlusPctFinal)
@@ -2568,6 +2571,9 @@ public static partial class Game
             || HideoutCatalog.ByArea(player.Layout.Hash) is not null
             || PvpAreaIds.Contains(player.Layout.Id) || AreaPreventsExperienceLoss(player)
             || WaivesLinkTargetDeathXpPenalty(player)) return 0;
+        if (player.Layout.Id is "DeepwaterEncounter" or "DeepwaterEncounterVoyage"
+            && MapRunOf(player) is { Area.Level: > 0 } deepwater)
+            return deepwater.Area.Level switch { >= 68 => 10, >= 45 => 5, _ => 0 };
         if (player.Instance?.Map is not null || MapDevices.IsMapArea(player.Layout.Hash)) return 10;
         if (LabyrinthDay.DifficultyOf(player.Layout.Id) is int labyrinth) return labyrinth switch { 1 => 0, 4 => 10, _ => 5 };
         if (CampaignCombatAreas.TryGetValue(player.Layout.Id, out int act)) return act <= 5 ? 0 : 5;
@@ -2626,6 +2632,19 @@ public static partial class Game
     public static int Resistance(Player player, DamageType type)
     {
         if (player.Pools.ZeroElementalResistance && DamageTypes.IsElemental(type)) return 0;
+        if (player.StatSourcesCache?.Sources is { } zeroSources)
+        {
+            if (DamageTypes.IsElemental(type) && zeroSources.GetValueOrDefault(Stat.ZeroElementalResistance) != 0) return 0;
+            uint zeroStat = type switch
+            {
+                DamageType.Fire => Stat.ZeroFireResistance,
+                DamageType.Cold => Stat.ZeroColdResistance,
+                DamageType.Lightning => Stat.ZeroLightningResistance,
+                DamageType.Chaos => Stat.ZeroChaosResistance,
+                _ => 0,
+            };
+            if (zeroStat != 0 && zeroSources.GetValueOrDefault(zeroStat) != 0) return 0;
+        }
         var fixedResistances = player.Pools.FixedElementalResistances;
         int? fixedValue = type switch
         {
@@ -3148,15 +3167,21 @@ public static partial class Game
             // currency (class StackableCurrency), which only a currency tab or a grid tab can hold: every other loaded tab
             // made each stash open slower by its item count (a full divination tab alone is 470 items, fragments 255), and
             // those tabs still load when the panel shows them (0xc7).
-            var personal = PersonalStashOf(player);
-            for (int t = 0; t < personal.Count; t++)
+            // In combat the quick-use buttons also scan loaded tabs, offering inaccessible stash stacks on
+            // strongboxes and monoliths. Only shop hubs need these inventories before the stash opens.
+            if (IsNonCombatHub(player))
             {
-                var (slot, inside) = personal.Inventory(t);
-                if (!PreloadsForPrices(personal.TabType(t), inside, ItemsFor(player)) || !player.Connection.StashTabsSent.Add(t)) continue;
-                player.Connection.StashTabsPreloadedOnly.Add(t);
-                messages.Add(($"0x00c0 stash tab {t} inventory {personal.InventoryOf(t)}: {inside.Count} item(s) (currency for shop prices)",
-                    InstanceInventories.AddInventory(personal.InventoryOf(t), slot, 0, inside,
-                        flags: (byte)(slot.Flags | InstanceInventories.FlagAccount))));
+                var personal = PersonalStashOf(player);
+                for (int t = 0; t < personal.Count; t++)
+                {
+                    if (!personal.IsShownTab(t)) continue;
+                    var (slot, inside) = personal.Inventory(t);
+                    if (!PreloadsForPrices(personal.TabType(t), inside, ItemsFor(player)) || !player.Connection.StashTabsSent.Add(t)) continue;
+                    player.Connection.StashTabsPreloadedOnly.Add(t);
+                    messages.Add(($"0x00c0 stash tab {t} inventory {personal.InventoryOf(t)}: {inside.Count} item(s) (currency for shop prices)",
+                        InstanceInventories.AddInventory(personal.InventoryOf(t), slot, 0, inside,
+                            flags: (byte)(slot.Flags | InstanceInventories.FlagAccount))));
+                }
             }
             // The attributes once more as a stats update. UI built on entering caches them (0x141e869c0 reads the Stats
             // component's getter); live 2026-10-18 the cache held 0 while the getter returned 14/14/32.
