@@ -802,7 +802,7 @@ public static class BlightTowers
             case "ShockingTower3":
             {
                 int tier = tower.Id[^1] - '0';
-                int shockChance = tier * 10 + (empower > 0 ? 100 : 0);
+                int shockChance = tier * 10;
                 int baseShock = empower > 0 ? 20 + empower * 5 : 15 + tier * 5;
                 int shockEffect = (tier * 10) + empower * 10 + ringStats.GetValueOrDefault(Stat.BlightShocknovaTowerShockEffectPlusPct);
                 int shockPct = Math.Clamp((int)Math.Round(baseShock * (1.0 + shockEffect / 100.0)), 1, 50);
@@ -855,7 +855,7 @@ public static class BlightTowers
                         hitIds.Add(current.Id);
                         if (!current.Immune)
                         {
-                            if (rng.Next(100) < 10 + empower * 10)
+                            if (rng.Next(100) < 10)
                                 ApplyTowerAilment(current.M, MonsterElementalAilments.Kind.Shock, 3.5, shockPct, now);
                             if (sapChance > 0 && rng.Next(100) < sapChance)
                                 ApplyTimedControl(d, current.Id, current.M, SapStatsKey, now + 4.0, SapDebuffStats);
