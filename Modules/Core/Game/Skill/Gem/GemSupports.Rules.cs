@@ -661,6 +661,7 @@ public static partial class Game
         return PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active && source.Identity.Host == host
             && skills.EffectId(source.Effect) == effectId
             && (source.Identity.Socket == socket
+                || support.Gem.ItemModifierId is { } modifier && source.WornGrant?.ModId == modifier
                 || source.WornGrant?.ModId == hungryLoopSupport && source.Level == support.Gem.Level));
     }
 
