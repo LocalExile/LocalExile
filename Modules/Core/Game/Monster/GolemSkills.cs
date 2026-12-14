@@ -714,6 +714,7 @@ public static partial class Game
             var supportStats = golem.Own.Select(p => (Id: p.Key, p.Value))
                 .Where(p => multistrike || p.Id != Stat.SupportMultipleAttackDamagePlusPctFinal).ToArray();
             bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
+            bool trackPhysicalOrigin = types.Contains(19) && Own(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) != 0;
             (DamagePacket Hit, DamagePacket Ignited) ResolveDamage(DamagePacket source, int againstIgnited)
             {
                 var modified = DamagePacket.Empty;
@@ -746,9 +747,11 @@ public static partial class Game
                     double elementalMore = (path.History & DamageTypeHistory.Elemental) != 0
                         ? MinionElementalArmyMore(golem.Own) : 1;
                     var baseRange = path.Range.Scale(more * physicalMore * auraMore * general * typed * elementalMore);
-                    modified = modified.Add(path.Type, baseRange.Scale(Math.Max(0, 1 + increase / 100)));
+                    bool physicalOrigin = trackPhysicalOrigin && (path.History & DamageTypeHistory.Physical) != 0;
+                    modified = modified.Add(path.Type, baseRange.Scale(Math.Max(0, 1 + increase / 100)), physicalOrigin);
                     if (againstIgnited != 0)
-                        versusIgnited = versusIgnited.Add(path.Type, baseRange.Scale(Math.Max(0, 1 + (increase + againstIgnited) / 100)));
+                        versusIgnited = versusIgnited.Add(path.Type,
+                            baseRange.Scale(Math.Max(0, 1 + (increase + againstIgnited) / 100)), physicalOrigin);
                 }
                 return (modified, versusIgnited);
             }
