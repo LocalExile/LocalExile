@@ -80,7 +80,7 @@ public sealed partial class UltimatumModule : IModule
         public uint Altar = saved.Altar;
         public uint[] Runes = saved.Runes ?? [];
         public readonly Dictionary<uint, AltarContact> Contacts = [];
-        public Player? BossTransferPlayer;
+        public volatile Player? BossTransferPlayer;
     }
     sealed record Kept(string Owner, int X, int Y, byte Level, byte Encounter, int Total,
         CharacterSaves.SavedItem Preview, UltimatumRun.Snapshot Run, uint[]? Members = null,
@@ -953,6 +953,7 @@ public sealed partial class UltimatumModule : IModule
         {
             UltimatumRun.Stage.Waiting when views.TryGetValue(p, out var view) && !view.ApproachShouted => TickApproach(p, live, view),
             UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Fighting => TickActive(p, live),
+            UltimatumRun.Stage.Building when p.Layout.Id != BossArena && !BossTransferAlive(p, live) => TickActive(p, live),
             _ => Task.CompletedTask,
         }
         : Task.CompletedTask;
