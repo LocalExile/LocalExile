@@ -25,6 +25,7 @@ _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path = [p for p in sys.path if os.path.abspath(p or ".") != _SCRIPT_DIR]
 
 import argparse
+import bisect
 import json
 import re
 import sqlite3
@@ -33,6 +34,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DB = ROOT / "data" / "client.db"
+
+
+def require(condition, message):
+    """Baseline/data-change check that still fails under python -O (bare asserts vanish there)."""
+    if not condition:
+        raise SystemExit(f"support coverage audit: {message}")
 
 # Explicit reasons for stats with no C# reader.  These are NOT behavioural gaps:
 # display/client presentation or compatibility/tag/PvP metadata.
@@ -115,9 +122,36 @@ DYNAMIC_CONSUMERS = {
     ),
 }
 
+# A C# method/local-function/constructor declaration at the start of a line. Keyword filters keep
+# statements (`return Foo(`, `await Foo(`, `new Foo(`) and field declarations (`static readonly (...)[] X =`)
+# from being mistaken for methods. Return types may contain spaces (generic arguments, tuples).
+_CS_KEYWORDS = (
+    "if", "else", "for", "foreach", "while", "do", "switch", "case", "default", "break", "continue",
+    "return", "yield", "await", "throw", "try", "catch", "finally", "using", "lock", "fixed", "checked",
+    "unchecked", "new", "base", "this", "typeof", "sizeof", "nameof", "is", "as", "in", "out", "ref",
+    "params", "when", "where", "select", "from", "let", "orderby", "group", "into", "join", "on", "equals",
+    "by", "public", "private", "internal", "protected", "static", "readonly", "sealed", "abstract",
+    "virtual", "override", "partial", "async", "unsafe", "extern", "const", "volatile", "event",
+    "delegate", "operator", "implicit", "explicit", "class", "struct", "interface", "enum", "record",
+    "namespace", "get", "set", "init", "add", "remove", "value", "var",
+)
+_CS_MODIFIERS = (
+    r"(?:(?:public|private|internal|protected|static|sealed|abstract|virtual|override|partial|async|"
+    r"unsafe|extern|readonly|new|ref)\s+)*"
+)
+_KEYWORD_ALTERNATION = "|".join(sorted(map(re.escape, _CS_KEYWORDS), key=len, reverse=True))
+_METHOD_RETURN_TYPE = (
+    r"(?!(?:" + _KEYWORD_ALTERNATION + r")\b)"
+    r"(?:[A-Za-z_][\w.:]*|\([^()]*\))"
+    r"(?:<(?:[^<>]|<[^<>]*>)*>)?(?:\[\s*\])*\??"
+)
 METHOD_RE = re.compile(
-    r"^\s*(?:\[[^\]]*\]\s*)*(?:(?:public|private|internal|protected|static|sealed|async|unsafe|partial|override|virtual|readonly)\s+)*"
-    r"(?:[\w<>\[\],?.]+\s+)+(\w+)\s*\(")
+    r"^\s*(?:\[[^\]]*\]\s*)*" + _CS_MODIFIERS +
+    r"(?:"
+    r"(?P<ret>" + _METHOD_RETURN_TYPE + r")\s+(?P<name>(?!(?:" + _KEYWORD_ALTERNATION + r")\b)[A-Za-z_]\w*)\s*\("
+    r"|"
+    r"(?:(?:public|private|internal|protected|static)\s+)(?P<ctor>(?!(?:" + _KEYWORD_ALTERNATION + r")\b)[A-Za-z_]\w*)\s*\("
+    r")")
 
 
 def read_tables(conn):
@@ -290,7 +324,7 @@ def strip_comments(state, line):
 
 
 def scan_consumers(t):
-    stat_g = (ROOT / "src/GameServer.Gateway/Data/Stat.g.cs").read_text()
+    stat_g = (ROOT / "src/GameServer.Gateway/Data/Stat.g.cs").read_text(encoding="utf-8-sig")
     name_to_const = {}
     const_to_name = {}
     for m in re.finditer(r"public const uint (\w+)\s*=\s*\d+; // (.+)", stat_g):
@@ -310,38 +344,56 @@ def scan_consumers(t):
     const_hits = defaultdict(list)
     raw_hits = defaultdict(list)
     file_lines = {}
-    symbol_cache = {}
+    method_decls = {}
 
     def symbol(rel, line_no):
-        key = (rel, line_no)
-        if key in symbol_cache:
-            return symbol_cache[key]
-        lines = file_lines[rel]
-        for idx in range(min(line_no, len(lines)), max(0, line_no - 110) - 1, -1):
-            m = METHOD_RE.match(lines[idx - 1])
-            if m:
-                symbol_cache[key] = m.group(1)
-                return m.group(1)
-        symbol_cache[key] = ""
-        return ""
+        if rel not in method_decls:
+            decls = []
+            for idx, text in enumerate(file_lines[rel], 1):
+                m = METHOD_RE.match(text)
+                if m:
+                    decls.append((idx, m.group("name") or m.group("ctor")))
+            method_decls[rel] = decls
+        decls = method_decls[rel]
+        pos = bisect.bisect_right(decls, (line_no, "\uffff")) - 1
+        return decls[pos][1] if pos >= 0 else ""
+
+    def write_target(code, start, end):
+        """True when this occurrence is an assignment target rather than a value read."""
+        before = code[:start].rstrip()
+        after = code[end:]
+        if before.endswith("[") and re.match(r"\s*\]\s*=(?![=>])", after):
+            return True
+        return re.match(r"\s*=(?![=>])", after) is not None
 
     for p in files:
         rel = str(p.relative_to(ROOT)).replace("\\", "/")
-        lines = p.read_text(errors="ignore").splitlines()
+        lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
         file_lines[rel] = lines
+        # StatConditions is a name-alias lookup table, not a reader of the stats it maps.
+        name_table = rel.endswith("Item/StatConditions.cs")
         in_block = False
         for ln, line in enumerate(lines, 1):
             in_block, code = strip_comments(in_block, line)
             if not code.strip():
                 continue
+            sym = symbol(rel, ln)
+            # SetStats writes a stat row out (client/actor presentation), it does not consume the stat.
+            writes_stats = "SetStats(" in code
             for m in const_re.finditer(code):
                 c = m.group(1)
-                if c in const_to_name:
-                    const_hits[c].append((rel, ln, symbol(rel, ln)))
+                if c not in const_to_name or writes_stats or name_table:
+                    continue
+                if write_target(code, m.start(), m.end()):
+                    continue
+                const_hits[c].append((rel, ln, sym))
             for m in quoted_re.finditer(code):
-                s = m.group(1)
-                if s in stat_names:
-                    raw_hits[s].append((rel, ln, symbol(rel, ln)))
+                name = m.group(1)
+                if name not in stat_names or writes_stats or name_table:
+                    continue
+                if write_target(code, m.start(), m.end()):
+                    continue
+                raw_hits[name].append((rel, ln, sym))
     return name_to_const, const_hits, raw_hits
 
 
@@ -385,7 +437,7 @@ def main():
 
     if not DB.exists():
         sys.exit(f"missing {DB}; start the servers once with scripts/dev/live.ps1 (which builds it)")
-    conn = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    conn = sqlite3.connect(DB.as_uri() + "?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     t = read_tables(conn)
     pl_by_set = defaultdict(list)
@@ -406,9 +458,13 @@ def main():
         for x in (v["effect"], v["effect2"]):
             if x is not None and x >= 0 and not t["GrantedEffects"][x]["IsSupport"]:
                 active_effect_ids.add(x)
-    assert len(all_active_creatable) == 789, len(all_active_creatable)
-    assert len(std_active) == 607 and len({g["sg_row"] for g, v in std_active}) == 342, (len(std_active), len({g["sg_row"] for g, v in std_active}))
-    assert len(active_effect_ids) == 561, len(active_effect_ids)
+    require(len(all_active_creatable) == 789,
+        f"standard active creatable variants changed: expected 789, got {len(all_active_creatable)}")
+    active_rows_count = len({g["sg_row"] for g, v in std_active})
+    require(len(std_active) == 607 and active_rows_count == 342,
+        f"standard active pool changed: expected 607 variants / 342 SkillGems rows, got {len(std_active)} / {active_rows_count}")
+    require(len(active_effect_ids) == 561,
+        f"standard active GrantedEffects changed: expected 561, got {len(active_effect_ids)}")
 
     # Support standard pool
     all_support_creatable = [(g, v) for g in support_rows.values() for v in g["variants"] if v["creatable"]]
@@ -420,9 +476,12 @@ def main():
         "Metadata/Items/Gems/SupportGemTemporaryForTutorial": "tutorial placeholder support",
     }
     std_support = [(g, v) for g, v in support_nrgp if g["base_id"] not in EXCLUDED_SUPPORT_IDS]
-    assert len(all_support_creatable) == 275, len(all_support_creatable)
-    assert len(support_nrgp) == 235, len(support_nrgp)
-    assert len(std_support) == 231, len(std_support)
+    require(len(all_support_creatable) == 275,
+        f"standard support creatable variants changed: expected 275, got {len(all_support_creatable)}")
+    require(len(support_nrgp) == 235,
+        f"non-Royale/Playtest/Graft supports changed: expected 235, got {len(support_nrgp)}")
+    require(len(std_support) == 231,
+        f"standard support pool changed: expected 231, got {len(std_support)}")
 
     # Effect tiers
     effect_roles = defaultdict(set)
@@ -507,8 +566,10 @@ def main():
         for role in roles:
             tier_counts[role] += 1
         ledger.append(record)
-    assert status_counts["gap"] == sum(group_counts.values())
-    assert sum(status_counts.values()) == len(ledger)
+    require(status_counts["gap"] == sum(group_counts.values()),
+        f"gap count mismatch: status_counts={status_counts['gap']} groups={sum(group_counts.values())}")
+    require(sum(status_counts.values()) == len(ledger),
+        f"ledger classification mismatch: classified={sum(status_counts.values())} ledger={len(ledger)}")
     tier_stats = {}
     for tier_name, tier_effects in (
         ("standard_support_gems", standard_effects),

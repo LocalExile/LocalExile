@@ -114,6 +114,14 @@ static partial class Game
             if (current()) ApplyContagionLocked(player, centre, cast with { Radius = radius });
     }
 
+    // Diagnostic lines are queued for the area's next frame when it has a driver, so Console I/O never runs
+    // while the area mutation lock is held; fixtures without frames write directly.
+    static void LogContagion(GameArea area, string line)
+    {
+        if (area.Driven) area.Defer(_ => Console.WriteLine(line));
+        else Console.WriteLine(line);
+    }
+
     static void ApplyContagionLocked(Player player, (int X, int Y) centre, MonsterContagion.Cast cast)
     {
         if (!(cast.DamagePerSecond > 0)) return;
@@ -126,7 +134,7 @@ static partial class Game
                 m.Contagion.Apply(now, cast);
                 affected++;
             }
-        Console.WriteLine($"[gateway] contagion: {affected} monster(s) within {radius} of ({centre.X}, {centre.Y}), " +
+        LogContagion(player.Area, $"[gateway] contagion: {affected} monster(s) within {radius} of ({centre.X}, {centre.Y}), " +
             $"{cast.DamagePerSecond:0.#}/s for {cast.Seconds:0.##} s");
     }
 
@@ -174,10 +182,10 @@ static partial class Game
                 foreach (var (skin, ao) in ContagionSkinArt)
                     if (type.Contains(skin, StringComparison.Ordinal))
                     {
-                        Console.WriteLine($"[gateway] contagion skin {type}: spread art {ao}");
+                        LogContagion(player.Area, $"[gateway] contagion skin {type}: spread art {ao}");
                         return ao;
                     }
-                Console.WriteLine($"[gateway] contagion skin {type} has no spread art; default");
+                LogContagion(player.Area, $"[gateway] contagion skin {type} has no spread art; default");
             }
         }
         catch (Exception e) { Console.WriteLine($"[gateway] contagion skin lookup failed: {e.Message}"); }
@@ -205,7 +213,7 @@ static partial class Game
         if (m.Contagion.TakeSpread(now) is not { } cast) return null;
         var at = m.Walk.Position(now);
         int spread = ApplyContagionSpreadLocked(player, m, at, cast, drain, now);
-        Console.WriteLine($"[gateway] contagion spread from 0x{id:x} to {spread} monster(s)" + (drain is null ? ""
+        LogContagion(player.Area, $"[gateway] contagion spread from 0x{id:x} to {spread} monster(s)" + (drain is null ? ""
             : $", with essence drain {drain.DamagePerSecond:0.#}/s for {drain.Seconds:0.##} s"));
         return (at, cast.Radius, cast.SpreadAo ?? ContagionSpreadAo);
     }

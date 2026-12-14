@@ -159,6 +159,12 @@ public static partial class Game
         // Retain the exact recipients so teardown cannot clear energy on a replacement actor with the same id.
         internal readonly Dictionary<SpawnedMonster, uint> SpreadRecipients = new(ReferenceEqualityComparer.Instance);
         public IReadOnlyCollection<uint> EnergizedMonsters => SpreadRecipients.Values;
+        // Reused per activation so chaining under the area lock does not allocate a source list, claim set or
+        // spatial query buffer every 100 ms.
+        internal readonly List<(uint Id, SpawnedMonster Monster, (int X, int Y) At)> SpreadSourceScratch = [];
+        internal readonly List<SpawnedMonster> SpreadStaleScratch = [];
+        internal readonly List<(SpawnedMonster Monster, uint Id)> SpreadExplodeScratch = [];
+        internal readonly List<EntityId> SpreadNearScratch = [];
 
         // Wintertide Brand stage count (1..20)
         public int Stages;
@@ -1582,21 +1588,58 @@ public static partial class Game
     // ---- 3. Penance Brand (+ Dissipation, Conduction) -------------------------------------------------------------------
 
     static double PenanceSpreadRadius(ActiveBrand brand, IReadOnlyDictionary<uint, int> playerStats,
-        SpawnedMonster source, (int X, int Y) brandAt, double now)
+        (int X, int Y) sourceAt, (int X, int Y) brandAt)
     {
         double radius = PenanceBaseSpreadRadiusCells;
         int bonus = BrandStat(brand.Gem.Stats, "penance_brand_base_spread_radius_+");
         if (bonus <= 0) return radius;
         double attachRange = BrandAttachmentRange(playerStats, brand.Gem.Stats);
         if (!(attachRange > 0)) return radius;
-        double scale = Math.Clamp(1 - Dist(source.Walk.Position(now), brandAt) / attachRange, 0, 1);
+        double scale = Math.Clamp(1 - Dist(sourceAt, brandAt) / attachRange, 0, 1);
         return radius + bonus * scale;
     }
 
-    static bool PenanceCanReceiveSpread(Player player, uint id, SpawnedMonster monster, double now) =>
+    static bool PenanceSpreadEligible(Player player, uint id, SpawnedMonster monster) =>
         monster is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
-        && monster.OwnerId is null && !MonsterAsleep(player, id)
+        && monster.OwnerId is null && !MonsterAsleep(player, id);
+
+    static bool PenanceCanReceiveSpread(Player player, uint id, SpawnedMonster monster) =>
+        PenanceSpreadEligible(player, id, monster)
         && (!BrandMonsterMarks.TryGetValue(monster, out var mark) || mark.PenanceEnergy == 0);
+
+    static SpawnedMonster? NearestPenanceSpreadTarget(Player player, uint sourceId, uint targetId,
+        (int X, int Y) sourceAt, double spreadRadius, double now, List<EntityId> candidateIds, out uint chosenId)
+    {
+        uint bestId = 0;
+        SpawnedMonster? chosen = null;
+        double chosenDist = double.MaxValue;
+        var area = player.Area;
+        if (area.Grid.Count > 0)
+        {
+            candidateIds.Clear();
+            area.Grid.Near(sourceAt, (int)Math.Ceiling(spreadRadius) + GameArea.WalkSlack, candidateIds);
+            foreach (var entity in candidateIds)
+                if (area.Monsters.TryGetValue(entity.Value, out var other)) Consider(entity.Value, other);
+        }
+        else
+        {
+            // An area whose grid has not been stepped (tests/fixtures) still spreads from its monster table.
+            foreach (var (otherId, other) in area.Monsters) Consider(otherId, other);
+        }
+        chosenId = bestId;
+        return chosen;
+
+        void Consider(uint otherId, SpawnedMonster other)
+        {
+            if (otherId == sourceId || otherId == targetId || !PenanceCanReceiveSpread(player, otherId, other)) return;
+            double distance = Dist(other.Walk.Position(now), sourceAt);
+            if (distance > spreadRadius || distance > chosenDist
+                || (distance == chosenDist && bestId != 0 && otherId >= bestId)) return;
+            bestId = otherId;
+            chosen = other;
+            chosenDist = distance;
+        }
+    }
 
     static void ActivatePenanceBrandLocked(
         Player player, BrandState state, ActiveBrand brand, IReadOnlyDictionary<uint, int> playerStats,
@@ -1649,38 +1692,38 @@ public static partial class Game
         // activation (the source list is snapshotted before spreading).
         if (brand.PenanceSpreads)
         {
-            var sources = new List<(uint Id, SpawnedMonster Monster, (int X, int Y) At)>
-            {
-                (targetId, target, at),
-            };
+            // Only live energised monsters still owned by this brand spread; stale recipients (dead, replaced,
+            // unowned or drained) are pruned so the set cannot grow without bound over the brand's life.
+            var sources = brand.SpreadSourceScratch;
+            sources.Clear();
+            sources.Add((targetId, target, at));
+            var stale = brand.SpreadStaleScratch;
+            stale.Clear();
             foreach (var (other, otherId) in brand.SpreadRecipients)
-                if (!ReferenceEquals(other, target)
-                    && player.Area.Monsters.GetValueOrDefault(otherId) == other
-                    && other is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
-                    && BrandMonsterMarks.TryGetValue(other, out var sourceMark) && sourceMark.PenanceEnergy > 0
-                    && ReferenceEquals(sourceMark.SpreadSource, brand))
-                    sources.Add((otherId, other, other.Walk.Position(now)));
+            {
+                if (ReferenceEquals(other, target)) continue;
+                if (player.Area.Monsters.GetValueOrDefault(otherId) != other
+                    || !PenanceSpreadEligible(player, otherId, other)
+                    || !BrandMonsterMarks.TryGetValue(other, out var sourceMark)
+                    || sourceMark.PenanceEnergy <= 0
+                    || !ReferenceEquals(sourceMark.SpreadSource, brand))
+                {
+                    stale.Add(other);
+                    continue;
+                }
+                sources.Add((otherId, other, other.Walk.Position(now)));
+            }
+            foreach (var other in stale) brand.SpreadRecipients.Remove(other);
+            stale.Clear();
 
-            var claimed = new HashSet<uint>();
+            // Each source picks its nearest non-energised enemy inside the spatial grid around it; a fresh target
+            // is energised immediately, so PenanceCanReceiveSpread excludes it from later sources this activation.
             foreach (var (sourceId, source, sourceAt) in sources)
             {
-                double spreadRadius = PenanceSpreadRadius(brand, playerStats, source, at, now);
-                uint chosenId = 0;
-                SpawnedMonster? chosen = null;
-                double chosenDist = double.MaxValue;
-                foreach (var (otherId, other) in player.Area.Monsters)
-                {
-                    if (otherId == sourceId || otherId == targetId || claimed.Contains(otherId)
-                        || !PenanceCanReceiveSpread(player, otherId, other, now)) continue;
-                    double distance = Dist(other.Walk.Position(now), sourceAt);
-                    if (distance > spreadRadius || distance > chosenDist
-                        || (distance == chosenDist && chosenId != 0 && otherId >= chosenId)) continue;
-                    chosenId = otherId;
-                    chosen = other;
-                    chosenDist = distance;
-                }
+                double spreadRadius = PenanceSpreadRadius(brand, playerStats, sourceAt, at);
+                var chosen = NearestPenanceSpreadTarget(player, sourceId, targetId, sourceAt, spreadRadius, now,
+                    brand.SpreadNearScratch, out uint chosenId);
                 if (chosen is null || chosenId == 0) continue;
-                claimed.Add(chosenId);
                 var otherMark = BrandMonsterMarks.GetOrCreateValue(chosen);
                 otherMark.SpreadSource = brand;
                 brand.SpreadRecipients[chosen] = chosenId;
@@ -1688,6 +1731,7 @@ public static partial class Game
                 SpawnBeamLocked(player, state, sourceAt, sourceId, chosen.Walk.Position(now), chosenId,
                     PenanceBrandChargeBeamRow, now + 0.25, bytes);
             }
+            sources.Clear();
         }
 
         // Base Penance Brand explodes & removes itself when reaching max energy (20)
@@ -1732,12 +1776,16 @@ public static partial class Game
         ExplodeAt(primaryId, primary, primaryAt, primaryEnergy);
 
         // Conduction: explode any nearby enemies that received spread energy from this brand
-        foreach (var (other, otherId) in brand.SpreadRecipients.ToArray())
+        var explode = brand.SpreadExplodeScratch;
+        explode.Clear();
+        foreach (var (other, otherId) in brand.SpreadRecipients) explode.Add((other, otherId));
+        foreach (var (other, otherId) in explode)
         {
             if (!ReferenceEquals(player.Area.Monsters.GetValueOrDefault(otherId), other)) continue;
             if (!BrandMonsterMarks.TryGetValue(other, out var mark) || !ReferenceEquals(mark.SpreadSource, brand)) continue;
             ExplodeAt(otherId, other, other.Walk.Position(now), mark.PenanceEnergy);
         }
+        explode.Clear();
         brand.Energy = 0;
     }
 

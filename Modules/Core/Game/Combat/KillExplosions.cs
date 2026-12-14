@@ -277,7 +277,7 @@ public static partial class Game
     static void ReleaseSkillCorpseExplosion(ProjectileSession session, uint corpseId, SpawnedMonster corpse,
         (int X, int Y) at, double now, int radius, DamagePacket basis, Func<DamagePacket, DamagePacket> resolveHit,
         IReadOnlyDictionary<uint, int> playerStats, Penetration.PerType penetration, int cannotPenetrate, string skill, SkillCorpseExplosionContact? source = null,
-        Cull cull = default, LeechSources? leech = null,
+        Cull? cull = null, LeechSources? leech = null,
         MonsterIgnites.Settings ignite = default, bool playerOwned = true, bool consumeCorpse = true,
         DamageConversion? conversion = null, int baseCriticalChance = 0)
     {
@@ -344,8 +344,8 @@ public static partial class Game
             uint shieldBefore = resonance ? MonsterEnergyShieldOf(enemy).Current : 0;
             void LeechFromHit() => LeechOnHitTargetLocked(player, enemy,
                 MonsterTakenComponents(enemy, resisted, spell: false, now, taken), damage, leech!, id);
-            var targetCull = cull == default
-                ? Cull.Of(ownerStats, source?.Skill, critical, spell: false, weaponHit: false) : cull;
+            var targetCull = cull
+                ?? Cull.Of(ownerStats, source?.Skill, critical, spell: false, weaponHit: false);
             if (ApplyTypedMonsterHitLocked(player, enemy, damage, chaosDamage,
                 allyAt: at, cull: targetCull, critical: critical, onAccepted: leech is null ? null : LeechFromHit,
                 playerStats: ownerStats, breakdown: resisted) is not { } hit)
@@ -401,7 +401,7 @@ public static partial class Game
                 $"{skill} corpse explosion target=0x{id:x} damage={damage} life={hit.Life}/{enemy.MaxLife}");
             if (hit.Life > 0 && damage > 0 && targetIgnite.Seconds > 0)
                 SecondaryExplosionIgnite(player, id, enemy, targetIgnite, contact, critical, now,
-                    ownerStats, source?.Skill, playerOwned);
+                    ownerStats, source?.Skill, hitOwned);
             if (hit.Life == 0) CommitProjectileKill(session, id, enemy, session.Runtime.Now, AreaRng(player), playerKill: playerOwned);
             if (enemy.ThresholdReached) session.Enqueue(() => QuestThreshold(player, id, enemy));
         }
