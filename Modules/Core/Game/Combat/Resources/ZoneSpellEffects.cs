@@ -394,7 +394,7 @@ public static partial class Game
         UpdateZoneRecipients(sigil, now, changedStage: true);
     }
 
-    static double SigilEnemyDamageFactor(Player player, SpawnedMonster attacker, double now)
+    internal static double SigilEnemyDamageFactor(Player player, SpawnedMonster attacker, double now)
     {
         if (!attacker.Hostile || !TryZoneSpellArea(player, out var area) || area.Sigils.Count == 0) return 1;
         int modifier = 0;
