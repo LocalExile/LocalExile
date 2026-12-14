@@ -17,7 +17,10 @@ public static partial class Game
         var triggers = new List<BlockTrigger>();
         foreach (var grant in grants)
         {
-            if (!grant.Support || !rules.TriggersOnBlock(skills.EffectStats(grant.Effect, grant.Level))) continue;
+            if (!grant.Support) continue;
+            var stats = skills.EffectStats(grant.Effect, grant.Level);
+            if (!(stats.Any(s => s.Item1 == Stat.TriggerEffectGroupOnBlock && s.Item2 != 0)
+                || rules.TriggersOnBlock(stats))) continue;
             var sockets = PlayerSkillSourcesNow(player)
                 .Where(s => s.SourceGem is not null && s.Identity.Host == grant.Host).OrderBy(s => s.Identity.Socket).ToArray();
             if (sockets.Length != 0) triggers.Add(new(grant, sockets));
