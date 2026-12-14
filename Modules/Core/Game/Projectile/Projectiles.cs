@@ -1579,6 +1579,10 @@ public static partial class Game
             {
                 LeechFromTotemHitLocked(Player, target, directDamage, at, player, critical, totemPhysicalLeech,
                     SkillsFor(Player).EffectId(shot.Effect));
+                if (!shot.Spell && target.Hostile && !target.EntranceGrace
+                    && shot.SkillStats.GetValueOrDefault(Stat.BaseLifeGainPerTarget) is > 0 and var gain
+                    && FindTotemById(Player, contact.Projectile.Use.Emitter.Id) is { } source && source.Alive(at))
+                    source.Life = (uint)Math.Min(source.MaxLife, (long)source.Life + gain);
                 if (canTotemLeech && taken is { } totemTaken)
                     GrantTotemSelfLeechLocked(Player, FindTotemById(Player, contact.Projectile.Use.Emitter.Id),
                         target, totemTaken, directDamage, lifeBefore, critical, shot.Leech, at);
