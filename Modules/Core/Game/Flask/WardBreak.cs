@@ -134,12 +134,21 @@ public static partial class Game
     static uint AdrenalineSource(WardBreakState state) => state.TimedAdrenalineSource is > 0 and var source
         ? source : WardBreakEffects.AdrenalineSource;
 
+    static void WardBreakOnStunLocked(Player player, double now, Func<uint, int> get)
+    {
+        uint maximumEnergyShield = player.Pools.EnergyShield;
+        player.WardBreak.Stunned(now, PanelStats.ZealotsOath(get) ? maximumEnergyShield : player.PlayerMaxLife,
+            get(WardBreakEffects.StunRecoverySource), maximumEnergyShield,
+            get(Stat.RegeneratePctEnergyShieldOver1SecondWhenStunned));
+    }
+
     // The sources as the stats give them (PlayerStatsUpdated): a lost source or death ends its effect.
     static void ObserveWardBreak(Player player, IReadOnlyDictionary<uint, int> stats)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         player.WardBreak.Observe(AreaTime(player), Get(AdrenalineSource(player.WardBreak)) > 0,
-            Get(WardBreakEffects.StunRecoverySource) > 0, player.PlayerLife > 0 && !player.RageRetired);
+            Get(WardBreakEffects.StunRecoverySource) > 0, player.PlayerLife > 0 && !player.RageRetired,
+            Get(Stat.RegeneratePctEnergyShieldOver1SecondWhenStunned) > 0);
     }
 
     public static void EnsureWardBreakPools(Player player)

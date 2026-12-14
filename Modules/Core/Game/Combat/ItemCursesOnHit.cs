@@ -42,8 +42,7 @@ public static partial class Game
             ignoresLimit: ignoreCurseLimit);
     }
 
-    // In the area's frame, with the other on-hit curses. Each hit reapplies a hex for its full duration, at most once a
-    // second so a fast attacker does not re-send the buff on every hit.
+    // In the area's frame, with the other on-hit curses. Each qualifying hit reapplies the hex for its full duration.
     internal static void ItemCursesOnHitLocked(Player player, SpawnedMonster target, IReadOnlyDictionary<uint, int> hitStats,
         double now, bool mayTriggerMark = true, Random? random = null)
     {
@@ -122,8 +121,6 @@ public static partial class Game
         {
             int level = stats.GetValueOrDefault(stat);
             if (level <= 0) continue;
-            if (target.HasCurses && target.Curses.FindApplication(casterId ?? player.Id, effect, false) is { } held
-                && now < held.Until && now - held.Applied < 1) continue;
             var curse = ItemCurseStats(SkillsFor(player), effect, level);
             if (curse.Count != 0) ApplyCurseDataLocked(player, target, 0, effect, curse, now, false, stats, casterId: casterId);
         }

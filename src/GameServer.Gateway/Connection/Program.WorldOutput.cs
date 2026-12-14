@@ -212,6 +212,7 @@ public partial class Program
             if (player.Closed || player.Connection.WorldOutput.Closed || player.Paused) return false;
             frame = player.Connection.WorldOutput.TakeFrame();
             player.Connection.ServerFrame++;
+            player.Connection.Performance.Frame(player.Connection.ServerFrame);
             if (player.Connection.LockstepClient) player.Connection.LockstepFrame = next;
             committed = true;
             player.Connection.TurnFrame();
@@ -243,6 +244,7 @@ public partial class Program
             if (slowTickReadAt != 0)
             {
                 var waited = Stopwatch.GetElapsedTime(slowTickReadAt);
+                player.Connection.Performance.RecordMilliseconds(LatencyPhase.PongWait, waited.TotalMilliseconds);
                 if (waited > ClientInbox.SlowAfter)
                     Console.WriteLine($"[gateway] {wire.Remote} slow frame tick: 0x001c sent {waited.TotalMilliseconds:0} ms after 0x001b was read");
             }
@@ -383,8 +385,9 @@ public partial class Program
             if (player.Closed || player.Connection.WorldOutput.Closed || !player.Paused || !player.Connection.WorldOutput.Started) return;
             frame = player.Connection.WorldOutput.TakeFrame();
             var records = FrameRecords(player, frame, delta);
+            long tickReadAt = 0;
             DeferredPong? pendingPong = player.Connection.Inbox is { } inbox && wire.Hnc is { } hnc
-                && inbox.TryTakeFramePongCount(Stopwatch.GetTimestamp(), FrameMs, out ushort delayMs, out int tickCount, out _)
+                && inbox.TryTakeFramePongCount(Stopwatch.GetTimestamp(), FrameMs, out ushort delayMs, out int tickCount, out tickReadAt)
                 ? new DeferredPong(hnc, inbox, delayMs, tickCount)
                 : null;
             if (records.Count == 0)
@@ -393,6 +396,7 @@ public partial class Program
                 {
                     committed = true;
                     await SendPong(wire.Stream, wire.Ciphers, p.Hnc, p.Inbox, p.ServerDelayMs, p.TickCount);
+                    if (tickReadAt != 0) player.Connection.Performance.Elapsed(LatencyPhase.PongWait, tickReadAt);
                 }
                 return;
             }
@@ -405,6 +409,7 @@ public partial class Program
             packets.Add((InstanceProtocol.FrameEnd(), null, null));
             packets.Add((InstanceProtocol.FrameLength(FrameMs), null, null));
             await WritePackets(wire.Remote, wire.Stream, wire.Ciphers, packets, pendingPong);
+            if (tickReadAt != 0) player.Connection.Performance.Elapsed(LatencyPhase.PongWait, tickReadAt);
             player.Connection.WorldOutput.Written(frame.Births, frame.Removals, frameEnded: true);
         }
         catch { if (committed) FailWorldOutput(player); throw; }

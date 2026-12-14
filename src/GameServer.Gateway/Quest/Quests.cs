@@ -644,7 +644,8 @@ public static partial class Quests
             || Of<ThresholdRule>().Any(r => r.Flags.Contains(flag));
 
         /// <summary>The flag a dialogue row sets when chosen: its QuestFlag4, unless an event owns that flag (<see cref="SetByEvent"/>).</summary>
-        public string? TalkStartFlag(NpcCatalog.Talk talk) => talk.StartFlag is { } start && !SetByEvent(start) ? start : null;
+        public string? TalkStartFlag(NpcCatalog.Talk talk) => talk.StartFlag is { } start && !SetByEvent(start)
+            && (talk.RewardOffer is not null || !RewardTakenFlags.Value.Contains(start)) ? start : null;
 
         /// <summary>Whether the area's population leaves this boss out: a quest brings it (an NPC that turns into it, a second
         /// form).</summary>
@@ -806,6 +807,25 @@ public static partial class Quests
             if (r.TextOrNull("Id") is { } name) rows.TryAdd(name, r.Index);
         return rows;
     }
+
+    // A QuestRewardOffers row's own flag is set by taking that reward, never by an ordinary talk that names it as its
+    // QuestFlag4 for the "!" marker: Dialla's eye hand-in at the Rapture (NPCTalk 527-529) names a4q3q4-QuestRewardTaken,
+    // which her withered self's "The Rapture Device" and "Rapture Reward" rows (523, 524: offer 29) refuse, so setting it
+    // there left both eye quests without their reward.
+    static readonly Lazy<HashSet<string>> RewardTakenFlags = new(() =>
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            if (ClientTables.TableOrNull("QuestRewardOffers") is not { } offers || ClientTables.TableOrNull("QuestFlags") is not { } flags) return names;
+            var ids = flags.Select(f => f.TextOrNull("Id") ?? "").ToList();
+            foreach (var r in offers)
+                if (r.IntOrNull("QuestFlag") is int row && row >= 0 && row < ids.Count && ids[row] is { Length: > 0 } id && id != "NEVER_SET")
+                    names.Add(id);
+        }
+        catch (Exception ex) when (ex is IOException or Microsoft.Data.Sqlite.SqliteException) { Console.WriteLine($"[gateway] QuestRewardOffers: {ex.Message}"); }
+        return names;
+    });
 
     static Dictionary<string, int> TableRows = default!;
 

@@ -546,7 +546,7 @@ public static partial class Game
                     return false;
                 paid = PayMana(player, skillId, out cost, out lifeCost);
             }
-            if (paid && state.Dash) player.Walk.Teleport(state.DashTo.X, state.DashTo.Y, ProjectileWorldTime(player));
+            if (paid && state.Dash) player.Walk.TeleportForSkill(state.DashTo.X, state.DashTo.Y, ProjectileWorldTime(player));
             if (paid)
             {
                 bool stunImmuneUntilContact = paymentGem.Stats.GetValueOrDefault(Stat.SkillCannotBeStunnedBeforeContactPoint) != 0;
@@ -989,7 +989,8 @@ public static partial class Game
             return CompleteSupportedUse(ScheduleEnergyBlade(player, skillId, gem.Effect, bladeCast,
                 state.RecoveryGeneration, context.SwingAt, state.Current));
         // The self buffs a player casts by hand: the guards, Phase Run, Blood Rage.
-        if (gem.Name is not null && await CastSelfBuff(player, skillId, gem.Effect)) return true;
+        if (gem.Name is not null && await CastSelfBuff(player, skillId, gem.Effect,
+            cooldownReset: state.CooldownUse?.CooldownReset == true)) return true;
         if (gem.Name is not null && IsRighteousFire(gem.Effect))
             await ActivateRighteousFire(player, skillId, gem.Effect, gem.Level, gem.Quality, gem.Gem);
         else

@@ -46,6 +46,9 @@ public sealed partial class BetrayalEncounter
     // An admitted drop can outlive a failed send. Only resume unstarted stages.
     internal enum PendingGrant { None, Loot, Veils, Jun }
 
+    const int WalkEmergeEffect = 8783;
+    const ushort WalkEmergeSkill = 0x4f80;
+
     internal sealed class Live(BetrayalRun run)
     {
         public readonly BetrayalRun Run = run;
@@ -649,6 +652,8 @@ public sealed partial class BetrayalEncounter
             }
         }
         var cell = plan.MemberCell;
+        int emergeMs = 0, emergeDistance = 0;
+        GrantedSkill? emerge = null;
         if (Monsters.All.ElementAtOrDefault(plan.Member.Variety) is { Supported: true } variety)
         {
             int[] equipment = plan.Member.Upgrades;
@@ -665,16 +670,34 @@ public sealed partial class BetrayalEncounter
             if (MapModsOf(player) is { } mods)
                 effects = effects.Plus(Stat.BaseItemFoundRarityPlusPct, mods.Get(Stat.MapBetrayalTargetItemDropRarityPlusPct)
                     + upgrades.Length * mods.Get(Stat.MapBetrayalItemRarityPlusPctPerUpgrade));
+            if (plan.Job == Job.Transportation && variety.GrantedEffects?.Contains(WalkEmergeEffect) == true
+                && variety.StateMachine is { } states && states.IndexOf("post_emerge") >= 0
+                && states.IndexOf("walk_emerge_ended") >= 0)
+            {
+                var catalog = SkillsFor(player);
+                var stats = catalog.EffectStats(WalkEmergeEffect, run.Level);
+                emergeMs = catalog.CastTimeMs(WalkEmergeEffect);
+                emergeDistance = stats.FirstOrDefault(s => s.Item1 == Stat.WalkEmergeDistance).Item2;
+                if (emergeMs > 0 && emergeDistance > 0)
+                    emerge = catalog.FindByRow(WalkEmergeSkill, WalkEmergeEffect, run.Level, stats);
+            }
             var lifeMods = new MonsterModSet([], [], effects.Plus(MonsterModCatalog.EncounterLifeStat, MoreLife(run.Level)));
             try
             {
                 await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, cell.X, cell.Y, rotation: (float)plan.MemberRotation,
                     ownedKit: MemberSkills.Kit(player, variety, run.Level, effects), extraMods: lifeMods,
+                    shape: emerge is { } skill ? body => body with
+                    {
+                        Skills = [.. body.Skills ?? [], skill],
+                        StateMachine = body.StateMachine!.Set("post_emerge", 0).Set("walk_emerge_ended", 0),
+                    } : null,
                     owned: (admitted, m) =>
                     {
                         // Equipment or count writes can fail after the create was admitted.
                         // Keep the admitted actor for recovery or field retreat.
                         m.LifePhases = new LifePhaseGate([KneelLifePercent]);
+                        if (emerge is not null)
+                            (m.BusyUntil, m.ScriptHeld, m.EntranceGrace) = (double.PositiveInfinity, true, true);
                         run.Member = admitted;
                         run.MemberBody = m;
                     });
@@ -772,6 +795,18 @@ public sealed partial class BetrayalEncounter
         byte[] portal = BetrayalWire.Create(run.Portal, BetrayalWire.EffectType, BetrayalWire.PortalBody(cell, plan.MemberRotation, run.Member));
         if (await SendWorldCreate(player, run.Portal, () => portal, $"0x02bb entrance portal 0x{run.Portal:x}", awaitBirth: false))
             run.After(BetrayalRun.PortalFrames, BetrayalRun.Due.RemovePortal);
+        if (emerge is not null && run.MemberBody is SpawnedMonster emerging)
+        {
+            double seconds = emergeMs / 1000.0;
+            double now = AreaTime(player);
+            var from = emerging.Walk.Position(now);
+            var to = WalkEmergeEnd(from, plan.MemberRotation, emergeDistance,
+                (x, y) => emerging.Walk.Floor(x, y) && !player.Barrier.Contains((x, y)));
+            if (to != from) emerging.Walk.Slide(to.X, to.Y, seconds, now);
+            run.After((int)Math.Ceiling(seconds / BetrayalRun.FrameSeconds), BetrayalRun.Due.FinishWalkEmerge);
+            await SendWorldRecord(player, run.Member, InstanceProtocol.ActionStartedNow(run.Member, from.X, from.Y,
+                to.X, to.Y, WalkEmergeSkill, emerging.NextSequence(), 0x0800, run.Member), "member WalkEmerge");
+        }
         foreach (var (tier, at) in plan.Spawners)
         {
             uint id = instance.World.TakeObjectId();
@@ -783,6 +818,22 @@ public sealed partial class BetrayalEncounter
     }
 
     static string ArrivalLabel(Live live) => live.Reinforcement ? "reinforcement arrives" : $"starts fight ({live.Run.Plan.Job})";
+
+    static (int X, int Y) WalkEmergeEnd((int X, int Y) from, double rotation, int distance, Func<int, int, bool> floor)
+    {
+        // shortcut: apply the Positioned world-unit scale until a native WalkEmerge step is measured.
+        double cells = distance * (23.0 / 250.0);
+        var aim = (from.X + (int)Math.Round(cells * Math.Sin(rotation)),
+            from.Y - (int)Math.Round(cells * Math.Cos(rotation)));
+        var to = from;
+        foreach (var cell in ClientPathfinder.Line(from, aim))
+        {
+            if (cell == from) continue;
+            if (!floor(cell.X, cell.Y)) break;
+            to = cell;
+        }
+        return to;
+    }
 
     /// <summary>The member is down: it kneels where it fell (its states and its NPC component as the official server's), stops
     /// fighting, and the MakeChoice stands there. The carts finish, the assassination portals close and go, and the
@@ -796,6 +847,7 @@ public sealed partial class BetrayalEncounter
         if (run.Casts.Length > 0) await DismissGear(player, run);
         await ClearGuards(player, live);
         body.RemoveTemporaryStats(Beam);
+        await StopVaganSwordTornadoes(player, run.Member);
         var cell = body.Walk.Position(AreaTime(player));
         var variety = Monsters.All.ElementAtOrDefault(plan.Member.Variety);
         if (!body.Dead && body.Life > 0 && variety is not null)
@@ -988,6 +1040,14 @@ public sealed partial class BetrayalEncounter
         var run = live.Run;
         switch (due)
         {
+            case BetrayalRun.Due.FinishWalkEmerge:
+                if (run.Current == BetrayalRun.Stage.Fight && run.MemberBody is SpawnedMonster emerging && !emerging.Dead)
+                {
+                    await SetMonsterStateAsync(player, run.Member, emerging,
+                        [("post_emerge", live.Reinforcement ? 1 : 2), ("walk_emerge_ended", 1)]);
+                    (emerging.BusyUntil, emerging.ScriptHeld, emerging.EntranceGrace) = (AreaTime(player), false, false);
+                }
+                break;
             case BetrayalRun.Due.Cache:
                 await Safehouses.CreateChest(Owner(player) ?? player, run);
                 break;
@@ -1343,6 +1403,7 @@ public sealed partial class BetrayalEncounter
     {
         if (run.Member != 0)
         {
+            await StopVaganSwordTornadoes(player, run.Member);
             await CloseTalk(player, run.Member, run.Plan.Member.Id);
             using (ProjectileMutation(player))
             {

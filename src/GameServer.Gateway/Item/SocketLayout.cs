@@ -66,6 +66,20 @@ public static class SocketLayout
         };
     }
 
+    public static int CountUnlinked(Item item)
+    {
+        int remaining = item.Sockets.Count;
+        int unlinked = 0;
+        if (item.Links is not { } links) return remaining;
+        for (int i = 0; i < links.Count && remaining > 0; i++)
+        {
+            int count = Math.Min(remaining, links[i]);
+            if (count == 1) unlinked++;
+            remaining -= count;
+        }
+        return unlinked + remaining;
+    }
+
     /// <summary>The item's layout the way /sockets takes it: "RRGB", "RR GB"; "none" without sockets.</summary>
     public static string Describe(Item item)
     {

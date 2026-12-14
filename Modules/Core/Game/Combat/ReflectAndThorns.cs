@@ -42,16 +42,17 @@ public static partial class Game
     }
 
     static void ApplyMeleeThornsToMonsterLocked(Player player, uint id, SpawnedMonster m,
-        IReadOnlyDictionary<uint, int> stats, double now)
+        IReadOnlyDictionary<uint, int> stats, double now, bool byMinion = false)
     {
         if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable
             || m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.Effects[Stat.ImmuneToReflectedDamage] != 0)
             return;
-        var raw = BuildMeleeThornsPacket(stats, panelResolved: true, player, null);
-        if (!ReferenceEquals(raw, DamagePacket.Empty)) ApplyMeleeThornsDamageLocked(player, id, m, raw, now);
+        var raw = BuildMeleeThornsPacket(stats, panelResolved: !byMinion, player, null);
+        if (!ReferenceEquals(raw, DamagePacket.Empty)) ApplyMeleeThornsDamageLocked(player, id, m, raw, now, byMinion);
     }
 
-    static void ApplyMeleeThornsDamageLocked(Player player, uint id, SpawnedMonster m, DamagePacket raw, double now)
+    static void ApplyMeleeThornsDamageLocked(Player player, uint id, SpawnedMonster m, DamagePacket raw, double now,
+        bool byMinion = false)
     {
         bool physImmune = m.Effects[Stat.CannotTakeReflectedPhysicalDamage] != 0
             || m.Effects[Stat.VirtualCannotTakeReflectedPhysicalDamage] != 0;
@@ -100,6 +101,8 @@ public static partial class Game
         }
         if (m.Kit.Count > 0) BossKits.TakeDamage(m, (long)before - m.Life);
         if (stageStarts) CommitBossStage(player, id, m, now);
+        if (byMinion)
+            player.Minions.OutputQueue.Add(new([], "minion melee thorns", id, m, PlayerMinions.OutputKind.Life));
         if (m.Life == 0)
         {
             m.Overkill = (int)Math.Clamp((long)lifeDamage - before, 0, int.MaxValue);
@@ -108,7 +111,7 @@ public static partial class Game
             CleanupDeadMonsterLocked(player.Area, id, m);
             CollectVaalSoulAtDeathLocked(player, m);
             SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
-            player.KillShares.Enqueue(_ => MonsterKilled(player, id, m, byHit: false));
+            player.KillShares.Enqueue(_ => MonsterKilled(player, id, m, byMinion: byMinion, byHit: false));
         }
         ReportMonsterHitLocked(player, id, m, totalDamage, 0, initialChaosDamage, before, shieldBefore,
             critical: false, directPlayerHit: true, reflected: true, now, breakdown: resisted);

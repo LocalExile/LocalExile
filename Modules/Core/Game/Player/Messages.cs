@@ -395,11 +395,7 @@ public static partial class Game
                 if (cast && gem.Name is not null && IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect)))
                 {
                     if (!TryCommitDashUse(player, use.SkillId, gem.Effect, (use.X, use.Y), out var dashUse, at, flags: use.Flags))
-                    {
-                        Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name}: Dash refused before action admission " +
-                            $"at ({use.X}, {use.Y}) (t={AreaTime(player):0.000})");
                         continue;
-                    }
                     await CastGemSkill(player, use.SkillId, dashUse!.From, (use.X, use.Y), sequence: use.Slot, dashReceipt: dashUse);
                     continue;
                 }
@@ -476,10 +472,10 @@ public static partial class Game
                             int moving = action;
                             AfterSeconds(player, dashMoveDelay, () =>
                             {
-                                if (PlayerActionCurrent(player, moving)) player.Walk.Teleport(fd.X, fd.Y, AreaTime(player));
+                                if (PlayerActionCurrent(player, moving)) player.Walk.TeleportForSkill(fd.X, fd.Y, AreaTime(player));
                             });
                         }
-                        else player.Walk.Teleport(fd.X, fd.Y, at);
+                        else player.Walk.TeleportForSkill(fd.X, fd.Y, at);
                         if (cast) player.Walk.Face((px, py), (use.X, use.Y));
                         moveLanding = fd;
                         movedByCast = fd != (px, py);
@@ -487,7 +483,7 @@ public static partial class Game
                     else if (chargeBonus == 0 && gem.Name is not null && !IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect)) && LandsAtAim(player, gem.Effect))
                     {
                         var landing = MovementLanding(player, gem.Effect, (px, py), (use.X, use.Y), use.SkillId, use.Flags);
-                        player.Walk.Teleport(landing.X, landing.Y, at);
+                        player.Walk.TeleportForSkill(landing.X, landing.Y, at);
                         moveLanding = landing;
                         movedByCast = landing != (px, py);
                     }
@@ -566,9 +562,12 @@ public static partial class Game
                         // the attack time: the next use waits for it, as after a swing at a monster (Attack).
                         if (inPlace && !cast && use.SkillId == SkillCatalog.FirstSkillId)
                         {
+                            var hand = DefaultAttackHand(player, use.Slot);
+                            var weapon = HandWeapon(player, hand);
                             NotePlayerAttack(player);
+                            if (weapon.Melee) ConsumeAmbush(player, weapon, null);
                             player.NextAttackAt = AttackTiming.After(LockstepScheduledAt(player, at), player.NextAttackAt,
-                                Math.Max(TickSeconds, DefaultAttackSeconds(player, use.Slot, CharacterPlayerStats(player)) / PlayerActionFactor(player)));
+                                Math.Max(TickSeconds, DefaultAttackSeconds(player, hand, CharacterPlayerStats(player)) / PlayerActionFactor(player)));
                         }
                     }
                 }
@@ -625,7 +624,7 @@ public static partial class Game
                                 {
                                     double t = ProjectileWorldTime(player);
                                     double walkAt = player.Connection.LockstepClient ? t : Math.Max(at, t);
-                                    player.Walk.Teleport(to.Landing.X, to.Landing.Y, walkAt);
+                                    player.Walk.TeleportForSkill(to.Landing.X, to.Landing.Y, walkAt);
                                     player.Walk.Face(to.Landing, to.At);
                                 }
                                 return [started, InstanceProtocol.ActionEnded(player.Id),

@@ -457,10 +457,15 @@ public static partial class Game
         if (!attack.Spell && m.Effects[Stat.CannotBlockAttacks] != 0) block = 0;
         if (!attack.Secondary && random.Next(100) < Math.Clamp(block, 0, maxBlock))
         {
-            if (linkDef.ProtectiveRecoverLifeOnBlock > 0 && m.Life < m.MaxLife && m.Effects[Stat.CannotRecoverLife] == 0)
+            if (m.Life < m.MaxLife && m.Effects[Stat.CannotRecoverLife] == 0)
             {
-                m.Life = (uint)Math.Min(m.MaxLife, m.Life + (long)linkDef.ProtectiveRecoverLifeOnBlock);
-                player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+                long recover = (long)m.MaxLife * Math.Max(0, m.Effects[Stat.RecoverPctOfMaximumLifeOnBlock]) / 100
+                    + Math.Max(0, linkDef.ProtectiveRecoverLifeOnBlock);
+                if (recover > 0)
+                {
+                    m.Life = (uint)Math.Min(m.MaxLife, m.Life + recover);
+                    player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+                }
             }
             return false;
         }
@@ -468,9 +473,24 @@ public static partial class Game
             m.Life, m.MaxLife, random, out bool critical, now: now,
             cannotCrit: MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now))
             .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now));
+        var effects = m.Effects;
+        int suppression = effects[Stat.BaseSpellSuppressionChancePct];
+        double suppressionFactor = 1;
+        int sharedFortification = MinionAllyFortificationLocked(player, null, m.Walk.Position(now), now).ChampionFortification;
+        double fortificationFactor = Math.Max(0, 1 - sharedFortification / 100d);
+        double ailmentTakenFactor = Math.Max(0, 1 + ((effects[Stat.UnaffectedByShock] == 0
+            ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0)
+            + m.Ailments.ChillDamageTakenPct(now)) / 100d);
+        if (attack.Spell && !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
+            && RandomRolls.Chance(suppression, 100, random))
+        {
+            int prevented = (int)Math.Clamp((long)DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed], 0, 100);
+            suppressionFactor -= prevented / 100d;
+        }
         double nonChaosTotal = 0, chaosTotal = 0;
         var mitigated = DamagePacket.Empty;
-        foreach (var (type, range) in rolled.Components)
+        var shifted = PlayerDamageTaken.Shift(rolled, stat => effects[stat]);
+        foreach (var (type, range) in shifted.Components)
         {
             if (m.Effects.IsImmuneTo(type)) continue;
             var resistance = MonsterHitResistance(m, type, default, now);
@@ -491,7 +511,9 @@ public static partial class Game
                     + (m.Effects.PhysicalReduction - CrushReduction(m, now)) / 100.0);
                 value = (int)Math.Round(value * (1 - reduction));
             }
-            value = (int)Math.Round(value * linkDef.DamageTakenFactor
+            value = (int)Math.Clamp((long)value + PlayerDamageTaken.Flat(type, !attack.Spell && !attack.Secondary,
+                stat => effects[stat]), 0, int.MaxValue);
+            value = (int)Math.Round(value * linkDef.DamageTakenFactor * suppressionFactor * ailmentTakenFactor * fortificationFactor
                 * (area ? Math.Max(0, 1 + m.Effects[Stat.AreaDamageTakenFromHitsPlusPct] / 100.0) : 1));
             if (value > 0)
             {
@@ -532,6 +554,21 @@ public static partial class Game
                 if (m.Life == 0) m.Dead = true;
                 player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
             }
+        }
+        if (finalDamage > 0 && !m.Dead && m.Life > 0)
+        {
+            var sourceEffects = source.Effects;
+            var settings = MergeMonsterModAilments(attack.Ailments, sourceEffects);
+            int Attacker(uint stat) => stat switch
+            {
+                Stat.NeverFreeze when settings.NeverFreeze => 1,
+                Stat.ChanceToFreezePct => ActorScale.Saturate((long)sourceEffects[stat] + settings.FreezeChance),
+                Stat.ChanceToShockPct => ActorScale.Saturate((long)sourceEffects[stat] + settings.ShockChance),
+                Stat.AllDamageCanFreeze when settings.AllDamageCanFreeze => 1,
+                Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
+                _ => sourceEffects[stat],
+            };
+            m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, name => effects[name], random);
         }
         EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
         var from = source.Walk.Position(now);
@@ -618,7 +655,10 @@ public static partial class Game
 
     /// <summary>Defence bonuses granted to a linked companion by Soul Link or Protective Link (scaled by Golden Glory).</summary>
     public readonly record struct CompanionLinkDefence(double DamageTakenFactor = 1, int SoulLinkEsInterceptPct = 0,
-        int? ProtectiveBlockChance = null, int? ProtectiveMaxBlockChance = null, int ProtectiveRecoverLifeOnBlock = 0);
+        int? ProtectiveBlockChance = null, int? ProtectiveMaxBlockChance = null, int ProtectiveRecoverLifeOnBlock = 0)
+    {
+        public CompanionLinkDefence() : this(DamageTakenFactor: 1) { }
+    }
 
     public static CompanionLinkDefence CompanionLinkDefenceAt(Player player, ActiveCompanion companion,
         IReadOnlyDictionary<uint, int> casterStats, double now)
