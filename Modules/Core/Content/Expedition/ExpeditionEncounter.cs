@@ -1600,6 +1600,13 @@ public sealed class ExpeditionEncounter : IDisposable
             effects[Stat.BaseItemFoundQuantityPlusPct] = effects.GetValueOrDefault(Stat.BaseItemFoundQuantityPlusPct) + astrolabe * 25;
             effects[Stat.BaseItemFoundRarityPlusPct] = effects.GetValueOrDefault(Stat.BaseItemFoundRarityPlusPct) + astrolabe * 25;
         }
+        if (elite && mapMods is not null)
+        {
+            int life = mapMods.Get(Stat.MapRunicMonsterLifePlusPctFinal);
+            int damage = mapMods.Get(Stat.MapRunicMonsterDamagePlusPctFinal);
+            if (life != 0) effects[Stat.MapRunicMonsterLifePlusPctFinal] = life;
+            if (damage != 0) effects[Stat.MapRunicMonsterDamagePlusPctFinal] = damage;
+        }
         var extraMods = effects.Count == 0 ? null : new MonsterModSet([], [], new MonsterModEffects(effects));
         double magic = ExpeditionTables.MagicChance * (100.0 + StatOf(sums, Stat.MapNumberOfMagicPacksPlusPct)) / 100.0;
         double rare = ExpeditionTables.RareChance * (100.0 + StatOf(sums, Stat.MapNumberOfRarePacksPlusPct)) / 100.0;

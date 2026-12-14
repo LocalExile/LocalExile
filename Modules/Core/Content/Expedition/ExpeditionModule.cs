@@ -122,6 +122,8 @@ public sealed class ExpeditionModule : IModule
         LoadData();
         var encounter = new ExpeditionEncounter();
         module.Lifetime.Own(encounter);
+        module.Lifetime.Own(MonsterModEffects.HandOverMore([Stat.MapRunicMonsterLifePlusPctFinal],
+            [Stat.MapRunicMonsterDamagePlusPctFinal]));
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
         // Keep death-only Expedition zombie skills (CGEExpeditionZombie 5722, GSExpeditionZombieOnDeath 12055) out of
         // live monster/summon attack kits; their rigs lack SpellAreaOfEffect and death triggers handle them.
