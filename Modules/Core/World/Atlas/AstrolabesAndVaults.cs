@@ -294,9 +294,12 @@ public static class AstrolabesAndVaults
         if (kind.Length == 0) return null;
         string? id = node.IsNightmareMap ? $"ItemError{kind}VoidstoneMap" : !node.IsNormalMap || node.IsUniqueMap ? $"ItemError{kind}UniqueMap" : null;
         if (id is null) return null;
-        string? text = GameServer.Core.ClientTables.Table("ClientStrings").Where(r => r.Text("Id") == id).Select(r => r.Text("Text")).FirstOrDefault();
-        return string.IsNullOrEmpty(text) ? id : text;
+        return ClientText(id);
     }
+
+    static string ClientText(string id) =>
+        GameServer.Core.ClientTables.TableOrEmpty("ClientStrings")
+            .Where(r => r.Text("Id") == id).Select(r => r.Text("Text")).FirstOrDefault() is { Length: > 0 } text ? text : id;
 
     /// <summary>Applies an Astrolabe or Memory Thread to <paramref name="node"/> inside the atomic <c>0x0075</c>/<c>0x0076</c>
     /// consumption transaction. Returns true if accepted so the caller commits item consumption.</summary>
@@ -312,7 +315,16 @@ public static class AstrolabesAndVaults
         {
             byte quadrant = (byte)(node.Region is >= 0 and < 4 ? node.Region : 0);
             var regions = LoadShapedRegions(data);
-            if (regions.Any(r => r.QuadrantId == quadrant) || PendingVaults(data).Contains(quadrant)) return false;
+            if (regions.Any(r => r.QuadrantId == quadrant))
+            {
+                outcome = new NodeApplyOutcome(NodeApplyKind.None, Label: ClientText("ItemErrorAstrolabeActiveRegion"));
+                return false;
+            }
+            if (PendingVaults(data).Contains(quadrant))
+            {
+                outcome = new NodeApplyOutcome(NodeApplyKind.None, Label: ClientText("ItemErrorAstrolabeUnclaimedVault"));
+                return false;
+            }
 
             int mapCount = Random.Shared.Next(mission.MinNodes, mission.MaxNodes + 1);
             var regionNodes = SelectRegionNodes(node, quadrant, mapCount);
@@ -399,22 +411,21 @@ public static class AstrolabesAndVaults
 
     static SavedShapedRegion AddShapedModifiers(SavedShapedRegion region)
     {
+        if (!_shapedModifierPools.TryGetValue(region.MissionTypeRow, out var pool) || pool.Length == 0)
+            return region with { CompletedMaps = region.CompletedMaps + 1 };
         var nodeModifiers = new Dictionary<string, List<SavedShapedMod>>(StringComparer.Ordinal);
-        if (_shapedModifierPools.TryGetValue(region.MissionTypeRow, out var pool))
+        foreach (string node in region.RemainingNodeIds)
         {
-            foreach (string node in region.RemainingNodeIds)
+            var saved = region.NodeModifiers?.GetValueOrDefault(node) is { } previous
+                ? new List<SavedShapedMod>(previous) : [];
+            var used = saved.Select(mod => mod.Hash).ToHashSet();
+            var candidates = pool.Where(mod => !used.Contains(mod.Hash)).ToArray();
+            if (candidates.Length > 0)
             {
-                var saved = region.NodeModifiers?.GetValueOrDefault(node) is { } previous
-                    ? new List<SavedShapedMod>(previous) : [];
-                var used = saved.Select(mod => mod.Hash).ToHashSet();
-                var candidates = pool.Where(mod => !used.Contains(mod.Hash)).ToArray();
-                if (candidates.Length > 0)
-                {
-                    var chosen = candidates[Random.Shared.Next(candidates.Length)];
-                    saved.Add(new(chosen.Hash, [.. chosen.Stats.Select(stat => Random.Shared.Next(stat.Min, stat.Max + 1))]));
-                }
-                nodeModifiers[node] = saved;
+                var chosen = candidates[Random.Shared.Next(candidates.Length)];
+                saved.Add(new(chosen.Hash, [.. chosen.Stats.Select(stat => Random.Shared.Next(stat.Min, stat.Max + 1))]));
             }
+            nodeModifiers[node] = saved;
         }
         return region with { CompletedMaps = region.CompletedMaps + 1, NodeModifiers = nodeModifiers };
     }
@@ -469,7 +480,6 @@ public static class AstrolabesAndVaults
         if (player.Instance is not { } instance
             || global::Game.MapRunOf(player) is not { Atlas: true, ContentData: { } content } run
             || run.Mods.Get(Stat.FruitingAstrolabeEnabledMap) <= 0
-            || !string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)
             || !byte.TryParse(content.GetValueOrDefault(ShapedQuadrantKey), out byte quadrant)
             || content.GetValueOrDefault(ShapedNodeKey) is not { } nodeId
             || AtlasProgress.OfArea(run.Area.Id) is not { } node || node.Id != nodeId)
@@ -478,24 +488,36 @@ public static class AstrolabesAndVaults
         Guid? application = Guid.TryParseExact(content.GetValueOrDefault(HarvestApplicationKey), "N", out var id)
             ? id : null;
         var objective = new HarvestObjective(quadrant, application, player.InstanceNumber);
+        var data = WorldOf(PlayerOf(player)).AccountData;
+        if (!LoadShapedRegions(data).Any(region => IsHarvestMission(region.MissionTypeRow)
+                && HarvestRegionMatches(region, objective, player)))
+            return null;
+        string settledKey = $"{HarvestSettledKey}:{CharacterName(player)}";
         double nextCheck = 0;
         return async (member, _) =>
         {
-            if (!ReferenceEquals(member.Instance, instance) || instance.ContentState.ContainsKey(HarvestSettledKey)) return;
+            if (!ReferenceEquals(member.Instance, instance) || instance.ContentState.ContainsKey(settledKey)) return;
             double now = global::Game.AreaTime(member);
             if (now < nextCheck) return;
             nextCheck = now + 0.5;
             if (!GameEvents.SatisfiesMapRewardRequirement(member, Stat.FruitingAstrolabeEnabledMap)) return;
 
             await ApplyShapedCompletion(member, node, objective);
-            instance.ContentState[HarvestSettledKey] = "1";
+            instance.ContentState[settledKey] = "1";
         };
     }
 
+    static bool HarvestRegionMatches(SavedShapedRegion region, HarvestObjective objective, Player player) =>
+        region.QuadrantId == objective.Quadrant
+        && region.CompletedHarvestInstances?.Contains(objective.Instance) != true
+        // Only the opener's shaped region is identified by the map's Harvest application. A party member's
+        // own shaped region covering the same node still progresses with the map's objective.
+        && (region.HarvestApplication == objective.Application
+            || !string.Equals(global::Game.MapRunOf(player)?.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Handles Shaped Region objectives that use the map's normal completion event.</summary>
     public static Task OnMapCompleted(Player player, AtlasProgress.Node node) =>
-        global::Game.MapRunOf(player)?.Mods.Get(Stat.FruitingAstrolabeEnabledMap) > 0
-            ? Task.CompletedTask : ApplyShapedCompletion(player, node, harvest: null);
+        ApplyShapedCompletion(player, node, harvest: null);
 
     static async Task ApplyShapedCompletion(Player player, AtlasProgress.Node node, HarvestObjective? harvest)
     {
@@ -520,9 +542,7 @@ public static class AstrolabesAndVaults
             {
                 var region = regions[i];
                 if (IsHarvestMission(region.MissionTypeRow) != harvest.HasValue) continue;
-                if (harvest is { } objective
-                    && (region.QuadrantId != objective.Quadrant || region.HarvestApplication != objective.Application
-                        || region.CompletedHarvestInstances?.Contains(objective.Instance) == true)) continue;
+                if (harvest is { } objective && !HarvestRegionMatches(region, objective, player)) continue;
 
                 var remaining = region.RemainingNodeIds;
                 if (!remaining.Contains(node.Id)) continue;
