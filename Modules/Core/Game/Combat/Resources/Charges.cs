@@ -83,11 +83,11 @@ public static partial class Game
         {
             var skills = SkillsFor(player);
             var cache = ChargeHitSkillStats.GetOrCreateValue(skills);
-            skill = cache.GetOrAdd((effect, level, quality), key =>
+            skill = cache.GetOrAdd((effect, level, quality), static (key, catalog) =>
             {
-                var own = skills.EffectStats(key.Effect, key.Level, key.Quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
+                var own = catalog.EffectStats(key.Effect, key.Level, key.Quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
                 return name => own.GetValueOrDefault(name);
-            });
+            }, skills);
         }
         if (skill is not null && (m.Dead || m.Life == 0))
             KillingSkills.GetOrCreateValue(m).Stats = skill;
