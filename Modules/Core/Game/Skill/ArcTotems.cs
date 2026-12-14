@@ -130,7 +130,7 @@ public static partial class Game
                 var task = AreaSkillHitForUse(null, player, gem.Id, gem, from, at, immediate: true, sequence: sequence,
                     repeat: repeat, radiusOverride: 1, damageMore: damageMore, criticalRoll: critical, sacrifice: sacrifice,
                     triggeredCurrent: Current, scheduledSession: session, targetFilter: (id, _) => id == victim,
-                    hitAndAilmentMore: hitAndAilmentMore * chainMore, decayMore: chainMore, brandedTarget: brandedTarget);
+                    hitAndAilmentMore: hitAndAilmentMore * chainMore, brandedTarget: brandedTarget);
                 if (!task.IsCompleted) throw new InvalidOperationException("Scheduled Arc hit must not yield.");
                 task.GetAwaiter().GetResult();
             }
