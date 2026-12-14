@@ -4771,9 +4771,11 @@ public static partial class Game
             * SigilEnemyDamageFactor(player, m, now)
             * PlaguebringerEnemyDamageFactorLocked(player, m, now)
             * (ActiveMinionTaunter(player, id, m, now) is not null ? .9 : CompanionTauntedHitAgainstOtherFactor(player, m, now))
-            * TauntedEnemyNonTauntTargetFactor(player, m, now)
-            * EnemyAuraHitDamageFactorLocked(player, m, here, now);
-        if (lessened != 1) (rolled, baseHit) = (rolled.Scale(lessened), baseHit.Scale(lessened));
+            * TauntedEnemyNonTauntTargetFactor(player, m, now);
+        if (lessened != 1) baseHit = baseHit.Scale(lessened);
+        // Frigid Wake is the exception: its nearby chilled enemy penalty explicitly applies to hits only.
+        double hitFactor = lessened * EnemyAuraHitDamageFactorLocked(player, m, here, now);
+        if (hitFactor != 1) rolled = rolled.Scale(hitFactor);
         double tauntedAreaFactor = LabBootEnchantMechanics.TauntedEnemyAreaDamageFactor(player, m, a, now, stats);
         if (tauntedAreaFactor != 1) (rolled, baseHit) = (rolled.Scale(tauntedAreaFactor), baseHit.Scale(tauntedAreaFactor));
         double eleAuraFactor = EnemyAuraElementalDamageFactorLocked(player, m, here, now);
