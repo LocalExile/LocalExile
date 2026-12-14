@@ -52,17 +52,21 @@ static class HeistJobs
         public void Lose(double now) => Ends = Math.Min(Ends + Setback, now + duration);
     }
 
-    sealed class Order(Player leader, int job, int level, uint target, int x, int y, Work work, Func<Player, Task> complete)
+    sealed class Order(Player leader, int job, int level, uint target, StateMachineData? states, int x, int y, Work work,
+        Func<Player, Task> complete)
     {
         public readonly Player Leader = leader;
         public readonly int Job = job, Tier = level;
         public readonly uint Target = target;
+        // The target's lock states (heist_lock_type, drill), for its animation.
+        public readonly StateMachineData? States = states;
         public readonly int X = x, Y = y;
         public readonly Work Progress = work;
         public readonly Func<Player, Task> Complete = complete;
         public double BusyUntil;
         public IDisposable? Watch;
-        public bool Acting;
+        // The rogue plays a HeistLockPick skill: the client shows the bar and sets it back on a hit.
+        public bool Bar;
         public int Size, Tries;
         public (int X, int Y) Stand;
         public double Retry = double.PositiveInfinity;
@@ -78,29 +82,59 @@ static class HeistJobs
     // timed job: it reads the target's heist_lock_type, takes the job from that
     // HeistLockType row and times the work and the progress bar from it
     // (0x141af4920), so the skill only picks the rogue's animation. Every
-    // rogue owns at least one skill of that action. The other job skills
-    // (HeistDoorSmash's charge, the execute_geal lever/trick/discover skills,
-    // Tibbs' smash attacks) run without a bar and are not used for timed work.
-    internal static bool IsJobSkill(int effect) => SkillCatalog.ActionTypeId(effect) == "HeistLockPick";
+    // rogue owns at least one skill of that action. A few objects play one of
+    // the rogue's own single-clip skills instead (OneShot): those run without
+    // the client's bar and its hit setback.
+    static bool Channel(int effect) => SkillCatalog.ActionTypeId(effect) == "HeistLockPick";
 
-    // Which of the rogue's HeistLockPick skills each job plays first
-    // (Estimated: matched by GrantedEffects Id, as HeistJobs has no skill
-    // column); a rogue without one plays any HeistLockPick skill it owns.
+    // Tibbs/Huck's charge and smash.
+    static readonly string[] OneShot = ["HeistDoorSmash", "EAAHeistTibbsSmash"];
+
+    internal static bool IsJobSkill(int effect) =>
+        Channel(effect) || ClientTables.TableOrNull("GrantedEffects")?.Row(effect)?.Text("Id") is { } id && OneShot.Contains(id);
+
+    // The rogue's skills for each job, by exact GrantedEffects Id (Estimated:
+    // HeistJobs has no skill column; the Art variants are the same job on
+    // another rogue's rig). A rogue owning none of them plays any of its
+    // HeistLockPick skills.
     static readonly string[][] JobArt =
     [
-        ["HeistLockPick"], ["HeistLockPickSlideDoor"], ["HeistFindDoor"], ["HeistSetupBarrel"], ["HeistDisableMagic"],
-        ["HeistDemolitionistTrapDisarm"], ["HeistLockPickGround"], ["HeistDisableMagic"], ["HeistEngineer"],
+        ["HeistLockPick"], ["HeistLockPickSlideDoor", "HeistLockPickSlideDoorArt3"],
+        ["HeistFindDoor", "HeistFindDoorArt2"], ["HeistSetupBarrel", "HeistSetupBarrelArt2"], ["HeistDisableMagic"],
+        ["HeistDemolitionistTrapDisarm", "HeistDemolitionistTrapDisarmArt3"], ["HeistLockPickGround"], ["HeistDisableMagic"],
+        ["HeistEngineerBlowtorch"],
     ];
 
-    static ushort JobSkill(Player p, SpawnedMonster ally, int job)
+    // The skills an object's HeistLockType row plays before its job's JobArt;
+    // the lock types missing here use JobArt alone.
+    // Estimated: no client column links a lock type to a skill. BruteForceCharge
+    // (Door_NPCStrength, whose .ot plays smash) takes the charge and
+    // BruteForceSmash (Strength_SmashMarker) Tibbs' ground slam, read from the
+    // names.
+    static string[]? LockArt(int type, int drill) => type switch
+    {
+        1 => ["HeistDoorSmash"],
+        11 => ["EAAHeistTibbsSmash"],
+        12 => ["HeistLockPickSlideDoor", "HeistLockPickSlideDoorArt3"],
+        _ => null,
+    };
+
+    static (ushort Id, bool Channel) JobSkill(Player p, SpawnedMonster ally, int job, StateMachineData? target)
     {
         var skills = SkillsFor(p);
-        foreach (string prefix in JobArt[job])
-            foreach (var (effect, id) in ally.SkillIds)
-                if (skills.EffectId(effect)?.StartsWith(prefix) == true && IsJobSkill(effect)) return id;
+        int type = -1, drill = -1;
+        if (target is { } states)
+        {
+            if (!states.TryGet("heist_lock_type", out type)) type = -1;
+            if (!states.TryGet("drill", out drill)) drill = -1;
+        }
+        foreach (string[]? art in (string[]?[])[LockArt(type, drill), JobArt[job]])
+            foreach (string name in art ?? [])
+                foreach (var (effect, id) in ally.SkillIds)
+                    if (skills.EffectId(effect) == name && IsJobSkill(effect)) return (id, Channel(effect));
         foreach (var (effect, id) in ally.SkillIds)
-            if (IsJobSkill(effect)) return id;
-        return 0;
+            if (Channel(effect)) return (id, true);
+        return (0, false);
     }
     static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<uint, Order>> Orders = new();
 
@@ -129,7 +163,7 @@ static class HeistJobs
     static double Rate(double seconds, int pct) => pct >= 0 ? seconds / (1 + pct / 100d) : seconds * (1 - pct / 100d);
 
     public static async Task Begin(Player p, HeistContractPlan plan, int job, uint target, int x, int y, int timeMs,
-        Func<Player, Task> complete, byte? specialist = null)
+        Func<Player, Task> complete, byte? specialist = null, StateMachineData? states = null)
     {
         int slot = specialist is byte npc ? plan.Wing.Crew.ToList().IndexOf(npc) : HeistCrew.Slot(plan, job);
         if (slot < 0 || (uint)job >= Speed.Length) return;
@@ -144,7 +178,7 @@ static class HeistJobs
         tier = Math.Clamp(tier + Math.Clamp(bonus, 0, 2), 1, 6);
         double seconds = Seconds(job, tier, timeMs, key => HeistCrew.Bonus(p, plan, key, hired));
         int avoid = HeistCrew.Bonus(p, plan, Stat.HeistInterruptionResistancePct, hired);
-        var order = new Order(p, job, tier, target, x, y, new Work(seconds, avoid, AreaRng(p)), complete);
+        var order = new Order(p, job, tier, target, states, x, y, new Work(seconds, avoid, AreaRng(p)), complete);
         if (!orders.TryAdd(id, order)) return;
         bool sent = false;
         try
@@ -236,7 +270,7 @@ static class HeistJobs
                 {
                     order.Watch = ObserveAllyHits(p, id, ally, order.Progress.Contact);
                     await JobState(runner, id, ally, order.Job, order.Tier);
-                    order.Acting = await Act(runner, id, ally, order, now);
+                    order.Bar = await Act(runner, id, ally, order, now);
                     if (order.Job == 4) await HeistBarriers.Working(runner, order.Target, true);
                     string? name = ClientTables.Table("HeistJobs")[order.Job].Text("Name");
                     await PlayerOf(p).Tell($"{ally.Variety?.Name} is performing {name}.");
@@ -244,11 +278,12 @@ static class HeistJobs
                 // The hit's 0x1af is what sets the client's action back, so the
                 // timer loses the same 2 s only for a hit the client is shown:
                 // the attacker must still be an Actor there. A rogue without a
-                // job skill shows no action to set back: its hits are dropped.
+                // job skill, or one playing a single-clip skill (no HeistLockPick
+                // action), shows no action to set back: its hits are dropped.
                 else
                     while (order.Progress.Next(out uint attacker))
                     {
-                        if (!order.Acting || !runner.Area.Monsters.TryGetValue(attacker, out var source) || source.Dead) continue;
+                        if (!order.Bar || !runner.Area.Monsters.TryGetValue(attacker, out var source) || source.Dead) continue;
                         order.Progress.Lose(now);
                         var from = source.Walk.Position(now);
                         var to = ally.Walk.Position(now);
@@ -269,7 +304,9 @@ static class HeistJobs
                 ally.Aggro = true;
                 ally.BusyUntil = 0;
             }
-            if (order.Acting) await SendWorldRecord(runner, id, InstanceProtocol.ActionEnded(id), $"Heist rogue 0x{id:x} ends job {order.Job}");
+            // A single-clip skill ends by itself; ending it would cut a clip
+            // longer than the job (Tibbs' 2170 ms smash on a 500 ms marker).
+            if (order.Bar) await SendWorldRecord(runner, id, InstanceProtocol.ActionEnded(id), $"Heist rogue 0x{id:x} ends job {order.Job}");
             if (order.Watch != null) await JobState(runner, id, ally, -1, -1);
             if (live) await order.Complete(p);
             // No client text exists for a rogue that cannot reach its job
@@ -281,13 +318,18 @@ static class HeistJobs
         }
     }
 
+    // True when the rogue plays a HeistLockPick skill. A single-clip skill
+    // (the charge, Tibbs' smash) plays once at the start;
+    // the rogue then stands until the job's time is over, as the job keeps
+    // its own length (the object's pick time, not the clip's).
     static async Task<bool> Act(Player runner, uint id, SpawnedMonster ally, Order order, double now)
     {
-        ushort skill = JobSkill(order.Leader, ally, order.Job);
+        var (skill, channel) = JobSkill(order.Leader, ally, order.Job, order.States);
         if (skill == 0) return false;
         var pos = ally.Walk.Position(now);
         return await SendWorldRecord(runner, id, () => InstanceProtocol.ActionStarted(id, pos.X, pos.Y,
-            order.X, order.Y, skill, ally.NextSequence(), 0x0800, order.Target), $"Heist rogue 0x{id:x} works job {order.Job}");
+            order.X, order.Y, skill, ally.NextSequence(), 0x0800, order.Target),
+            $"Heist rogue 0x{id:x} works job {order.Job} with skill 0x{skill:x}") && channel;
     }
 
     // A hot reload discards completion delegates. Release the job animation
