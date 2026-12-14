@@ -405,7 +405,8 @@ public static partial class Game
         // Revisions only increase, so reloading several providers together needs just one rebuild.
         long sourcesRev = statsRev + GameEvents.PlayerStatSources.Revision + GameEvents.PoolSources.Revision
             + GameEvents.ItemStatSources.Revision + GameEvents.ItemExtraMods.Revision + GameEvents.GrantedPassives.Revision
-            + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision;
+            + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision
+            + GameEvents.EquipmentHandRules.Revision;
         if (frame.SourceHooksRevision != sourcesRev)
         {
             if (frame.SourceHooksRevision >= 0)

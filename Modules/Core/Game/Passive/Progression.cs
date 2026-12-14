@@ -517,13 +517,7 @@ public static partial class Game
         var selectedDefinition = selection is null ? null : Ascendancies.Find(selection);
         var catalog = ItemsFor(player);
         var socketedJewels = items.Items(PlayerInventories.PassiveJewels);
-        bool suppressOrdinaryJewels = selectedDefinition is not null && player.Character.MainAscendancy.Allocated.Any(node =>
-            tree.Find(node) is { IsAscendancy: true } passive
-            && AscendancyPolicies.NodeStats(player, selectedDefinition, node, passive.Stats)
-                .Any(stat => stat.Key == Stat.SocketedNonClusterJewelsHaveNoEffect && stat.Value != 0));
-        suppressOrdinaryJewels = suppressOrdinaryJewels || player.Character.DescendancyNodes.Any(node =>
-            tree.Find(node) is { DescendancyKey: > 0 } passive
-            && passive.Stats.Any(stat => stat.Key == Stat.SocketedNonClusterJewelsHaveNoEffect && stat.Value != 0));
+        bool suppressOrdinaryJewels = SuppressOrdinaryJewels(player, tree, selection);
         IReadOnlyList<InventoryItem> ordinaryJewelInputs = suppressOrdinaryJewels ? [] : socketedJewels;
         // Jewels in the passive tree count like worn items (their global mods, requirements and inactive state): the
         // PassiveJewels1 pane holds one per allocated ordinary jewel socket and one per open cluster jewel socket. The
@@ -616,7 +610,7 @@ public static partial class Game
         // it many times a second (every monster hit): reuse the last result while none of them changed.
         long extraModsRev = GameEvents.ItemExtraMods.Revision;
         long grantedPassivesRev = GameEvents.GrantedPassives.Revision;
-        long reqAttrRev = GameEvents.RequirementAttribute.Revision;
+        long reqAttrRev = GameEvents.RequirementAttribute.Revision + GameEvents.EquipmentHandRules.Revision;
         var standingAttrs = StandingAttributeInputs(player);
         var sourcesKey = new StatSourcesKey([.. nodes], masteries, worn, player.Character.ClassRow, player.God, level ?? player.Pools.Level,
             before, [.. player.Character.ClusterPassives.Order()], player.Character.TattooRevision, [.. exemptions.Order()],
@@ -661,6 +655,15 @@ public static partial class Game
             if (tree.Find(node) is { } passive)
                 nodeStats[node] = passive.IsAscendancy && selectedDefinition is not null
                     ? AscendancyPolicies.NodeStats(player, selectedDefinition, node, passive.Stats) : passive.Stats;
+        // A jewel that "Allocates" a node adds that node's own stats while socketed (JewelAllocatedPassives). Radius and
+        // timeless jewels below still read only the allocated tree, so these nodes are not transformed again.
+        var jewelNodes = ReadJewelNodes(player, socketedJewels, tree, catalog.Mods, allocated, suppressOrdinaryJewels);
+        if (jewelNodes.Count != 0)
+        {
+            foreach (ushort node in jewelNodes)
+                nodeStats[node] = JewelNodeStats(tree.Find(node)!.Stats);
+            nodes = [.. nodes, .. jewelNodes];
+        }
         var radiusJewels = treeJewels
             .Where(i => Passives.ClusterNodeForSlot(i.X) is null)
             .Select(i => (Socket: tree.JewelNodeForSlot(i.X), Conversion: RadiusJewelCatalogue.ReadConversion(i.Item, catalog.Mods)))
@@ -749,6 +752,7 @@ public static partial class Game
         ushort? forbiddenGranted = null;
         IReadOnlyList<(uint Key, int Value)>? forbiddenStats = null;
         if (ForbiddenJewels.Granted(treeJewels.Select(i => i.Item), catalog.Mods, player.Character.ClassRow, allocated) is ushort forbidden
+            && !jewelNodes.Contains(forbidden)
             && tree.Find(forbidden) is { IsAscendancy: true } forbiddenPassive)
         {
             forbiddenGranted = forbidden;
@@ -1168,6 +1172,8 @@ public static partial class Game
                 InfluencedEquipment: influencedEquipment, DeferFold: CappedManaCoefficient);
         }
 
+        // From here on, anointments and mod grants must skip nodes already counted from socketed jewels.
+        if (jewelNodes.Count != 0) allocated.UnionWith(jewelNodes);
         static Dictionary<uint, long>? GrantedPassiveAttributes(Player player, PassiveTree tree, HashSet<ushort> allocated,
             ushort? forbiddenGranted, IReadOnlyList<Item> activeBonuses, HashSet<ushort>? precollected = null)
         {
@@ -1178,7 +1184,8 @@ public static partial class Game
             Dictionary<uint, long>? grantedAttrs = null;
             foreach (ushort graphId in extraPassives)
             {
-                if (allocated.Contains(graphId) || graphId == forbiddenGranted || tree.Find(graphId) is not { } passive)
+                if (allocated.Contains(graphId) || graphId == forbiddenGranted
+                    || tree.Find(graphId) is not { } passive)
                     continue;
                 if (passive.IsAscendancy && !ascLoaded)
                 {
@@ -1266,8 +1273,11 @@ public static partial class Game
         uint invalidOffHand = 0;
         var mainHand = equipment.FirstOrDefault(e => e.Row == PlayerInventories.Weapon1).Item;
         var offHand = equipment.FirstOrDefault(e => e.Row == PlayerInventories.Offhand1).Item;
-        if (offHand is not null && (UsesBothHandSlots(offHand.Item, catalog.Mods)
-            || mainHand is not null && UsesBothHandSlots(mainHand.Item, catalog.Mods)))
+        var handRules = GameEvents.ResolveEquipmentHandRules(player);
+        if (offHand is not null
+            && ((!handRules.TwoHandedInOffHand && (UsesBothHandSlots(offHand.Item, catalog.Mods)
+                    || PlayerInventories.IsTwoHandedClass(catalog.ByHash(offHand.Item.TypeHash)?.Class)))
+                || (!handRules.IgnoreHandConflict && mainHand is not null && UsesBothHandSlots(mainHand.Item, catalog.Mods))))
             invalidOffHand = offHand.Id;
         uint invalidHelmet = HelmetSlotDisabled(passives)
             ? equipment.FirstOrDefault(e => e.Row == PlayerInventories.Helmet).Item?.Id ?? 0 : 0;
@@ -1340,8 +1350,8 @@ public static partial class Game
             List<ushort>? appliedGranted = null;
             foreach (ushort graphId in extraPassives)
             {
-                if (allocated.Contains(graphId) || graphId == forbiddenGranted || anointedNodes.Contains(graphId)
-                    || tree.Find(graphId) is not { } passive)
+                if (allocated.Contains(graphId) || graphId == forbiddenGranted
+                    || anointedNodes.Contains(graphId) || tree.Find(graphId) is not { } passive)
                     continue;
                 var stats = passive.IsAscendancy && selectedDefinition is not null
                     ? AscendancyPolicies.NodeStats(player, selectedDefinition, graphId, passive.Stats) : passive.Stats;

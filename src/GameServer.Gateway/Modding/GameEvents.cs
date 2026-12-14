@@ -14,7 +14,8 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
     internal readonly record struct Subscriber(string Owner, int Rank, T Run, long Id)
     {
         // A league's code by the league alone: its list may hold a mod of its name in another case (the mod that brings it).
-        public bool AppliesTo(LeagueRuntime league) => GameEventOwners.AppliesTo(Owner, Rank, league);
+        public bool AppliesTo(LeagueRuntime league, Player? player = null, AreaStatsRequest? request = null) =>
+            GameEventOwners.AppliesTo(Owner, Rank, league, player, request);
     }
 
     ImmutableArray<Subscriber> _subscribers = [];
@@ -66,12 +67,25 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
     }
 
     /// <summary>The subscribers for this connection's league, with their owners (for <see cref="GameEventOwners.Guard"/>).</summary>
-    public IEnumerable<(string Owner, T Run)> Subscribers(Player player) => Subscribers(Program.LeagueFor(player));
+    public IEnumerable<(string Owner, T Run)> Subscribers(Player player) =>
+        GameEventOwners.HasLeagueModOverrides ? PlayerSubscribers(player) : Subscribers(Program.LeagueFor(player));
+
+    IEnumerable<(string Owner, T Run)> PlayerSubscribers(Player player)
+    {
+        var subscribers = Snapshot;
+        if (subscribers.IsEmpty) yield break;
+        var league = Program.LeagueFor(player);
+        foreach (var subscriber in subscribers)
+            if (subscriber.AppliesTo(league, player)) yield return (subscriber.Owner, subscriber.Run);
+    }
 
     /// <summary>The subscribers for a league, before a connection exists (an area's inputs are decided first).</summary>
-    public IEnumerable<T> For(LeagueRuntime league)
+    public IEnumerable<T> For(LeagueRuntime league) => For(league, null);
+
+    /// <summary>The subscribers for a league with optional area-request context.</summary>
+    public IEnumerable<T> For(LeagueRuntime league, AreaStatsRequest? request)
     {
-        foreach (var (_, run) in Subscribers(league)) yield return run;
+        foreach (var (_, run) in Subscribers(league, request)) yield return run;
     }
 
     /// <summary>The subscribers for a league, with their owners, before a connection exists.</summary>
@@ -81,6 +95,15 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
         if (subscribers.IsEmpty) yield break;
         foreach (var subscriber in subscribers)
             if (subscriber.AppliesTo(league)) yield return (subscriber.Owner, subscriber.Run);
+    }
+
+    /// <summary>The subscribers for a league with optional area-request context, with their owners.</summary>
+    public IEnumerable<(string Owner, T Run)> Subscribers(LeagueRuntime league, AreaStatsRequest? request)
+    {
+        var subscribers = Snapshot;
+        if (subscribers.IsEmpty) yield break;
+        foreach (var subscriber in subscribers)
+            if (subscriber.AppliesTo(league, request: request)) yield return (subscriber.Owner, subscriber.Run);
     }
 
     void GameEventOwners.IOwned.Release(string owner, int rank)
@@ -109,6 +132,48 @@ public static class GameEventOwners
 
     static ImmutableArray<IOwned> _events = [];
     static ImmutableDictionary<(int Rank, string Owner), ImmutableList<IDisposable>> _held = ImmutableDictionary<(int, string), ImmutableList<IDisposable>>.Empty;
+    static ImmutableDictionary<string, ImmutableArray<Func<LeagueRuntime, Player?, AreaStatsRequest?, bool>>> _leagueModOverrides =
+        ImmutableDictionary<string, ImmutableArray<Func<LeagueRuntime, Player?, AreaStatsRequest?, bool>>>.Empty.WithComparers(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Allows a mod to conditionally activate a listed league mod (<see cref="LeagueModRank"/>) for players or
+    /// instances outside that mod's own league.</summary>
+    public static IDisposable RegisterLeagueModOverride(string modId, Func<LeagueRuntime, Player?, AreaStatsRequest?, bool> predicate)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(modId);
+        ArgumentNullException.ThrowIfNull(predicate);
+        ImmutableInterlocked.AddOrUpdate(ref _leagueModOverrides, modId, [predicate], (_, list) => list.Add(predicate));
+        return new OverrideHandle(() =>
+        {
+            ImmutableInterlocked.Update(ref _leagueModOverrides, dict =>
+                dict.TryGetValue(modId, out var list)
+                    ? (list.Remove(predicate) is { IsEmpty: false } next ? dict.SetItem(modId, next) : dict.Remove(modId))
+                    : dict);
+        });
+    }
+
+    /// <summary>Registers a <see cref="RegisterLeagueModOverride"/> owned by <paramref name="owner"/> so it is
+    /// automatically released when <paramref name="owner"/> unloads.</summary>
+    public static IDisposable RegisterLeagueModOverride(string owner, string modId, Func<LeagueRuntime, Player?, AreaStatsRequest?, bool> predicate) =>
+        Own(owner, RegisterLeagueModOverride(modId, predicate));
+
+    internal static bool HasLeagueModOverrides => !_leagueModOverrides.IsEmpty;
+
+    static bool IsLeagueModAllowed(string modId, LeagueRuntime league, Player? player, AreaStatsRequest? request)
+    {
+        if (_leagueModOverrides.IsEmpty || !_leagueModOverrides.TryGetValue(modId, out var preds) || preds.IsEmpty) return false;
+        foreach (var pred in preds)
+        {
+            try { if (pred(league, player, request)) return true; }
+            catch (Exception ex) { Console.WriteLine($"[events] league mod override for {modId} failed: {ex.Message}"); }
+        }
+        return false;
+    }
+
+    sealed class OverrideHandle(Action remove) : IDisposable
+    {
+        int _disposed;
+        public void Dispose() { if (Interlocked.Exchange(ref _disposed, 1) == 0) remove(); }
+    }
 
     /// <summary>The ranks: a league's code, a module, a mod of the leagues that list it, a mod of every league. A host releases
     /// only its own rank, so a league and a module of the same name (Ruthless) do not release each other's.</summary>
@@ -121,7 +186,12 @@ public static class GameEventOwners
 
     /// <summary>Whether a registration made at this host rank runs in the given league.</summary>
     public static bool AppliesTo(string owner, int rank, LeagueRuntime league) =>
-        AppliesTo(owner, rank, league.Id, league.Modules);
+        AppliesTo(owner, rank, league, null, null);
+
+    public static bool AppliesTo(string owner, int rank, LeagueRuntime league, Player? player, AreaStatsRequest? request) =>
+        rank == LeagueRank ? league.Id.Equals(owner, StringComparison.OrdinalIgnoreCase)
+        : rank == ModRank || league.Modules.Contains(owner)
+            || (rank == LeagueModRank && IsLeagueModAllowed(owner, league, player, request));
 
     public static bool AppliesTo(string owner, int rank, string league, IReadOnlySet<string> modules) =>
         rank == LeagueRank ? league.Equals(owner, StringComparison.OrdinalIgnoreCase)
@@ -387,7 +457,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try
             {
                 var granted = subscriber.Run(player);
@@ -496,7 +566,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try
             {
                 if (subscriber.Run(player, variety, rarity, level, friendly, name) is { Length: > 0 } given) name = given;
@@ -522,7 +592,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try
             {
                 if (subscriber.Run(player, variety, rarity) is not { Count: > 0 } stats) continue;
@@ -565,7 +635,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try { subscriber.Run(player, kind, id, drops); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(ChestDrops), ex); }
         }
@@ -657,7 +727,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try { if (subscriber.Run(player, skill, effect, count) is int n) count = n; }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(SpellRepeatCount), ex); }
         }
@@ -677,7 +747,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try { if (subscriber.Run(player, monster)) yours = true; }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(OwnedKillCountsAsYours), ex); }
         }
@@ -697,7 +767,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try { if (subscriber.Run(player, corpse, family) is bool b) said = b; }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(CorpseRaisable), ex); }
         }
@@ -718,7 +788,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try { if (subscriber.Run(player, attribute, resolved) is int next) resolved = next; }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(RequirementAttribute), ex); }
         }
@@ -814,7 +884,7 @@ public static class GameEvents
             List<(string Owner, Func<Player, double, Task> Run)> work = [];
             foreach (var subscriber in AreaTick.Snapshot)
             {
-                if (!subscriber.AppliesTo(league)) continue;
+                if (!subscriber.AppliesTo(league, player)) continue;
                 // Other subscribers keep the state they already bound, including ones that opted out of the area.
                 if (!_bindings.TryGetValue(subscriber.Id, out var run))
                     GameEventOwners.Guard(subscriber.Owner, nameof(AreaTick), () => { run = subscriber.Run(player); });
@@ -1050,7 +1120,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             var before = owned;
             try { owned = subscriber.Run(player, before); }
             catch (Exception ex) { owned = before; GameEventOwners.Failed(subscriber.Owner, nameof(OwnedCosmetics), ex); }
@@ -1068,7 +1138,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             var before = owned;
             try { owned = subscriber.Run(player, before); }
             catch (Exception ex) { owned = before; GameEventOwners.Failed(subscriber.Owner, nameof(OwnedHideouts), ex); }
@@ -1269,6 +1339,12 @@ public static class GameEvents
     /// vanilla corrupted-target gates so mods can handle custom currencies on corrupted items; stops once a subscriber
     /// sets <see cref="CurrencyUseContext.Result"/> or <see cref="CurrencyUseContext.Refusal"/>.</summary>
     public static readonly GameEvent<Func<CurrencyUseContext, Task>> CurrencyUse = new();
+    /// <summary>A currency item applied to (or previewed via Hinekora's Lock on) a mirrored target item. Separate from
+    /// <see cref="CurrencyUse"/> so subscribers that assume modifiable items never run on mirrored gear; stops once a
+    /// subscriber sets <see cref="CurrencyUseContext.Result"/> or <see cref="CurrencyUseContext.Refusal"/>.</summary>
+    public static readonly GameEvent<Func<CurrencyUseContext, Task>> MirroredCurrencyUse = new();
+    /// <summary>Mod overrides for equipment hand slot rules (two-handed off-hand or relaxing hand conflicts).</summary>
+    public static readonly GameEvent<Func<EquipmentHandRules, EquipmentHandRules>> EquipmentHandRules = new();
     /// <summary>A currency craft transformed a target item (normal crafting, Hinekora's Lock foresight preview, or
     /// bench rolls such as Ancient Orb / Vaal corruption). Runs after the result is built so mods can carry,
     /// revalidate, or strip their own <see cref="Item.ContentData"/> keys across base, unique, or rarity changes.</summary>
@@ -1354,7 +1430,7 @@ public static class GameEvents
         var league = Program.LeagueFor(player);
         foreach (var subscriber in snapshot)
         {
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try { subscriber.Run(player, type, amount, now); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(PlayerDamageOverTime), ex); }
         }
@@ -1368,7 +1444,7 @@ public static class GameEvents
         for (int i = 0; i < snapshot.Length; i++)
         {
             var subscriber = snapshot[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, hit.Player)) continue;
             try { subscriber.Run(hit); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterHitDealt), ex); }
         }
@@ -1382,7 +1458,7 @@ public static class GameEvents
         for (int i = 0; i < snapshot.Length; i++)
         {
             var subscriber = snapshot[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, tick.Player)) continue;
             try { subscriber.Run(tick); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterDamageOverTime), ex); }
         }
@@ -1394,7 +1470,7 @@ public static class GameEvents
         if (snapshot.IsEmpty) return;
         var league = Program.LeagueFor(player);
         for (int i = 0; i < snapshot.Length; i++)
-            if (snapshot[i].AppliesTo(league)) snapshot[i].Run(player, targetId, monster, now);
+            if (snapshot[i].AppliesTo(league, player)) snapshot[i].Run(player, targetId, monster, now);
     }
 
     public static void RunMonsterHitTaken(MonsterHitTaken hit)
@@ -1404,7 +1480,7 @@ public static class GameEvents
         var league = Program.LeagueFor(hit.Player);
         foreach (var subscriber in snapshot)
         {
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, hit.Player)) continue;
             try { subscriber.Run(hit); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterHitTaken), ex); }
         }
@@ -1416,7 +1492,7 @@ public static class GameEvents
         if (snapshot.IsEmpty) return;
         var league = Program.LeagueFor(player);
         for (int i = 0; i < snapshot.Length; i++)
-            if (snapshot[i].AppliesTo(league)) snapshot[i].Run(player, attackerId, attacker, now);
+            if (snapshot[i].AppliesTo(league, player)) snapshot[i].Run(player, attackerId, attacker, now);
     }
 
     public static async Task<bool> AnyNpcTalk(Player player, uint id, SpawnedNpc npc)
@@ -1578,7 +1654,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try
             {
                 int spent = subscriber.Run(player, preset);
@@ -1597,7 +1673,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             try { subscriber.Run(player, preset); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(AtlasPresetChanged), ex); }
         }
@@ -1863,15 +1939,40 @@ public static class GameEvents
         return null;
     }
 
-    public static async Task<bool> RunCurrencyUse(CurrencyUseContext context)
+    public static Task<bool> RunCurrencyUse(CurrencyUseContext context) =>
+        RunCurrencyUseCore(CurrencyUse, nameof(CurrencyUse), context);
+
+    public static Task<bool> RunMirroredCurrencyUse(CurrencyUseContext context) =>
+        RunCurrencyUseCore(MirroredCurrencyUse, nameof(MirroredCurrencyUse), context);
+
+    static async Task<bool> RunCurrencyUseCore(GameEvent<Func<CurrencyUseContext, Task>> ev, string name, CurrencyUseContext context)
     {
-        if (!CurrencyUse.Any) return false;
-        foreach (var (owner, run) in CurrencyUse.Subscribers(context.Player))
+        if (!ev.Any) return false;
+        foreach (var (owner, run) in ev.Subscribers(context.Player))
         {
-            await GameEventOwners.Guard(owner, nameof(CurrencyUse), () => run(context));
+            await GameEventOwners.Guard(owner, name, () => run(context));
             if (context.Refusal is not null || context.Result is not null) return true;
         }
         return false;
+    }
+
+    public static EquipmentHandRules ResolveEquipmentHandRules() => ResolveEquipmentHandRules(null);
+
+    public static EquipmentHandRules ResolveEquipmentHandRules(Player? player)
+    {
+        if (!EquipmentHandRules.Any) return default;
+        player ??= Program.ViewOf.Value ?? Program.ActingPlayer.Value;
+        var league = player is null ? GameArea.Current?.League : Program.LeagueFor(player);
+        var rules = new EquipmentHandRules();
+        foreach (var sub in EquipmentHandRules.Snapshot)
+        {
+            if (league is not null ? !sub.AppliesTo(league, player)
+                : sub.Rank is GameEventOwners.LeagueRank or GameEventOwners.LeagueModRank)
+                continue;
+            try { rules = sub.Run(rules); }
+            catch (Exception ex) { GameEventOwners.Failed(sub.Owner, nameof(EquipmentHandRules), ex); }
+        }
+        return rules;
     }
 
     public static Item ResolveCurrencyCrafted(Player player, Item before, Item result, uint currencyTypeHash,
@@ -2024,7 +2125,7 @@ public static class GameEvents
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
-            if (!subscriber.AppliesTo(league)) continue;
+            if (!subscriber.AppliesTo(league, player)) continue;
             granted ??= [];
             try { subscriber.Run(player, activeItems, granted); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(GrantedPassives), ex); }
