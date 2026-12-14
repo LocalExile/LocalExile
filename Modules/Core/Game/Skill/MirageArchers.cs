@@ -256,19 +256,23 @@ public static partial class Game
             archers.Add(current);
             double factor = Math.Max(.01, 1 + Own(Stat.SupportMirageArcherAttackSpeedPlusPctFinal) / 100d);
             StartMirage(current, factor);
-            long Interval() => Math.Max(ProjectileRuntime.TickQuanta, ProjectileRuntime.Time(SupportedAttackSeconds(this.Player, current.Skill) / factor));
+            long Interval() => Math.Max(ProjectileRuntime.TickQuanta, ProjectileRuntime.Time(SupportedAttackSeconds(Player, current.Skill) / factor));
+            bool CanFire() => archers.Contains(current) && Runtime.Now < current.Expires && Player.PlayerLife != 0
+                && WeaponProfileFor(Player, activeSet: true).Bow
+                && SameTriggerSource(current.Source, SupportedSkill(Player, current.Skill));
+
             current.NextAttack = Runtime.Now + Interval();
             void Fire()
             {
                 if (!archers.Contains(current)) return;
-                if (Runtime.Now >= current.Expires || this.Player.PlayerLife == 0 || !WeaponProfileFor(this.Player, activeSet: true).Bow
-                    || !SameTriggerSource(current.Source, SupportedSkill(this.Player, current.Skill)))
+                if (!CanFire())
                 {
                     EndMirage(current);
                     return;
                 }
                 if (Runtime.Now >= current.NextAttack)
                 {
+                    long interval = Interval();
                     double now = Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
                     var from = current.Attached ? this.Player.Walk.Position(now) : current.Origin;
                     var target = MirageTarget(Player.Area, from, now);
@@ -291,8 +295,21 @@ public static partial class Game
                             // Occupying Force: a detached archer shoots from where it stands, so the volley's travel (Arrow
                             // Nova's payload) and a rain's line (Artillery) start there, not at the player.
                             (int X, int Y)? detachedFrom = current.Attached ? null : (from.X, from.Y);
-                            if (ArrowRain(SkillsFor(this.Player).EffectId(gem.Effect)))
+                            string? effect = SkillsFor(Player).EffectId(gem.Effect);
+                            if (ArrowRain(effect))
                                 ReleaseArrowRain(this, current.Skill, gem, aim, crit, 0, mirage: true, from: detachedFrom);
+                            else if (IsBarrageGem(effect))
+                            {
+                                ushort sequence = unchecked((ushort)++seed);
+                                ScheduleBarrage(Player, this, current.Skill, gem.Effect, now,
+                                    interval / (double)ProjectileRuntime.QuantaPerSecond, sequence, CanFire, firstRelease =>
+                                    {
+                                        var use = CaptureGemProjectile(Player, this, current.Skill, gem, aim, crit, sequence,
+                                            releaseDelay: firstRelease, from: detachedFrom, fromMirage: true);
+                                        return use with { Profile = MirageDrawn(use.Profile, SkillArtVariation(Player, gem.Gem)),
+                                            Payload = MirageShot((ProjectileOffense)use.Payload!) };
+                                    });
+                            }
                             else if (ResolveProjectileDefinition(gem.Effect) is not null)
                             {
                                 var use = CaptureGemProjectile(this.Player, this, current.Skill, gem, aim, crit,
@@ -302,7 +319,7 @@ public static partial class Game
                             }
                         }
                     }
-                    current.NextAttack = Runtime.Now + (target is null ? ProjectileRuntime.QuantaPerSecond / 10 : Interval());
+                    current.NextAttack = Runtime.Now + (target is null ? ProjectileRuntime.QuantaPerSecond / 10 : interval);
                 }
                 Runtime.Schedule(Math.Min(current.Expires, current.NextAttack), Fire);
             }
