@@ -626,14 +626,16 @@ public static partial class Game
                 double added = shieldChaos * AddedEffectiveness(player, effect, skillLevel);
                 damage = damage.Add(DamageType.Chaos, new(added, added));
             }
+            double addedDamageEffectiveness = catalog.DamageCoefficients(effect, skillLevel).Added / 10000d;
+            double flatEffectiveness = spell ? addedDamageEffectiveness : 1;
             // Flat damage augments an existing hit; it must not turn movement, auras or DoTs into attacks.
-            if (damage.MaxTotal > 0 && Raw(Stat.BaseDealNoDamage) == 0)
+            if (flatEffectiveness > 0 && damage.MaxTotal > 0 && Raw(Stat.BaseDealNoDamage) == 0)
                 foreach (var type in DamageTypes.ConversionOrder)
                 {
                     string slug = type.ToString().ToLowerInvariant();
                     int min = mods[Stat.Of($"global_minimum_added_{slug}_damage")] + mods[Stat.Of($"{(spell ? "spell" : "attack")}_minimum_added_{slug}_damage")];
                     int max = mods[Stat.Of($"global_maximum_added_{slug}_damage")] + mods[Stat.Of($"{(spell ? "spell" : "attack")}_maximum_added_{slug}_damage")];
-                    if (max != 0) damage = damage.Add(type, new(min, max));
+                    if (max != 0) damage = damage.Add(type, new(min * flatEffectiveness, max * flatEffectiveness));
                 }
             if (!spell && golem.Definition.IsGolem && catalog.IsAttack(effect) && damage.MaxTotal > 0
                 && Raw(Stat.BaseDealNoDamage) == 0
@@ -812,7 +814,6 @@ public static partial class Game
                 && mods[Stat.CannotLeechEnergyShield] == 0 && mods[Stat.BaseCannotLeechEnergyShield] == 0
                 ? LeechSources.Coefficients("energy_shield", LeechStat, !spell, weaponLocal is null ? null : weaponLocal.GetValueOrDefault)
                 : DamagePacket.Empty;
-            double addedDamageEffectiveness = catalog.DamageCoefficients(effect, skillLevel).Added / 10000d;
             bool canAddDamage = !rawDamage.IsZero && Raw(Stat.BaseDealNoDamage) == 0 && addedDamageEffectiveness > 0;
             var profile = BuildHitProfile(0);
             GolemState.Ability? Alternative(int increase, DamagePacket packet, GolemState.Ability? ignited = null)
