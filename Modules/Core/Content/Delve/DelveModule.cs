@@ -269,10 +269,50 @@ public sealed partial class DelveModule : IModule
     }
 
     /// <inheritdoc/>
+    static VendorStock.Window OpenAzuriteShop(VendorStock.NpcWindowContext ctx)
+    {
+        int depth = int.TryParse(CharacterSaves.ModuleData(ctx.Character, DepthKey), out int d) ? d : 0;
+        var stock = new List<(Item Item, int Price)>();
+        int total = 0;
+        (Item Item, int Price)? fossil = null;
+        var random = new Random(depth);
+        foreach (var row in ClientTables.TableOrEmpty("DelveAzuriteShop"))
+        {
+            if (row.IntOrNull("MinDepth") > depth || row.IntOrNull("Cost") is not int price || price <= 0
+                || row.IntOrNull("BaseItemTypesKey") is not int key || ctx.Items.Row(key) is not { Supported: true } type
+                || row.IntOrNull("SpawnWeight") is not int weight || weight <= 0) continue;
+            var entry = (ItemCatalog.Create(type), price);
+            if (row.IntOrNull("IsResonator") == 1) stock.Add(entry);
+            else if (random.Next(total += weight) < weight) fossil = entry;
+        }
+        if (fossil is { } rare) stock.Add(rare);
+        var prices = new Dictionary<uint, uint>();
+        var tabs = new List<NpcShops.ShopTab>();
+        foreach (var group in stock.GroupBy(o => o.Price))
+        {
+            var page = new List<InventoryItem>();
+            foreach (var offer in group)
+            {
+                uint id = ctx.NextId();
+                page.Add(new(id, (byte)(page.Count * 2), 0, offer.Item));
+                prices[id] = (uint)offer.Price;
+            }
+            tabs.Add(new($"{group.Key} Azurite", page));
+        }
+        return new(tabs, VendorStock.Key(ctx.Npc, ctx.League), [], Labelled: true)
+        {
+            PayResource = (player, id) => prices.TryGetValue(id, out uint cost) &&
+                ChangeEquipment(WorldOf(player).AccountData, p => p.Azurite >= cost ? p with { Azurite = p.Azurite - cost } : null),
+            RefreshBalance = async player => await PlayerOf(player).Send(
+                InstanceDelve.AzuriteChanged(Equipment(WorldOf(player).AccountData).Azurite), "Niko purchase"),
+        };
+    }
+
     public void Load(IModuleContext module)
     {
         LoadData();
         DelveRailRoute.Warmup();
+        module.Lifetime.Own(VendorStock.Provide(module.Manifest.Id, "Metadata/NPC/League/Delve/DelveMinerHub", OpenAzuriteShop));
         module.Lifetime.Own(DelveRailRoute.ForgetOnUnload());
         module.Lifetime.Own(new DarknessCleanup(ClearDarknessOnUnload));
         RegisterSulphite(module);

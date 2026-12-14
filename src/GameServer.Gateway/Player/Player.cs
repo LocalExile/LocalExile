@@ -402,6 +402,8 @@ public sealed class NpcSale(SpawnedNpc npc, uint mine, uint theirs)
 public sealed class OpenShop(SpawnedNpc npc, Dictionary<uint, (uint Tab, InventoryItem Item)> items)
 {
     public string? StockKey { get; init; }
+    public Func<Player, uint, bool>? PayResource { get; init; }
+    public Func<Player, Task>? RefreshBalance { get; init; }
     public Dictionary<uint, Guid> Finite { get; init; } = [];
     public SpawnedNpc Npc { get; } = npc;
 
