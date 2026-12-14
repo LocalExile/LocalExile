@@ -774,6 +774,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // independent time plain Maim does not refresh; shown with its own maimed buff.
     public double MaimedUntil = double.NegativeInfinity, MaimShownUntil;
     public double DebilitatedUntil = double.NegativeInfinity;
+    public double MaledictedUntil = double.NegativeInfinity;
     public uint DebilitateSource;
     public double MaimedPhysicalTakenUntil = double.NegativeInfinity;
     public ushort MaimBuff;
@@ -921,7 +922,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int AggroRange => aggroRange;
     public int StopRange => stopRange;
     public uint MaxLife { get; set; } = maxLife;
-    public uint? MaxLifeWithoutParty { get; init; }
+    public uint? MaxLifeWithoutParty { get; set; }
     uint life = maxLife;
     /// <summary>Its life; a change goes to every client at the frame's end (AreaLife).</summary>
     public uint Life
@@ -1314,6 +1315,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             RecentEvents.Clear();
             LastCritTakenAt = double.NegativeInfinity;
             ElementalAilments.Clear();
+            ElementalAilments.ReleaseActionStops();
             RuleAilments.Clear();
             IncomingAilments.Clear();
             PresentedIncomingAilments = null;

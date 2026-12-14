@@ -164,6 +164,10 @@ public sealed partial class AbyssEncounter
 
     public State? Of(Player player) => AllOf(player).FirstOrDefault();
 
+    public bool AllCompleted(Player player) =>
+        AllOf(player) is { Count: > 0 } states
+        && states.All(state => state.Stage is Stage.Over or Stage.Reward);
+
     public bool IsActivePause(Player player)
     {
         if (player.Instance is not { } instance || !_states.TryGetValue(instance, out var states)) return false;

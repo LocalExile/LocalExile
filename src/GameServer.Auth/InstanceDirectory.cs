@@ -440,20 +440,22 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                         || link.Session.CharacterId != info.CharacterId
                         || !string.Equals(link.Session.CharacterLeague?.Name, info.League?.Name, StringComparison.OrdinalIgnoreCase))
                         return new ControlResponse { Ok = false, Error = "login connection changed" };
+                    bool atCapacity = false;
                     inst = req.Instance != 0
-                        ? (req.CheckVisibility || req.Party is not null
-                            ? registry.EnterExisting(req.Instance, info.Character, info.League?.Name, info.League?.Ssf ?? false,
-                                req.Area, info.CharacterId?.ToString("N"), req.Party, checkVisibility: true)
-                            : registry.EnterExisting(req.Instance, info.Character, info.League?.Name, info.League?.Ssf ?? false,
-                                req.Area, info.CharacterId?.ToString("N")))
+                        ? registry.EnterExisting(req.Instance, info.Character, info.League?.Name, info.League?.Ssf ?? false,
+                            req.Area, info.CharacterId?.ToString("N"), req.Party, req.CheckVisibility || req.Party is not null, out atCapacity)
                         : personal
                             ? registry.EnterPersonal(req.Area, info.Character, req.Owner!, info.League?.Name, info.League?.Ssf ?? false,
                                 info.CharacterId?.ToString("N"))
                         : req.New ? registry.EnterNew(req.Area, info.Character, info.League?.Name, info.League?.Ssf ?? false,
-                            info.CharacterId?.ToString("N"), req.Seed, holds ? info.Instance : 0)
+                            info.CharacterId?.ToString("N"), req.Seed, req.SinglePlayer, holds ? info.Instance : 0)
                         : registry.Enter(req.Area, info.Character, info.League?.Name, info.League?.Ssf ?? false,
                             info.CharacterId?.ToString("N"));
-                    if (inst is null) return new ControlResponse { Ok = false, Error = $"instance {req.Instance} unavailable in this league" };
+                    if (inst is null) return new ControlResponse
+                    {
+                        Ok = false, Error = atCapacity ? ControlResponse.SinglePlayerInstanceFull
+                            : $"instance {req.Instance} unavailable in this league",
+                    };
                     // The Gateway hands the ticket to the client in 0x27: in game the client ignores login 0x14.
                     ticket = NewTicketLocked(link.Session, info.Character, inst, playTicket: info.PlayTicket);
                 }

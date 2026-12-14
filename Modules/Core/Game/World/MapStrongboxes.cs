@@ -403,13 +403,30 @@ public static partial class MapStrongboxes
         finally { area.Gate.Release(); }
     }
 
+    public static bool AllOpened(Player player)
+    {
+        if (player.Instance is not { } instance) return false;
+        List<Box>? boxes = null;
+        if (Areas.TryGetValue(instance, out var area)) boxes = area.Boxes;
+        else if (instance.ContentState.TryGetValue(SaveKey, out var saved))
+        {
+            try { boxes = JsonSerializer.Deserialize<List<Box>>(saved); }
+            catch (JsonException) { boxes = null; }
+        }
+        // A box may close again after releasing loot. Its prior completed cycle still counts.
+        return boxes is { Count: > 0 } && boxes.All(box => box.Phase == 2 || box.Cycle > 0);
+    }
+
     public static async Task Enter(Player player)
     {
         if (player.Instance is null || IsNonCombatHub(player) || player.Layout.Walkable is null) return;
         // Boxes the area already keeps (a map's own, placed by SpawnAt: Oba's treasure room) are shown to every
         // newcomer, re-entrant and, after a module reload, again from the instance's save, even where nothing rolls;
         // so are the unique maps' fixed objective chests and the Vaal vessels.
-        bool rolls = AllowsRandomLeagueEncounters(player) || AreaMods(player).Get(CountStat) > 0;
+        // No random box in an Atlas memory (Eagon's Moment of Trauma/Reverence...). Their areas roll no league content
+        // (client.db: IsUniqueMapArea=1, LeagueChance1/2=0); the box came from CountStat above, a fragment's or the
+        // atlas's "additional strongbox" mod, and stood in the middle of the Incarnation of Dread's hall (live 2026-12-10).
+        bool rolls = !IsAtlasMemory(player) && (AllowsRandomLeagueEncounters(player) || AreaMods(player).Get(CountStat) > 0);
         bool kept = player.Instance.ContentState.ContainsKey(SaveKey);
         if (!rolls && !kept && !StrongboxCatalog.HasFixedUniqueMapChests(player.Layout.Id) && !HasVessels(player)
             && player.Layout.Id != ChemistArea) return;
@@ -436,13 +453,17 @@ public static partial class MapStrongboxes
         finally { area.Gate.Release(); }
     }
 
+    /// <summary>The Atlas memories' arenas (MapWorldsMemoryBoss1-3 and their _Uber).</summary>
+    static bool IsAtlasMemory(Player player) =>
+        player.Layout.Id.StartsWith("MapWorldsMemoryBoss", StringComparison.Ordinal);
+
     static List<Box> Plan(Player player)
     {
         var boxes = new List<Box>();
         EnsureUniqueMapChests(player, boxes);
         PlanVaalVessels(player, boxes, VaalVessel, Stat.MapVaalTempleSpawnAdditionalVaalVessels, 0x5641564C);
         PlanVaalVessels(player, boxes, EmpoweredVaalVessel, Stat.MapSpawnAdditionalEmpoweredVaalChests, 0x5641454C);
-        if (!AllowsRandomLeagueEncounters(player) && AreaMods(player).Get(CountStat) <= 0)
+        if (IsAtlasMemory(player) || !AllowsRandomLeagueEncounters(player) && AreaMods(player).Get(CountStat) <= 0)
             return boxes;
         int firstRandom = boxes.Count;
         int level = AreaLevel(player);
@@ -501,7 +522,7 @@ public static partial class MapStrongboxes
     /// <summary>Plans the map's guarded Vaal Vessels (Chests 2337, Strongboxes row 31; the Vaal Temple's implicit 13962
     /// <c>map_vaal_temple_spawn_additional_vaal_vessels</c> = 10): one box per stat point, placed on walkable cells apart
     /// from the Ambush roll (the vessel's own SpawnWeight is 0), 30 cells clear of the boxes already planned. The box's own
-    /// mods 7970 (the guards: three normal packs; its Vaal side-area boss, 15761, is not summoned) and 13163
+    /// mods 7970 (a Vaal side-area boss and three normal guard packs) and 13163
     /// (<c>dropped_items_are_corrupted</c>) come with its type, so the box is corrupted. A Rollable type (the Exquisite
     /// vessel, Strongboxes row 32) also rolls a rarity and explicit mods (ChestSupporterVaal*, Mods 36630-36636, weight
     /// only on tag 1074 vaal_empowered); stat 19385 also comes from Valdo's supporter Mods 36637 (value 10). Positions,

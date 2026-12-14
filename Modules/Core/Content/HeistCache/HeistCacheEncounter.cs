@@ -15,7 +15,7 @@ namespace GameServer.Modules.HeistCache;
 /// writers must not be used here.</item>
 /// <item>The Chest component reads its opened bit on creation. Its update reader returns immediately, so opening
 /// the cache replaces its closed presentation. An arriving player receives the same opened create.</item>
-/// <item>There is no daemon, no guard wave and no frame clock: the open is immediate, on the click's frame.</item>
+/// <item>Ordinary caches open on the click's frame. A guarded map cache opens after its nearby Heist patrol is defeated.</item>
 /// </list>
 /// </summary>
 public sealed class HeistCacheEncounter
@@ -27,6 +27,8 @@ public sealed class HeistCacheEncounter
         public required int Level;
         /// <summary>closed, open.</summary>
         public string Stage = "closed";
+        /// <summary>The instance's persisted monster pack. Zero means no guards have been placed.</summary>
+        public int GuardPack;
         /// <summary>The area this box was last created in, so a re-made area is shown it again.</summary>
         public object? Shown;
     }
@@ -50,9 +52,12 @@ public sealed class HeistCacheEncounter
             foreach (var part in text.Split(';', StringSplitOptions.RemoveEmptyEntries))
             {
                 var f = part.Split(',');
-                if (f.Length == 5 && uint.TryParse(f[0], out uint id) && int.TryParse(f[1], out int x)
+                if (f.Length is 5 or 6 && uint.TryParse(f[0], out uint id) && int.TryParse(f[1], out int x)
                     && int.TryParse(f[2], out int y) && int.TryParse(f[3], out int level))
-                    state.Boxes.Add(new Box { Id = id, Cell = (x, y), Level = level, Stage = f[4] });
+                {
+                    int guard = f.Length == 6 && int.TryParse(f[5], out int pack) ? pack : 0;
+                    state.Boxes.Add(new Box { Id = id, Cell = (x, y), Level = level, Stage = f[4], GuardPack = guard });
+                }
             }
         if (state.Boxes.Count > 0) state.Placed = true;
         return state;
@@ -66,8 +71,16 @@ public sealed class HeistCacheEncounter
         return instance.ContentState.ContainsKey(StateKey) ? For(player) : null;
     }
 
+    public bool AllOpened(Player player) =>
+        Existing(player) is { Boxes: { Count: > 0 } boxes } && boxes.All(box => box.Stage == "open");
+
     void Save(Player player, State state) =>
-        player.Instance.ContentState[StateKey] = string.Join(";", state.Boxes.Select(b => $"{b.Id},{b.Cell.X},{b.Cell.Y},{b.Level},{b.Stage}"));
+        player.Instance.ContentState[StateKey] = string.Join(";", state.Boxes.Select(
+            b => $"{b.Id},{b.Cell.X},{b.Cell.Y},{b.Level},{b.Stage},{b.GuardPack}"));
+
+    static int GuaranteedCaches(Player player) => MapModsOf(player)?.Get(Stat.MapSpawnHeistSmugglersCache) ?? 0;
+    static bool GuardedCaches(Player player) => MapModsOf(player)?.Get(Stat.MapSupporterHeistCache) > 0;
+
 
     /// <summary>Module unload: drop the in-memory states; the instance's own text restores them.</summary>
     public void Clear() => _states.Clear();
@@ -84,7 +97,8 @@ public sealed class HeistCacheEncounter
     {
         var player = area.Player;
         var layout = player.Layout;
-        if (layout.Walkable is null || !AllowsRandomLeagueEncounters(player)) return;
+        int guaranteed = GuaranteedCaches(player);
+        if (layout.Walkable is null || (guaranteed <= 0 && !AllowsRandomLeagueEncounters(player))) return;
         var state = For(player);
         await state.Gate.WaitAsync();
         try
@@ -136,9 +150,41 @@ public sealed class HeistCacheEncounter
             var box = new Box { Cell = cell, Level = area.Level };
             state.Boxes.Add(box);
             await Present(player, box);
+            if (GuardedCaches(player)) await SpawnGuards(player, state, box);
             Save(player, state);
         }
     }
+
+    // The supporter modifier names no composition. Use a native basic Heist thug patrol and its fixed members.
+    static readonly string[] GuardPatrols = ["heist-patrol-thug-basic1", "heist-patrol-thug-basic2", "heist-patrol-thug-basic3"];
+
+    static async Task SpawnGuards(Player player, State state, Box box)
+    {
+        if (box.GuardPack != 0 || box.Stage != "closed" || player.Closed || player.LeavingArea) return;
+        var rng = new Random(unchecked((int)player.Seed ^ (box.Cell.X * 397) ^ box.Cell.Y ^ 0x48477561));
+        if (Packs.Find(GuardPatrols[rng.Next(GuardPatrols.Length)]) is not { FixedEntries.Count: > 0 } patrol) return;
+
+        // Ordinary population allocates low consecutive pack IDs. Use the other end for the caches' patrols.
+        int group = int.MaxValue - state.Boxes.IndexOf(box);
+        int total = patrol.FixedEntries.Sum(entry => entry.Count), member = 0;
+        double start = rng.NextDouble() * Math.Tau;
+        foreach (var (row, count) in patrol.FixedEntries)
+        {
+            if (Monsters.Find(row.ToString()) is not { Supported: true } variety) continue;
+            for (int i = 0; i < count; i++)
+            {
+                double angle = start + Math.Tau * member++ / total;
+                var at = player.Layout.Near((box.Cell.X + (int)(Math.Cos(angle) * 12), box.Cell.Y + (int)(Math.Sin(angle) * 12)));
+                if (await SpawnEncounterPackMonster(player, group, variety, (byte)box.Level, at.X, at.Y) != 0)
+                    box.GuardPack = group;
+            }
+        }
+    }
+
+    static bool HasLivingGuards(Player player, int pack) => pack != 0
+        && (player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values)
+                .Any(monster => monster.PackId == pack && MonsterLiving(monster))
+            || HeldBackLocked(player).Any(monster => monster.PackId == pack));
 
     /// <summary>
     /// A player entered the area: every cache of the instance is shown to the area (once; a player who enters later is
@@ -147,10 +193,12 @@ public sealed class HeistCacheEncounter
     /// </summary>
     public async Task OnPlayerEntered(Player player)
     {
-        if (Existing(player) is not { } state) return;
+        var state = Existing(player);
+        if (state is null) return;
         await state.Gate.WaitAsync();
         try
         {
+            bool guarded = GuardedCaches(player);
             foreach (var box in state.Boxes.ToArray())
             {
                 if (!ReferenceEquals(box.Shown, player.Area))
@@ -159,6 +207,11 @@ public sealed class HeistCacheEncounter
                     else { box.Id = WorldOf(player).NewObjectId(); await Present(player, box); Save(player, state); }
                 }
                 player.SetObjectBlocker(box.Id, box.Cell.X, box.Cell.Y, HeistCacheTables.BoxSize, true);
+                if (guarded && box.GuardPack == 0 && box.Stage == "closed")
+                {
+                    await SpawnGuards(player, state, box);
+                    Save(player, state);
+                }
             }
         }
         finally { state.Gate.Release(); }
@@ -204,9 +257,7 @@ public sealed class HeistCacheEncounter
 
     // ---- the click ----------------------------------------------------------------------------------------------------
 
-    /// <summary>A click on one of this instance's caches: the character walks up to it and it opens there,
-    /// immediately. A cache spawns nothing, so a click in the arrival's grace period needs no guard beyond the walk's own.
-    /// </summary>
+    /// <summary>A click on one of this instance's caches: the character walks up to it before opening it.</summary>
     public async Task<bool> OnUse(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         if (Existing(player) is not { } state) return false;
@@ -251,7 +302,8 @@ public sealed class HeistCacheEncounter
         await state.Gate.WaitAsync();
         try
         {
-            if (box.Stage != "closed") return false;
+            if (box.Stage != "closed" || HasLivingGuards(player, box.GuardPack)
+                || (box.GuardPack == 0 && GuardedCaches(player))) return false;
             box.Stage = "open";
             int opened = state.Boxes.Count(b => b.Stage == "open");
             Save(player, state);

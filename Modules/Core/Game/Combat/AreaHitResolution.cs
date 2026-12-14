@@ -473,6 +473,8 @@ public static partial class Game
     {
         var context = state.Context;
         var overlay = state.Overlay;
+        if (state.TectonicSlamMore != 1 || overlay.Boneshatter is not null)
+            overlay = overlay with { DecayMore = overlay.DecayMore * state.TectonicSlamMore * (overlay.Boneshatter?.More ?? 1) };
         var player = state.Player;
         ushort skillId = state.SkillId;
         var gem = state.Gem;
@@ -538,7 +540,11 @@ public static partial class Game
             var addedPhysical = PoachersAddedPhysical(m, hitAt).Add(MasterOfMetalAddedPhysical(playerStats, m));
             var immolateFire = snap.SweepSpider is not null
                 ? ImmolateAddedFire(player, snap.SweepSpider.Stats, m, hitAt) : default;
-            if (snap.SweepSpider is { } spider && (spider.HasTargetConditions || !addedPhysical.IsZero || !immolateFire.IsZero))
+            var flame = !state.Spell && !coldSplash && m.HallowingFlameUntil > hitAt && snap.SweepSpider is { Secondary: false } sourceAttack
+                && (sourceAttack.Raw[DamageType.Physical].Max > 0 || snap.SweepOffSpider?.Raw[DamageType.Physical].Max > 0 || addedPhysical.Max > 0)
+                ? SelectHallowingFlameLocked(m, player, false, hitAt) : null;
+            int flameGain = (int)Math.Round((double)(flame?.Pct ?? 0));
+            if (snap.SweepSpider is { } spider && (flameGain > 0 || spider.HasTargetConditions || !addedPhysical.IsZero || !immolateFire.IsZero))
             {
                 var effectiveSpider = immolateFire.IsZero ? spider
                     : spider with { Raw = spider.Raw.Add(DamageType.Fire, immolateFire.Scale(spider.AddedDamageEffectiveness)) };
@@ -565,7 +571,7 @@ public static partial class Game
                     with { AddedPhysical = addedPhysical };
                 var woven = SpiderDamageProfile(effectiveSpider, webs, blindedAtContact, targetIgnited, bleeding,
                     lowLife, maimed, close, conditionalDamage, evaluatedEffects: tsEffects, random: AreaRng(player),
-                        ailmentSourceType: coldSplash ? DamageType.Cold : null);
+                        ailmentSourceType: coldSplash ? DamageType.Cold : null, physicalAsExtraFire: flameGain);
                 var conditionalHit = snap.MainHandMore == 1 ? woven.Hit : woven.Hit.Scale(snap.MainHandMore);
                 if (isSplashVictim && state.OffHandSplash) conditionalHit = DamagePacket.Empty;
                 if (snap.DoubleMainHand) conditionalHit = conditionalHit.Scale(2);
@@ -581,7 +587,7 @@ public static partial class Game
                     offWoven = SpiderDamageProfile(effectiveOff, webs, blindedAtContact, targetIgnited, bleeding,
                         lowLife, maimed, close, ContactDamage(player, m, hitAt, off.Stats, off.Local, state.ViperStrike)
                             with { AddedPhysical = addedPhysical }, evaluatedEffects: offEffects, random: AreaRng(player),
-                        ailmentSourceType: coldSplash ? DamageType.Cold : null);
+                        ailmentSourceType: coldSplash ? DamageType.Cold : null, physicalAsExtraFire: flameGain);
                     conditionalHit = conditionalHit.Add(offWoven.Hit);
                 }
                 var handHits = snap.SplitChill && offWoven is not null
@@ -736,14 +742,22 @@ public static partial class Game
                 out var lightningLuck, out var rollRange);
             var rolled = WithConditionalSupportDamageLocked(player, skillStats, !state.Spell, m,
                 GameEvents.WithOutgoingDamage(player, playerStats, m, baseRoll),
-                ProjectileWorldTime(player), immolateResolved: snap.SweepSpider is not null);
+                ProjectileWorldTime(player), immolateResolved: snap.SweepSpider is not null,
+            controlledBlaze: profile.Ignite.ControlledBlaze);
             double targetHitMore = hex is null ? 1
                 : Math.Max(0, 1 + state.SkillStat(global::Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d);
             if (targetHitMore != 1) rolled = rolled.Scale(targetHitMore);
             // Add an eligible Hallowing Flame's damage now, and remove that stack only on an accepted hit.
             double fireBeforeHallow = profile.HandHits is null ? 0 : rolled[DamageType.Fire].Min;
-            var hallowingFlame = state.Spell || coldSplash ? null : AddHallowingFlameDamageLocked(player, m, ref rolled, ProjectileWorldTime(player));
+            var hallowingFlame = state.Spell || coldSplash ? null : flameGain > 0 ? flame : AddHallowingFlameDamageLocked(player, m, ref rolled, ProjectileWorldTime(player));
             double hallowFire = hallowingFlame is null ? 0 : rolled[DamageType.Fire].Min - fireBeforeHallow;
+            double decayMore = overlay.DecayMore;
+            if (state.Attack && (long)skillStats.GetValueOrDefault(DecayOnHit) + playerStats.GetValueOrDefault(DecayOnHit) > 0)
+            {
+                int cries = (state.CryExerted == true ? 1 : 0) + state.OtherWarcries + (state.RallyingDamage.HasValue ? 1 : 0);
+                if (cries > 0 || (overlay.RetainedAttack?.AmbushExerted ?? state.CriticalRoll.AmbushExerted))
+                    decayMore *= OverexertionDamageMore(skillStats, cries);
+            }
             if (state.Attack)
                 rolled = WithExertedAttackDamage(rolled, skillStats, state.CryExerted == true, state.OtherWarcries, state.RallyingDamage,
                     playerStats, ambush: overlay.RetainedAttack?.AmbushExerted ?? state.CriticalRoll.AmbushExerted);
@@ -1051,7 +1065,7 @@ public static partial class Game
                     projectileDamage: false, projectileFreezeChance: 0, glacialFreezeMore: state.GlacialFreezeMore,
                     weaponWitherChance: snap.WeaponWitherChance, extraShockChance: overlay.ExtraShockChance, cascadeBurst: overlay.CascadeBurst,
                     targetLowLifeBeforeHit: targetLowLifeBeforeHit, meleeSplashHit: isSplashVictim,
-                    decay: overlay.DecayMore == 1 ? default : new(DecayActor.Player, More: overlay.DecayMore),
+                    decay: decayMore == 1 ? default : new(DecayActor.Player, More: decayMore),
                     meleeStrike: snap.IsStrikeSkill && !isSplashVictim,
                     weaponAllDamageChills: snap.PrimaryChills && !snap.SplitChill,
                     maceChillDamage: profile.HandHits?.TakenFromHand(snap.PrimaryChills, rollRange, baseRoll,

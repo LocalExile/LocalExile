@@ -38,6 +38,11 @@ public readonly record struct SpotView(uint Id, int X, int Y, int Row, int Raisi
 /// <summary>One active Meteor Tower burning ground zone created by the Burning Ground ring anoint.</summary>
 public readonly record struct BurningGroundZone(int X, int Y, double Until, int Dps, double NextTick);
 
+internal readonly record struct LightningStormZone(uint Tower, ushort ImpactSkill, int X, int Y, double Radius, double ImpactRadius,
+    double Until, double Interval, double NextStrike, int Damage, int TargetCount, int Shock, bool BypassesImmunity);
+
+internal readonly record struct PendingPetrification(double StartsAt, double Duration, int HitsToBreak, IReadOnlyDictionary<uint, int> Stats);
+
 internal sealed record SeismicCascade(int Count, double Interval, double Start, double Range, int Damage, double StunSeconds, string Source)
 {
     public int Fired { get; set; }
@@ -83,6 +88,8 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     public readonly Dictionary<(uint MonsterId, string Key), double> TimedControls = [];
     /// <summary>Remaining hits before Stone Gaze petrification breaks for each petrified monster.</summary>
     public readonly Dictionary<uint, int> PetrifyHitsLeft = [];
+    internal readonly Dictionary<uint, PendingPetrification> PendingPetrifications = [];
+    internal readonly List<LightningStormZone> LightningStorms = [];
     /// <summary>Active Meteor Tower Burning Ground zones.</summary>
     public readonly List<BurningGroundZone> BurningGrounds = [];
     internal readonly List<ShockGroundPatch> ShockGrounds = [];
@@ -245,8 +252,11 @@ public sealed class BlightEncounter
     /// <summary>Boss-only lanes (Atlas Notable Blightspawn) send repeated Unique Blight Bosses (4 per lane by default).</summary>
     public const int BossOnlyLaneCount = 4;
 
-    /// <summary>The build phase: 758 frames before the first wave starts unless skipped via Fast-Forward (0x0264).</summary>
-    public const int BuildFrames = 758;
+    /// <summary>The build phase: 20 s (606 frames) before the first wave starts unless skipped via Fast-Forward (0x0264). A retail
+    /// 3.30.0e defence showed a 20.0 s timer in its HUD snapshot and counted down 20 s; the older 758 frames (25 s) was the
+    /// first monster of one official defence. ESTIMATED for 3.29.3d: no 3.29 countdown capture. Not a const (it was 758
+    /// on main): a compiled mod reads the current value instead of one inlined at its build.</summary>
+    public static readonly int BuildFrames = 606;
 
     /// <summary>The spawn interval per lane, in frames (scaled by Immune Response / Teal Oil spawn rate).</summary>
     public const int FirstLaneFrames = 9, OtherLaneFrames = 22;
@@ -264,7 +274,7 @@ public sealed class BlightEncounter
     [
         (4, PumpBuildStep, 1, -1), (7, PumpBuildStep, 2, -1), (10, PumpBuildStep, 3, -1), (13, PumpBuildStep, 4, -1), (16, PumpBuildStep, 5, -1),
         (19, PumpBuildStep, 6, -1), (22, PumpBuildStep, 7, -1), (25, PumpBuildStep, 8, -1), (28, PumpBuildStep, 9, -1), (28, PumpNextPath, 1, 2),
-        (43, PumpActivated, 2, -1), (58, PumpNextPath, 0, -1), (736, -1, 0, 3),
+        (43, PumpActivated, 2, -1), (58, PumpNextPath, 0, -1), (BuildFrames - 22, -1, 0, 3),
     ];
 
     /// <summary>Starting resource (710 standard; higher for 20-portal Blighted / Blight-ravaged maps).</summary>
@@ -468,6 +478,14 @@ public sealed class BlightEncounter
 
     // ---- The instance's defences, kept with the instance ----------------------------------------------------------------------
 
+    public void OnPlayerHit(Player player, uint targetId, SpawnedMonster target, double now)
+    {
+        if (!target.TemporaryStats.ContainsKey(BlightTowers.PetrifiedStatsKey) || Of(player) is not { } run) return;
+        lock (run.Gate)
+            foreach (var defence in run.Defences)
+                if (BlightTowers.RecordPetrifyHit(defence, targetId, target, now)) break;
+    }
+
     Run? Of(Player player)
     {
         if (player.Instance is not { } instance) return null;
@@ -480,6 +498,13 @@ public sealed class BlightEncounter
             instance.ContentState.TryRemove(StateKey, out _);
             return null;
         }
+    }
+
+    public bool AllPumpsDefended(Player player)
+    {
+        if (Of(player) is not { } run) return false;
+        lock (run.Gate)
+            return run.Defences.Count > 0 && run.Defences.All(defence => defence.Phase == Phase.Won);
     }
 
     /// <summary>Whether an area can hold a pump defence (either an eligible map/campaign area whose generated level places a BlightPump).</summary>
@@ -716,11 +741,17 @@ public sealed class BlightEncounter
                 await BlightChests.ShowChest(player, chest, Shared, Members);
             bool running, activeEnv;
             uint resource;
-            lock (d) { running = d.Phase != Phase.Ready; activeEnv = d.Phase is Phase.Building or Phase.Running; resource = d.Resource; }
+            double buildLeft;
+            lock (d)
+            {
+                running = d.Phase != Phase.Ready; activeEnv = d.Phase is Phase.Building or Phase.Running; resource = d.Resource;
+                buildLeft = d.Phase == Phase.Building ? d.StartedAt + Frames(BuildFrames) - AreaTime(player) : 0;
+            }
             if (running)
             {
                 await Send(player, InstanceBlight.Resource(resource), $"0x026a Blight resource {resource}");
                 await SendHudSnapshotTo(player, d, AreaTime(player));
+                if (buildLeft >= 1) await Send(player, BuildTimer(buildLeft), BuildTimerLog(buildLeft));
             }
             if (activeEnv)
             {
@@ -769,6 +800,8 @@ public sealed class BlightEncounter
             {
                 if (emptyActionId == 0) emptyActionId = granted.Id;
             }
+            else if (effectId == "BlightTowerLightningStormTriggered")
+                Array.Fill(triggeredTierSkills, granted.Id);
             else if (effectId.Contains("FreezeProjectile", StringComparison.Ordinal)
                 || effectId.Contains("TowerFireball", StringComparison.Ordinal))
             {
@@ -790,7 +823,7 @@ public sealed class BlightEncounter
         }
         // Only keep EmptyActionSkillId for combo towers that actually dispatch a child triggered projectile (Fireball/Freezebolt),
         // not towers like LightningStormTower whose primary tiered skills (BlightTowerLightningStorm[_buff1..3]) fire directly.
-        if (triggeredTierSkills[0] == 0) emptyActionId = 0;
+        if (triggeredTierSkills[0] == 0 || variety.Id == "Metadata/Monsters/LeagueBlight/BlightTowerLightningStormRank4") emptyActionId = 0;
         return (skills, tierSkills, emptyActionId, triggeredTierSkills);
     }
 
@@ -932,6 +965,14 @@ public sealed class BlightEncounter
         return anyForLane ? InstanceBlight.LaneChestOpen : InstanceBlight.LaneChestClosed;
     }
 
+    /// <summary>The on-screen build countdown. Retail sends this Generic mission timer once, in the same frame as the start
+    /// snapshot (3.30.0e capture: 0x016b <c>01 00000014</c>, ours 0x0163);
+    /// the client counts it down by itself. 0 hides it (fast-forward).</summary>
+    static byte[] BuildTimer(double seconds) =>
+        InstanceTimers.MissionTimer(InstanceTimers.MissionTimerType.Generic, (uint)Math.Round(seconds));
+
+    static string BuildTimerLog(double seconds) => $"0x0163 mission timer Blight build: {Math.Round(seconds)} s";
+
     static Task SendHudSnapshotTo(Player player, Defence d, double now) =>
         BuildHudSnapshot(d, now) is { } snap
             ? Send(player, snap, $"0x0269 Blight HUD snapshot (phase={d.Phase}, hp={d.Durability}/{d.MaxDurability})")
@@ -1003,6 +1044,7 @@ public sealed class BlightEncounter
         {
             Save(player, run);
             foreach (var d in skipped) await BroadcastHudSnapshot(player, d, now);
+            await Tell(player, () => BuildTimer(0), BuildTimerLog(0));
         }
         return skipped.Count > 0;
     }
@@ -1100,6 +1142,7 @@ public sealed class BlightEncounter
         foreach (var spot in spots) await ShowSpot(player, d, spot);
         await SendResource(player, d);
         await BroadcastHudSnapshot(player, d, now);
+        await Tell(player, () => BuildTimer(Frames(BuildFrames)), BuildTimerLog(Frames(BuildFrames)));
         await AreaEnvironments.Set(player, BlightEnvironmentKey, BlightEnvironmentRow, BlightEnvironmentBlendSeconds,
             "0x00df Blight encounter environment");
         await BlightCassia.Say(player, BlightCassia.StartVoice, Members);

@@ -400,8 +400,11 @@ public static partial class Game
     // it does not run a nearest-clear search. This is shared by normal re-entry and population replay.
     // A planned one (SavedMonster.Planned) is created as the area's population creates its monsters: at a clear cell
     // by its planned one, with its mods rolled now. bulk: see SpawnMonster.
-    public static Task<uint> RestoreMonster(Player player, MonsterCatalog.Variety variety, SavedMonster saved, bool bulk = false) =>
-        saved.Planned
+    public static Task<uint> RestoreMonster(Player player, MonsterCatalog.Variety variety, SavedMonster saved, bool bulk = false)
+    {
+        bool mapAgony = saved.NoRewards && variety.Id == CreepingAgonyActor
+            && MapModsOf(player)?.Get(Stat.MapContainsCreepingAgony) > 0;
+        return saved.Planned
             ? SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
                 log: false, mods: saved.Mods.Mods.Count == 0 ? null : saved.Mods, alone: false, bulk: bulk,
                 dropsAreaCard: saved.DropsAreaCard)
@@ -410,8 +413,11 @@ public static partial class Game
                 friendly: !saved.Hostile, log: false, damagedLife: saved.Life, mods: saved.Mods,
                 unrisen: saved.Unrisen, rotation: saved.Rotation, placement: MonsterPlacement.Established, bulk: bulk,
                 scripted: saved.Scripted, ownedLooks: saved.Equipped, dropsAreaCard: saved.DropsAreaCard,
-                owned: saved.NoRewards || saved.ExcludedFromRemaining || saved.RestoreAtEntry ? (_, m) =>
+                nonBlocking: mapAgony || IsValdoRuinGhost(saved.Variety),
+                owned: mapAgony || IsValdoRuinGhost(saved.Variety) || saved.NoRewards || saved.ExcludedFromRemaining || saved.RestoreAtEntry ? (_, m) =>
                 {
+                    if (mapAgony) PrepareCreepingAgonyActor(_, m);
+                    if (IsValdoRuinGhost(saved.Variety)) PrepareValdoRuinGhost(_, m);
                     m.NoRewards |= saved.NoRewards;
                     m.ExcludedFromRemaining |= saved.ExcludedFromRemaining;
                     m.RestoreAtEntry = saved.RestoreAtEntry;
@@ -422,6 +428,7 @@ public static partial class Game
                     MercenaryBuild = saved.ActorBuild, TerrainBlocked = saved.TerrainBlocked,
                 },
                 ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects ? BossKits.KitFromEffects(player, variety, saved.Level, effects) : null);
+    }
 
     // An area's monsters are all placed at its first entry (14-monster-packs.md §2). One placed far from the player is
     // held back (InstanceWorld.HeldBackMonsters): it is the instance's, counted and saved with it, but it is not
@@ -703,6 +710,18 @@ public static partial class Game
         return false;
     }
 
+
+    /// <summary>Spawns a member of an encounter pack. Its pack identity is kept when the area restores the monster.</summary>
+    public static Task<uint> SpawnEncounterPackMonster(Player player, int packId, MonsterCatalog.Variety variety,
+        byte level, int x, int y) =>
+        SpawnPackMonster(packId, player, variety, level, MonsterRarity.Normal, x, y, alone: false, unrisen: false, bulk: true);
+
+    public static Task<uint> SpawnPossessedArchitect(Player player, MonsterCatalog.Variety variety,
+        byte level, int x, int y, MonsterModSet grip, MonsterModSet? rewards, int? icon) =>
+        SpawnPackMonster(0, player, variety, level, MonsterRarity.Unique, x, y, log: false, alone: false, bulk: true,
+            extraMods: rewards, extraStats: icon is int row ? [(Stat.MonsterMinimapIcon, row)] : null,
+            spawnAffixes: grip, owned: (id, monster) => MapTorment.RegisterSpawnedPossession(player, id, monster));
+
     static async Task<uint> SpawnPackMonster(int packId, Player player, MonsterCatalog.Variety variety,
         byte level, MonsterRarity rarity, int x, int y, string? name = null, bool friendly = false, bool log = true, uint? damagedLife = null,
         MonsterModSet? mods = null, bool alone = true, bool? unrisen = null, float rotation = 0,
@@ -728,11 +747,13 @@ public static partial class Game
         // unlike nonBlocking the client keeps the type's blocking, for a monster whose client action holds its collision.
         bool noBodyUntilReleased = false,
         IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null, Action<uint>? register = null,
-        bool dropsAreaCard = false, float visualScale = 1)
+        bool dropsAreaCard = false, float visualScale = 1, MonsterModSet? spawnAffixes = null)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
         movement ??= MonsterMovement.Default;
+        bool mapStorm = !friendly && Sirus.IsMapStorm(variety);
+        nonBlocking |= mapStorm;
         var modulePlan = !friendly && rarity == MonsterRarity.Unique && !scripted
             ? GameEvents.ResolveScriptedMonster(player, variety, level) : null;
         if (modulePlan is not null)
@@ -776,6 +797,8 @@ public static partial class Game
         bool freshMods = mods is null || revivedFrom is not null;
         if (mods is null || (revivedFrom is null && (!friendly || ownedSkills is null)))
             mods = MonsterModsFor(player, variety, level, rarity, mods, alone);
+        if (spawnAffixes is not null)
+            mods = mods with { Mods = [.. mods.Mods, .. spawnAffixes.Mods], Effects = mods.Effects.Plus(spawnAffixes.Effects) };
         // Passive species mods (ModsKeys + Special_ModsKeys + area-tier Part1/Part2/Endgame_ModsKeys) compose into
         // Effects once per monster (tracked by SpeciesApplied so SavedMonster re-entry never stacks them again).
         if (!friendly && MonsterSpeciesModsEnabled && !mods.SpeciesApplied)
@@ -876,14 +899,17 @@ public static partial class Game
             mods = mods with { Effects = bossEffects, AppliedSources = [.. mods.AppliedSources, "MapBossDifficulty"] };
         }
         int baseLife = Monsters.BaseLife(variety, level) ?? 100;
+        var soulPack = friendly ? null : UnionOfSoulsPackForSpawn(player, packId, rarity, mods.Effects);
+        int soulStacks = soulPack?.Deaths ?? 0;
         // Corpse damage that uses unscaled life keeps the spawn's solo value even if party membership changes.
         uint? lifeWithoutParty = null;
-        if (!friendly && PartyMonsterLife(player, rarity) is int party and > 0)
+        int party = friendly ? 0 : PartyMonsterLife(player, rarity);
+        if (party > 0)
         {
-            lifeWithoutParty = (uint)mods.Effects.MaxLife(baseLife, level);
+            lifeWithoutParty = UnionOfSoulsMaximum(mods.Effects, baseLife, level, soulStacks);
             mods = mods with { Effects = mods.Effects.Combine(new Dictionary<uint, int> { [Stat.MaximumLifePlusPct] = party }) };
         }
-        uint life = (uint)mods.Effects.MaxLife(baseLife, level);
+        uint life = UnionOfSoulsMaximum(mods.Effects, baseLife, level, soulStacks);
         if (ownedMaximumLife is uint ownLife) life = ownLife;
         // A part of its full life (Izaro's later Aspirant's Trials start with what the earlier ones left).
         if (lifePercent is int percent and < 100) damagedLife = Math.Max(1u, (uint)((ulong)life * (uint)Math.Max(0, percent) / 100));
@@ -1152,6 +1178,12 @@ public static partial class Game
         // The final maximum too: the client applies no modifier of its own (as for the player's maximum_life), so without it
         // the life bars kept the base maximum and a unique showed full until its life fell below it (live 2026-10-21).
         foreach (var stat in MonsterModClientStats(mods.Effects, life, baseLife).Concat(extraStats ?? [])) (stats ??= []).Add(stat);
+        if (soulStacks > 0)
+        {
+            stats ??= [];
+            stats.RemoveAll(stat => stat.Item1 == Stat.ActorScalePlusPct);
+            stats.Add((Stat.ActorScalePlusPct, UnionOfSoulsScale(mods.Effects, soulStacks)));
+        }
         bool sirusHomeArena = player.Layout.Id == Sirus.Area;
         if (DoedreSewers.IsBoss(variety) || sirusHomeArena && Sirus.IsActor(variety)) (stats ??= []).Add((Stat.HideMiniLifeBar, 1));
         uint hostileMaxEs = owned is null && !friendly ? ComputeMonsterMaxEnergyShield(variety, level, baseLife, life, mods.Effects) : 0;
@@ -1309,7 +1341,10 @@ public static partial class Game
                 SkillIds = skillIds, Hostile = !friendly, Level = level, Rarity = rarity, Movement = movement,
                 // The native Transitionable makes this actor collidable once its descent completes.
                 Variety = dropBear ? variety with { PositionedBlocking = true } : variety,
-                Scripted = scripted || !friendly && atlas,
+                Scripted = scripted || !friendly && atlas || mapStorm,
+                DamageImmune = mapStorm,
+                NoRewards = mapStorm,
+                ExcludedFromRemaining = mapStorm,
                 NonBlocking = nonBlocking || noBodyUntilReleased || (dropBear && waits),
                 AlliedMinion = isAlliedMinion,
                 OwnerId = isAlliedMinion ? player.Id : null,
@@ -1321,7 +1356,7 @@ public static partial class Game
                 KingGrace = !friendly && KingInMists.IsBoss(variety),
                 FetishGrace = !friendly && KingInMists.IsFetish(variety),
                 // The thresholds the Atlas bosses change phase at (by boss family, AtlasBosses.Phases).
-                LifePhases = modulePlan?.LifeThresholds is { Count: > 0 } ? new(modulePlan.LifeThresholds) : !friendly && brine ? new([75, 50, 25]) : !friendly && atlas ? AtlasBosses.Phases(variety, level) : !friendly && DepravedTrinity.IsBoss(variety) ? new([66, 33]) : !friendly ? (Yugul.Phases(player, variety) ?? Arakaali.Phases(player, variety) ?? (player.Layout.Id == Sirus.Area ? Sirus.Phases(variety) : null) ?? KitavaActFive.Phases(variety) ?? KitavaActTen.Phases(variety)) : null,
+                LifePhases = modulePlan?.LifeThresholds is { Count: > 0 } ? new(modulePlan.LifeThresholds) : !friendly && brine ? new([75, 50, 25]) : !friendly && atlas ? AtlasBosses.Phases(variety, level, player.Layout.Id) : !friendly && DepravedTrinity.IsBoss(variety) ? new([66, 33]) : !friendly ? (Yugul.Phases(player, variety) ?? Arakaali.Phases(player, variety) ?? (player.Layout.Id == Sirus.Area ? Sirus.Phases(variety) : null) ?? KitavaActFive.Phases(variety) ?? KitavaActTen.Phases(variety)) : null,
                 EntranceGrace = waitingForBanditChoice || !friendly && (brine && player.Layout.Id == "2_6_15" || player.Layout.Id == Sirus.Area && Sirus.IsActor(variety) || KitavaActFive.IsActor(variety) || KitavaActTen.IsActor(variety) || DepravedTrinity.IsBoss(variety) || VaalOversoul.IsBoss(variety) || DoedreSewers.IsBoss(variety)
                     || player.Layout.Id == SolarisLunaris.Area && (SolarisLunaris.IsBody(variety) || SolarisLunaris.IsCelestial(variety))),
             };
@@ -1343,6 +1378,7 @@ public static partial class Game
                 }
                 if (added.Hostile)
                     RegisterForScheduler(player.Area, id, added, AreaTime(player));
+                if (mapStorm) Sirus.RegisterMapStorm(player, id, added);
                 if (owned is not null) owned(id, added);
                 if (!friendly) ApplyPackLeaderMinionModsLocked(player.Area, added);
                 register?.Invoke(id);
@@ -1351,6 +1387,9 @@ public static partial class Game
             else
             {
                 player.Instance.World.MonsterOrigins[id] = new(type, monster, (ushort)variety.Row, level, rarity);
+                if (soulPack is not null
+                    && (player.Area.Monsters.GetValueOrDefault(id) ?? player.Area.DormantMonsters.GetValueOrDefault(id)) is { } packmate)
+                    RegisterUnionOfSoulsMember(player.Area, soulPack, id, packmate, baseLife, party);
             }
         }
         if (waits) WatchBuried(player);
@@ -5102,7 +5141,9 @@ public static partial class Game
         // including blocked hits; mitigated by monster PDR/resistances; cannot crit, inflict ailments or re-reflect.
         if (attackHit && !a.Ranged && !projectile)
         {
-            ApplyMeleeThornsToMonsterLocked(player, id, m, stats, now);
+            int reflectPct = map?.Get(Stat.MapMeleePhysicalDamageTakenPctToDealToAttacker) ?? 0;
+            int reflected = ActorScale.Saturate((long)report.PhysicalBeforeResources * Math.Max(0, reflectPct) / 100);
+            ApplyMeleeThornsToMonsterLocked(player, id, m, stats, now, reflectedPhysical: reflected);
             if (physicalDamage > 0)
                 ApplyMeleePhysicalReflectToAttackerLocked(player, id, m, physicalDamage, stats, now);
         }

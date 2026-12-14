@@ -178,6 +178,7 @@ public static partial class Game
                     $"(BuffDefinitions row {effect.BuffRow}), {perMinute} per minute, {(withDuration ? $"{duration:0.##} s" : "no duration")}");
             }
         }
+        if (FlaskBuffs) ShowRecoveryUniqueFlaskBuffs(player, flask.Item, local, effects, (byte)slot, withDuration);
         TryGrantAlchemistsGenius(player);
         return null;
     }
@@ -299,8 +300,8 @@ public static partial class Game
                     var before = player.ElementalAilments.Snapshot(now);
                     if (player.ElementalAilments.Remove(now, kind))
                     {
-                        if (kind == PlayerElementalAilments.Kind.Freeze && player.FreezeHeldUntil > now)
-                            player.FreezeHeldUntil = now;
+                        if (kind == PlayerElementalAilments.Kind.Freeze)
+                            player.FreezeHeldUntil = player.ElementalAilments.ActionHeldUntil(now);
                         if (kind is PlayerElementalAilments.Kind.Chill or PlayerElementalAilments.Kind.Freeze)
                             player.ApplyMovementSpeedAt(now);
                         PlayerAilmentBuffs(player, before, player.ElementalAilments.Snapshot(now));
@@ -331,7 +332,7 @@ public static partial class Game
     static bool RemoveFlaskChillFreezeLocked(Player player, double now, int protectSeconds)
     {
         if (!player.ElementalAilments.RemoveOrProtectChillFreeze(now, protectSeconds)) return false;
-        if (player.FreezeHeldUntil > now) player.FreezeHeldUntil = now;
+        player.FreezeHeldUntil = player.ElementalAilments.ActionHeldUntil(now);
         player.ApplyMovementSpeedAt(now);
         return true;
     }

@@ -14,7 +14,8 @@ public static partial class Game
                 ascendancy.EarnedPoints, DescendancyCatalog.BonusPoints(desc));
         var jewels = (save.Inventories.GetValueOrDefault(PlayerInventories.PassiveJewels) ?? [])
             .Select(p => (p.X, Item: CharacterSaves.FromSaved(p.Item, Items))).ToArray();
-        var bypass = AllocationBypassNodes(ordinary.ToHashSet(), jewels, Items.Mods, Passives);
+        var allocated = ordinary.ToHashSet();
+        var bypass = AllocationBypassNodes(allocated, jewels, Items.Mods, Passives, newlyAllocated: allocated);
         OrdinaryPassives.Validate(cls, ascendancy.Selection?.Family ?? AscendancyFamily.Normal, ordinary, ascendancy.Allocated,
             bypass.Keys.ToHashSet(), bypass);
         var tattoos = save.Tattoos ?? [];

@@ -220,10 +220,18 @@ public static partial class Game
                 poisonStacks: t.Poisons.Stacks(now), powerCharges: powerCharges, enduranceCharges: BeastChargeCount(player, id, m, now, ChargeType.Endurance));
             critical = CanCritTarget(t, effects.Stats, now) && GolemCriticalStrike(supported, m.Mods, random.Next(10_000),
                 additionalIncrease: MinionPowerChargeCritIncrease * powerCharges + IcicleMineCriticalChance(t, now),
-                additionalChance: t.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] + BrittleCriticalChance(t, now));
-            double crit = critical && !t.Effects.NoExtraCriticalDamage ? 1.3
-                + (effects[Stat.BaseCriticalStrikeMultiplierPlus] + effects[Stat.Of("critical_strike_multiplier_+")]
-                    + t.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf]) / 100d : 1;
+                additionalChance: BrittleCriticalChance(t, now),
+                additionalBaseChance: t.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf]);
+            double crit = 1;
+            if (critical && !t.Effects.NoExtraCriticalDamage)
+            {
+                double criticalBonus = .3
+                    + (effects[Stat.BaseCriticalStrikeMultiplierPlus] + effects[Stat.Of("critical_strike_multiplier_+")]
+                        + t.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf]) / 100d;
+                if (criticalBonus > 0)
+                    criticalBonus *= 1 - Math.Clamp(t.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct], 0, 100) / 100d;
+                crit = 1 + criticalBonus;
+            }
             offense = offense.Scale(ailmentFactor * conditional * Math.Max(0, crit));
         }
         if (m.BlightTowerDamageMore is double towerMore)
@@ -282,12 +290,27 @@ public static partial class Game
             ? new(physicalAttack ? rolled[DamageType.Physical].Min : 0, now, impaleRules, random) : null;
         bool feedingFrenzy = supported is not null && beast is not null && damage > 0 && !t.Invulnerable
             && GolemStat(beast.Own, Stat.MinionGrantPuppetMasterBuffToParentOnHitPct) > 0;
+        bool leeches = damage > 0 && m.BlightTowerDamageMore is not null && m.Life < m.MaxLife
+            && effects[Stat.LifeLeechFromAnyDamagePermyriad] > 0 && !t.Invulnerable && !t.EntranceGrace
+            && t.Effects[Stat.CannotHaveLifeLeechedFrom] == 0 && t.Effects[Stat.MapMonstersCannotBeLeechedFrom] == 0;
         uint lifeBefore = t.Life;
         bool targetWasFullLife = t.MaxLife > 0 && lifeBefore >= t.MaxLife;
-        uint shieldBefore = feedingFrenzy ? MonsterEnergyShieldOf(t).Current : 0;
+        uint shieldBefore = feedingFrenzy || leeches ? MonsterEnergyShieldOf(t).Current : 0;
         if (ApplyMonsterHitCoreLocked(player, t, damage, rampageSource: null, playerStats: null, allyAt: at,
             cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
             critical: critical, breakdown: mitigated, playerSource: m.BlightTowerDamageMore is null) is not { } hit) return null;
+        if (leeches)
+        {
+            long dealt = Math.Max(0, (long)lifeBefore - t.Life)
+                + Math.Max(0, (long)shieldBefore - MonsterEnergyShieldOf(t).Current);
+            LeechFromMonsterHit(m, now, Math.Min(damage, dealt));
+        }
+        if (!t.Dead && t.Life > 0 && effects[Stat.MaledictionOnHit] > 0)
+        {
+            bool started = t.MaledictedUntil <= now;
+            t.MaledictedUntil = Math.Max(t.MaledictedUntil, now + 2.0); // ReminderText[123]
+            if (started) t.PresentationChanged?.Invoke();
+        }
         HitLandedLocked(player, t, critical, a.Spell, supported?.Stats, CombatActors.Minion, at: now, damage: mitigated,
             monsterId: targetId, enemyWasFullLife: targetWasFullLife);
         bool knockedBack = false;

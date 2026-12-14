@@ -7,7 +7,7 @@ public static partial class Game
 {
     // Producers retain packet boundaries while committing a multi-object projection at the send gate.
     // Presentation is already committed data; stateful actions must await the target before entering this scope.
-    sealed class WorldRecordBuilder(Player player, WorldAdmission? admission)
+    internal sealed class WorldRecordBuilder(Player player, WorldAdmission? admission)
     {
         readonly List<OutputRecord> records = [];
         bool UsesWorld => admission is not null && (player.Connection.LockstepClient || InAreaFrame(player));

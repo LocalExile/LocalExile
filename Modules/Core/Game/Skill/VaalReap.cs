@@ -12,12 +12,20 @@ public static partial class Game
     static readonly RuleTable<Player, VaalReapCapacity> VaalReapCapacities = new();
 
     static void ReleasePlayerVaalReapLocked(Player player, SupportedGem gem, ushort skill,
-        (int X, int Y) centre, int radius, double more, double now)
+        (int X, int Y) centre, int radius, double more, double now, bool firstUse)
     {
         var session = ProjectilesFor(player);
         using var stats = new PlayerStatScope(player, fresh: true);
         var caster = CharacterPlayerStats(player);
         int Own(uint stat) => gem.Stats.GetValueOrDefault(stat);
+        if (firstUse) ApplyVaalReapCapacityLocked(player, session, skill, caster, Own);
+        PlaceVaalReapGround(player, session, gem, skill, caster, centre, radius,
+            more * BloodChargeDamageMore(player, Own), now);
+    }
+
+    static void ApplyVaalReapCapacityLocked(Player player, ProjectileSession session, ushort skill,
+        IReadOnlyDictionary<uint, int> caster, Func<uint, int> Own)
+    {
         int bonus = Math.Max(0, Own(Stat.VaalReapAdditionalMaximumBloodCharges));
         double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration),
             caster.GetValueOrDefault, Own, SkillDurationModifiers.Kinds.Vaal | SkillDurationModifiers.Kinds.Secondary);
@@ -34,8 +42,6 @@ public static partial class Game
         if (Own(Stat.VaalReapGainMaximumBloodChargesToOnUse) != 0)
             player.BloodCharges = ActorScale.Saturate((long)baseCapacity + player.BloodChargeCapacityBonus);
         session.Enqueue(() => SendBloodCharges(player, "Vaal Reap", capacityChanged: bonus > 0 && duration > 0));
-        PlaceVaalReapGround(player, session, gem, skill, caster, centre, radius,
-            more * BloodChargeDamageMore(player, Own), now);
     }
 
     static void RetimeVaalReapCapacity(Player player, double now, double rate)

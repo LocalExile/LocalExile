@@ -198,7 +198,7 @@ public static partial class Game
         if ((all || what == "corrupted_blood") && CorruptedBloodStacks(player, now) > 0) RemoveCorruptedBlood(player, now, seconds);
         if ((elemental || what == "chill_freeze") && player.ElementalAilments.RemoveOrProtectChillFreeze(now, seconds))
         {
-            if (player.FreezeHeldUntil > now) player.FreezeHeldUntil = now;
+            player.FreezeHeldUntil = player.ElementalAilments.ActionHeldUntil(now);
             player.ApplyMovementSpeedAt(now);
         }
         if (elemental || what == "ignite")
