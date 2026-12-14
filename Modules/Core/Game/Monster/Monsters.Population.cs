@@ -278,7 +278,7 @@ public static partial class Game
                 useWetlandsFallback = true;
         }
         var mapMods = MapModsOf(player);
-        var scale = mapMods?.Packs ?? default;
+        var scale = mapMods?.Packs ?? new AreaPopulation.PackScale(Size: 1);
         // Alluring side areas promote normal packs without demoting rare packs or the boss.
         if (AreaTransitionCatalog.IsVaalSideArea(layout.Hash)
             && mapMods?.Get(Stat.MapAllMonsterPacksMagicAndAllowRareChancePct) is int chance and > 0

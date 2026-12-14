@@ -135,9 +135,13 @@ public static class GameHooks
     {
         double density = area.Density;
         foreach (var (owner, run) in AreaPackDensity.Subscribers(player))
-            GameEventOwners.Guard(owner, nameof(AreaPackDensity), () => density = run(player, density));
+            GameEventOwners.Guard(owner, nameof(AreaPackDensity), () =>
+            {
+                double next = run(player, density);
+                if (double.IsFinite(next) && next >= 0) density = next;
+            });
         // A copy for this instance's plan: the area's own record is shared (the pack catalog's, cached per instance).
-        return double.IsFinite(density) && density >= 0 && density != area.Density ? area with { Density = density } : area;
+        return density != area.Density ? area with { Density = density } : area;
     }
 
     internal static void RunMapAtlas(string? league, MapDevice.Run map, IReadOnlyList<AtlasPassives.Node> nodes,
