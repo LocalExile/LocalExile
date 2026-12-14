@@ -53,7 +53,14 @@ public static class AstrolabesAndVaults
 
     public sealed record SavedShapedRegion(
         byte QuadrantId, byte MissionTypeRow, List<string> RemainingNodeIds,
-        ushort ModHash16, int[] ModStatValues);
+        ushort ModHash16, int[] ModStatValues, int CompletedMaps = 0,
+        Dictionary<string, List<SavedShapedMod>>? NodeModifiers = null,
+        Guid? HarvestApplication = null, HashSet<ulong>? CompletedHarvestInstances = null);
+
+    readonly record struct HarvestObjective(byte Quadrant, Guid? Application, ulong Instance);
+
+    public sealed record SavedShapedMod(ushort Hash, int[] Values);
+    sealed record ShapedModifier(ushort Hash, string? Mission, (uint Id, int Min, int Max)[] Stats);
 
     public enum NodeApplyKind { None, Astrolabe, MemoryThread }
 
@@ -68,6 +75,8 @@ public static class AstrolabesAndVaults
     static Dictionary<string, int> _memoryThreadRows = new(StringComparer.OrdinalIgnoreCase);
     static Dictionary<string, (ushort Hash16, string Name, int Level)> _vaultAreas = new(StringComparer.OrdinalIgnoreCase);
     static (ushort Hash16, int[] StatValues)? _defaultShapedMod;
+    static Dictionary<ushort, ShapedModifier> _shapedModifiers = [];
+    static Dictionary<byte, ShapedModifier[]> _shapedModifierPools = [];
 
     sealed class VaultInstanceState
     {
@@ -146,23 +155,33 @@ public static class AstrolabesAndVaults
 
         // Pick a valid 1-stat or 2-stat MapZanaInfluenced mod for shaped-region display if present
         _defaultShapedMod = null;
-        if (ClientTables.Has("Mods"))
+        var modifiers = new Dictionary<ushort, ShapedModifier>();
+        foreach (var row in ClientTables.TableOrEmpty("Mods"))
         {
-            foreach (var row in ClientTables.Table("Mods"))
+            const string prefix = "EagonMission";
+            string? id = row.Text("Id");
+            if ((id != "MapZanaInfluenced" && id?.StartsWith(prefix, StringComparison.Ordinal) != true)
+                || row.IntOrNull("HASH16") is not int hash || hash == 0) continue;
+            var stats = new List<(uint Id, int Min, int Max)>();
+            for (int s = 1; s <= 8; s++)
             {
-                if (!string.Equals(row.Text("Id"), "MapZanaInfluenced", StringComparison.Ordinal)) continue;
-                ushort hash = (ushort)(row.IntOrNull("HASH16") ?? 0);
-                if (hash == 0) break;
-                var vals = new List<int>();
-                for (int s = 1; s <= 6; s++)
-                {
-                    if (row.IntOrNull($"StatsKey{s}") is >= 0)
-                        vals.Add(row.IntOrNull($"Stat{s}Min") ?? 1);
-                }
-                _defaultShapedMod = (hash, [.. vals]);
-                break;
+                if (row.IntOrNull($"StatsKey{s}") is not int key || key < 0) continue;
+                int min = row.IntOrNull($"Stat{s}Min") ?? 0;
+                stats.Add(((uint)key + 1, min, row.IntOrNull($"Stat{s}Max") ?? min));
             }
+            if (id == "MapZanaInfluenced")
+            {
+                _defaultShapedMod = ((ushort)hash, [.. stats.Select(stat => stat.Min)]);
+                continue;
+            }
+            string name = id![prefix.Length..];
+            if (name.StartsWith("Map", StringComparison.Ordinal)) name = name[3..];
+            string? mission = byRow.Values.FirstOrDefault(type => name.StartsWith(type.Id, StringComparison.Ordinal))?.Id;
+            if (stats.Count > 0) modifiers[(ushort)hash] = new((ushort)hash, mission, [.. stats]);
         }
+        _shapedModifiers = modifiers;
+        _shapedModifierPools = byRow.ToDictionary(pair => pair.Key, pair => modifiers.Values
+            .Where(mod => mod.Mission is null || mod.Mission == pair.Value.Id).ToArray());
     }
 
     public static void Register(string owner)
@@ -210,12 +229,15 @@ public static class AstrolabesAndVaults
         foreach (var region in saved)
         {
             var nodes = new List<AtlasProgress.ShapedNodeWire>(region.RemainingNodeIds.Count);
-            IReadOnlyList<AtlasProgress.ShapedNodeModWire> mods = region.ModHash16 != 0
-                ? [new AtlasProgress.ShapedNodeModWire(region.ModHash16, region.ModStatValues)]
-                : [];
             foreach (string nodeId in region.RemainingNodeIds)
-                if (AtlasProgress.Find(nodeId) is { } node)
-                    nodes.Add(new AtlasProgress.ShapedNodeWire(node.Hash16, mods));
+            {
+                if (AtlasProgress.Find(nodeId) is not { } node) continue;
+                var mods = new List<AtlasProgress.ShapedNodeModWire>();
+                if (region.ModHash16 != 0) mods.Add(new(region.ModHash16, region.ModStatValues));
+                foreach (var mod in region.NodeModifiers?.GetValueOrDefault(nodeId) ?? [])
+                    if (_shapedModifiers.ContainsKey(mod.Hash)) mods.Add(new(mod.Hash, mod.Values));
+                nodes.Add(new AtlasProgress.ShapedNodeWire(node.Hash16, mods));
+            }
             if (nodes.Count > 0)
                 wire.Add(new AtlasProgress.ShapedRegionWire(region.QuadrantId, region.MissionTypeRow, nodes));
         }
@@ -331,6 +353,16 @@ public static class AstrolabesAndVaults
         foreach (var (statKey, val) in mission.Stats)
             extra[statKey] = extra.GetValueOrDefault(statKey) + val;
         extra[Stat.MonsterInAstrolabeMap] = 1;
+        if (region.CompletedMaps > 0) extra[Stat.MapAtlasMissionNumCompletedMapsInRegion] = region.CompletedMaps;
+        foreach (var mod in region.NodeModifiers?.GetValueOrDefault(node.Id) ?? [])
+        {
+            if (!_shapedModifiers.TryGetValue(mod.Hash, out var definition)) continue;
+            for (int i = 0; i < Math.Min(definition.Stats.Length, mod.Values.Length); i++)
+            {
+                uint key = definition.Stats[i].Id;
+                extra[key] = extra.GetValueOrDefault(key, opening.Mods.Fragments.GetValueOrDefault(key)) + mod.Values[i];
+            }
+        }
 
         var content = opening.ContentData is null
             ? new Dictionary<string, string>(StringComparer.Ordinal)
