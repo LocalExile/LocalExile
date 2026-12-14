@@ -1258,17 +1258,11 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     /// <summary>The fire phase: each wave's beams stand this long once grown, and burn whoever stays in them this often;
     /// the tendril art's turn onto the beam's line.</summary>
     const double FireHold = 5.1, FireHitEvery = 0.5, EmberTurnDegrees = 90;
-    /// <summary>
-    /// The chaos phase's shots (MPSBenevolenceBossChaosProjectileTargeted, GE 3921). In the fight the portal hurls its
-    /// chaos spheres all round almost at once, and the big sphere's own pulse shows them. The client's small projectile
-    /// flew late (well after the pulse), slow (one could walk onto it after the mechanic was over), in the wrong
-    /// direction and with a hitbox smaller than the sphere drawn: one hidden, fast shot each way at the pulse, as wide as
-    /// the sphere, hurts whoever stands in the pulse's reach, and nobody in the portal's middle. What the player sees
-    /// is the same sphere; the hit matches it.
-    /// </summary>
-    const int ChaosShotCount = 1;
-    const bool ChaosShotHidden = true;
-    const double ChaosShotHitScale = 2, ChaosShotDelay = 1, ChaosShotSpeedPct = 1500, ChaosShotReach = 200;
+    /// <summary>Rose phase 3's chaos portals: quick shots both ways along their axis through the middle
+    /// (MPSBenevolenceBossChaosProjectileTargeted, GE 3921) with Hinder (poewiki). The client's projectile data
+    /// (Projectiles row 1337, BenevolenceBossChaosBullet: speed 200, radius 2) and reach are kept as on main.</summary>
+    const double ChaosShotReach = 60, ChaosShotGap = 0.15;
+    const int ChaosShotsEachWay = 3;
     const double TeleSlamMinRange = 22, DoubleSlamRange = 18, AltMeleeRange = MeleeRange + 8;
     /// <summary>The circle round the boss the shrinking nova spares (shrink.ao's end size is unread: chosen, and widened
     /// from 16 live, 2026-12-10, to match the ring the art closes to).</summary>
@@ -1307,7 +1301,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     // Rose phase 2's fire portals: three beams across the hall, away from their row (GSBenevolenceBossEmberTendrilTrigger:
     // ignite, scorch), drawn as a short burning trail; rose phase 3's chaos portals: shots both ways along their axis
     // (MPSBenevolenceBossChaosProjectileTargeted) with Hinder (poewiki). Their timing and reach are chosen.
-    const double EmberWidth = 4.5, ChaosShotGap = 0.15;
+    const double EmberWidth = 4.5;
 
     double nextMelee, nextAltMelee, nextTeleSlam, nextEyebeam, nextHarness, nextDoubleSlam, nextBarrage, nextVolley, nextChase;
     /// <summary>A rose phase ended: the fight phase after it opens with Harness Memory, before anything else and before
@@ -2582,20 +2576,13 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         (2.30, 112.1), (2.40, 120.1), (2.50, 128.0), (2.60, 135.6), (2.70, 143.1), (2.80, 150.2), (2.90, 156.9), (3.00, 163.3),
     ];
 
-    /// <summary>Rose phase 3's chaos portals: quick shots outward, away from the middle, with Hinder.</summary>
+    /// <summary>Rose phase 3's chaos portals: quick shots both ways along their axis through the middle
+    /// (poewiki: opposite directions), with Hinder, at the client projectile data's speed, radius and reach.</summary>
     void ChaosShots(Player player, ((int X, int Y) At, double Turn)[] from, int generation, double now)
     {
         var shot = Attack(player, AtlasBosses.DreadChaosShotEffect);
         if (shot.Projectile is not { } projectile) return;
-        // The fight's pattern: ChaosShotCount each way along the portal's axis through the middle, ChaosShotGap apart,
-        // ChaosShotDelay after the pulse; the other values are the constants above.
-        double reach = ChaosShotReach;
-        shot = shot with { Range = reach, HitDebuffs = [.. shot.HitDebuffs, AtlasBosses.HinderOnHit],
-            Projectile = projectile with { Speed = Math.Max(1, (int)Math.Round(projectile.Speed * ChaosShotSpeedPct / 100)),
-                // ChaosShotHitScale: its hitbox matched to the portal's big orb it rides with.
-                CollisionRadius = projectile.CollisionRadius * ChaosShotHitScale } };
-        projectile = shot.Projectile!;
-        bool hidden = ChaosShotHidden;
+        shot = shot with { Range = ChaosShotReach, HitDebuffs = [.. shot.HitDebuffs, AtlasBosses.HinderOnHit] };
         var middle = Stage(player);
         foreach (var (portal, placedTurn) in from)
         {
@@ -2605,17 +2592,17 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             if (length < 1e-6) continue;
             (int X, int Y)[] aims =
             [
-                player.Layout.Near((portal.X + (int)Math.Round(dx / length * reach), portal.Y + (int)Math.Round(dy / length * reach))),
-                player.Layout.Near((portal.X - (int)Math.Round(dx / length * reach), portal.Y - (int)Math.Round(dy / length * reach))),
+                player.Layout.Near((portal.X + (int)Math.Round(dx / length * ChaosShotReach), portal.Y + (int)Math.Round(dy / length * ChaosShotReach))),
+                player.Layout.Near((portal.X - (int)Math.Round(dx / length * ChaosShotReach), portal.Y - (int)Math.Round(dy / length * ChaosShotReach))),
             ];
-            for (int i = 0; i < Math.Max(0, ChaosShotCount); i++)
+            for (int i = 0; i < ChaosShotsEachWay; i++)
                 foreach (var aim in aims)
-                    At(now + ChaosShotDelay + i * ChaosShotGap, (player, _) =>
+                    At(now + i * ChaosShotGap, (player, _) =>
                     {
                         if (generation != portalGeneration || boss.Dead) return Task.CompletedTask;
                         foreach (var peer in Watchers())
                             LaunchMonsterProjectile(peer, id, boss, shot, projectile, boss.ActionGeneration,
-                                orderedAim: aim, sequence: boss.NextSequence(), releasedFrom: portal, hideVisual: hidden);
+                                orderedAim: aim, sequence: boss.NextSequence(), releasedFrom: portal);
                         return Task.CompletedTask;
                     });
         }
