@@ -13,7 +13,7 @@ namespace GameServer.Modules.Heist;
 static partial class HeistHazards
 {
     sealed record Panel(int Job, int Milliseconds);
-    sealed record Shape(string[] Parts, StateMachineData States, Panel? Control = null, int Block = 0);
+    sealed record Shape(string[] Parts, StateMachineData States, Panel? Control = null, int Block = 0, int Solid = 0);
     sealed record Site(uint Id, PlacedTileObject Tile, string Name, Shape Shape, Group Group);
     sealed class Group(string key, bool escape, int door = -1)
     {
@@ -85,7 +85,7 @@ static partial class HeistHazards
         "Blocker_Exploding" => new(Prop, States(("blocked", 1))),
         "TurretController" => new(Marker, States(("heist_lock_type", 8), ("heist_locked", 2),
             ("heist_pick_time", 2000), ("heist_alert", 0), ("drill", 2), ("pickable", 1),
-            ("turret_controller", 1), ("scorch_epk", 0)), new(8, 2000)),
+            ("turret_controller", 1), ("scorch_epk", 0)), new(8, 2000), Solid: 3),
         "VentIn_NPCCatburglar" or "VentIn_NPCCatburglar_Floor" =>
             new(["Positioned", "StateMachine", "BaseEvents", "Animated"], States(("heist_locked", 2),
                 ("heist_lock_type", 6), ("ventrance", 1), ("wall_vent", name.EndsWith("_Floor") ? 0 : 1)), new(6, 2500)),
@@ -226,6 +226,9 @@ static partial class HeistHazards
     static void Close(Player p, Site site, bool active, bool party = false)
     {
         var tile = site.Tile;
+        // A blocking Positioned object (turretcontroller.ot: object_size 4, blocking) stays solid whether or not its job
+        // is done. The size is object_size - 1, as for the stash.
+        if (site.Shape.Solid > 0) HeistBarriers.Block(p, site.Id, tile, site.Shape.Solid, closed: true, party);
         if (site.Shape.Block == 0) return;
         HeistBarriers.Block(p, site.Id, tile, site.Shape.Block, active, party);
         if (!ServerLevels.HasModelHull(tile.Model)) return;
