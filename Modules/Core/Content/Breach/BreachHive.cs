@@ -163,6 +163,7 @@ public sealed class BreachHive
         public int MaxHits { get; set; } = MaxAilithHits;
         public int BrokenSpawners { get; set; }
         public int Kills { get; set; }
+        public int IndirectKills { get; set; }
         public bool EnragedWave { get; set; }
         public double ShieldUntil { get; set; }
         public double AuraUntil { get; set; }
@@ -928,15 +929,23 @@ public sealed class BreachHive
         await FinishKills(runner, pendingKills);
     }
 
-    public async Task OnMonsterKilled(MonsterKill kill)
+    public Task OnMonsterKilled(MonsterKill kill)
+    {
+        if (kill.Player.Instance is not { } instance || Of(instance) is not { } hive
+            || !hive.AllMonsterIds.Contains(kill.Monster.ObjectId)) return Task.CompletedTask;
+        return CreditDeath(kill, instance, hive, indirect: false);
+    }
+
+    internal async Task CreditDeath(MonsterKill kill, InstanceState instance, HiveState hive, bool indirect)
     {
         var player = kill.Player;
-        if (player.Instance is not { } instance || Of(instance) is not { } hive) return;
-        if (!hive.AllMonsterIds.Contains(kill.Monster.ObjectId)) return;
         await hive.Gate.WaitAsync();
         try
         {
-            if (!hive.CreditedDeaths.Add(kill.Monster.ObjectId)) return;
+            if (player.Instance != instance || !_hives.TryGetValue(instance, out var current) || current != hive
+                || hive.Phase is PhaseSucceeded or PhaseFailed || !hive.AllMonsterIds.Contains(kill.Monster.ObjectId)
+                || !hive.CreditedDeaths.Add(kill.Monster.ObjectId)) return;
+            if (indirect) hive.IndirectKills++;
             ScheduleCorpseRemoval(player, kill.Monster.ObjectId);
             hive.Kills++;
             if (hive.Phase == PhaseRunning) hive.WaveKills++;
@@ -1601,7 +1610,7 @@ public sealed class BreachHive
             }
             await PlayerOf(m).Tell("Breach Hive Successfully Destroyed!");
         }
-        Console.WriteLine($"[breach] Hive succeeded in {runner.Layout.Id} (kills={hive.Kills}, brokenSpawners={hive.BrokenSpawners})");
+        Console.WriteLine($"[breach] Hive succeeded in {runner.Layout.Id} (kills={hive.Kills}, brokenSpawners={hive.BrokenSpawners}) indirect={hive.IndirectKills}");
     }
 
     /// <summary>Pays the Hiveblood and Wombgifts the run's kills banked: the Hiveblood to every member, the Wombgifts once,

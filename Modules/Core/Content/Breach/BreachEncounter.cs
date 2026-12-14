@@ -48,6 +48,29 @@ public sealed class BreachWorldHost
     /// <summary>The loaded module's host, for dev and test mods (gm commands) that act on a running encounter.</summary>
     public static BreachWorldHost? Current { get; private set; }
 
+    // Owned projectile kills can skip MonsterKilled. Capture the victim before shatter removes it,
+    // then credit it outside the combat lock through the same gate and death set as a direct kill.
+    internal void OnIndirectKill(KillContext kill)
+    {
+        if (kill.PlayerKill || kill.Player.Instance is not { } instance) return;
+        uint id = kill.Monster.ObjectId;
+        if (Unstable.Of(instance) is { } encounter && encounter.AllMonsterIds.Contains(id))
+        {
+            var death = new MonsterKill(kill.Player, ModMonster(kill.Monster, kill.At));
+            kill.Later(() => Unstable.CreditDeath(death, instance, encounter, indirect: true));
+        }
+        else if (Hives.Of(instance) is { } hive && hive.AllMonsterIds.Contains(id))
+        {
+            var death = new MonsterKill(kill.Player, ModMonster(kill.Monster, kill.At));
+            kill.Later(() => Hives.CreditDeath(death, instance, hive, indirect: true));
+        }
+        else if (Fortresses.Of(instance) is { } fortress && fortress.AllMonsterIds.Contains(id))
+        {
+            var death = new MonsterKill(kill.Player, ModMonster(kill.Monster, kill.At));
+            kill.Later(() => Fortresses.CreditDeath(death, instance, fortress, indirect: true));
+        }
+    }
+
     public void Register(IModuleContext module)
     {
         string id = module.Manifest.Id;
@@ -101,6 +124,7 @@ public sealed class BreachWorldHost
                 await Bosses.StepWild(player, dt);
             };
         });
+        GameEvents.Kill.Add(id, OnIndirectKill);
         GameEvents.MonsterKilled.Add(id, async kill =>
         {
             await Unstable.OnMonsterKilled(kill);
@@ -195,6 +219,7 @@ public sealed class BreachEncounter
         /// each kill adding its <see cref="BreachTables.KillStep"/>; reaching the max radius stabilises the Breach.</summary>
         public double KillRadius { get; set; }
         public int Kills { get; set; }
+        public int IndirectKills { get; set; }
         public int OpenedOrder { get; set; }
         /// <summary>The seconds the timer stood still (Clawed Open's hold) and when the running hold began.</summary>
         public double Held { get; set; }
@@ -614,17 +639,23 @@ public sealed class BreachEncounter
         finally { encounter.Gate.Release(); }
     }
 
-    /// <summary>Feeds player kills of Breach wave monsters into progress, timer extension, Hiveblood, and Wombgifts.</summary>
-    public async Task OnMonsterKilled(MonsterKill kill)
+    public Task OnMonsterKilled(MonsterKill kill)
+    {
+        if (kill.Player.Instance is not { } instance || Of(instance) is not { } encounter
+            || !encounter.AllMonsterIds.Contains(kill.Monster.ObjectId)) return Task.CompletedTask;
+        return CreditDeath(kill, instance, encounter, indirect: false);
+    }
+
+    internal async Task CreditDeath(MonsterKill kill, InstanceState instance, Encounter encounter, bool indirect)
     {
         var player = kill.Player;
-        if (player.Instance is not { } instance || Of(instance) is not { } encounter) return;
-        if (!encounter.AllMonsterIds.Contains(kill.Monster.ObjectId)) return;
         await encounter.Gate.WaitAsync();
         try
         {
-            var breach = encounter.Breaches.FirstOrDefault(b => !b.Gone && b.Monsters.Contains(kill.Monster.ObjectId));
+            if (unloaded || player.Instance != instance) return;
+            var breach = encounter.Breaches.FirstOrDefault(b => b.Open && !b.Gone && !b.CompletionAwarded && b.Monsters.Contains(kill.Monster.ObjectId));
             if (breach is null || !breach.CreditedDeaths.Add(kill.Monster.ObjectId)) return;
+            if (indirect) breach.IndirectKills++;
             var atlas = AtlasOf(player, encounter);
             int experience = Monsters.Find(kill.Monster.VarietyId)?.ExperienceMultiplier ?? 100;
             await CreditKill(player, breach, kill.Monster.Rarity, experience, (kill.Monster.X, kill.Monster.Y), atlas);
@@ -1178,7 +1209,7 @@ public sealed class BreachEncounter
             }
             catch (Exception e) { Console.WriteLine($"[breach] Breach {breach.Index}: {member.Character} payout failed: {e.Message}"); }
         }
-        Console.WriteLine($"[breach] Breach {breach.Index} {(stabilised ? "stabilised" : "collapsed")} (kills={breach.Kills}, kill bar {breach.KillRadius:0.0})");
+        Console.WriteLine($"[breach] Breach {breach.Index} {(stabilised ? "stabilised" : "collapsed")} (kills={breach.Kills}, kill bar {breach.KillRadius:0.0}) indirect={breach.IndirectKills}");
     }
 
     /// <summary>Whose deaths win a stabilised Breach: Vruun (and a duplicate) when he rose, else the final group.</summary>

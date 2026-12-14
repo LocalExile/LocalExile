@@ -151,6 +151,7 @@ public sealed class BreachFortress
         public int HitsTaken { get; set; }
         public int MaxHits { get; set; } = MaxAilithHits;
         public int Kills { get; set; }
+        public int IndirectKills { get; set; }
         public bool Enraged { get; set; }
         public double ShieldUntil { get; set; }
         /// <summary>Ailith's Decoy (the Hiveborn go for it instead of her) and Enhanced Flame, as in a Hive.</summary>
@@ -950,7 +951,7 @@ public sealed class BreachFortress
                 await BreachHub.NotifyBodyPartDroppedAsync(m, bodyPart);
             }
         }
-        Console.WriteLine($"[breach] Hive Fortress escaped: {banked} banked Hiveblood and completion rewards paid");
+        Console.WriteLine($"[breach] Hive Fortress escaped: {banked} banked Hiveblood and completion rewards paid (kills={state.Kills}) indirect={state.IndirectKills}");
     }
 
     /// <summary>Fails the Fortress (Ailith fell, a player died, or the escape ran out): its monsters' loot stays, the banked
@@ -1528,15 +1529,23 @@ public sealed class BreachFortress
         await SetMonsterStates(runner, state.BossId, ("boss_life_bar", show ? 1 : 0));
     }
 
-    public async Task OnMonsterKilled(MonsterKill kill)
+    public Task OnMonsterKilled(MonsterKill kill)
+    {
+        if (kill.Player.Instance is not { } instance || Of(instance) is not { } state
+            || !state.AllMonsterIds.Contains(kill.Monster.ObjectId)) return Task.CompletedTask;
+        return CreditDeath(kill, instance, state, indirect: false);
+    }
+
+    internal async Task CreditDeath(MonsterKill kill, InstanceState instance, FortressState state, bool indirect)
     {
         var player = kill.Player;
-        if (player.Instance is not { } instance || Of(instance) is not { } state) return;
-        if (!state.AllMonsterIds.Contains(kill.Monster.ObjectId)) return;
         await state.Gate.WaitAsync();
         try
         {
-            if (!state.CreditedDeaths.Add(kill.Monster.ObjectId)) return;
+            if (player.Instance != instance || !_fortresses.TryGetValue(instance, out var current) || current != state
+                || state.Phase is PhaseComplete or PhaseFailed || !state.AllMonsterIds.Contains(kill.Monster.ObjectId)
+                || !state.CreditedDeaths.Add(kill.Monster.ObjectId)) return;
+            if (indirect) state.IndirectKills++;
             BreachHive.ScheduleCorpseRemoval(player, kill.Monster.ObjectId);
             state.Kills++;
             if (state.Phase == PhaseDefense) state.WaveKills++;
