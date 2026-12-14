@@ -102,6 +102,7 @@ Its citations of `Agents/docs/re/client-*.md` at fixed commits, and 11-skills' `
 | [game/loot-parity-checklist.md](game/loot-parity-checklist.md) | loot systems vs retail: owner code, rule source, status and tests per row |
 | [game/king-in-the-mists.md](game/king-in-the-mists.md) | The King in the Mists: Crux entry, both forms, phase data, skills, loot and implementation boundaries |
 | [game/sirus.md](game/sirus.md) | Sirus: arena, forms, kit, clips and their events, storms, mods; the client code side in [game/sirus-client.md](game/sirus-client.md) |
+| [game/shaper.md](game/shaper.md) | The Shaper: the client contract for the object type, the phase states and their clip lengths, the kit's action and clip data, and the server's current gaps |
 | [game/gambler.md](game/gambler.md) | Gambler node checklist, incoming elemental ailments and read-only opt-in |
 | [game/aristocrat.md](game/aristocrat.md) | Aristocrat node checklist: gem levels/quality, attribute requirements and conditional immunities |
 | [game/ancestral-commander.md](game/ancestral-commander.md) | Ancestral Commander node checklist: every node but Spirit of Rakiata has a consumer (Deathrattle, the strike nodes, the four Spirits and Forest of Ancestors partly); read-only opt-in |

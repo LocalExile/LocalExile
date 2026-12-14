@@ -289,6 +289,9 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(MapEnemyAuras.CleanupOnUnload());
         GameEvents.AreaTick.Add(module.Manifest.Id, MapFinalGasp.ForArea);
         GameEvents.AreaTick.Add(module.Manifest.Id, MapLabyrinthTotems.ForArea);
+        GameEvents.AreaTick.Add(module.Manifest.Id, Rules.MapMavenFollower.ForArea);
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.MapMavenFollower.Leaving(player));
+        module.Lifetime.Own(Rules.MapMavenFollower.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => MapFinalGasp.Leaving(player));
         module.Lifetime.Own(MapFinalGasp.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => MapTempests.Leaving(player));

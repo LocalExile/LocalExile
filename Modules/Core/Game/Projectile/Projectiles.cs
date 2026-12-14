@@ -1544,6 +1544,8 @@ public static partial class Game
                     contact.Target.Id, critical);
             }
             ulong impaleToken = 0;
+            bool impaledBeforeBowHit = shot.WeaponAttack && !shot.Spell && shot.WeaponClass == "Bow"
+                && target.Impale.LiveStacks(at) > 0;
             if (!immune)
             {
                 var rules = shot.ImpaleFor(critical);
@@ -1560,6 +1562,7 @@ public static partial class Game
                     if (ownHit) Player.RecentEvents.Record("impaled", at);
                 }
             }
+            bool targetFrozen = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, at) > 0;
             uint lifeBefore = target.Life;
             uint shieldBefore = canGainResonance && !immune ? MonsterEnergyShieldOf(target).Current : 0;
             var hit = ApplyMonsterHitCoreLocked(Player, target, damage, rampageSource: null, playerStats: player,
@@ -1612,7 +1615,7 @@ public static partial class Game
             if (ownHit && !immune && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage && target.Hostile)
             {
                 TriggerGloveEnchantsOnHitLocked(Player, target, attack: !shot.Spell, critical, at);
-                TriggerItemElementalOnHitLocked(Player, target, attack: !shot.Spell, critical, at, melee: false);
+                TriggerItemElementalOnHitLocked(Player, target, attack: !shot.Spell, critical, at, targetFrozen, melee: false, impaledBeforeBowHit);
             }
             if (shot.WeaponAttack && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage && target.Hostile)
             {

@@ -567,7 +567,7 @@ public static partial class Game
             int Raw(uint name) => GolemStat(raw, name);
             bool spell = catalog.IsSpell(effect) && !catalog.IsAttack(effect);
             var projectile = effect == ElementalHitCloneShot ? ElementalHitCloneArrow(catalog, prismatic) : null;
-            projectile ??= catalog.MonsterProjectile(effect, includeWeaponAttacks: true) ?? GolemProjectile(effect, catalog);
+            projectile ??= catalog.MonsterProjectile(effect, includeWeaponAttacks: true) ?? GolemProjectile(effect, catalog, raw);
             // Hostile monster profiles use Count as a simultaneous volley. Only the minion launcher
             // expands a spiral into separately timed shots.
             if (projectile is { SpiralAngle: not 0 } && Raw(Stat.NumberOfProjectilesOverride) <= 0
@@ -913,8 +913,14 @@ public static partial class Game
             : GolemStat(player, Stat.Of($"unique_primordial_tether_golem_{kind}_+%_final"));
     }
 
-    static SkillCatalog.MonsterProjectileInfo? GolemProjectile(int effect, SkillCatalog skills) => effect switch
+    static SkillCatalog.MonsterProjectileInfo? GolemProjectile(int effect, SkillCatalog skills,
+        IReadOnlyDictionary<uint, int> raw) => effect switch
     {
+        // GuardianFire spectres use MonsterMultiFireball/SplitFireball/LesserMultiFireball (ActiveSkill 'fireball',
+        // art variation 21 -> FlameSentinelFireball), so MonsterProjectile returns null. Resolve the Flame Sentinel
+        // fireball and carry the skill's native projectile count (3 for Multi, 2 for LesserMulti, 1 for Split).
+        35 or 36 or 37 or 38 or 39 or 40 => NamedProjectile(skills, "Metadata/Projectiles/FlameSentinelFireball",
+            count: BossKits.SkillProjectileCount(raw)),
         2378 => new("Metadata/Projectiles/FireElementalSpray", 750, false, 2),
         5025 or 5026 => new("Metadata/Projectiles/IceElementalProjectile", 750, false, 2),
         529 => NamedProjectile(skills, "Metadata/Projectiles/AtlasEyrieArcherArrow"),
@@ -925,9 +931,9 @@ public static partial class Game
         _ => null,
     };
 
-    static SkillCatalog.MonsterProjectileInfo? NamedProjectile(SkillCatalog skills, string metadata, bool lobbed = false) =>
+    static SkillCatalog.MonsterProjectileInfo? NamedProjectile(SkillCatalog skills, string metadata, bool lobbed = false, int count = 1) =>
         skills.Projectile(metadata) is { } p
-            ? new(p.Id, p.Speed, lobbed, skills.ProjectileContactCells(p.Id) ?? 2)
+            ? new(p.Id, p.Speed, lobbed, skills.ProjectileContactCells(p.Id) ?? 2) { Count = Math.Max(1, count) }
             : null;
 
     static double GolemSkillRadius(GolemState.Golem golem, int effect, string id, MonsterModEffects mods,

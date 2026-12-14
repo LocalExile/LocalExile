@@ -20,6 +20,7 @@ public static class AuraCatalog
         // without reading the caster's connection; 0 when the caster has not allocated the node.
         int CommanderAttackCastSpeedPct = 0, int CommanderElementalResistancePct = 0, int CommanderDamagePct = 0)
     {
+        public int GrantedDamagePct { get; init; }
         public object? StanceOwner { get; init; }
         public bool SelfOnly { get; init; }
         public int MoreEffectPct { get; init; }
@@ -514,6 +515,15 @@ public static class AuraCatalog
             foreach (var aura in group)
             {
                 int addedEffect = ActorScale.Saturate((long)(aura.IsHerald ? heraldEffectPct : 0) + (extraEffect?.Invoke(aura) ?? 0));
+                if (aura.AffectsSelf && aura.ExternalEffectPct is int external && aura.GrantedDamagePct != 0)
+                {
+                    double scale = Math.Max(0, 100d + external + aura.PerAuraEffectPct + addedEffect)
+                        * (100d + aura.MoreEffectPct) / 10_000d;
+                    int damage = (int)Math.Clamp(Math.Round(aura.GrantedDamagePct * scale, MidpointRounding.AwayFromZero),
+                        int.MinValue, int.MaxValue);
+                    family[Stat.DamagePlusPct] = family.TryGetValue(Stat.DamagePlusPct, out int previous)
+                        ? Math.Max(previous, damage) : damage;
+                }
                 if (CommanderEligible(aura, skills))
                 {
                     groupCommanderSpeed = Math.Max(groupCommanderSpeed, CommanderSpeed(aura, auraEffectPct));

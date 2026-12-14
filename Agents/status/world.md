@@ -350,6 +350,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   the Labyrinth map (0x7b kind 0x0f) with the run's rooms (S→C 0x1cb),
   and a statue by an exit also shows the room behind it, the way there in green (checked live 2026-11-07);
   being anywhere else ends the run, and the plaza's door shuts again. Checked live 2026-11-03.
+  Hidden Coffers placed directly in a room open once. A Normal Labyrinth coffer stayed open after re-entry.
   In the last room's Ascendancy Chamber the font gives the tier's two ascendancy points and opens the class selector
   (0x7b kind 0x0a; the choice, C→S 0x39, is saved and reloads the same instance at the font), and its portal goes back to town.
   Checked live 2026-11-03: the class chosen there stays after a relog.
@@ -453,6 +454,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [labyrinth-trials](../docs/game/labyrinth-trials.md).
 
 - Breach: Unstable Breaches, kill-driven Hives/Fortress, Monastery, Genesis Tree, Wombgifts, Foulborn, Vruun & Tul/Esh.
+  Unstable Breaches, Hive and Fortress waves count indirect kills once, including shattered victims.
+  Unstable wave packs check the wake zone of nearby living players before placement.
   Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
   Unstable Breaches use 25% fewer wave packs in 3.29. Waves move outward as the ring grows, and kills advance

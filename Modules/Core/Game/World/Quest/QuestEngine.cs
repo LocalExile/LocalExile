@@ -316,12 +316,13 @@ public static partial class Game
         }
         foreach (string item in dropsCommitted ? [] : QuestDropsOnKill(player, variety.Id))
             await DropQuestItem(player, item, at, m.Label);
-        // A fight of several bosses (Quests.KilledAllRule): its flags once none of them is left alive in the instance.
+        // Use the same instance check for quest flags and the NPC's arrival at the last boss's death site.
+        bool encounterFinished = true;
         foreach (var rule in QuestsOf(player).KilledAllOf(area, variety.Id))
         {
-            bool left;
-            left = player.Area.Monsters.Values.Any(o => o.Variety is { } v && rule.Varieties.Contains(v.Id) && !o.Dead && o.Life > 0);
-            if (!left) await SetQuestFlags(player, rule.Flags);
+            if (AnyKilledAllRemaining(player, rule))
+                encounterFinished = false;
+            else await SetQuestFlags(player, rule.Flags);
         }
         // A boss that forms once these are all dead (Quests.FormsRule: The Depraved Trinity), at its own boss point.
         await FormQuestBosses(player, m, variety.Id, at);
@@ -363,7 +364,7 @@ public static partial class Game
             await Send(player, InstanceChat.ChatLine($"Atlas: {name} unlocked."),
                 $"0x0017 Voidstone slot {stone.Slot} from {m.Label}");
         }
-        if (QuestsOf(player).AppearOnKill(area, variety.Id) is { Count: > 0 } appearing)
+        if (encounterFinished && QuestsOf(player).AppearOnKill(area, variety.Id) is { Count: > 0 } appearing)
         {
             var bossArea = player.Area;
             var bossInstance = player.Instance;
@@ -450,11 +451,7 @@ public static partial class Game
         string area = player.Layout.Id;
         // A fight of several bosses (Quests.KilledAllRule): its flags once none of them is left alive in the instance.
         foreach (var rule in QuestsOf(player).KilledAllOf(area, variety.Id))
-        {
-            bool left;
-            left = player.Area.Monsters.Values.Any(o => o.Variety is { } v && rule.Varieties.Contains(v.Id) && !o.Dead && o.Life > 0);
-            if (!left) await SetQuestFlags(player, rule.Flags);
-        }
+            if (!AnyKilledAllRemaining(player, rule)) await SetQuestFlags(player, rule.Flags);
         if (MapBossFights.Current.Unlock(PersonalStashOf(player), variety.Id, CharacterName(player)) is { } stone)
         {
             if (stone.Flag.Length > 0) await SetQuestFlags(player, [stone.Flag]);
@@ -483,6 +480,11 @@ public static partial class Game
             if (!alive) await SetQuestFlags(player, QuestsOf(player).OnCleared(area, f => ClientHasQuestFlag(player, f)));
         }
     }
+
+    static bool AnyKilledAllRemaining(Player player, Quests.KilledAllRule rule) =>
+        player.Area.Monsters.Values.Any(o => o.Variety is { } v && rule.Varieties.Contains(v.Id) && !o.Dead && o.Life > 0)
+        || player.Area.DormantMonsters.Values.Any(o => o.Variety is { } v && rule.Varieties.Contains(v.Id) && !o.Dead && o.Life > 0)
+        || HeldBackLocked(player).Any(h => Monsters.Find(h.Variety.ToString()) is { } v && rule.Varieties.Contains(v.Id));
 
     // ---- area entry ----
 

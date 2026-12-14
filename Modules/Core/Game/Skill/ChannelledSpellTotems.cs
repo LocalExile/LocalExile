@@ -140,12 +140,12 @@ public static partial class Game
             * Game.SupportedDotMore(DamageType.Fire, Get);
         dps = new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new(DamageType.Fire, dps, duration)).DamagePerSecond;
         double length = RayBaseLength * Math.Max(0, 1 + Get(Stat.FireBeamLengthPlusPct) / 100d);
-        if (length <= 0 || duration <= 0 || dps <= 0) return;
+        int rawExposure = own.GetValueOrDefault(Stat.BaseFireDamageResistancePct);
+        int exposure = rawExposure < 0 ? InflictedExposure(Get, DamageType.Fire, rawExposure) : 0;
+        if (length <= 0 || duration <= 0 || (dps <= 0 && exposure >= 0)) return;
 
         int maximum = Math.Max(1, own.GetValueOrDefault(Stat.DisplayMaxFireBeamStacks));
         double extraStage = Math.Max(0, 1 + own.GetValueOrDefault(Stat.FireBeamAdditionalStackDamagePlusPctFinal) / 100d);
-        int rawExposure = own.GetValueOrDefault(Stat.BaseFireDamageResistancePct);
-        int exposure = rawExposure < 0 ? InflictedExposure(Get, DamageType.Fire, rawExposure) : 0;
         var origin = totem.At;
         double angle = Math.Atan2(aim.Y - origin.Y, aim.X - origin.X);
         var (sin, cos) = Math.SinCos(angle);

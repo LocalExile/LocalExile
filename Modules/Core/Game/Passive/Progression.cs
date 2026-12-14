@@ -1510,6 +1510,7 @@ public static partial class Game
         // White -> All Elemental Resistances) multiply by empty sockets on genuine active equipped items.
         EmptySocketPools.Apply(equippedActive, sources);
         EmptySocketPools.ApplyItemSocketScaling(equippedActive, catalog.Mods, sources);
+        EmptySocketPools.ApplySocketedRedGemRecoup(equippedActive, catalog, sources);
         ApplySocketedGhastlyEyeBonuses(active, catalog, sources);
         int corruptedThreshold = sources.GetValueOrDefault(Stat.HalfPhysicalBypassesEsHalfChaosDamagesEsWhenXCorruptedItemsEquipped);
         bool shepherd = sources.GetValueOrDefault(Stat.KeystoneShepherdOfSoulsIfAtLeast4CorruptedItemsEquipped) != 0;
@@ -2970,12 +2971,7 @@ public static partial class Game
             + (weapons.Unarmed ? Get(Stat.UnarmedMeleeAttackSpeedPlusPct) : 0)
             + (weapons.Shield ? Get(Stat.AttackSpeedPlusPctWhileHoldingShield) + Get(Stat.ShieldAttackSpeedPlusPct) : 0)
             + (weapons.DualWield ? Get(Stat.AttackSpeedWhileDualWieldingPlusPct) : 0)
-            + (weapons.Axe ? Get(Stat.AxeAttackSpeedPlusPct) : 0)
-            + (weapons.Sword ? Get(Stat.SwordAttackSpeedPlusPct) : 0)
-            + (weapons.Mace ? Get(Stat.MaceAttackSpeedPlusPct) : 0)
-            + (weapons.Claw ? Get(Stat.ClawAttackSpeedPlusPct) : 0)
-            + (weapons.Dagger ? Get(Stat.DaggerAttackSpeedPlusPct) : 0)
-            + (weapons.Wand ? Get(Stat.WandAttackSpeedPlusPct) : 0)
+            + ActorScale.Saturate(AttackFamilySpeed(weapons, Get))
             + (weapons.Bow ? Get(Stat.BowAttackSpeedPlusPct) : 0)
             + (weapons.Staff ? Get(Stat.StaffAttackSpeedPlusPct) : 0);
         int castSpeedAsAttack = Get(Stat.UniqueHelmetCastSpeedPlusPctAppliesToAttackSpeedAtPctOfOriginalValue);
@@ -2997,12 +2993,7 @@ public static partial class Game
             + (weapons.OneHandMelee ? Get(Stat.OneHandedMeleeCriticalStrikeMultiplierPlus) : 0)
             + (weapons.TwoHandMelee ? Get(Stat.TwoHandedMeleeCriticalStrikeMultiplierPlus) : 0)
             + (weapons.DualWield ? Get(Stat.CriticalStrikeMultiplierWhileDualWieldingPlus) : 0)
-            + (weapons.Axe ? Get(Stat.AxeCriticalStrikeMultiplierPlus) : 0)
-            + (weapons.Sword ? Get(Stat.SwordCriticalStrikeMultiplierPlus) : 0)
-            + (weapons.Mace ? Get(Stat.MaceCriticalStrikeMultiplierPlus) : 0)
-            + (weapons.Claw ? Get(Stat.ClawCriticalStrikeMultiplierPlus) : 0)
-            + (weapons.Dagger ? Get(Stat.Of("dagger_critical_strike_multiplier_+")) + Get(Stat.CriticalStrikeMultiplierWithDaggerPlus) : 0)
-            + (weapons.Wand ? Get(Stat.WandCriticalStrikeMultiplierPlus) : 0)
+            + ActorScale.Saturate(AttackFamilyCriticalMultiplier(weapons, Get))
             + (weapons.Bow ? Get(Stat.BowCriticalStrikeMultiplierPlus) + Get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingBow) : 0)
             + (weapons.Staff ? Get(Stat.StaffCriticalStrikeMultiplierPlus) + Get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingStaff) : 0)
             + (Get(Stat.TinctureApplied) != 0 ? Get(Stat.CriticalStrikeMultiplierPlusWithTincturedWeapons) : 0);
@@ -3150,7 +3141,9 @@ public static partial class Game
             SpellSuppressionWhileFullEnergyShield: Get(Stat.SpellSuppressionChancePctWhileOnFullEnergyShield),
             // Item mods state movement as movement_velocity_+% (the conditional "when on low/full life" ones fold onto
             // it); passives and base-speed mods use base_movement_velocity_+%. Both are speed inputs.
-            MovementVelocityPct: Get(Stat.BaseMovementVelocityPlusPct) + Get(Stat.MovementVelocityPlusPct),
+            MovementVelocityPct: ActorScale.Saturate(
+                (100L + Get(Stat.BaseMovementVelocityPlusPct) + Get(Stat.MovementVelocityPlusPct))
+                * Math.Max(0L, 100L + Get(Stat.GraspingVinesMovementSpeedPlusPctFinal)) / 100 - 100),
             BlockChance: Get(Stat.AdditionalBlockPct) + Get(Stat.AttackBlockPct) + Get(Stat.MonsterBaseBlockPct)
                 + blockWhileDualOrShield + shieldBlock + staffBlock + dualBlock + bowBlock,
             SpellBlockChance: Get(Stat.BaseSpellBlockPct) + Get(Stat.AdditionalSpellBlockPct) + staffOrShieldSpell

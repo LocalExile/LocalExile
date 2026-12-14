@@ -115,6 +115,8 @@ public sealed class PlayerMinions
     public bool Owns(uint id) => minions.ContainsKey(id);
     public bool Owns(uint id, SpawnedMonster monster) =>
         minions.TryGetValue(id, out var owned) && ReferenceEquals(owned.Monster, monster);
+    public bool OwnsSpiritChieftain(uint id, SpawnedMonster monster) =>
+        minions.TryGetValue(id, out var owned) && owned.SpiritChieftain && ReferenceEquals(owned.Monster, monster);
     public bool Fights(uint id) => minions.TryGetValue(id, out var m) && m.Fights;
     public void Add(Minion minion) => minions[minion.Id] = minion;
     public void Remove(uint id) { minions.Remove(id); Attacks.Remove(id); }
