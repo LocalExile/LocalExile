@@ -183,6 +183,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - [Ultimatum](../docs/game/league-encounters.md#ultimatum) has party voting and personal rewards. Two clients verified
   Inscribed trials in Utzaal, stake recovery, owner departure and shared rune capture through a reload.
   The Vaal City and Temple of Decay Level 1 each have one Ultimatum at the authored altar, without Atlas modifiers.
+  Capture circles disappear for each viewer on a round change, defeat or reward claim.
   Live combat covered both time stops, the shrine phase, accelerated spear throws and a Stormcaller charge
   through a reload. Probes covered all 18 reward categories. With forced rolls the client showed
   two identical rings, separate catalyst stacks and a single Glimpse of Chaos in the Tower.
@@ -420,6 +421,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   preserved loot and unused kegs exactly once. Room modifiers matched 85 room types in Standard
   and Ruthless, including the separate roaming and possession counts.
   Alva stays interactive at spent sites. The kill bar clears on return, death or area transfer.
+  Players can leave through the return portal by the landing. The last player to use it ends the timed room.
 - All four Betrayal map missions use the member choice flow ([league encounters](../docs/game/league-encounters.md)).
   Act 9 requests a fort with breakable walls, turrets and healing totems. Siege, convoy and assassination
   reinforcements use level-based groups. A party death during a field ambush, destroyed evidence
