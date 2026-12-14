@@ -9,9 +9,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Idols (Legacy of Phrecia; the mod `idols` in LocalExile-Mods): they drop in maps, the 41 unique ones too, can be gambled at Faustus, lie in the Atlas screen's side panel and add their modifiers to the maps opened.
   The 3.29.3 clients have no Idol panel, so the Idol inventory is the map device's storage grid: 4 by 5 cells, one loadout.
   Docs: [Idols](../docs/game/idols.md).
-- `/hideout` and `/hideout <name>` work only from a town or a hideout (2026-12-10); elsewhere they are refused with
-  the client's own "Command can only be used in Town or in a Hideout." line.
-  Waypoints, portals and the World panel (0x17a) still go anywhere.
 - Heist Locker is placed in each hideout and opens its native window (0x7b kind 0x37).
   The native window handler and visible state were verified through the real client.
   Its placement supports the hideout editor; 0x00fc quick-move and 0x002a HeistStorageLayout region guards are wired.
@@ -135,8 +132,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Currency Exchange (`/exchange` and Faustus, 10 default order slots) unlocks per-league from Act 6 (`2_6_town`).
   Legacy pre-PR saves backfill earned unlocks from saved progress evidence without pre-granting anything on fresh
   accounts.
-  `/hideout` (C→S 0x16 command 45) and the World panel's Hideout button (C→S 0x17a) take the player there (its own instance,
-  seed 1) next to its waypoint once unlocked; its Waypoint (with HideoutDoodad data), Stash and map device come from its
+  `/hideout` and `/hideout <name>` (C→S 0x16 command 45) work only from a town, a hideout or a non-combat hub, and are
+  refused elsewhere with ClientStrings `CommandMustBeUsedInTownOrHideout`; the World panel's Hideout button (C→S 0x17a,
+  accepted only while the area waypoint is in reach) and waypoints still travel from any waypoint. It takes the player
+  to the hideout (its own instance, seed 1) next to its waypoint once unlocked; its Waypoint (with HideoutDoodad data),
+  Stash and map device come from its
   decoration (`scripts/re/atlas hideouts` → `data/hideouts.json`); the HUD shows the Edit button (`CanEditHideout`,
   `HideoutJukeboxEnabled`, `ThisIsMyHideout` projected dynamically in own hideout);
   the map device can be clicked and opens its window (S→C 0x7b kind 5);
@@ -489,10 +489,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   Direct transfers dismiss the crystal panel at handoff. The power conversion and rarity weights are estimates.
   Docs: [Legion](../docs/game/legion.md).
 
-- Blight: pump, lanes, Fast-Forward (`0x0264`), Blight HUD (`0x0266`–`0x0269`, decoded from 3.29.3d readers), all 30
+- Blight: pump, lanes, Fast-Forward (`0x0264`), the 20 s build countdown (`0x0163` Generic mission timer; estimated for
+  3.29.3d), Blight HUD (`0x0266`–`0x0269`, decoded from 3.29.3d readers), all 30
   towers, themed waves/bosses, the pump's loot explosion (lane monsters' drops burst from it on win or loss; the bank
   survives a module reload in the instance snapshot and is lost on Gateway restart),
-  Blighted/Blight-ravaged maps (`AtlasNode 144` `0xf0bc`), all 9 Scarabs, Atlas passives,
+  Blighted/Blight-ravaged maps (`AtlasNode 144` `0xf0bc`), all 9 Scarabs, Atlas passives, a Blighted map without a
+  layout is given one when put in the map device or when its window opens,
   Cassia (`NpcUsesLeagueFlags`, completion-gated anointing), anointing (`0x007b` `0x28`/`0x00f4`/`0x026b`), Oil
   Extractor, and spores (live-verified on 3.29.3d for Blighted/Blight-ravaged maps, regular map + Scarab, towers, waves,
   chests, Cassia anointing, and Oil Extractor; HUD live check pending).

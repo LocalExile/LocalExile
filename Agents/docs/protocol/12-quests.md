@@ -234,7 +234,8 @@ each object once, where the client has it.
   Refund points are spent, so a flag credits its refund points once, in the save write that sets it
   (`QuestRefundsCredited`; a save that has such a flag uncredited gets it at login). Stats are stat sources like a
   passive's (Game `WithQuestStats`: Act 2's help rewards a2q1–a2q3, 8% movement speed, +15% resistances, +40 life;
-  the pools and the panel follow a change); Kitava's penalty stays `ResistancePenalty`'s.
+  the pools and the panel follow a change); Kitava's penalty stays `ResistancePenalty`'s. A row's `ClientStringsKey`
+  is sent as S→C 0x0018 ClientStrings (1-based id, row + 1) when its flag is set (Kitava 2910/2911).
 - **The quest log** (`QuestStates`): the first `QuestStates` row by Order whose flags match, Order 0 "Quest Complete";
   `CharacterStartQuestState` presets (`Act1Complete` …) with their quests and flags.
 
