@@ -256,8 +256,7 @@ public static class BlightTowers
         {
             "ChillingTower1" or "ChillingTower2" or "ChillingTower3" => ringStats.GetValueOrDefault(Stat.BlightChillingTowerRangePlusPct),
             "FreezingTower" => ringStats.GetValueOrDefault(Stat.BlightFreezeboltTowerRangePlusPct),
-            "IcePrisonTower" => ringStats.GetValueOrDefault(Stat.BlightGlacialcageTowerRangePlusPct)
-                + ringStats.GetValueOrDefault(Stat.BlightGlacialcageTowerAreaOfEffectPlusPct),
+            "IcePrisonTower" => ringStats.GetValueOrDefault(Stat.BlightGlacialcageTowerRangePlusPct),
             "ShockingTower1" or "ShockingTower2" or "ShockingTower3" => ringStats.GetValueOrDefault(Stat.BlightShockingTowerRangePlusPct),
             // GGG BlightTowers row 9 quirk: ring mod 21529 grants Stat 10596 (BlightLightningstormTowerRangePlusPct).
             "LightningStormTower" => ringStats.GetValueOrDefault(Stat.BlightLightningstormTowerRangePlusPct),
@@ -612,8 +611,13 @@ public static class BlightTowers
                 var cageStats = takenPct > 0
                     ? new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = 100, [Stat.BaseDamageTakenPlusPct] = takenPct }
                     : ImmobilizedStats;
-                foreach (var e in inRange)
-                    ApplyTimedControl(d, e.Id, e.M, GlacialCageStatsKey, now + dur, cageStats);
+                // The native skill gives 25% more radius. Its unscaled prison geometry is estimated at 12 cells.
+                double radius = 12 * 1.25 * SkillArea.RadiusMultiplier(
+                    ringStats.GetValueOrDefault(Stat.BlightGlacialcageTowerAreaOfEffectPlusPct));
+                foreach (var e in living)
+                    if (e.M is { Dead: false, Life: > 0 } && !IsImmune(d, e.Lane, family)
+                        && Dist(aim.X, aim.Y, e.Pos.X, e.Pos.Y) <= radius)
+                        ApplyTimedControl(d, e.Id, e.M, GlacialCageStatsKey, now + dur, cageStats);
                 continue;
             }
             if (tower.Id == "PetrificationTower")
