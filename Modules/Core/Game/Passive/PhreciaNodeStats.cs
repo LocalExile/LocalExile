@@ -3,7 +3,7 @@ using GameServer.Core.World;
 /// <summary>The stats only the Phrecia ascendancies' nodes give, at the game's hand-overs. The game's rules do not name
 /// them: each stays in the node's stats (the client is sent it) and is given its effect here. They are the game's in
 /// every league, not only Phrecia's: a jewel that allocates such a node (JewelAllocatedPassives) brings it anywhere.
-/// The phreciaascendancies mod (LocalExile-Mods) gives the same four where it runs: there these stand aside, so each
+/// The phreciaascendancies mod (LocalExile-Mods) gives the same stats where it runs: there these stand aside, so each
 /// counts once.</summary>
 public static class PhreciaNodeStats
 {
@@ -14,17 +14,11 @@ public static class PhreciaNodeStats
     static bool ModGivesAttackHit() => GameEventOwners.Count(PhreciaMod) > 0;
 
     // The other three run for the players of the leagues that list the mod.
-    static bool ModRunsFor<T>(GameEvent<T> e, Player player) where T : Delegate =>
+    internal static bool ModRunsFor<T>(GameEvent<T> e, Player player) where T : Delegate =>
         e.Subscribers(player).Any(s => string.Equals(s.Owner, PhreciaMod, StringComparison.OrdinalIgnoreCase));
 
     public static DamagePacket MaximumAttackDamageUnlessMod(DamagePacket hit, Func<uint, int> get) =>
         get(Stat.MaximumAttackDamagePlusPctFinalFromAscendancy) == 0 || ModGivesAttackHit() ? hit : MaximumAttackDamage(hit, get);
-
-    public static void DurationPerTenStrengthUnlessMod(Player player, StatMap stats)
-    {
-        if (stats.GetValueOrDefault(Stat.SkillEffectDurationPlusPctPer10Strength) != 0 && !ModRunsFor(GameEvents.DerivedStats, player))
-            DurationPerTenStrength(player, stats);
-    }
 
     public static void ManaPerDexterityUnlessMod(Player player, Dictionary<uint, int> sources,
         (int Strength, int Dexterity, int Intelligence) attributes)
@@ -48,16 +42,6 @@ public static class PhreciaNodeStats
         if (percent == 0) return hit;
         double factor = Math.Max(0, 1 + percent / 100.0);
         return hit.Select((_, range) => new(range.Min, range.Max * factor));
-    }
-
-    /// <summary>The Antiquarian's Whaletooth Bangle (<c>skill_effect_duration_+%_per_10_strength</c>): increased skill
-    /// effect duration per complete ten of final Strength.</summary>
-    public static void DurationPerTenStrength(Player player, StatMap stats)
-    {
-        int perTen = stats.GetValueOrDefault(Stat.SkillEffectDurationPlusPctPer10Strength);
-        if (perTen == 0) return;
-        stats[Stat.SkillEffectDurationPlusPct] = (int)Math.Clamp(stats.GetValueOrDefault(Stat.SkillEffectDurationPlusPct)
-            + (long)(Math.Max(0, stats.GetValueOrDefault(Stat.Strength)) / 10) * perTen, int.MinValue, int.MaxValue);
     }
 
     /// <summary>The Whisperer's "+# to Maximum Mana per Dexterity" (<c>X_mana_per_dexterity</c>): flat maximum Mana, which
