@@ -627,13 +627,14 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
     /// portal visual and feeds the 25 s add timer in <see cref="Ticks"/>.</summary>
     async Task PortalWarp(Player player, (int X, int Y) playerAt, double now, bool calibrationTest = false)
     {
-        lastSkill = "portal";
         var from = boss.Walk.Position(now);
-        var landing = PortalLanding(player, from, playerAt);
+        if (PortalLanding(player, from, playerAt) is not { } placement) return;
+        var (landing, gate) = placement;
+        lastSkill = "portal";
         await Effect(player, from, AtlasBosses.ShaperTeleportArt, 1.2);
         await Teleport(player, landing, now);
         await Effect(player, landing, AtlasBosses.ShaperTeleportArt, 1.2);
-        portalAt = PortalCell(player, landing, playerAt);
+        portalAt = gate;
         var portalCast = Attack(player, AtlasBosses.PortalWarpEffect) with { NoContact = true, Seconds = 2.0 };
         SwingWith(player, portalCast, AtlasBosses.PortalWarpEffect, traceTuning: calibrationTest);
         await Effect(player, portalAt, AtlasBosses.ShaperPortalArt, 25.0, 1.4f);
@@ -644,46 +645,51 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
             25000, 833.0 / 1500.0, $"portalAt=({portalAt.X},{portalAt.Y}) shaperAt=({landing.X},{landing.Y})", calibrationTest);
     }
 
-    /// <summary>Moves the Shaper to the far side of the player before the portal cast, then turns his front toward the player.</summary>
-    (int X, int Y) PortalLanding(Player player, (int X, int Y) bossAt, (int X, int Y) playerAt)
+    // Near starts six cells away even on open ground. Prefer the exact cell and bound any fallback snap.
+    static (int X, int Y)? WalkableNear(Player player, int x, int y)
     {
-        double dx = playerAt.X - bossAt.X, dy = playerAt.Y - bossAt.Y;
-        double distance = Math.Sqrt(dx * dx + dy * dy);
-        if (distance < 1) return player.Layout.Near(bossAt);
-        double towardPlayerX = dx / distance, towardPlayerY = dy / distance;
-        for (int offset = 24; offset >= 12; offset--)
-        {
-            int x = playerAt.X + (int)Math.Round(towardPlayerX * offset);
-            int y = playerAt.Y + (int)Math.Round(towardPlayerY * offset);
-            var at = player.Layout.Near((x, y));
-            if (Distance(at, playerAt) < 10) continue;
-            if (player.Layout.WalkableFor(at.X, at.Y, 0)) return at;
-        }
-        return player.Layout.Near(bossAt);
+        if (player.Layout.WalkableFor(x, y, 0)) return (x, y);
+        var at = player.Layout.Near((x, y));
+        if (Distance(at, (x, y)) > 3 || !player.Layout.WalkableFor(at.X, at.Y, 0)) return null;
+        return at;
     }
 
-    /// <summary>Places the summoning gate between the Shaper and his nearest player, on the arena's walkable floor.</summary>
-    (int X, int Y) PortalCell(Player player, (int X, int Y) bossAt, (int X, int Y) playerAt)
+    // Only blink past the player if the landing also leaves room for a gate on the way back.
+    static ((int X, int Y) Landing, (int X, int Y) Gate)? PortalLanding(
+        Player player, (int X, int Y) bossAt, (int X, int Y) playerAt)
     {
         double dx = playerAt.X - bossAt.X, dy = playerAt.Y - bossAt.Y;
         double distance = Math.Sqrt(dx * dx + dy * dy);
-        if (distance < 1) return player.Layout.Near(bossAt);
-        double angle = Math.Atan2(dy, dx);
-        int maxOffset = Math.Min(12, Math.Max(8, (int)Math.Floor(distance) - 2));
-        for (int radius = maxOffset; radius >= 8; radius--)
-            for (int turn = 0; turn < 5; turn++)
-            {
-                double candidateAngle = angle + (turn - 2) * Math.PI / 18;
-                int x = bossAt.X + (int)Math.Round(Math.Cos(candidateAngle) * radius);
-                int y = bossAt.Y + (int)Math.Round(Math.Sin(candidateAngle) * radius);
-                var at = player.Layout.Near((x, y));
-                double fromBossX = at.X - bossAt.X, fromBossY = at.Y - bossAt.Y;
-                double projection = fromBossX * dx + fromBossY * dy;
-                if (projection <= 0 || projection >= distance * distance) continue;
-                if (Distance(at, bossAt) < 10) continue;
-                if (player.Layout.WalkableFor(at.X, at.Y, 0)) return at;
-            }
-        return player.Layout.Near(bossAt);
+        if (distance < 1) return null;
+        for (int offset = 24; offset >= 12; offset--)
+        {
+            int x = playerAt.X + (int)Math.Round(dx / distance * offset);
+            int y = playerAt.Y + (int)Math.Round(dy / distance * offset);
+            if (WalkableNear(player, x, y) is not { } at) continue;
+            if (Distance(at, playerAt) < 10) continue;
+            if (Math.Abs((at.X - playerAt.X) * dy - (at.Y - playerAt.Y) * dx) > 2 * distance) continue;
+            if (PortalCell(player, at, playerAt) is { } gate) return (at, gate);
+        }
+        return null;
+    }
+
+    static (int X, int Y)? PortalCell(Player player, (int X, int Y) bossAt, (int X, int Y) playerAt)
+    {
+        double dx = playerAt.X - bossAt.X, dy = playerAt.Y - bossAt.Y;
+        double distanceSquared = dx * dx + dy * dy;
+        double distance = Math.Sqrt(distanceSquared);
+        for (int radius = 12; radius >= 10; radius--)
+        {
+            int x = bossAt.X + (int)Math.Round(dx / distance * radius);
+            int y = bossAt.Y + (int)Math.Round(dy / distance * radius);
+            if (WalkableNear(player, x, y) is not { } at) continue;
+            double fromBossX = at.X - bossAt.X, fromBossY = at.Y - bossAt.Y;
+            double projection = fromBossX * dx + fromBossY * dy;
+            if (projection <= 0 || projection >= distanceSquared) continue;
+            if (LineDistance(at, bossAt, playerAt) > 2 || Distance(at, bossAt) < 10) continue;
+            return at;
+        }
+        return null;
     }
 
     const double BulletHellContactFraction = 2866.0 / 3000.0;
@@ -752,11 +758,11 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
         {
             double angle = Random.Shared.NextDouble() * Math.Tau;
             int cells = reach / 2 + Random.Shared.Next(Math.Max(1, reach - reach / 2));
-            var at = player.Layout.Near((playerAt.X + (int)Math.Round(Math.Cos(angle) * cells),
-                playerAt.Y + (int)Math.Round(Math.Sin(angle) * cells)));
-            if (at == from) continue;
-            if (!player.Layout.WalkableFor(at.X, at.Y, 0)) continue;
-            return at;
+            var at = WalkableNear(player, playerAt.X + (int)Math.Round(Math.Cos(angle) * cells),
+                playerAt.Y + (int)Math.Round(Math.Sin(angle) * cells));
+            if (at is not { } cell) continue;
+            if (cell == from) continue;
+            return cell;
         }
         return from;
     }
