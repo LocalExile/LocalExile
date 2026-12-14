@@ -913,9 +913,9 @@ public static class BlightTowers
                 bool alwaysStun = ringStats.GetValueOrDefault(Stat.BlightMeteorTowerAlwaysStun) > 0;
                 int burningMs = ringStats.GetValueOrDefault(Stat.BlightMeteorTowerCreatesBurningGroundMs);
                 double radius = 18.0 * (1.0 + empower * 0.25);
-                for (int mIdx = 0; mIdx < Math.Min(meteors, inRange.Count); mIdx++)
+                for (int mIdx = 0; mIdx < meteors; mIdx++)
                 {
-                    var impact = inRange[mIdx];
+                    var impact = inRange[mIdx % inRange.Count];
                     foreach (var enemy in allLiving)
                     {
                         if (enemy.M.Dead || enemy.M.Life == 0) continue;
