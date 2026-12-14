@@ -13,6 +13,13 @@ public static partial class Game
         (Stat.CurseOnHitLevelConductivity, "Conductivity"), (Stat.CurseOnHitLevelVulnerability, "Vulnerability"),
     ];
 
+    static readonly (uint Stat, string Effect)[] ChanceItemCurseOnHitStats =
+    [
+        (Stat.CurseWithPunishmentOnHitPct, "Punishment"),
+        (Stat.CurseOnHitPctEnfeeble, "Enfeeble"),
+        (Stat.CurseOnHitPctVulnerability, "Vulnerability"),
+    ];
+
     static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(string Effect, int Level), IReadOnlyDictionary<uint, int>>>
         ItemCurseOnHitGemStats = new();
 
@@ -50,9 +57,10 @@ public static partial class Game
             && hitStats.GetValueOrDefault(Stat.CurseWithEnfeebleOnHitPctAgainstUncursedEnemies) is > 0 and var enfeebleChance
             && GameServer.Core.World.RandomRolls.Chance(enfeebleChance, 100, random ?? AreaRng(player)))
             ApplyItemCurseLocked(player, target, "Enfeeble", 1, now, hitStats);
-        if (hitStats.GetValueOrDefault(Stat.CurseWithPunishmentOnHitPct) is > 0 and var punishmentChance
-            && RandomRolls.Chance(punishmentChance, 100, random ?? AreaRng(player)))
-            ApplyItemCurseLocked(player, target, "Punishment", 1, now, hitStats);
+        foreach (var (stat, effect) in ChanceItemCurseOnHitStats)
+            if (hitStats.GetValueOrDefault(stat) is > 0 and var chance
+                && RandomRolls.Chance(chance, 100, random ?? AreaRng(player)))
+                ApplyItemCurseLocked(player, target, effect, 1, now, hitStats);
         ItemHexesOnHitLocked(player, target, hitStats, now);
         ApplyUniqueCurseOnHitPctLocked(player, target, hitStats, now, random);
         if (mayTriggerMark && !ItemEffectRules.Enabled)
