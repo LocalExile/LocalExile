@@ -6,6 +6,11 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 2. The world
 
+### Local cosmetic shop
+
+The live checks remaining are purchase completion in the shop window, all five Allflame boxes in the stash,
+and rejection of unknown packages without an inventory change.
+
 ### Social follow-ups
 
 - **Known:** friends can be added, accepted and removed through the native Social UI.

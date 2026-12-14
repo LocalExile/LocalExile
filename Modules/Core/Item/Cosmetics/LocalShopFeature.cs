@@ -18,6 +18,9 @@ public static class LocalShopFeature
     const uint DefaultOfflinePoints = 10000;
     const int MaxLocalGrants = 500;
     const int MaxSalvageConsumed = 64;
+    // BackendErrors uses one-based row numbers on the wire.
+    const ushort ShopPackageDoesNotExist = 242;
+    const ushort ShopPackagePurchaseFailed = 243;
 
     static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
 
@@ -30,6 +33,7 @@ public static class LocalShopFeature
         public readonly HashSet<uint> MysteryBoxHashes = [];
         public readonly HashSet<uint> SalvageBoxHashes = [];
         public readonly Dictionary<string, uint> PackageToHash = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, uint[]> Bundles = new(StringComparer.OrdinalIgnoreCase);
         public readonly List<uint> MysteryRewardPool = [];
         public readonly List<uint> SalvageOutcomePool = [];
     }
@@ -68,6 +72,9 @@ public static class LocalShopFeature
             uint hash = (uint)h;
             if (!catalog.ResolvableHashes.Contains(hash)) continue;
             mtxRowHashes[row] = hash;
+            // In 3.29.3d the shop sends this SKU, which can differ from both the path and the display name.
+            if (r.TextOrNull("__col18") is { Length: > 0 } sku)
+                catalog.PackageToHash[sku] = hash;
             if (r.TextOrNull("Id") is { Length: > 0 } id)
             {
                 catalog.PackageToHash.TryAdd(id, hash);
@@ -90,6 +97,15 @@ public static class LocalShopFeature
                 if (r.TextOrNull("BundleId") is { Length: > 0 } bundleId) catalog.PackageToHash[bundleId] = hash;
             }
         }
+
+        // Only assemble verified bundles. Never infer a bundle from a shared prefix or the price field.
+        foreach (string theme in new[] { "Originators", "Awakeners" })
+            if (catalog.PackageToHash.TryGetValue(theme + "CharacterEffect", out uint character)
+                && catalog.PackageToHash.TryGetValue(theme + "WeaponEffect", out uint weapon))
+                catalog.Bundles[theme + "EffectBundle"] = [character, weapon];
+        const string allflame = "MysteryPackCurseOfTheAllflameBoxBundle";
+        if (catalog.PackageToHash.TryGetValue(allflame, out uint box) && catalog.MysteryBoxHashes.Contains(box))
+            catalog.Bundles[allflame] = [box, box, box, box, box];
 
         if (ClientTables.TableOrNull("SalvageBoxes") is { } salvageRows)
         {
@@ -136,43 +152,50 @@ public static class LocalShopFeature
     public static async Task HandleBuy(Player player, InstanceShop.BuyRequest req)
     {
         if (player.Closed || player.LeavingArea) return;
-        uint? hash = ResolvePackageHash(req.PackageId);
-        if (hash is not uint resolved)
+        // 3.29.3d shop listener 0x140bfd810 compares the 0x012d string with the active
+        // package ID before it clears Purchasing. Echo the original spelling on both paths.
+        uint[] rewards = ResolvePackage(req.PackageId);
+        if (rewards.Length == 0)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x012c shop buy \"{req.PackageId}\": unknown local package");
-            await Send(player, InstanceShop.EncodeBuyResult(1, "Unknown local microtransaction package."),
+            await Send(player, InstanceShop.EncodeBuyResult(ShopPackageDoesNotExist, req.PackageId),
                 $"0x012d shop buy unknown package \"{req.PackageId}\"");
-            await Send(player, InstanceShop.EncodeJsonErrorMessage($"Unknown local microtransaction package: {req.PackageId}"),
-                "0x0282 shop buy unknown package error");
             return;
         }
 
-        if (!TryConsumeAndGrant(player, [], resolved, out var granted, out string? error) || granted is null)
+        if (!TryGrantBatch(player, [], rewards, out var records, out string? error))
         {
-            await Send(player, InstanceShop.EncodeBuyResult(1, error ?? "Unable to grant microtransaction."),
+            await Send(player, InstanceShop.EncodeBuyResult(ShopPackagePurchaseFailed, req.PackageId),
                 $"0x012d local shop buy refused (\"{req.PackageId}\")");
-            await Send(player, InstanceShop.EncodeJsonErrorMessage(error ?? "Unable to grant microtransaction."),
-                "0x0282 local shop buy refused");
+            Console.WriteLine($"[gateway] local shop grant refused: {error}");
             return;
         }
-        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x012c local shop buy \"{req.PackageId}\": granted record {granted.Id} (0x{granted.MtxTypeHash:x8})");
-        await Send(player, InstanceMicrotransactions.RecordUpsert(granted, isStore: false, isGuild: false, justReceived: true),
-            $"0x0204 local shop granted record {granted.Id} (0x{granted.MtxTypeHash:x8})");
-        await Send(player, InstanceShop.EncodeBuyResult(0, ""),
+        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x012c local shop buy \"{req.PackageId}\": granted {records.Length} record(s) from {records[0].Id}");
+        foreach (var granted in records)
+            await Send(player, InstanceMicrotransactions.RecordUpsert(granted, isStore: false, isGuild: false, justReceived: true),
+                $"0x0204 local shop granted record {granted.Id} (0x{granted.MtxTypeHash:x8})");
+        await Send(player, InstanceShop.EncodeBuyResult(0, req.PackageId),
             $"0x012d local shop buy succeeded (\"{req.PackageId}\")");
         await Send(player, InstanceShop.EncodePoints(DefaultOfflinePoints),
             $"0x0131 local offline shop points ({DefaultOfflinePoints})");
+        // RecordUpsert updates the MTX stash. The open shop listens for a separate owned-list event.
+        await RefreshOwned(player);
     }
 
     /// <summary>C→S 0x012e: local offline shop/inventory reload.</summary>
     public static async Task HandleReload(Player player)
     {
         if (player.Closed || player.LeavingArea) return;
-        var owned = CosmeticsFeature.WithEquippedFlags(player, CombinedOwned(player));
         await Send(player, InstanceShop.EncodePoints(DefaultOfflinePoints),
             $"0x0131 local offline shop points ({DefaultOfflinePoints})");
         await Send(player, InstanceShop.EncodePaymentPackagesResult(0, "{\"packages\":[]}"),
             "0x0132 local offline shop payment packages (empty)");
+        await RefreshOwned(player);
+    }
+
+    static async Task RefreshOwned(Player player)
+    {
+        var owned = CosmeticsFeature.WithEquippedFlags(player, CombinedOwned(player));
         await Send(player, InstanceMicrotransactions.Added(owned, InstanceMicrotransactions.Records),
             $"0x01f4 shop reload: {owned.Count} record(s)");
         await Send(player, InstanceMicrotransactions.Added(owned, InstanceMicrotransactions.StoreOwned),
@@ -312,19 +335,20 @@ public static class LocalShopFeature
         return resolved;
     }
 
-    static uint? ResolvePackageHash(string packageId)
+    static uint[] ResolvePackage(string packageId)
     {
-        if (string.IsNullOrWhiteSpace(packageId)) return null;
+        if (string.IsNullOrWhiteSpace(packageId)) return [];
         string trimmed = packageId.Trim();
         var catalog = _catalog;
-        if (catalog.PackageToHash.TryGetValue(trimmed, out uint h)) return h;
+        if (catalog.Bundles.TryGetValue(trimmed, out var bundle)) return bundle;
+        if (catalog.PackageToHash.TryGetValue(trimmed, out uint h)) return [h];
         if (uint.TryParse(trimmed, out uint numeric))
         {
-            if (catalog.ResolvableHashes.Contains(numeric)) return numeric;
+            if (catalog.ResolvableHashes.Contains(numeric)) return [numeric];
             if (Mtx.Find(numeric) is { } rec && (catalog.ResolvableHashes.Count == 0 || catalog.ResolvableHashes.Contains(rec.MtxTypeHash)))
-                return rec.MtxTypeHash;
+                return [rec.MtxTypeHash];
         }
-        return null;
+        return [];
     }
 
     static (InstanceMicrotransactions.Record Record, bool IsLocal)? FindOwnedBox(Player player, uint recordId)
@@ -340,7 +364,16 @@ public static class LocalShopFeature
     static bool TryConsumeAndGrant(Player player, IReadOnlyList<uint> requiredLocalIds, uint rewardHash,
         out InstanceMicrotransactions.Record? granted, out string? error)
     {
-        granted = null;
+        bool ok = TryGrantBatch(player, requiredLocalIds, [rewardHash], out var records, out error);
+        granted = ok ? records[0] : null;
+        return ok;
+    }
+
+    static bool TryGrantBatch(Player player, IReadOnlyList<uint> requiredLocalIds, uint[] rewards,
+        out InstanceMicrotransactions.Record[] records, out string? error)
+    {
+        int count = rewards.Length;
+        records = [];
         error = null;
         if (!Saves.IsOpen)
         {
@@ -367,13 +400,20 @@ public static class LocalShopFeature
                 var removeSet = requiredLocalIds.ToHashSet();
                 save.Grants.RemoveAll(g => removeSet.Contains(g.Id));
             }
-            if (save.Grants.Count >= MaxLocalGrants)
+            if (count <= 0 || count > MaxLocalGrants - save.Grants.Count)
             {
                 failure = $"Local microtransaction grant limit ({MaxLocalGrants}) reached.";
                 return null;
             }
             newId = Math.Max(FirstLocalGrantId, save.NextId);
-            var next = new LocalGrantSave(newId + 1, [.. save.Grants, new LocalGrant(newId, rewardHash)]);
+            if (newId > uint.MaxValue - (uint)count || save.Grants.Any(g => g.Id >= newId))
+            {
+                failure = "Local microtransaction record IDs are unavailable.";
+                return null;
+            }
+            for (uint i = 0; i < count; i++)
+                save.Grants.Add(new LocalGrant(newId + i, rewards[i]));
+            var next = new LocalGrantSave(newId + (uint)count, save.Grants);
             return JsonSerializer.Serialize(next, JsonOpts);
         });
         if (!changed)
@@ -381,7 +421,9 @@ public static class LocalShopFeature
             error = failure ?? "Unable to update local microtransaction records.";
             return false;
         }
-        granted = new InstanceMicrotransactions.Record(rewardHash, newId);
+        records = new InstanceMicrotransactions.Record[count];
+        for (uint i = 0; i < count; i++)
+            records[i] = new InstanceMicrotransactions.Record(rewards[i], newId + i);
         return true;
     }
 
