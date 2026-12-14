@@ -395,11 +395,7 @@ public static partial class Game
                 if (cast && gem.Name is not null && IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect)))
                 {
                     if (!TryCommitDashUse(player, use.SkillId, gem.Effect, (use.X, use.Y), out var dashUse, at, flags: use.Flags))
-                    {
-                        Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name}: Dash refused before action admission " +
-                            $"at ({use.X}, {use.Y}) (t={AreaTime(player):0.000})");
                         continue;
-                    }
                     await CastGemSkill(player, use.SkillId, dashUse!.From, (use.X, use.Y), sequence: use.Slot, dashReceipt: dashUse);
                     continue;
                 }

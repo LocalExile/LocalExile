@@ -179,6 +179,8 @@ internal sealed class DeepwaterRun
     public bool Failed { get; set; }
     /// <summary>The deck's CollectionChest, once someone rode up.</summary>
     public uint DeckChest { get; set; }
+    /// <summary>Riders holding extraction protection and action freeze while the Bathysphere hatch closes and rides up.</summary>
+    public readonly List<Player> ExtractionRiders = [];
     public readonly object Gate = new();
     public readonly HashSet<uint> DeathsHandled = [];
 

@@ -5,7 +5,7 @@ using System.Text;
 public enum LatencyPhase
 {
     InputQueue, Handler, SendWait, SendHold, WireWait, WireHold, SocketWrite,
-    CombatWait, CombatHold, ChannelLate, Surround, BlockerBuild, Message, Count,
+    CombatWait, CombatHold, ChannelLate, Surround, BlockerBuild, Message, PongWait, Count,
 }
 
 /// <summary>Monotonic server timings, independent of the client's tick/latency display. No account/character tags.</summary>
@@ -129,7 +129,41 @@ public sealed class ConnectionPerformance
         }
     }
 
-    /// <summary>At most one summary per ten seconds; default output requires a >=50 ms interval sample.</summary>
+    long serverFrame;
+    readonly List<double> probeTimes = [];
+    int lostProbes, moveRun, stuckRuns, longestRun;
+    long lastMoveFrame, stuckFrame;
+    ushort lastMoveSequence;
+    (int X, int Y) lastOrigin, stuckOrigin, stuckTarget;
+
+    public void Frame(long frame) => Volatile.Write(ref serverFrame, frame);
+
+    // Keep timed-out probes out of the measured RTT distribution and the gameplay estimator independent.
+    public void LockstepProbe(double? ms)
+    {
+        lock (probeTimes)
+        {
+            if (ms.HasValue) probeTimes.Add(ms.Value);
+            else lostProbes++;
+        }
+    }
+
+    // Only admitted Move orders. A different action or a long gap breaks the run, an interval boundary does not.
+    public void LockstepMove(long frame, ushort sequence, (int X, int Y) origin, (int X, int Y) target)
+    {
+        lock (probeTimes)
+        {
+            bool consecutive = ((sequence - lastMoveSequence) & 0x7fff) == 1
+                && frame - lastMoveFrame is >= 0 and <= 30;
+            moveRun = consecutive && origin == lastOrigin ? moveRun + 1 : 1;
+            (lastMoveFrame, lastMoveSequence, lastOrigin) = (frame, sequence, origin);
+            if (moveRun == 5 || (moveRun > 5 && stuckRuns == 0)) stuckRuns++;
+            if (moveRun >= 5 && moveRun > longestRun)
+                (longestRun, stuckFrame, stuckOrigin, stuckTarget) = (moveRun, frame, origin, target);
+        }
+    }
+
+    /// <summary>At most one summary per ten seconds, for lockstep probes, stuck walks or a >=50 ms sample.</summary>
     public void MaybeLog(string remote, int pending = -1)
     {
         long now = Stopwatch.GetTimestamp(), before = Volatile.Read(ref reportedAt);
@@ -142,8 +176,31 @@ public sealed class ConnectionPerformance
             peaks[i] = Interlocked.Exchange(ref samples[i].IntervalMaximum, 0);
             slow |= peaks[i] * 1000.0 / Stopwatch.Frequency >= 50;
         }
-        if (!Verbose && !slow) return;
-        var line = new StringBuilder($"[latency] {remote} pending-batches={(pending < 0 ? Volatile.Read(ref pendingBatches) : pending)} interval-max-ms");
+        double[]? probes;
+        int lost, runs, longest;
+        long atFrame;
+        (int X, int Y) fromOrigin, toTarget;
+        lock (probeTimes)
+        {
+            int n = probeTimes.Count;
+            if (!Verbose && !slow && n == 0 && lostProbes == 0 && longestRun == 0) return;
+            probes = n > 0 ? [.. probeTimes] : null;
+            (lost, runs, longest, atFrame, fromOrigin, toTarget) = (lostProbes, stuckRuns, longestRun, stuckFrame, stuckOrigin, stuckTarget);
+            probeTimes.Clear();
+            lostProbes = stuckRuns = longestRun = 0;
+        }
+        var line = new StringBuilder($"[latency] {remote} pending-batches={(pending < 0 ? Volatile.Read(ref pendingBatches) : pending)} frame={Volatile.Read(ref serverFrame)}");
+        if (probes is { Length: > 0 })
+        {
+            Array.Sort(probes);
+            int n = probes.Length;
+            double median = (probes[(n - 1) / 2] + probes[n / 2]) / 2;
+            line.Append($" rtt-ms(min/p50/max)={probes[0]:0.00}/{median:0.00}/{probes[^1]:0.00}");
+        }
+        line.Append($" probes={probes?.Length ?? 0} lost={lost}");
+        if (longest > 0)
+            line.Append($" stuck-move-runs={runs} longest={longest} from={fromOrigin} to={toTarget} at-frame={atFrame}");
+        line.Append(" interval-max-ms");
         for (int i = 0; i < peaks.Length; i++)
             line.Append($" {Names[i]}={peaks[i] * 1000.0 / Stopwatch.Frequency:0.00}");
         Console.WriteLine(line);
