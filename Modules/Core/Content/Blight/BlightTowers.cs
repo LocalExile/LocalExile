@@ -768,7 +768,9 @@ public static class BlightTowers
                                 t.M.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, chillDur, now,
                                     TowerChillStats,
                                     key => t.M.Effects[key], area: 1, stated: chillPct);
-                            if (freezeMs > 0) t.M.Ailments.Freeze(freezeMs / 1000.0, now, ZeroStats, s => t.M.Effects[s]);
+                            if (freezeMs > 0)
+                                t.M.Ailments.Freeze(freezeMs / 1000.0, now, ZeroStats, s => t.M.Effects[s],
+                                    area: 1, new() { BypassHitDurationThreshold = true });
                         });
                 }
                 break;
