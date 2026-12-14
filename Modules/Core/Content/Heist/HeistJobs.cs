@@ -116,8 +116,11 @@ static class HeistJobs
     // JobArt alone.
     // Estimated: no client column links a lock type to a skill. BruteForceSmash
     // (Strength_SmashMarker) takes Tibbs' ground slam, read from the name.
-    // BruteForceCharge (Door_NPCStrength) keeps the slide-door job with its bar:
-    // the HeistDoorSmash charge has no bar and moves the rogue untracked.
+    // BruteForceCharge (Door_NPCStrength) takes the same slam: its door is not
+    // pickable (Door_NPCStrength.ot extends Door_NPCBase, not
+    // Door_NPCPickableBase, so it has no heist_pick_time or pickable), and the
+    // client's HeistLockPick action plays nothing on it. The door plays smash
+    // as it opens. The HeistDoorSmash charge would move the rogue untracked.
     // Blowtorch's drill state: 0 (engineer door) the blowtorch, 1 (vault
     // dial) the drill, 2 (turret panel) the laser, the last one a guess.
     // A vent entrance (Agility, ventin_npccatburglar.ot) animates by its
@@ -133,7 +136,7 @@ static class HeistJobs
             2 => ["HeistEngineerLaser", "HeistEngineerLaserArt5"],
             _ => ["HeistEngineerBlowtorch"],
         },
-        11 => ["EAAHeistTibbsSmash"],
+        1 or 11 => ["EAAHeistTibbsSmash"],
         12 => ["HeistLockPickSlideDoor", "HeistLockPickSlideDoorArt3"],
         13 => ["MMSHeistEngineerBridgeMortar"],
         _ => null,
