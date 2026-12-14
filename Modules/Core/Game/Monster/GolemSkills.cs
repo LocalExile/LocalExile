@@ -209,7 +209,8 @@ public static partial class Game
         }
         if (ExemplarAttackCriticals(player, golem, now) is int criticals and > 0)
         {
-            AddStat(Stat.CriticalStrikeChancePlusPct, (int)Math.Min(100,
+            // Exemplar's native chance cap is 200% despite the legacy stat ID.
+            AddStat(Stat.CriticalStrikeChancePlusPct, (int)Math.Min(200,
                 (long)criticals * GolemStat(golem.Own, Stat.MinionCriticalStrikeChancePlusPctPerAttackCritRecentlyUpTo100)));
             AddStat(Stat.BaseCriticalStrikeMultiplierPlus, (int)Math.Min(100,
                 (long)criticals * GolemStat(golem.Own, Stat.MinionCriticalStrikeMultiplierPlusPerAttackCritRecentlyUpTo100)));
