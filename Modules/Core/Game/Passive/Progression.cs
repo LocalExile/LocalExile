@@ -782,8 +782,8 @@ public static partial class Game
         }
         // Radius jewels run in Path of Building's order: the first pass applies conversions, notable replacements,
         // passive additions and resistance additions; Might of the Meek's effect/suppression are collected here and
-        // applied after the pass; the second pass computes the per-node scaling from the resulting stats. A passive
-        // conquered by a timeless jewel is left alone, matching the client.
+        // applied after the pass; the second pass reads the resulting stats for copying and per-node scaling.
+        // The first pass leaves passives conquered by a Timeless Jewel intact.
 
         // The first pass matches Path of Building's "Other" radius jewels: conversions, notable replacements,
         // passive additions and resistance-scaled additions. Might of the Meek's effect and suppression are
@@ -904,7 +904,7 @@ public static partial class Game
             if (conversion.CopyUnallocatedSmalls)
                 foreach (ushort node in tree.NodesInRadius(socket, conversion.Radius))
                 {
-                    if (allocated.Contains(node) || conquered.Contains(node) || tree.Find(node) is not { } passive
+                    if (allocated.Contains(node) || tree.Find(node) is not { } passive
                         || passive.IsNotable || passive.IsKeystone || passive.IsAscendancy || passive.IsStart
                         || passive.IsJewelSocket || passive.IsMastery || passive.IsProxy || passive.IsExpansion)
                         continue;
@@ -953,12 +953,16 @@ public static partial class Game
         }
         IReadOnlyList<(uint Key, int Value)> UnallocatedStats(ushort node, PassiveTree.Node passive)
         {
-            if (suppressedNotables.Contains(node)) return [];
+            var alternate = conquered.Contains(node) && timeless.Spec is { } spec
+                ? TimelessJewels.Alternate(passive, spec, node) : null;
+            if (alternate is { Replaces: true }) return alternate.Stats;
+            if (suppressedNotables.Contains(node)) return alternate?.Stats ?? [];
             // Unnatural Instinct grants a tattoo on an unallocated small passive, not the original passive.
             var stats = tattoos.TryGetValue(node, out string? tattooName) && TattooStats.For(tattooName) is { } tattoo
                 ? tattoo : passive.Stats;
             int pct = effectPct.GetValueOrDefault(node) + tattooEffect.GetValueOrDefault(node);
-            return pct != 0 && !passive.IsKeystone ? ScaleStats(stats, pct) : stats;
+            if (pct != 0 && !passive.IsKeystone) stats = ScaleStats(stats, pct);
+            return alternate is null ? stats : [.. stats, .. alternate.Stats];
         }
         static IReadOnlyList<(uint Key, int Value)> ScaleStats(
             IReadOnlyList<(uint Key, int Value)> stats, int pct)
