@@ -304,7 +304,8 @@ public static partial class Game
                     else if (ResolveProjectileDefinition(linkedGem.Effect) is not null)
                     {
                         var use = CaptureGemProjectile(player, session, linkedId, linkedEffect, aim, critical);
-                        var scaled = ScaleSnipeOffense((ProjectileOffense)use.Payload!, hitFactor, ailmentFactor, dotFactor);
+                        var scaled = ScaleSnipeOffense((ProjectileOffense)use.Payload!, hitFactor, ailmentFactor, dotFactor)
+                            with { OwnerAttackProjectile = false };
                         session.ReleaseNow(use with { Payload = scaled });
                     }
                     else continue;

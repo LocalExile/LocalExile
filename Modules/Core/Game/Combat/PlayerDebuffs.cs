@@ -734,7 +734,9 @@ public static partial class Game
         ReconcileActivePlayerExposures(player, set, now);
         player.Pools = PoolsFor(player, player.Pools.Level);
         var stats = PlayerStatValues(player);
-        RetimeTriggeredGuard(player, now, RecipientEffectTime.Rate(1, stats.GetValueOrDefault));
+        double buffExpiryRate = RecipientEffectTime.Rate(1, stats.GetValueOrDefault);
+        RetimeVaalReapCapacity(player, now, buffExpiryRate);
+        RetimeTriggeredGuard(player, now, buffExpiryRate);
         player.IncomingAilments.SetExpiryRate(now, stats.GetValueOrDefault);
         RefreshDebuffDegenerationLocked(player, set);
         if (!PublishByFrame(player, PlayerStatChange.Sources))

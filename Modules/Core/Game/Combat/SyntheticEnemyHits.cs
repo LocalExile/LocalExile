@@ -89,8 +89,8 @@ public static partial class Game
                 PreventedDamageOf(player).Add(now, preventedPhysical);
                 RecordDivineShieldPreventedLocked(player, now, preventedPhysical, stats);
             }
-            // Ghost Dance: lose 1 Ghost Shroud to recover ES before taking the hit, as for a monster's hit.
-            ConsumeGhostShroudOnHitLocked(player, now, stats);
+            // Ghost Dance: lose 1 Ghost Shroud to recover ES before taking an unblocked hit, as for a monster's hit.
+            if (!blocked) ConsumeGhostShroudOnHitLocked(player, now, stats);
             uint lifeBefore = player.PlayerLife;
             int lifeDamage = DamagePlayerHitFrom(player, physicalDealt, Math.Max(0, dealt - physicalDealt - chaosDealt), chaosDealt,
                 now, stats, recouped, attacker: 0, enemyHit: true, reportHit: source is not null && GameEvents.MonsterHitTaken.Any,

@@ -560,11 +560,17 @@ public static partial class Game
         double moreLife = (moreLifePerTotem == 0 ? 1
             : Math.Max(0, 1 + moreLifePerTotem * (double)TotemAllowance(player, effect, own, stats) / 100))
             * Math.Max(0, 1 + Get(Stat.TotemLifePlusPctFinal) / 100d);
+        (int X, int Y) requested = (Math.Clamp(at.X, 0, Math.Max(0, player.Layout.GridW - 1)),
+            Math.Clamp(at.Y, 0, Math.Max(0, player.Layout.GridH - 1)));
         int elementalResistance = TotemElementalResistanceBonus(stats);
         long increasedLife = Get(Stat.TotemLifePlusPct);
         if (Get(Stat.TotemLifeIncreasedByOvercappedFireResistance) != 0)
-            increasedLife += Math.Max(0L, (long)TotemUncappedResistance(variety, level, DamageType.Fire, elementalResistance)
-                - DamageModel.DefaultMaxResistance);
+        {
+            var defences = HasAnyDefensiveSharedAura(player) ? TotemDefensiveAuras(player, requested, AreaTime(player)) : default;
+            long uncappedFire = (long)TotemUncappedResistance(variety, level, DamageType.Fire, elementalResistance) + defences.FireResistance;
+            int maxFire = Math.Min(DamageModel.MaxResistCap, DamageModel.DefaultMaxResistance + defences.FireMaxResistance);
+            increasedLife += Math.Max(0L, uncappedFire - maxFire);
+        }
         uint life = (uint)Math.Clamp(baseLife * (100d + increasedLife) / 100d * moreLife, 1, int.MaxValue);
         double seconds = Get(Stat.BaseTotemDuration) / 1000d * TotemDurationFactor(Get(Stat.TotemDurationPlusPct));
         TotemState.Aura? aura = null;
@@ -581,8 +587,6 @@ public static partial class Game
             };
         }
         int bodySize = Math.Clamp(variety.ObjectSize - 1, -1, 127);
-        (int X, int Y) requested = (Math.Clamp(at.X, 0, Math.Max(0, player.Layout.GridW - 1)),
-            Math.Clamp(at.Y, 0, Math.Max(0, player.Layout.GridH - 1)));
         bool searingBond = IsSearingBond(player, effect);
         int placementGroup = searingBond ? SearingBondPlacementGroup : 0;
         var place = requested;
