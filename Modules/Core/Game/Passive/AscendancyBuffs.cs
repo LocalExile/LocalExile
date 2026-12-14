@@ -240,7 +240,8 @@ public static partial class Game
         bool hardMode = LeagueFor(player).HardMode;
         if (PassiveBuffAuras.AnyFor(c.Passives, hardMode)
             || PassiveBuffAuras.AnyFor(c.MainAscendancy.Allocated, hardMode)
-            || PassiveBuffAuras.AnyFor(c.DescendancyNodes, hardMode))
+            || PassiveBuffAuras.AnyFor(c.DescendancyNodes, hardMode)
+            || PassiveBuffAuras.AnyFor(Game.JewelAllocatedNodes(player), hardMode))
             return true;
         return ForbiddenPassives.GrantedFor(player) is ushort fg
             && PassiveBuffAuras.AnyFor((IReadOnlyList<ushort>)[fg], hardMode);
@@ -260,9 +261,14 @@ public static partial class Game
         var c = player.Character;
         bool hardMode = LeagueFor(player).HardMode;
         var clusterNodes = AllocatedClusterNotableGraphIds(player);
-        IReadOnlyList<ushort> ascendancy = ForbiddenPassives.GrantedFor(player) is ushort fg
-            ? [.. c.MainAscendancy.Allocated, fg]
-            : c.MainAscendancy.Allocated;
+        var jewelNodes = Game.JewelAllocatedNodes(player);
+        IReadOnlyList<ushort> ascendancy = (ForbiddenPassives.GrantedFor(player), jewelNodes.Count > 0) switch
+        {
+            (ushort fg, true) => [.. c.MainAscendancy.Allocated, fg, .. jewelNodes],
+            (ushort fg, false) => [.. c.MainAscendancy.Allocated, fg],
+            (null, true) => [.. c.MainAscendancy.Allocated, .. jewelNodes],
+            (null, false) => c.MainAscendancy.Allocated,
+        };
         return PassiveBuffAuras.For(c.Passives, ascendancy, c.DescendancyNodes, clusterNodes, hardMode);
     }
 

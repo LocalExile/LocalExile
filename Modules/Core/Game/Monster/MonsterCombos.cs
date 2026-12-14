@@ -28,6 +28,9 @@ public static class MonsterCombos
 
     /// <summary>World units per grid cell (250 / 23 ≈ 10.869565, matching client <c>0x1436ae440</c>).</summary>
     const double WorldUnitsPerCell = 250.0 / 23.0;
+    const int VoriciSlamParent = 10061;
+    const int VoriciSlamContact = 9154;
+    const int VoriciFirstSlash = 9157, VoriciLastSlash = 9161;
 
     /// <summary>Resolved Tier-2 combo table for one <see cref="MonsterCatalog.Variety"/>, precomputed once per catalog.</summary>
     public sealed record VarietyCombos(
@@ -408,7 +411,10 @@ public static class MonsterCombos
             for (int i = 0; i < deduped.Count; i++)
             {
                 var ev = deduped[i];
-                if (TryParseControlEvent(ev, clip.LengthMs, out var ctrl))
+                if (effect == VoriciSlamParent && NormalizeEventName(ev.Name) is ("contact" or "teleport_back"))
+                    controls.Add(new(NormalizeEventName(ev.Name), ev.Ms, null, null, TerrainClamped: true)
+                        { Fraction = (double)ev.Ms / clip.LengthMs });
+                else if (TryParseControlEvent(ev, clip.LengthMs, out var ctrl))
                     controls.Add(ctrl);
                 // Napuatzi's move_daemons releases the wave pair, unlike ordinary move_* controls.
                 else if (!IsNonCombatEvent(ev) || (effect == NapuatziSoulWaves.Parent && NormalizeEventName(ev.Name) == "move_daemons"))
@@ -448,6 +454,26 @@ public static class MonsterCombos
                     AtmohuaFirestorm, MonsterComboDispatch.TriggeredAction, ev.Point);
                 resolvedParents[pi.Effect] = new(pi.Effect, pi.ClipAnimation, pi.ClipLengthMs, [release], pi.Controls);
                 boundChildren.Add(AtmohuaFirestorm);
+                continue;
+            }
+            if (pi.Effect == VoriciSlamParent)
+            {
+                var contacts = new List<ResolvedComboEvent>();
+                foreach (var ev in pi.CombatEvents)
+                {
+                    string name = NormalizeEventName(ev.Name);
+                    int child = name == "tele_slam" ? VoriciSlamContact
+                        : name.Length == 10 && name.StartsWith("teleslash", StringComparison.Ordinal) && name[9] is >= '1' and <= '5'
+                            ? VoriciFirstSlash + name[9] - '1' : -1;
+                    if (child < 0) continue;
+                    contacts.Add(new(name, ev.Ms, (double)ev.Ms / pi.ClipLengthMs, child,
+                        MonsterComboDispatch.TriggeredAction, ev.Point));
+                }
+                if (contacts.Count == 6)
+                {
+                    resolvedParents[pi.Effect] = new(pi.Effect, pi.ClipAnimation, pi.ClipLengthMs, contacts, pi.Controls);
+                    foreach (var contact in contacts) boundChildren.Add(contact.ChildEffect);
+                }
                 continue;
             }
 
@@ -718,6 +744,7 @@ public static class MonsterCombos
         bool isSpell = SkillCatalog.ActionTypeId(parentEffect)?.StartsWith("EmptyActionSpell", StringComparison.Ordinal) == true;
         double seconds = Math.Clamp((parentEffect == BestiaryIguanaBarrage ? catalog.CastTimeMs(parentEffect) : parent.ClipLengthMs) / 1000.0, 0.35, 12.0);
         double reach = maxReach > 0 ? Math.Min(maxReach, Math.Max(variety.AggroRange, 45)) : Math.Min(variety.AggroRange, 32);
+        if (parentEffect == VoriciSlamParent) reach = Math.Max(reach, variety.AggroRange);
         if (reach < 12) reach = Math.Min(Math.Max(variety.AttackRange, 18), Math.Max(variety.AggroRange, 22));
 
         if (parentEffect == MonsterCandidateCues.SewerCascade)
@@ -1084,6 +1111,16 @@ public static class MonsterCombos
                 var ctrl = controls[idx];
                 switch (ctrl.Kind)
                 {
+                    case "contact" or "teleport_back" when parent.Effect == VoriciSlamParent:
+                    {
+                        var destination = ctrl.Kind == "contact" ? player.Layout.Near(initialAim) : initialOrigin;
+                        if (!await SendMonsterAction(player, id, m, action, () =>
+                            {
+                                m.Walk.Teleport(destination.X, destination.Y, AreaTime(player));
+                                return InstanceProtocol.Teleport(id, destination.X, destination.Y);
+                            })) return;
+                        break;
+                    }
                     case "StartFaceEventType":
                         trackingFace = true;
                         aim = playerPos;
@@ -1173,7 +1210,8 @@ public static class MonsterCombos
             }
             if (parent.Effect == ArchitectProjectiles.Ruckus && step.ChildEffect == ChaosUpheaval
                 && idx > 0 && steps[idx - 1].ChildEffect == ChaosCascade) continue;
-            await FireComboStepAsync(player, id, m, parent.Effect ?? -1, action, seq, step, monsterPos, eventOrigin, stepAim);
+            await FireComboStepAsync(player, id, m, parent.Effect ?? -1, action, seq, step, monsterPos, eventOrigin,
+                stepAim, facingAngle);
             if (moltenArrows is not null && step.ChildEffect == ValakoMoltenArrows.Rain
                 && MonsterActionCurrent(player, id, m, action))
                 await moltenArrows.Deploy(player, stepAim);
@@ -1267,7 +1305,8 @@ public static class MonsterCombos
         MonsterComboStep step,
         (int X, int Y) monsterPos,
         (int X, int Y) eventOrigin,
-        (int X, int Y) stepAim)
+        (int X, int Y) stepAim,
+        double facingAngle)
     {
         var child = step.ChildAttack;
         (int X, int Y)? customOrigin = eventOrigin != monsterPos ? eventOrigin : null;
@@ -1379,6 +1418,25 @@ public static class MonsterCombos
                     bool Current() => ReferenceEquals(player.Instance, instance) && MonsterActionCurrent(player, id, m, action);
                     await StagedAttack.HitPlayers(instance, id, m, child, Inside, Current);
                 }
+                else if (parentEffect == VoriciSlamParent && step.ChildEffect is >= VoriciFirstSlash and <= VoriciLastSlash)
+                {
+                    double reach = 20 * m.Effects.AreaScaleFactor;
+                    double dx = Math.Cos(facingAngle), dy = Math.Sin(facingAngle);
+                    double edge = Math.Cos(50 * Math.PI / 180);
+                    bool InSlash((int X, int Y) point)
+                    {
+                        double x = point.X - eventOrigin.X, y = point.Y - eventOrigin.Y;
+                        double distance = double.Hypot(x, y);
+                        return distance <= reach && x * dx + y * dy >= distance * edge;
+                    }
+                    await Task.WhenAll(player.Instance.Presence.PlayersExcept(player.Id).Prepend(player)
+                        .Where(peer => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, player.Instance))
+                        .Select(peer => ArenaHazards.Hit(peer, id, m, child, InSlash,
+                            () => MonsterActionCurrent(player, id, m, action))));
+                }
+                else if (parentEffect == VoriciSlamParent && step.ChildEffect == VoriciSlamContact)
+                    await MonsterAreaHit(player, id, m, child with { AreaHitsAllPlayers = true }, action, eventOrigin,
+                        19 * m.Effects.AreaScaleFactor, seq);
                 else if (child.AreaRadius > 0)
                     await MonsterAreaHit(player, id, m, child, action, hitCenter, child.AreaRadius * m.Effects.AreaScaleFactor, seq);
                 else if (child.Projectile is { } trigProj)

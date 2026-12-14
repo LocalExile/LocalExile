@@ -153,6 +153,61 @@ public static partial class Game
                 (all ??= [.. skills]).Add(new(ItemCarrier, (worn.Id, System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(item)),
                     Get, NoSourceData, item, $"worn item 0x{worn.Id:x}") { ItemId = worn.Id, Slot = slot });
             }
+            var socketed = ItemsOf(player).Items(PlayerInventories.PassiveJewels);
+            if (socketed.Count > 0)
+            {
+                var tree = PassivesFor(player);
+                var catalog = ItemsFor(player);
+                var selection = player.Character.MainAscendancy.Selection;
+                bool suppressOrdinary = SuppressOrdinaryJewels(player, tree, selection);
+                var family = selection?.Family ?? AscendancyFamily.Normal;
+                ushort[] allNodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. player.Character.DescendancyNodes];
+                var allocated = allNodes.ToHashSet();
+                ushort[]? allClusters = null;
+                Dictionary<int, int>? pathCounts = null;
+                foreach (var jewel in socketed)
+                {
+                    if (IsInactive(player, jewel.Id)) continue;
+                    if (IsCharm(jewel.Item))
+                    {
+                        if (tree.CharmNodeForSlot(jewel.X) is not { } charmNode || !allocated.Contains(charmNode))
+                            continue;
+                    }
+                    else
+                    {
+                        bool normal = IsNormalJewel(jewel.Item);
+                        if (normal && suppressOrdinary) continue;
+                        if (!normal && (ClusterSize(jewel.Item) is null || !HasImplicitMods(jewel.Item))) continue;
+                        bool inTree = tree.JewelNodeForSlot(jewel.X) is { } node && allocated.Contains(node);
+                        if (!inTree && !ClusterSlotOpen(player, jewel.X)) continue;
+                    }
+                    var item = jewel.Item;
+                    var lines = OwnLines.GetValue(item, i => OwnLinesOf(i, mods));
+                    if (lines.Count == 0) continue;
+                    int pathPerNode = lines.GetValueOrDefault(JewelPathEffects.EffectStat);
+                    long pathPercent = 0;
+                    if (pathPerNode != 0)
+                    {
+                        allClusters ??= [.. player.Character.ClusterPassives.Order()];
+                        pathCounts ??= JewelPathEffects.PathCounts(player, tree, catalog, family, allNodes, allClusters, socketed);
+                        pathPercent = (long)pathPerNode * pathCounts.GetValueOrDefault(jewel.X);
+                    }
+                    int Get(uint key)
+                    {
+                        int raw = lines.GetValueOrDefault(key);
+                        if (raw == 0 || pathPercent == 0
+                            || key is JewelPathEffects.EffectStat
+                                or Stat.LocalMtxWeaponEffectSoulStunEffect
+                                or Stat.LocalMtxBeeSwarmOnHit
+                            || ModScaling.Unscalable(key))
+                            return raw;
+                        return (int)Math.Clamp(decimal.Floor((decimal)raw * (100m + pathPercent) / 100m), int.MinValue, int.MaxValue);
+                    }
+                    if (!EffectRules.CarrierRuleFor(player, ItemCarrier, Get)) continue;
+                    (all ??= [.. skills]).Add(new(ItemCarrier, (jewel.Id, System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(item), pathPercent),
+                        Get, NoSourceData, item, $"jewel 0x{jewel.Id:x}") { ItemId = jewel.Id, Slot = PlayerInventories.PassiveJewels });
+                }
+            }
             // The flasks in the flask bar: each carries its "when used" rules, and its "during Effect" rules while
             // active (both utility flasks and recovering life/mana/hybrid flasks), scaled by flask effect.
             var playerStats = CurrentFrameStatSources(player);
@@ -173,14 +228,17 @@ public static partial class Game
                 int Get(uint key)
                 {
                     int raw = lines.GetValueOrDefault(key);
-                    if (raw == 0 || scale == 1 || ModScaling.Unscalable(key)) return raw;
+                    if (raw == 0 || scale == 1
+                        || key is Stat.LocalMtxWeaponEffectSoulStunEffect or Stat.LocalMtxBeeSwarmOnHit
+                        || ModScaling.Unscalable(key))
+                        return raw;
                     return (int)Math.Truncate(raw * scale);
                 }
                 if (!EffectRules.CarrierRuleFor(player, ItemCarrier, Get)) continue;
                 IReadOnlyDictionary<string, double> flaskData = scale == 1
                     ? NoSourceData
                     : new Dictionary<string, double> { ["effect"] = scale * 100 };
-                (all ??= [.. skills]).Add(new(ItemCarrier, (flask.Id, System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(item)),
+                (all ??= [.. skills]).Add(new(ItemCarrier, (flask.Id, System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(item), (int)Math.Round(scale * 1000)),
                     Get, flaskData, item, $"flask 0x{flask.Id:x}")
                     { ItemId = flask.Id, Slot = PlayerInventories.Flask, Standing = active });
             }

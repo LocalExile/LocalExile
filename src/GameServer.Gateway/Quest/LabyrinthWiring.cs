@@ -19,11 +19,21 @@ using GameServer.Data.Terrain.Generation;
 /// </summary>
 public sealed class LabyrinthWiring
 {
-    public enum Change { On, Off, Disabled, Spent }
+    public enum Change { On, Off, Disabled, Spent, Armed }
 
     const string Parts = "Metadata/Terrain/Labyrinth/Objects/Puzzle_Parts/";
     public const string CounterHandler = Parts + "Counter_Handler", AnyCounterHandler = Parts + "Counter_Handler_Any",
         CounterDoor = Parts + "Door_Counter", OnceMultiSwitch = Parts + "Switch_Once_Multi", CrankPrefix = Parts + "Switch_Reset";
+
+    public const string ToggleSwitch = Parts + "Puzzle_Toggle", ToggleSwitchStartOn = Parts + "Puzzle_Toggle_StartOn",
+        ToggleDoorClosed = Parts + "Door_Toggle_Closed", ToggleDoorOpen = Parts + "Door_Toggle_Open";
+
+    public const string SequenceStartPlate = Parts + "PressurePlate", SequenceNextPlate = Parts + "PressurePlateEnable";
+    public static bool IsSequencePlate(string type) => type is SequenceStartPlate or SequenceNextPlate;
+
+    public static bool IsToggleDoor(string type) => type is ToggleDoorClosed or ToggleDoorOpen;
+    public static bool IsToggleSwitch(string type) => type is ToggleSwitch or ToggleSwitchStartOn;
+    public static bool IsToggleLink(string name) => name is "toggle1" or "toggle2";
 
     public static bool IsCrank(string type) => type.StartsWith(CrankPrefix, StringComparison.Ordinal);
 
@@ -41,13 +51,14 @@ public sealed class LabyrinthWiring
     readonly List<PlacedLink>[] outgoing;
     readonly int[] counters;
     readonly HashSet<int>[] counted;
-    readonly bool[] on, disabled, spent;
+    readonly bool[] on, disabled, spent, armed;
 
-    public LabyrinthWiring(IReadOnlyList<string> types, IEnumerable<PlacedLink> links)
+    public LabyrinthWiring(IReadOnlyList<string> types, IEnumerable<PlacedLink> links, Func<int, bool>? transitioned = null)
     {
         this.types = types;
         outgoing = [.. types.Select(_ => new List<PlacedLink>())];
         counters = new int[types.Count];
+        armed = new bool[types.Count];
         counted = [.. types.Select(_ => new HashSet<int>())];
         (on, disabled, spent) = (new bool[types.Count], new bool[types.Count], new bool[types.Count]);
         foreach (var link in links)
@@ -57,13 +68,53 @@ public sealed class LabyrinthWiring
             if (link.Name == "counter") counters[link.To]++;
         }
         foreach (var list in outgoing) list.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
+        for (int i = 0; i < types.Count; i++)
+        {
+            if (!IsToggleSwitch(types[i]) && !IsToggleDoor(types[i])) continue;
+            on[i] = (types[i] == ToggleSwitchStartOn) ^ (transitioned?.Invoke(i) ?? false);
+            if (!on[i]) continue;
+            foreach (var link in outgoing[i])
+                if (link.Name == "counter") counted[link.To].Add(i);
+        }
     }
 
     /// <summary>Whether the object has links this wiring follows (else the trials' own rules drive it).</summary>
     public bool Wired(int index) => outgoing[index].Any(l => Followed(l.Name)) || counters[index] > 0;
 
-    static bool Followed(string name) => name is "next" or "counter" || name.StartsWith("transition", StringComparison.Ordinal)
+    static bool Followed(string name) => IsToggleLink(name) || name is "next" or "counter" || name.StartsWith("transition", StringComparison.Ordinal)
         || name.StartsWith("disable", StringComparison.Ordinal);
+
+    public bool CanFlip(int index) => IsToggleSwitch(types[index])
+        || types[index] == LabyrinthTrials.MultiSwitch && outgoing[index].Any(l => IsToggleLink(l.Name));
+
+    public List<(int Index, Change Change)> Flip(int index)
+    {
+        var changes = new List<(int, Change)>();
+        if (disabled[index] || !CanFlip(index)) return changes;
+        var affectedCounters = new HashSet<int>();
+        foreach (int target in outgoing[index].Where(l => IsToggleLink(l.Name)).Select(l => l.To).Prepend(index).Distinct())
+        {
+            on[target] = !on[target];
+            changes.Add((target, on[target] ? Change.On : Change.Off));
+            foreach (var link in outgoing[target])
+            {
+                if (link.Name != "counter") continue;
+                if (on[target]) counted[link.To].Add(target);
+                else counted[link.To].Remove(target);
+                affectedCounters.Add(link.To);
+            }
+        }
+        // One flip can both add and remove inputs to the same gate. Test the result of the whole move.
+        foreach (int target in affectedCounters)
+            if (counted[target].Count >= counters[target] || types[target] == AnyCounterHandler && counted[target].Count > 0)
+                TurnOn(target, changes);
+        return changes;
+    }
+
+    public bool IsArmed(int index) => armed[index];
+
+    public bool CanPress(int index) => !on[index]
+        && (types[index] == SequenceStartPlate || types[index] == SequenceNextPlate && armed[index]);
 
     public bool IsOn(int index) => on[index];
     public bool IsDisabled(int index) => disabled[index];
@@ -87,7 +138,15 @@ public sealed class LabyrinthWiring
             switch (link.Name)
             {
                 case "next":
-                    TurnOn(link.To, changes);
+                    if (types[link.To] == SequenceNextPlate)
+                    {
+                        if (!armed[link.To] && !on[link.To])
+                        {
+                            armed[link.To] = true;
+                            changes.Add((link.To, Change.Armed));
+                        }
+                    }
+                    else TurnOn(link.To, changes);
                     break;
                 case "counter":
                     if (counted[link.To].Add(index) && (types[link.To] == AnyCounterHandler || counted[link.To].Count >= counters[link.To]))

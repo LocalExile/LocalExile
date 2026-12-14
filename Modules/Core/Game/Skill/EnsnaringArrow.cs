@@ -3,6 +3,7 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    const int ExileEnsnaringArrow = 10877;
     const string SnareArrowAo = "Metadata/Effects/Spells/ensnaring_shot/arrow_tether.ao";
     const string DemonicSnareArrowAo = "Metadata/Effects/Microtransactions/Spells/ensnaring_shot/demonic/Ao/hand.ao";
     const string DemonicSnareProjectile = "Metadata/Projectiles/TetheringArrowDemonic";
@@ -99,8 +100,93 @@ public static partial class Game
     {
         readonly HashSet<Snare> activeSnares = new(ReferenceEqualityComparer.Instance);
 
+        sealed record HostileSnare(uint Anchor, uint Beam, (int X, int Y) At)
+        {
+            public volatile bool Ended;
+        }
+        readonly List<HostileSnare> hostileSnares = [];
+
+        internal void AttachHostileSnare(ProjectileDamage contact, HostileProjectileOffense shot)
+        {
+            if (contact.IsArea || shot.Attack.Effect != ExileEnsnaringArrow || Player.PlayerLife == 0) return;
+            ushort row = BuffRows.Find("tethered_debuff");
+            if (row == 0 || NativeMonsterSkillStats(SkillsFor(Player), ExileEnsnaringArrow, shot.Monster.Level) is not { } own)
+                return;
+            int limit = Math.Clamp(own.GetValueOrDefault(Stat.TetheringArrowDisplayRopeLimit), 1, 3);
+            int slow = own.GetValueOrDefault(Stat.TetheredMovementSpeedPlusPctFinalPerRope);
+            if (slow >= 0) return;
+            int radius = SkillArea.Radius(SnareBaseRadius, own.GetValueOrDefault, spell: false);
+            if (radius <= 0) return;
+
+            double now = Math.Max(AreaTime(Player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
+            var lastEnd = Player.Walk.Position(now);
+            var from = Vector(lastEnd);
+            var offset = contact.Projectile.Direction * Math.Min(8, radius * .5);
+            if (TraceTerrain(from, from + offset) is { } wall) offset *= Math.Max(0, wall.Fraction - .05);
+            var point = from + offset;
+            var at = ((int)Math.Round(point.X), (int)Math.Round(point.Y));
+            while (hostileSnares.Count >= limit) RemoveHostileSnare(hostileSnares[0]);
+            var rope = new HostileSnare(Player.TakeObjectId(), Player.TakeObjectId(), at);
+            hostileSnares.Add(rope);
+            Player.TrackProjectileObject(rope.Anchor);
+            Player.TrackProjectileObject(rope.Beam);
+            Create(rope.Anchor, () => InstanceEntities.CreateObject(rope.Anchor, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                new EffectObject(at.Item1, at.Item2, SnareArrowAo).Blob()), wake: true);
+            Create(rope.Beam, () => InstanceEntities.CreateObject(rope.Beam, InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath),
+                new BeamEffectObject(at.Item1, at.Item2, rope.Anchor, (float)from.X * BeamEffectObject.WorldPerCell,
+                    (float)from.Y * BeamEffectObject.WorldPerCell, Player.Id, SnareBeamRow).Blob()), wake: true);
+            Enqueue(() => Active && !rope.Ended
+                ? HoldPlayerDebuff(Player, rope, row, shot.MonsterId,
+                    new Dictionary<uint, int> { [Stat.TetheredMovementSpeedPlusPctFinal] = slow })
+                : Task.CompletedTask);
+
+            long interval = ProjectileRuntime.Time(.1);
+            Runtime.Schedule(Runtime.Now + interval, Check);
+
+            void Check()
+            {
+                if (rope.Ended) return;
+                double time = Math.Max(AreaTime(Player), Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
+                var playerAt = Player.Walk.Position(time);
+                if (!Active || Player.PlayerLife == 0 || (Vector(playerAt) - Vector(rope.At)).Length > radius)
+                {
+                    RemoveHostileSnare(rope);
+                    return;
+                }
+                if (playerAt != lastEnd)
+                {
+                    lastEnd = playerAt;
+                    WorldRecords(rope.Beam, () => [InstanceEntities.BeamUpdate(rope.Beam,
+                        new BeamEffectObject(rope.At.X, rope.At.Y, rope.Anchor, playerAt.X * BeamEffectObject.WorldPerCell,
+                            playerAt.Y * BeamEffectObject.WorldPerCell, Player.Id, SnareBeamRow))]);
+                }
+                Runtime.Schedule(Runtime.Now + interval, Check);
+            }
+        }
+
+        void RemoveHostileSnare(HostileSnare rope)
+        {
+            rope.Ended = true;
+            hostileSnares.Remove(rope);
+            if (!Active)
+            {
+                _ = AreaFrames.Start(() => ReleasePlayerDebuff(Player, rope));
+                RetireSkillEffectObject(rope.Anchor);
+                RetireSkillEffectObject(rope.Beam);
+                return;
+            }
+            Enqueue(() => ReleasePlayerDebuff(Player, rope));
+            foreach (uint visual in new[] { rope.Beam, rope.Anchor })
+                WorldRecords(visual, () =>
+                {
+                    Player.UntrackProjectileObject(visual);
+                    return [InstanceProtocol.RemoveObject(visual)];
+                }, remove: true);
+        }
+
         void ClearEnsnares()
         {
+            while (hostileSnares.Count > 0) RemoveHostileSnare(hostileSnares[^1]);
             Snare[] owned;
             lock (activeSnares)
             {

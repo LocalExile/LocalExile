@@ -1164,6 +1164,14 @@ public static partial class Game
                 Publish(Stat.ActiveSkillBaseAreaOfEffectRadius, 22);
                 Publish(Stat.ActiveSkillAreaOfEffectRadius, CurseRadius(player, id, OwnAuraRestriction.IsAura(own), supported, playerStats));
             }
+            // Armour on the Defence tab belongs to the player (0x1b3). Copying it into every skill sent
+            // one 0x1b4 per skill whenever Inexorable switched on or off. Strip only inherited values after
+            // calculating damage, keeping local modifiers and the armour input for Molten Shell's limit.
+            if (!own.ContainsKey(Stat.MoltenShellDamageAbsorbLimitPctOfArmour))
+            {
+                if (!own.ContainsKey(Stat.PhysicalDamageReductionRating)) stats.Remove(Stat.PhysicalDamageReductionRating);
+                if (!own.ContainsKey(Stat.PhysicalDamageReductionRatingPlusPct)) stats.Remove(Stat.PhysicalDamageReductionRatingPlusPct);
+            }
             if (SkillsFor(player).FindByRow(id, effect, supported.Level, [.. stats.Select(kv => (kv.Key, kv.Value))]) is { } skill)
             {
                 if (appliedSkillCosmetic && Stat.SkillArtVariation is var extraArtKey

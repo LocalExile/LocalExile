@@ -768,7 +768,7 @@ public static partial class MonsterSkills
             from = order.From;
             target = use.Shape == MonsterSkillShape.Travel ? preTarget
                 : recipient is { } selected ? selected.Monster.Walk.Position(startedAt)
-                : use.Shape == MonsterSkillShape.Self ? from : order.Player;
+                : use.Shape == MonsterSkillShape.Self && !IsTravelSpin(m.Variety, a.Effect) ? from : order.Player;
             // The client's action carries its copy to the target once it starts, whatever the server does after: the
             // estimate goes there with the order, not at the contact a retarget or a death can skip.
             // A Dash's copy crosses its line over the action's time, not at once: Ainsley Varrich's 36 cells take the
@@ -824,6 +824,11 @@ public static partial class MonsterSkills
                 DiesWhenParentDeleted = true,
             };
             await MonsterSummon(player, id, m, reflection, from);
+            return;
+        }
+        if (IsTravelSpin(m.Variety, a.Effect))
+        {
+            await TravelSpin(player, id, m, action, a, startedAt, seconds, seq, target);
             return;
         }
         double contact = blackguardStrike && m.Variety is { } blackguard

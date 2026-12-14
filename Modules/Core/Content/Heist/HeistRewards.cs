@@ -104,8 +104,13 @@ static class HeistRewards
         _ => null,
     };
 
-    public static Item Curio(Player p, HeistContractPlan plan, int display, Random rng)
+    public static Item Curio(Player p, HeistContractPlan plan, int display, Random rng) =>
+        RollCurioOffer(p, plan, display, rng).Item;
+
+    /// <summary>Rolls a Grand Heist Blueprint curio offer along with its catalog base type, category, and label.</summary>
+    public static HeistCurioOffer RollCurioOffer(Player p, HeistContractPlan plan, int display, Random rng)
     {
+        var catalog = ItemsFor(p);
         string? theme = Themes.FirstOrDefault(k => HeistCrew.Bonus(p, plan, k.Stat) > 0).Kind;
         if (LootConstants.RewardPool("heist_curios") is { } pool)
         {
@@ -116,12 +121,41 @@ static class HeistRewards
                 int i = 0;
                 while (i + 1 < choices.Count && (pick -= choices[i].Weight) >= 0) i++;
                 var row = choices[i];
-                if (Recorded(p, plan.AreaLevel, row.EntryId, row.Notes, rng) is { } item) return item;
+                if (Recorded(p, plan.AreaLevel, row.EntryId, row.Notes, rng) is { } item)
+                {
+                    var bt = catalog.ByHash(item.TypeHash);
+                    string category = row.Notes switch
+                    {
+                        "Curio Replacement" => "Heist Unique",
+                        { Length: > 0 } s => s,
+                        _ => Theme(row.Notes) ?? "Curio",
+                    };
+                    string label = Theme(row.Notes) is "Replica" or "Unique"
+                        ? (row.Notes == "Replica Unique" ? "Replica " + row.EntryId : row.EntryId)
+                        : bt?.Name ?? row.EntryId;
+                    return new HeistCurioOffer(item, bt, category, label);
+                }
                 choices.RemoveAt(i);
             }
         }
-        return Roll(p, plan.AreaLevel, theme ?? Themes[rng.Next(Themes.Length)].Kind, rng)
-            ?? Currency(p, plan.AreaLevel, rng);
+        string fallbackKind = theme ?? Themes[rng.Next(Themes.Length)].Kind;
+        var rolled = Roll(p, plan.AreaLevel, fallbackKind, rng);
+        if (rolled is not null)
+        {
+            var bt = catalog.ByHash(rolled.TypeHash);
+            string category = fallbackKind switch
+            {
+                "Replica" => "Replica Unique",
+                "Uniques" => "Heist Unique",
+                "CurrencyOrScarab" => bt?.Id.StartsWith("Metadata/Items/Currency/", StringComparison.Ordinal) == true
+                    ? "Rare currency" : "Scarab (stack of 1)",
+                _ => fallbackKind,
+            };
+            return new HeistCurioOffer(rolled, bt, category, bt?.Name ?? fallbackKind);
+        }
+        var currency = Currency(p, plan.AreaLevel, rng);
+        var currencyType = catalog.ByHash(currency.TypeHash);
+        return new HeistCurioOffer(currency, currencyType, "Rare currency", currencyType?.Name ?? "Currency");
     }
 
     static Item? Recorded(Player p, byte level, string name, string? category, Random rng)
