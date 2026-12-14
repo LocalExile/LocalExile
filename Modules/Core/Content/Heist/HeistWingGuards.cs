@@ -476,6 +476,7 @@ static partial class HeistWingGuards
         if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead) return;
         double now = AreaTime(player);
         if (recover) await HeistJobs.Recover(player, id, ally);
+        MatchPace(player, leader, id, ally);
         if (now < ally.BusyUntil || player.Minions.Attacks.ContainsKey(id)) return;
         ally.Aggro = true;
         var from = ally.Walk.Position(now);
@@ -484,7 +485,12 @@ static partial class HeistWingGuards
         int dist2 = dx * dx + dy * dy;
         if (dist2 <= 50 * 50) return;
         bool jump = dist2 > CatchUpRange * CatchUpRange;
-        if (!jump && (ally.Walk.Moving(now) || MinionTargetLocked(player, id, ally, from, at, now) is not null)) return;
+        // A walk still heading for the leader goes on; one the leader has left behind turns toward them now
+        // instead of first reaching its old end.
+        var heading = ally.Walk.SearchedFor;
+        int hx = at.X - heading.X, hy = at.Y - heading.Y;
+        bool stale = hx * hx + hy * hy > RetargetRange * RetargetRange;
+        if (!jump && (ally.Walk.Moving(now) && !stale || MinionTargetLocked(player, id, ally, from, at, now) is not null)) return;
         if (Unstick(player, ally, from) is { } free)
         {
             await PlaceRogue(player, id, ally, free, now, "is moved off a blocked cell to");
@@ -499,6 +505,26 @@ static partial class HeistWingGuards
             ally.Walk.Order(to.X, to.Y, now);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, 0x2909, 0xffff, player.MonsterOrderFlags);
         }, $"Heist rogue 0x{id:x} follows to ({to.X}, {to.Y})");
+    }
+
+    // A rogue walks at the leader's current speed (buffs, flasks and slows
+    // included), as an area stat buff of movement speed: the server walk and the
+    // client's draw both take it from the rogue's movement_velocity_+% stat, so
+    // they keep the same pace. The buff makes up the difference from the rogue's
+    // own speed after its other movement stats (Huck's Combat-Ready, gear).
+    static readonly object FollowPace = new();
+    const int RetargetRange = 40;
+
+    static void MatchPace(Player player, Player leader, uint id, SpawnedMonster ally)
+    {
+        if (ally.Variety is not { MovementSpeed: > 0 } variety || leader.Walk.Speed <= 0) return;
+        int had = player.Area.StatBuff(new(id), FollowPace)?.GetValueOrDefault(Stat.MovementVelocityPlusPct) ?? 0;
+        double own = MonsterSpeedRoll.Factor(ally.SpeedRoll) * variety.MovementSpeed;
+        int total = (int)Math.Round((leader.Walk.Speed / own - 1) * 100);
+        int pace = Math.Clamp(total - (ally.Effects.MovementPct - had), -90, 1000);
+        if (Math.Abs(pace - had) < 2 && (pace != 0 || had == 0)) return;
+        if (pace == 0) player.Area.RemoveStatBuff(new(id), FollowPace);
+        else player.Area.SetStatBuff(new(id), FollowPace, new Dictionary<uint, int> { [Stat.MovementVelocityPlusPct] = pace });
     }
 
     // The rogue's body (object_size - 1) stands on a cell its own walk grid
