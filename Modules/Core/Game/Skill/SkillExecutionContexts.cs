@@ -126,9 +126,6 @@ public static partial class Game
     // contexts instead of executing as a generic hit.
     static bool IsUnsupportedVaalEffectId(string? id, bool totem)
     {
-        if (totem && id is VaalReapEffect or VaalBladeVortexEffect or "VaalSummonSkeletons" or "VaalAnimateWeapon" or "VaalDetonateDead")
-            return false;
-        if (!totem && id is "VaalSummonSkeletons" or VaalReapEffect) return false;
         return id is "VaalCyclone" or "VaalFlickerStrike"
             or "VaalLightningStrike" or VaalBladeFlurryEffect or "VaalGroundSlam" or "VaalEarthquake"
             or "VaalVolcanicFissure" or "VaalBreach" or "VaalRejuvenationTotem" or "VaalAncestralWarchief"
@@ -261,8 +258,10 @@ public static partial class Game
         if (IsUnsupportedVaalProxy(player, gem, totem: false)) return $"this Vaal skill has no {kind} executor";
         if (id is StormCascadeEffect or "StormCascade") return "this item-triggered cascade has no " + kind + " executor";
         if (IsBrandsurge(player, effect)) return $"brand detonation skills have no {kind} executor";
-        if (ProxyMovementRefusal(player, gem, totem: false, kind) is { } movement) return movement;
-        if (skills.IsAura(effect) || skills.HasType(effect, "Aura")) return $"aura skills have no {kind} executor";
+        bool intrinsicPlaced = Supports.Of(effect)?.Types.Contains(mine ? 35 : 32) == true;
+        if (!intrinsicPlaced && ProxyMovementRefusal(player, gem, totem: false, kind) is { } movement) return movement;
+        if (!intrinsicPlaced && (skills.IsAura(effect) || skills.HasType(effect, "Aura")))
+            return $"aura skills have no {kind} executor";
         if (skills.IsGuard(effect) || skills.HasType(effect, "Guard")) return $"guard skills have no {kind} executor";
         if (skills.HasType(effect, "Link")) return $"link skills have no {kind} executor";
         if (skills.HasType(effect, "Blessing")) return $"blessings have no {kind} executor";
@@ -287,6 +286,7 @@ public static partial class Game
             || IsBladefallTrarthus(gem.Effect) || VolatileDeadEffect(id) || DetonateDeadEffect(id)
             || CremationEffect(id) || IsFallingStorm(player, effect) || IsStormCall(id)
             || ArcProxyEffect(id) || PlacedUtilityPayload(id) || UsesProjectileRuntime(effect)
+            || id == SmokeMineEffect
             || IsProxyMovementExecutableId(player, effect)
             || id is VaalArcEffect or "VaalIceNova" or VaalStormCallEffect or VaalFirestormEffect
                 or "VaalFlameblast" or VaalBlightEffect or "VaalDetonateDead" or VaalRainOfArrowsEffect
@@ -357,11 +357,9 @@ public static partial class Game
         if (SkillHasType(gem, 64) || skills.IsBrand(effect))
         {
             data |= SkillExecutionCaps.Brand;
-            if (TriggerBrandSpell(player, effect) || IsBrandRecall(player, effect) || IsBrandsurge(player, effect))
+            if (skills.IsBrand(effect) || IsBrandRecall(player, effect) || IsBrandsurge(player, effect))
                 executable |= SkillExecutionCaps.Brand;
-            else brandRefusal = id == "BrandSupport"
-                ? "Arcanist Brand trigger payload is released by its linked spell, not a standalone brand executor"
-                : "this brand skill has no standalone brand executor";
+            else brandRefusal = "this brand skill has no standalone brand executor";
         }
         if (SkillHasType(gem, 106))
         {
@@ -372,10 +370,9 @@ public static partial class Game
         if (SkillHasType(gem, 5) || SkillHasType(gem, 76))
         {
             data |= SkillExecutionCaps.Minion;
-            bool reservationMinion = id is "HeraldOfAgony" or "HeraldOfPurity" or "SummonSkitterbots";
             if (id is not null && (SummonData.Find(id) is not null || GolemData.Find(id) is not null
                 || MinionUtility(id) || IsVaalMinion(id) || IsAfflictionEffect(id)
-                || HitSummonDefinition(id) is not null || reservationMinion)) executable |= SkillExecutionCaps.Minion;
+                || HitSummonDefinition(id) is not null || IsReservationMinionEffect(id))) executable |= SkillExecutionCaps.Minion;
             else minionRefusal = id is "DarkPact" or "BodyswapAltX"
                 ? "this skill uses minions in its cast/proxy recipe, not as a standalone minion executor"
                 : "this skill has no minion summon executor";
@@ -383,10 +380,17 @@ public static partial class Game
         if (SkillHasType(gem, 38) || skills.IsAura(effect))
         {
             data |= SkillExecutionCaps.Aura;
-            if (id is not null && (AuraCatalog.Supported(id) || IsTemporaryAuraEffect(id)))
+            if (id is not null && (AuraCatalog.Supported(id) || IsTemporaryAuraEffect(id) || IsSmite(effect)))
                 executable |= SkillExecutionCaps.Aura;
-            else if (id is not null && IsUnsupportedVaalEffectId(id, totem: false))
+            else if (id is not null && id.StartsWith("Vaal", StringComparison.Ordinal)
+                && IsUnsupportedVaalEffectId(id, totem: false))
                 auraRefusal = "this Vaal aura has no proxy/persistent aura executor";
+            else if (skills.HasType(effect, "Banner"))
+                auraRefusal = "banner aura is delivered through the banner placement executor";
+            else if (placedKind.Mine)
+                auraRefusal = "armed mine aura is delivered through the mine executor";
+            else if (id is not null && (TotemAuras.ContainsKey(id) || id is "RejuvenationTotem" or "VaalRejuvenationTotem"))
+                auraRefusal = "totem aura is delivered through the totem executor";
             else auraRefusal = "this skill's aura is delivered by its attack/proxy executor, not a persistent aura executor";
         }
         return new(data, executable, directRefusal, totemRefusal, trapRefusal, mineRefusal, triggerRefusal,
