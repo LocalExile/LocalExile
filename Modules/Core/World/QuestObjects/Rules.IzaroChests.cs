@@ -9,7 +9,7 @@ static partial class QuestobjectsRules
     // chest drawn from LabyrinthIzaroChests for the Labyrinth's tier (SpawnWeight, or the hard-mode rows' own weight in a
     // hard-mode league); every Izaro chest needs a Treasure Key (Chests.UnlockItem = BaseItemTypes BronzeKey), which the
     // opening consumes. Izaro drops the keys as his last trial ends: one, plus labyrinth_darkshrine_izaro_drops_x_additional_
-    // treasure_keys. The chests' themed contents are not modelled: a chest drops a rich chest's roll (CampaignChests).
+    // treasure_keys. Chest-specific reward modifiers come from Chests.ModsKeys.
     const string IzaroChestMarker = "Metadata/Terrain/Labyrinth/Objects/IzaroChestMarker";
     const string TreasureKeyType = "Metadata/Items/Labyrinth/BronzeKey";
     const string IzaroChestsStateKey = "Labyrinth/IzaroChests";
@@ -216,12 +216,7 @@ static partial class QuestobjectsRules
         int level = Math.Clamp(LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed), 1, 100);
         var rng = AreaRng(player);
         var drops = DropsFor(player);
-        var league = LeagueFor(player);
-        var context = DropContext.Container(areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
-        var rolled = new List<ItemDrops.Drop>();
-        for (int i = 0; i < 2; i++)
-            rolled.AddRange(drops.Roll(level, MonsterRarity.Rare, rng, increasedRarity: 0, quantityMultiplier: 1, rarityMultiplier: 1,
-                mapTier: 0, mods: null, areaId: player.Layout.Id, characterLevel: player.Pools.Level, areaLevel: level, context: context));
+        var rolled = RollIzaroTreasure(player, chest.Type, level, rng);
         if (drops.Gold(level, MonsterRarity.Rare, rng, multiplier: 1, increasedRarity: 0, quantityFactor: 1) is { } gold) rolled.Add(gold);
         foreach (var drop in ItemDrops.Stacked(rolled))
         {
