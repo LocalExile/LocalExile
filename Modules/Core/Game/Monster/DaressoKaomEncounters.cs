@@ -442,7 +442,7 @@ public static class DaressoKaomEncounters
                 var spot = pit.Spawners[rng.Next(pit.Spawners.Count)];
                 string variety = (i % 3) switch { 0 => GladiatorSword, 1 => GladiatorShield, _ => GladiatorLion };
                 await SpawnAdd(runner, variety, level, spot, 0, pit.WaveMonsters,
-                    ownedCurrent: () => !stopped && pit.Wave < 3);
+                    ownedCurrent: () => !stopped && pit.Wave == wave);
             }
         }
     }
