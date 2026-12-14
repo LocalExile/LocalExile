@@ -222,9 +222,11 @@ public static partial class Game
                 && SkillHitPlan.ForSkill(SkillsFor(l.Player), l.Gem.Effect, l.Gem.Level, l.Gem.Quality).CanHit,
             PrepareDarkBargainRoute),
         new("affliction", TriggerPayloadKind.Affliction, TriggerPayloadSources.SpellOrItem,
-            l => IsAfflictionEffect(l.Effect), PrepareAfflictionRoute),
+            l => IsAfflictionEffect(l.Effect), PrepareAfflictionRoute, WrapTriggerbots: false),
         new("blood-spell", TriggerPayloadKind.HitSpell, TriggerPayloadSources.SpellOrItem,
-            l => IsBloodSpell(l.Effect), PrepareHitSpellRoute),
+            l => IsBloodSpell(l.Effect)
+                && SkillHitPlan.ForSkill(SkillsFor(l.Player), l.Gem.Effect, l.Gem.Level, l.Gem.Quality).CanHit,
+            PrepareHitSpellRoute),
         new("hit-spell", TriggerPayloadKind.HitSpell, TriggerPayloadSources.SpellOrItem,
             l => TriggerAreaSpell(l.Player, l.Gem)
                 && SkillHitPlan.ForSkill(SkillsFor(l.Player), l.Gem.Effect, l.Gem.Level, l.Gem.Quality).CanHit,
@@ -463,7 +465,7 @@ public static partial class Game
                         return ValidateItemSupportTriggerSource(player, skillId, gem, skills, effect);
                     return "item-triggered skills require a spell trigger support or a linked item attack trigger";
                 }
-                if (gem.WornGrant is null && !gem.Granted)
+                if (gem.WornGrant is null)
                     return "item-triggered payload requires a worn or implicit grant or a Triggered support";
                 if (!IsTriggerableByData(gem.Effect) && !HasInbuiltTriggerType(gem.Effect))
                     return "client data does not mark this skill Triggerable";
@@ -520,11 +522,12 @@ public static partial class Game
     {
         if (TriggerSourceFamilyOfGem(gem) is { } family)
             return ResolveTriggerPayload(player, skillId, gem, family).Reason;
-        if (ResolveTriggerPayload(player, skillId, gem, TriggerSourceFamily.Spell) is { Reason: { } spellReason }
-            && spellReason is not "this trigger payload needs exactly one Triggered support")
+        var spell = ResolveTriggerPayload(player, skillId, gem, TriggerSourceFamily.Spell);
+        if (spell is { Reason: { } spellReason }
+            && (gem.WornGrant is null || spellReason is not "this trigger payload needs exactly one Triggered support"))
             return spellReason;
         if (ResolveTriggerPayload(player, skillId, gem, TriggerSourceFamily.ItemGrant) is { Reason: { } itemReason })
             return itemReason;
-        return ResolveTriggerPayload(player, skillId, gem, TriggerSourceFamily.Spell).Reason;
+        return spell.Reason;
     }
 }
