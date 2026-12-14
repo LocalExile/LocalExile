@@ -15,6 +15,12 @@ public static partial class Game
         if (parent.Stats.GetValueOrDefault(chanceStat) <= 0
             || parent.Supports.FirstOrDefault(s => SupportHas(s, chanceStat)) is not { } support
             || !SameTriggerSource(parent, SupportedSkill(player, drivingSkill))) return;
+        // The support restricts the driving slam's weapon even though its triggered skill can use fists.
+        if (chanceStat == Stat.SupportFissureTriggerFissureOnSlamSkillImpactChancePct
+            && parent.Stats.GetValueOrDefault(Stat.SupportedSkillCanOnlyUseAxeMaceAndStaff) != 0
+            && !WeaponIdentity.AllOneHandMelee(weapon.LocalSources)
+            && weapon.ItemClass is not ("One Hand Axe" or "One Hand Mace" or "Staff"
+                or "Two Hand Axe" or "Two Hand Mace" or "Sceptre" or "Warstaff")) return;
         var source = GemSkillEffects(player).FirstOrDefault(g => SkillsFor(player).EffectId(g.Effect) == effectId
             && CurrentPlayerSkillSourceLocked(player, g.Id) is { Active: true } child
             && child.Identity.Host == parent.Host && child.Identity.Socket == support.Gem.Socket);

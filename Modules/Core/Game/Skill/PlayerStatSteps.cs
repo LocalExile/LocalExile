@@ -410,6 +410,7 @@ public static partial class Game
                     return more == a.MoreEffectPct && secondary == a.SecondaryMoreEffectPct ? a
                         : a with { MoreEffectPct = more, SecondaryMoreEffectPct = secondary };
                 });
+            var personalAurasList = personalAuras.ToList();
             int tempestShieldEffect = GetIn(stats, Stat.TempestShieldBuffEffectPlusPct);
             bool hasSpecificHerald = GetIn(stats, Stat.HeraldOfAshBuffEffectPlusPct) != 0
                 || GetIn(stats, Stat.HeraldOfIceBuffEffectPlusPct) != 0
@@ -419,7 +420,7 @@ public static partial class Game
             Func<AuraCatalog.Aura, int>? effectForAura = !hasSpecificHerald && tempestShieldEffect == 0
                 ? null
                 : aura => aura.EffectId == "TempestShield" ? tempestShieldEffect : HeraldBuffEffectPct(aura, stats);
-            foreach (var (k, v) in AuraCatalog.RawStats(personalAuras, player.Pools.AuraEffectPct, SkillsFor(player), Stats,
+            foreach (var (k, v) in AuraCatalog.RawStats(personalAurasList, player.Pools.AuraEffectPct, SkillsFor(player), Stats,
                          heraldEffectPct, effectForAura).Concat(minionAuras.SelectMany(a => a.Stats)).ToList())
                 AddTo(stats, k, v);
             if (GetIn(stats, Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou) != 0)
@@ -433,21 +434,54 @@ public static partial class Game
                     .Select(a => a.CommanderDamagePct).DefaultIfEmpty(0).Max();
                 if (ownCommanderDamage > auraCommanderDamage) AddTo(stats, Stat.DamagePlusPct, ownCommanderDamage - auraCommanderDamage);
             }
-            // "Auras from your Skills grant #% increased Damage to you and Allies": once for each of the player's own Aura
-            // skills affecting them, scaled by that aura's effect as its other stats are.
-            // shortcut: allies and minions do not get it yet.
+            // "Auras from your Skills grant #% increased Damage to you and Allies": once per aura family affecting
+            // the player, deduplicated against any stronger external copy already counted by AuraCatalog.RawStats.
             if (GetIn(stats, Stat.AurasGrantDamagePlusPctToYouAndYourAllies) is int perAura and not 0)
             {
                 var skills = SkillsFor(player);
-                long auraDamage = 0;
-                for (int i = 0; i < auras.Count; i++)
+                Dictionary<string, int>? ownByFamily = null, externalByFamily = null;
+                for (int i = 0; i < personalAurasList.Count; i++)
                 {
-                    var aura = auras[i];
-                    if (aura.AffectsSelf && aura.ExternalEffectPct is null && skills.IsAura(aura.Effect))
-                        auraDamage += (long)Math.Round(perAura * Math.Max(0, 100 + player.Pools.AuraEffectPct + aura.SupportEffectPct) / 100.0,
-                            MidpointRounding.AwayFromZero);
+                    var aura = personalAurasList[i];
+                    if (!skills.IsAura(aura.Effect)) continue;
+                    string family = AuraCatalog.Family(aura.EffectId);
+                    if (aura.ExternalEffectPct is int external)
+                    {
+                        if (aura.GrantedDamagePct == 0) continue;
+                        int addedEffect = aura.IsHerald ? heraldEffectPct : 0;
+                        if (effectForAura is not null) addedEffect = ActorScale.Saturate((long)addedEffect + effectForAura(aura));
+                        double scale = Math.Max(0, 100d + external + aura.PerAuraEffectPct + addedEffect)
+                            * (100d + aura.MoreEffectPct) / 10_000d;
+                        int extDamage = (int)Math.Clamp(Math.Round(aura.GrantedDamagePct * scale, MidpointRounding.AwayFromZero),
+                            int.MinValue, int.MaxValue);
+                        externalByFamily ??= [];
+                        externalByFamily[family] = externalByFamily.TryGetValue(family, out int prev)
+                            ? Math.Max(prev, extDamage) : extDamage;
+                    }
+                    else
+                    {
+                        double scale = Math.Max(0, 100d + player.Pools.AuraEffectPct + aura.SupportEffectPct + aura.PerAuraEffectPct)
+                            * (100d + aura.MoreEffectPct) / 10_000d;
+                        int ownDamage = (int)Math.Clamp(Math.Round(perAura * scale, MidpointRounding.AwayFromZero),
+                            int.MinValue, int.MaxValue);
+                        ownByFamily ??= [];
+                        ownByFamily[family] = ownByFamily.TryGetValue(family, out int prev)
+                            ? Math.Max(prev, ownDamage) : ownDamage;
+                    }
                 }
-                if (auraDamage != 0) AddTo(stats, Stat.DamagePlusPct, auraDamage);
+                if (ownByFamily is not null)
+                {
+                    long auraDamage = 0;
+                    foreach (var (family, ownDamage) in ownByFamily)
+                    {
+                        if (externalByFamily is not null && externalByFamily.TryGetValue(family, out int ext))
+                        {
+                            if (ownDamage > ext) auraDamage += ownDamage - ext;
+                        }
+                        else auraDamage += ownDamage;
+                    }
+                    if (auraDamage != 0) AddTo(stats, Stat.DamagePlusPct, auraDamage);
+                }
             }
             SyncRadiantFaithPools(player, stats);
         });

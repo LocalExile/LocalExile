@@ -1188,6 +1188,7 @@ public static partial class Game
                 m.RetimeSourceMarks(InflictedKeys[(int)AilmentType.Poison], now, oldRate, rate);
                 RetimeGlacialCageChills(m, now, oldRate, rate);
                 m.Decay.SetExpiryRate(now, rate);
+                if (LeechReflectionDots.TryGetValue(m, out var reflection)) reflection.SetExpiryRate(now, rate);
                 m.RuleAilments.SetExpiryRate(now, rate);
                 m.SpiderWebs.SetExpiryRate(now, rate);
                 m.TauntedUntil = RecipientEffectTime.RetimedDeadline(m.TauntedUntil, now, oldRate, rate);

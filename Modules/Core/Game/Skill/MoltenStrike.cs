@@ -506,6 +506,7 @@ public static partial class Game
                 var mAt = m.Walk.Position(now);
                 var rampageSource = RampageOnMeleeHitLocked(player, m, melee: true, playerStats);
                 bool pyreTarget = skillStats.GetValueOrDefault(PyreTriggerChance) > 0 && m.Ignites.IgnitedAt(now);
+                bool targetFrozen = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0;
                 uint lifeBefore = m.Life;
                 uint shieldBefore = MonsterEnergyShieldOf(m).Current;
                 var applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, playerStats, allyAt: null,
@@ -525,7 +526,7 @@ public static partial class Game
                 }
                 if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, now, critical);
                 TriggerGloveEnchantsOnHitLocked(player, m, attack: true, critical, now);
-                TriggerItemElementalOnHitLocked(player, m, attack: true, critical, now, melee: true);
+                TriggerItemElementalOnHitLocked(player, m, attack: true, critical, now, targetFrozen, melee: true);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, now);
                 if (hit.Life == 0)
                 {

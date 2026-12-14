@@ -109,13 +109,15 @@ public static partial class Game
         return BeastSourceGenerationCurrentLocked(player, source);
     }
 
-    static readonly RuleTable<BeastCompanions.ActiveBeast, Charges.State> BeastPowerCharges = new();
+    static readonly RuleTable<BeastCompanions.ActiveBeast, Charges.State> BeastCharges = new();
 
-    static void GrantBeastPowerChargeLocked(Player player, BeastCompanions.ActiveBeast beast, int amount, double now)
+    static void GrantBeastPowerChargeLocked(Player player, BeastCompanions.ActiveBeast beast, int amount, double now) =>
+        GrantBeastChargeLocked(player, beast, ChargeType.Power, amount, now);
+
+    static void GrantBeastChargeLocked(Player player, BeastCompanions.ActiveBeast beast, ChargeType type, int amount, double now)
     {
         if (!HasSourceValidBeastMinion(player) || PlayerStat(player, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0) return;
-        const ChargeType type = ChargeType.Power;
-        var charges = BeastPowerCharges.GetOrCreateValue(beast);
+        var charges = BeastCharges.GetOrCreateValue(beast);
         if (charges.Held(type) > 0 && now >= charges.ExpiresAt(type)) charges.Set(type, 0, now, default);
         int? maximum = PlayerStat(player, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
             ? ChargeMaxima.Of(type, key => PlayerStat(player, key)) : null;
@@ -126,11 +128,10 @@ public static partial class Game
                 U68: Buff.Seconds(charges.Remaining(type, now)), Stacks: (ushort)Math.Clamp(count, 0, ushort.MaxValue)));
     }
 
-    static int BeastPowerChargeCount(Player player, uint id, SpawnedMonster monster, double now)
+    static int BeastChargeCount(Player player, uint id, SpawnedMonster monster, double now, ChargeType type)
     {
-        const ChargeType type = ChargeType.Power;
         return player.Beasts.Active is { } beast && beast.Id == id && ReferenceEquals(beast.Monster, monster)
-            && BeastPowerCharges.TryGetValue(beast, out var charges) && charges.Remaining(type, now) > 0
+            && BeastCharges.TryGetValue(beast, out var charges) && charges.Remaining(type, now) > 0
             ? charges.Held(type) : 0;
     }
 
@@ -302,8 +303,11 @@ public static partial class Game
     static void RetireBeastCompanionLocked(Player player, BeastCompanions.ActiveBeast active, double now, bool output)
     {
         if (ReferenceEquals(player.Beasts.Active, active)) player.Beasts.Active = null;
-        if (BeastPowerCharges.Remove(active) && ReferenceEquals(active.Area, player.Instance))
+        if (BeastCharges.Remove(active) && ReferenceEquals(active.Area, player.Instance))
+        {
             player.Area.Buffs.Clear(active.Id, ChargeBuffs.Row(ChargeType.Power), active.Id);
+            player.Area.Buffs.Clear(active.Id, ChargeBuffs.Row(ChargeType.Endurance), active.Id);
+        }
         if (player.Minions.All.FirstOrDefault(m => m.Id == active.Id
                 && ReferenceEquals(m.Monster, active.Monster)) is { } owned)
             player.Minions.Remove(owned.Id);

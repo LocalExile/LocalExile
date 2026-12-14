@@ -30,6 +30,7 @@ public static partial class Game
         if (gem.WornGrant is { EffectId: JunBloodRageEffect })
             return !gem.Supports.Any(s => s.Effect.Added.Any(t => t is 25 or 32 or 35 or 36));
         if (gem.WornGrant is { } consecrate && IsConsecrateGrant(consecrate)) return true;
+        if (payload is FrostShieldEffect or SigilOfPowerEffect) return gem.Stats.GetValueOrDefault(Stat.IsTotem) == 0;
         if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect or AmbushEffect or "FrostblinkAltX"
             or MirrorArrowTriggeredEffect or BlinkArrowTriggeredEffect or BloodSandTriggeredEffect or BoneCorpsesTriggeredEffect
             || IsRegularLightningWarp(payload) || TriggerChaosDebuff(payload) || TriggeredArrowRain(payload)) return true;
@@ -79,6 +80,12 @@ public static partial class Game
             {
                 if (current()) await StartBloodRage(player, id);
             });
+        string? effectId = SkillsFor(player).EffectId(gem.Effect);
+        if (effectId is FrostShieldEffect or SigilOfPowerEffect)
+        {
+            if (allowDead) return null;
+            return () => CastZoneSpell(player, effectId, id, aim, current);
+        }
         if (TriggeredArrowRain(SkillsFor(player).EffectId(gem.Effect)))
         {
             var critical = CaptureSkillCriticalRoll(player, id);

@@ -37,6 +37,7 @@ public static partial class Game
             || IsChannelledSpellTotemEffect(player, effect) || IsStormbind(player, effect) || Supports.Of(effect)?.Types.Contains(47) != true)
         && (TotemSummon(player, effect) is not null || GolemData.Find(SkillsFor(player).EffectId(effect)) is not null
             || SkillsFor(player).EffectId(effect) is BloodOfferingEffect or CorpseBodyswapEffect or BodyswapSacrificeEffect or WitherEffect or ForceWallEffect or FlameWallEffect
+                or FrostShieldEffect or SigilOfPowerEffect
             || IsChannelledSpellTotemEffect(player, effect) || VolatileDeadEffect(SkillsFor(player).EffectId(effect)) || IsStormbind(player, effect)
             || CurseCatalog.All.ContainsKey(SkillsFor(player).EffectId(effect) ?? "")
             || IsContagionEffect(SkillsFor(player).EffectId(effect))
@@ -546,6 +547,7 @@ public static partial class Game
             var summon = TotemSummon(player, gem.Effect);
             var golem = GolemData.Find(effect);
             bool nova = SpellTotemNova(player, gem.Effect);
+            bool zone = effect is FrostShieldEffect or SigilOfPowerEffect;
             bool nativeChannel = effect == WitherEffect || NativeProjectileTotem(player, gem.Effect);
             bool righteousFire = IsRighteousFireTotem(effect);
             int burnRadius = 0;
@@ -570,7 +572,7 @@ public static partial class Game
                 range = Math.Min(range, SkillRadius(player, 26, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
             FormationTargets.TryGetValue(totem, out var formation);
             bool preferSight = !nova && summon is null && golem is null;
-            var target = formation is null
+            var target = formation is null && !zone
                 ? PickSpellTotemTarget(player, totem, Math.Max(range, movement?.AggroRange ?? 0), now, preferSight)
                 : default;
             if (movement is not null && target.Monster is not null)
@@ -612,7 +614,7 @@ public static partial class Game
                     TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
                 continue;
             }
-            if ((formation is null && target.Monster is null && summon is null && golem is null)
+            if ((formation is null && target.Monster is null && summon is null && golem is null && !zone)
                 || TotemCastSeconds(player, totem, now) is not double seconds)
             {
                 if (nativeChannel) StopTotemChannel(player, totem, bytes);
@@ -682,6 +684,13 @@ public static partial class Game
                 channel.Sequence = sequence;
             }
             var lifetime = CombatLifetime;
+            if (zone)
+            {
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                session.ScheduleContact(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast)), Current,
+                    () => CreateZoneSpell(player, effect, totem.SkillId, totem.At, Current, fromProxy: true));
+                continue;
+            }
             if (warchief)
             {
                 session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast)), () =>

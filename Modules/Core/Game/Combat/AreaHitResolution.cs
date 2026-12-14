@@ -860,6 +860,8 @@ public static partial class Game
                 return default;
             }
             if (state.OwnerContact) LeechOnHitTargetLocked(player, m, taken, damage, snap.Leech!, id, critical);
+            bool impaledBeforeBowHit = snap.WeaponAttack && !state.Spell && snap.SweepWeaponClass == "Bow"
+                && m.Impale.LiveStacks(at) > 0;
             int directDamage = damage;
             var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
                 BifurcatedCriticalMultiplier(ActorScale.Saturate((long)sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats)), twiceCritical),
@@ -914,6 +916,7 @@ public static partial class Game
             var rampagePlayer = freshPlayer ? playerStats : null;
             var rampageSource = RampageOnMeleeHitLocked(player, m, state.OwnerContact && snap.IsMeleeSkill, rampagePlayer);
             bool pyreTarget = state.PyreSupport && m.Ignites.IgnitedAt(at);
+            bool targetFrozen = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, at) > 0;
             uint lifeBefore = m.Life;
             bool targetLowLifeBeforeHit = EnemyOnLowLife(m);
             uint shieldBefore = state.OwnerContact ? MonsterEnergyShieldOf(m).Current : 0;
@@ -1001,7 +1004,8 @@ public static partial class Game
                     }
                     if (snap.WeaponTriggers is not null) ReleaseWeaponHitTriggers(player, snap.WeaponTriggers, m, at, critical);
                     TriggerGloveEnchantsOnHitLocked(player, m, attack: !state.Spell, critical, at);
-                    TriggerItemElementalOnHitLocked(player, m, attack: !state.Spell, critical, at, melee: snap.IsMeleeSkill);
+                    TriggerItemElementalOnHitLocked(player, m, attack: !state.Spell, critical, at, targetFrozen,
+                        melee: snap.IsMeleeSkill, impaledBeforeBowHit: impaledBeforeBowHit);
                     if (snap.WeaponAttack && critical)
                     {
                         if (handCrits?.Main != false) ItemMinionsOnWeaponCriticalLocked(player, snap.WeaponContactSource, m, at);
