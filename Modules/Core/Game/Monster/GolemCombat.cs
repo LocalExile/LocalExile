@@ -1386,6 +1386,7 @@ public static partial class Game
             + (ability.Attack.Spell ? mods.Effects[Stat.SpellCriticalStrikeChancePlusPct] : 0);
         double baseChance = ability.Crit + (double)mods.Effects[WakenedFuryChance] + mods.Effects[Stat.AdditionalBaseCriticalStrikeChance];
         double chance = baseChance * Math.Max(0, 100L + increased) / 100.0;
+        chance = chance * Math.Max(0L, 100L + mods.Effects[CriticalChanceFinal.ControlledDestruction]) / 100.0;
         return (int)Math.Clamp(chance, 0, 10_000);
     }
 
