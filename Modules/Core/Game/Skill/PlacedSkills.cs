@@ -1356,6 +1356,7 @@ public static partial class Game
         bool cascade = GlacialCascadeEffect(effect);
         bool ruin = effect == TrarthanBargain;
         bool voltaxicBurst = IsVoltaxicBurst(effect);
+        bool zone = effect is FrostShieldEffect or SigilOfPowerEffect;
         if (forceWall || frostWall || flameWall || bladefall || purifyingFlame || conviction || bladeBlast || lance || manabond || conduit || tornado
             || cascade || effect == "ShockNovaAltX"
             || (SkillsFor(player).IsNova(placed.Effect) && CharacterPlayerStats(player).GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0))
@@ -1370,7 +1371,7 @@ public static partial class Game
         if (!arc)
             PlacedActionRecords(bytes, placed.Id, placed.At, aim, 0x4000, 0xffff, player.MonsterOrderFlags);
         if (currentSkill && placed.Source is { } source && SupportedSkill(player, placed.Skill) is var gem
-            && (TriggerSummonSpell(player, gem) || PlacedUtilityPayload(effect) || arc || storm || brand
+            && (TriggerSummonSpell(player, gem) || PlacedUtilityPayload(effect) || zone || arc || storm || brand
                 || frostBomb || stormOrb || voidSphere || hydrosphere || tornado || staticOrb || bladefall || detonateDead || volatileDead
                 || purifyingFlame || conviction || bladeBlast
                 || unloading || lance || manabond || conduit || shockNova || cascade || ruin || voltaxicBurst || forceWall || frostWall || flameWall))
@@ -1395,6 +1396,8 @@ public static partial class Game
             else if (TriggerSummonSpell(player, gem))
                 session.Enqueue(() => ReleaseTriggeredSummon(player, session, placed.Skill, placed.At, Current,
                     useProxyOrigin: true));
+            else if (effect is FrostShieldEffect or SigilOfPowerEffect)
+                CreateZoneSpell(player, effect, placed.Skill, placed.At, Current, fromPlacement: true);
             else if (forceWall)
                 session.ScheduleContact(ProjectileRuntime.Time(now), Current,
                     () => session.ReleaseForceWall(placed.Effect, placed.Own, CharacterPlayerStats(player), placed.At, aim));
@@ -1563,7 +1566,7 @@ public static partial class Game
             return;
         }
         // These releases require their current linked source; stale placements must not deal generic area damage.
-        if (arc || shockNova || cascade || ruin || voltaxicBurst || purifyingFlame || conviction || bladeBlast || unloading || lance || manabond)
+        if (arc || shockNova || cascade || ruin || voltaxicBurst || purifyingFlame || conviction || bladeBlast || unloading || lance || manabond || zone)
             return;
         // A rain skill (Rain of Arrows, Blast Rain, Toxic Rain) comes down as the player's own does, around the nearest
         // enemy within 60 cells or on the trap or mine itself, instead of one area hit with nothing drawn.
