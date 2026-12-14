@@ -404,6 +404,7 @@ static class HeistRewards
                 { } t when t.Tags.Contains("affliction_orb") => Get(Stat.HeistChestsDoubleDeliriumOrbsAndSplintersPct),
                 { } t when t.Tags.Contains("mushrune") => Get(Stat.HeistChestsDoubleOilsPct),
                 { } t when t.Tags.Contains("legion_splinter") => Get(Stat.HeistChestsDoubleLegionSplintersPct),
+                { } t when t.Tags.Contains("breachstone_splinter") => Get(Stat.HeistChestsDoubleBreachSplintersPct),
                 { } t when t.Tags.Contains("catalyst") => Get(Stat.HeistChestsDoubleCatalystsPct)
                     + Get(Stat.HeistChestsDoubleBlightedMapsAndCatalystsPct),
                 _ => 0,
