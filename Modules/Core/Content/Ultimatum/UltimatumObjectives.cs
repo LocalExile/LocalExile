@@ -147,6 +147,18 @@ public sealed partial class UltimatumModule
     async Task ShowObjectiveView(Player p, Live live)
     {
         var view = views.GetValue(p, _ => new());
+        // Keep the map altar and its decision UI out of the arena. The NPC returns after victory
+        // so the winner can use the bloodline altar in the instance that recorded the defeat.
+        if (p.Layout.Id == BossArena)
+        {
+            if (view.Npc == 0 && live.Run.Current == UltimatumRun.Stage.Claimed && live.Run.Completed == live.Run.Limit
+                && Npcs.Find(UltimatumTables.Trialmaster) is { Supported: true } host)
+            {
+                var at = p.Layout.Near((live.X + 16, live.Y));
+                view.Npc = await SpawnNpc(p, host with { StateMachine = NpcStates(host, live) }, at.X, at.Y, 0);
+            }
+            return;
+        }
         int npcState = NpcAreaState(live) + (live.Run.HasBoss && live.Run.Completed == live.Run.Limit ? 16 : 0);
         if (view.Npc != 0 && view.NpcState != npcState && Npcs.Find(UltimatumTables.Trialmaster) is { } npc
             && NpcStates(npc, live) is { } npcStates && npc.Components?.ToList().IndexOf("StateMachine") is >= 0 and var component)

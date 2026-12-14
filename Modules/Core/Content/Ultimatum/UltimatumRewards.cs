@@ -62,7 +62,8 @@ public sealed partial class UltimatumModule
         int duplicate = member ? S(p, "map_ultimatum_reward_duplicated_chance_%") : 0;
         drop.AddTransform(items => FinishBossUnique(p, items, duplicate, Random.Shared));
         if (!member || live is null) return;
-        if (MapRunOf(p) is { Atlas: true } run && run.Mods.ContentFlags.Contains(MapInfluence.OriginatorVoidstoneRewards)
+        if (MapRunOf(p) is { } run && (run.Atlas || p.Layout.Id == BossArena)
+            && run.Mods.ContentFlags.Contains(MapInfluence.OriginatorVoidstoneRewards)
             && TrialmasterSupport(ItemsFor(p), LeagueFor(p).Rules, live.Level, Random.Shared) is { } gem)
             drop.Made.Add(gem);
         if (Stats(p).GetValueOrDefault(Stat.MapTrialmasterDropsStackOfCatalysts) > 0
