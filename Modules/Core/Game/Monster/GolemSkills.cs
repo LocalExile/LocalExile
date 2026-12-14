@@ -582,7 +582,7 @@ public static partial class Game
             double speed = (1 + mods[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100d) * (1 + (spell ? mods[Stat.CastSpeedPlusPct] + mods[Stat.BaseCastSpeedPlusPct] + mods[Stat.AttackAndCastSpeedPlusPct] : mods[Stat.AttackSpeedPlusPct] + Raw(Stat.AttackSpeedPlusPct)) / 100.0);
             speed *= Math.Max(.01, 1 + Raw(spell ? Stat.ActiveSkillCastSpeedPlusPctFinal : Stat.ActiveSkillAttackSpeedPlusPctFinal) / 100.0);
             speed *= Math.Max(.01, 1 + Own(spell ? Stat.Of("active_skill_minion_cast_speed_+%_final") : Stat.ActiveSkillMinionAttackSpeedPlusPctFinal) / 100d);
-            bool multistrike = MinionSupportMatches(effect, "SupportMultistrike");
+            bool multistrike = MinionMultistrikeMatches(player, golem, effect);
             bool spellEcho = spell && MinionSpellEchoRepeats(player, effect, Own) > 0;
             if (spellEcho) speed *= Math.Max(.01, 1 + Own(Stat.SupportMulticastCastSpeedPlusPctFinal) / 100d);
             if (!spell && catalog.IsMelee(effect))

@@ -176,6 +176,11 @@ public static partial class Game
         }
         if (now < m.BusyUntil || now < m.FlinchUntil) return;
         if (RepeatMinionActionLocked(player, g, now)) return;
+        if (g.Definition.Kind == LivingLightningFamily && LivingLightningAttackBudgetSpent(g))
+        {
+            RemoveSummonLocked(player, g, now);
+            return;
+        }
         double walkSpeed = GolemWalkSpeed(g, now, actionRate);
         m.Walk.SetSpeed(walkSpeed, now);
         var here = m.Walk.Position(now); var owner = player.Walk.Position(now);
