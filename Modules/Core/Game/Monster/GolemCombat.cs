@@ -1061,12 +1061,15 @@ public static partial class Game
         {
             double witherBonus = GolemStat(currentPlayer, Stat.MinionsHavePlusPctCriticalStrikeMultiplierPerWitherOnEnemies);
             if (witherBonus != 0) witherBonus *= ReadWithered(target, now).Count;
-            factor *= 1.3 + (g.Monster.Mods.Effects[Stat.BaseCriticalStrikeMultiplierPlus]
+            double criticalBonus = .3 + (g.Monster.Mods.Effects[Stat.BaseCriticalStrikeMultiplierPlus]
                 + g.Monster.Mods.Effects[Stat.Of("critical_strike_multiplier_+")]
                 + GolemBlockCriticalMultiplier(player, g, now)
                 + (!a.Attack.Spell && g.Weapon is { Melee: true } ? effects[Stat.MeleeWeaponCriticalStrikeMultiplierPlus] : 0)
                 + target.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf] + witherBonus
                 + (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeMultiplierPlusVsFocusedTarget) : 0)) / 100.0;
+            if (criticalBonus > 0)
+                criticalBonus *= 1 - Math.Clamp(target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct], 0, 100) / 100d;
+            factor *= 1 + criticalBonus;
         }
         int extraDoubleDamage = ActorScale.Saturate((long)MinionDoubleDamageChanceLocked(player, g, fullLife, now)
             + HighImpactDoubleDamage(target, now) + a.RepeatDoubleDamageChance);
