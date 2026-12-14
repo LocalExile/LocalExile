@@ -95,9 +95,12 @@ public static class MapStatMonsters
                 result.Add(new(ExtraLabel + Program.Stats.Name(entry.Stat), pool, count, mods.PackSizeFactor));
         if (mods.Get(Stat.MapContainsXLabyrinthHazards) is int hazards and > 0 && LabyrinthPacks().ToArray() is { Length: > 0 } totems)
             result.Add(new(LabyrinthLabel, totems, hazards, 1));
-        if (mods.Get(Stat.MapChanceToSpawnT17PackPct) / 100 is int t17Count and > 0
+        if (mods.Get(Stat.MapChanceToSpawnT17PackPct) is int chance and > 0
             && t17Packs.Where(PackSupported).ToArray() is { Length: > 0 } t17Pool)
-            result.Add(new(ExtraLabel + Program.Stats.Name(Stat.MapChanceToSpawnT17PackPct), t17Pool, t17Count, mods.PackSizeFactor));
+            result.Add(new(ExtraLabel + Program.Stats.Name(Stat.MapChanceToSpawnT17PackPct), t17Pool, chance / 100, mods.PackSizeFactor)
+            {
+                PercentOfOrdinaryPacks = mods.Get(Stat.MapTrePctWithT17Packs),
+            });
         return result;
     }
 
@@ -200,7 +203,9 @@ public static class MapStatMonsters
         for (int i = 0; i < result.Count; i++)
             if (result[i].AdditionalSource == LabyrinthLabel && result[i].Rarity != MonsterRarity.Normal)
                 result[i] = result[i] with { Rarity = MonsterRarity.Normal };
-        result = ApplyT17NightmarePacks(result, mods, seed, arrival, floor, notes);
+        // A paired mode-4 stat requests extra packs at placement time, not replacements.
+        if (mods.Get(Stat.MapTrePctWithT17Packs) <= 0 || mods.Get(Stat.MapChanceToSpawnT17PackPct) <= 0)
+            result = ApplyT17NightmarePacks(result, mods, seed, arrival, floor, notes);
         AddMonsters(result, mods, seed, arrival, notes);
         return result;
     }

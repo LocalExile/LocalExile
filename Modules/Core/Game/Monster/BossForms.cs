@@ -26,7 +26,13 @@ public static class BossForms
     public static void BeginIntro(Player player, uint bossId, SpawnedMonster boss, double seconds)
     {
         boss.EntranceGrace = true;
-        boss.BusyUntil = Math.Max(boss.BusyUntil, AreaTime(player) + seconds);
+        double now = AreaTime(player);
+        boss.BusyUntil = Math.Max(boss.BusyUntil, now + seconds);
+        // She stands for the intro: a walk already under way kept moving her while the client played speech_intro, and
+        // the speech and scream read as a slide toward the player.
+        var at = boss.Walk.Position(now);
+        boss.Walk.Order(at.X, at.Y, now);
+        boss.LastTarget = null;
         CampaignBossHelpers.SetInvulnerable(player, bossId, boss, true, CannotBeDamagedBuff);
         _ = FinishIntro(player, bossId, boss, seconds);
     }

@@ -153,7 +153,7 @@ public sealed class FortificationSession
         GameServer.Core.Protocol.Instance.MonsterRarity rarity, Func<uint, int> get, Random random)
     {
         Observe(now, get);
-        if (get(CannotGain) != 0) return false;
+        if (get(CannotGain) != 0 || get(Stat.YouHaveYourMaximumFortification) != 0) return false;
         double directDuration = get(DirectMeleeHitDurationMilliseconds) / 1000.0;
         bool always = get(OnMeleeHit) != 0 || directDuration > 0;
         int chance = Math.Clamp(get(ChanceOnMeleeHit), 0, 100);
@@ -174,7 +174,7 @@ public sealed class FortificationSession
         Func<uint, int> get, Random random)
     {
         Observe(now, get);
-        if (get(CannotGain) != 0) return false;
+        if (get(CannotGain) != 0 || get(Stat.YouHaveYourMaximumFortification) != 0) return false;
         int chance = Math.Clamp(get(ChanceOnStun), 0, 100);
         if (chance == 0 || random.Next(100) >= chance) return false;
         int count = FortificationGainModel.Calculate(rawDamage, maximumLife, rarity, Value.Maximum,

@@ -1424,9 +1424,15 @@ public static class LabyrinthTrials
         [Lava3x3] = ["Positioned", "Animated", "BaseEvents", "Transitionable", "Buffs"],
         [Lava1x3] = ["Positioned", "Animated", "BaseEvents", "Transitionable", "Buffs"],
         [InertLava] = ["Positioned", "Animated", "BaseEvents", "Transitionable"],
+        [LabyrinthWiring.SequenceStartPlate] = ["Positioned", "Transitionable", "BaseEvents", "Animated"],
+        [LabyrinthWiring.SequenceNextPlate] = ["Positioned", "Transitionable", "BaseEvents", "Animated"],
         [PressurePlatePrefix] = ["Positioned", "Transitionable", "BaseEvents", "Animated"],
         [PressurePlatePrefix + "_4"] = ["Positioned", "Transitionable", "BaseEvents", "Animated"],
         [PressurePlatePrefix + "Multi_4"] = ["Positioned", "Transitionable", "BaseEvents", "Animated"],
+        [LabyrinthWiring.ToggleDoorClosed] = ["Positioned", "InteractionAction", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage", "MinimapIcon"],
+        [LabyrinthWiring.ToggleDoorOpen] = ["Positioned", "InteractionAction", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage", "MinimapIcon"],
+        [LabyrinthWiring.ToggleSwitch] = ["Positioned", "Transitionable", "InteractionAction", "BaseEvents", "Animated"],
+        [LabyrinthWiring.ToggleSwitchStartOn] = ["Positioned", "Transitionable", "InteractionAction", "BaseEvents", "Animated"],
         [LabyrinthWiring.CounterDoor] = ["Positioned", "InteractionAction", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage", "MinimapIcon"],
         [SmashableWall] = ["Positioned", "BaseEvents", "Animated", "Stats", "InteractionAction", "Transitionable", "TriggerableBlockage"],
         [HiddenWall] = ["Positioned", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage", "MinimapIcon"],
@@ -1469,11 +1475,11 @@ public static class LabyrinthTrials
     public static bool AtTileHeight(string type) => type is SmashableWall or HiddenWall or HiddenWallShort || IsStatueSpawner(type);
 
     /// <summary>Whether a door in this Transitionable state blocks the way.</summary>
-    public static bool Blocks(string type, byte state) => type == OpenDoor ? state == Open : state == Closed;
+    public static bool Blocks(string type, byte state) => type is OpenDoor or LabyrinthWiring.ToggleDoorOpen ? state == Open : state == Closed;
 
     /// <summary>Positioned sizes (object_size − 1): the doors and the lever 4, the plaque and the portal 6, a smashable
     /// wall 6, a hidden switch 8.</summary>
-    public static int Size(string type) => type switch { Plaque or MapEndPlaque or Portal or SmashableWall => 5, HiddenSwitch => 7, IzaroFights.Gate => IzaroFights.GateSize, _ => 3 };
+    public static int Size(string type) => type switch { Plaque or MapEndPlaque or Portal or SmashableWall => 5, HiddenSwitch => 7, LabyrinthWiring.ToggleSwitch or LabyrinthWiring.ToggleSwitchStartOn => 2, IzaroFights.Gate => IzaroFights.GateSize, _ => 3 };
 
     public static bool IsPlaque(string type) => type is Plaque or MapEndPlaque;
 

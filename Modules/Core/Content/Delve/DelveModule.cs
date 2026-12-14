@@ -102,6 +102,7 @@ public sealed partial class DelveModule : IModule
         public uint Generator;
         public bool GeneratorOpen;
         public DelveJourney? Journey;
+        public VaultEncounter? Vault;
         public uint StartTrigger;
         public bool GaugePending = true;
         public uint DestinationLight;
@@ -415,6 +416,14 @@ public sealed partial class DelveModule : IModule
         {
             if (!_states.TryGetValue(PlayerOf(player), out var state)) return false;
             var world = WorldOf(PlayerOf(player));
+            if (state.Vault is { } vault && use.TargetId == vault.Id)
+            {
+                if (!vault.Started.Task.IsCompleted && vault.Current()
+                    && await world.WalkUpTo(vault.Cell.X, vault.Cell.Y, ObjectReach, at)
+                    && ReferenceEquals(state.Vault, vault) && vault.Current())
+                    vault.Started.TrySetResult(true);
+                return true;
+            }
             if (state.Checkpoints.TryGetValue(use.TargetId, out var checkpoint))
             {
                 if (await world.WalkUpTo(checkpoint.X, checkpoint.Y, ObjectReach, at))

@@ -214,7 +214,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   windows. Docs: [11](../docs/protocol/11-skills.md) §4.
 - Chain Hook pulls and hits at beam contact at range, and uses the weapon stance's swing at close range.
 - Chain Hook of Trarthus attaches, grants Rage on attack hits and deals area damage when a chain breaks.
-- Bladefall of Trarthus scales volleys with mana and shows worn effects. [Details](../docs/protocol/11-skills.md)
+- Bladefall of Trarthus scales with mana, has worn FX and reports Lifetap costs. [11](../docs/protocol/11-skills.md)
 - Flask and leech recovery fill the globes smoothly: their rate joins `life/mana_recovery_per_minute` (seen live).
 - Skill tooltips show Reservation: each gem skill sends `mana/life_reservation(_permyriad)` (seen live 2026-12-11).
 - Worn skill effects count from the skill's own art variation (Arc 10, Ice Spear 3): Arc's no longer crash the client.
@@ -526,7 +526,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Elemental Hit of the Spectrum bursts around a successful projectile hit and counts ailments on each victim.
   Prismatic clones burst with their own radius and rolled element.
 - Venom Gyre catches returning blades, releases them with Whirling Blades and replenishes them during the Vaal buff.
-- Vaal souls (#308), Vaal Ground Slam's radial wave, Vaal Fireball, Vaal Spark and Vaal Discipline (allied recharge).
+- Vaal souls (#308), including passive gain from Soulwick outside soul gain prevention,
+  Vaal Ground Slam's radial wave, Vaal Fireball, Vaal Spark and Vaal Discipline (allied recharge).
   Vaal Fireball's launched spiral continues while walking. Pending launches end on death and stay ended after revival.
   Triumvirate Authority's socketed Vaal damage modifier applies to hits, ailments and skill damage over time. Its soul
   refund modifier rolls on an affordable use and preserves the normal soul gain prevention. Its mitigation bypass

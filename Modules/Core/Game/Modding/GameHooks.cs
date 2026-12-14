@@ -57,6 +57,18 @@ public static class GameHooks
             GameEventOwners.Guard(owner, nameof(AreaStatsComposed), () => run(request, stats));
     }
 
+    /// <summary>A new instance's pack scale, as its packs are planned: a map's (<see cref="MapMods.Packs"/>: pack size,
+    /// extra packs, increased number of magic and rare packs, with a Synthesis pack size) or, outside a map, the default
+    /// (100% pack size, nothing extra). Receives the scale and returns the one to use; several subscribers chain.
+    /// A kept instance's monsters come back as they were.</summary>
+    public static readonly GameEvent<Func<Player, AreaPopulation.PackScale, AreaPopulation.PackScale>> AreaPackScale = new();
+
+    /// <summary>How many scattered packs a new instance has, as a factor of the ordinary count
+    /// (<see cref="PackCatalog.AreaPacks.Density"/>: 1, the Labyrinth's trials more): receives the area's factor and
+    /// returns the one to use; several subscribers chain. More packs stand only where there is room for them (pack centres
+    /// keep their spacing). A kept instance's monsters come back as they were.</summary>
+    public static readonly GameEvent<Func<Player, double, double>> AreaPackDensity = new();
+
     // Gem levels and quality can change on a formula reload with identical equipment and player stats.
     internal static long SkillHooksRevision =>
         SkillTypes.Revision + Supports.Revision + SkillStats.Revision
@@ -104,6 +116,32 @@ public static class GameHooks
     {
         foreach (var (owner, run) in SkillStats.Subscribers(player))
             GameEventOwners.Guard(owner, nameof(SkillStats), () => run(player, skill, effect, level, quality, gem, host, own));
+    }
+
+    internal static AreaPopulation.PackScale ResolveAreaPackScale(Player player, AreaPopulation.PackScale scale) =>
+        AreaPackScale.Any ? ResolveAreaPackScaleCore(player, scale) : scale;
+
+    static AreaPopulation.PackScale ResolveAreaPackScaleCore(Player player, AreaPopulation.PackScale scale)
+    {
+        foreach (var (owner, run) in AreaPackScale.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(AreaPackScale), () => scale = run(player, scale));
+        return scale;
+    }
+
+    internal static PackCatalog.AreaPacks ResolveAreaPackDensity(Player player, PackCatalog.AreaPacks area) =>
+        AreaPackDensity.Any ? ResolveAreaPackDensityCore(player, area) : area;
+
+    static PackCatalog.AreaPacks ResolveAreaPackDensityCore(Player player, PackCatalog.AreaPacks area)
+    {
+        double density = area.Density;
+        foreach (var (owner, run) in AreaPackDensity.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(AreaPackDensity), () =>
+            {
+                double next = run(player, density);
+                if (double.IsFinite(next) && next >= 0) density = next;
+            });
+        // A copy for this instance's plan: the area's own record is shared (the pack catalog's, cached per instance).
+        return density != area.Density ? area with { Density = density } : area;
     }
 
     internal static void RunMapAtlas(string? league, MapDevice.Run map, IReadOnlyList<AtlasPassives.Node> nodes,

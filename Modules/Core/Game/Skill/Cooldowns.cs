@@ -524,7 +524,8 @@ public static partial class Game
                 state.Capacity(cooldown.Uses);
                 if (reserve && IsFrozenLegionEffect(effectId))
                     frozenLegionUses = Math.Max(0, state.Uses - state.SpentUses);
-                if (bypass is null && reserve && state.Ready && CooldownResetTriggered(player, effect, skillId, AreaRng(player), out retainRetaliationUse))
+                if (bypass is null && reserve && state.Ready && (!triggered || !SkillsFor(player).IsGuard(effect))
+                    && CooldownResetTriggered(player, effect, skillId, AreaRng(player), out retainRetaliationUse))
                 {
                     cooldownReset = true;
                     resetBaseMilliseconds = cooldown.BaseMilliseconds;
@@ -632,10 +633,8 @@ public static partial class Game
     static bool CooldownResetTriggered(Player player, int effect, ushort? skillId, Random random, out bool retainRetaliationUse)
     {
         retainRetaliationUse = false;
-        // Guard, Withering Step, and Berserk hold their cooldown frozen until their buff ends;
-        // skipping instant reset keeps the held cooldown bar and server buff lockout synchronized.
-        if (SkillsFor(player).IsGuard(effect)
-            || SkillsFor(player).EffectId(effect) is WitheringStepEffect or BerserkEffect) return false;
+        // These non-Guard buffs own their cooldown separately from the stored-use ticket.
+        if (SkillsFor(player).EffectId(effect) is WitheringStepEffect or BerserkEffect) return false;
         var stats = PlayerStatValues(player);
         var own = skillId is ushort id ? SupportedSkill(player, id).Stats : null;
         int Value(uint key) => (int)Math.Clamp((long)stats.GetValueOrDefault(key) + (own?.GetValueOrDefault(key) ?? 0),

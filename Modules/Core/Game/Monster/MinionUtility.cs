@@ -260,7 +260,7 @@ static partial class Game
             if (fighter.UtilityBuffs.Remove(buff, out _)) player.Area.Buffs.Clear(fighter.Id, buff, player.Id);
         var all = player.Summons.Offerings;
         all.RemoveAll(o => o.Effect == effect || now >= o.Until);
-        int limit = GolemStat(playerStats, Stat.AllowMultipleOfferings) != 0 ? 3 : GolemStat(playerStats, Stat.Allow2Offerings) != 0 ? 2 : 1;
+        int limit = OfferingLimit(playerStats);
         while (all.Count >= limit) all.RemoveAt(0);
         all.Add(new(effect, now + duration, buff, source, stats, baseStats, increase)
         {
@@ -271,6 +271,10 @@ static partial class Game
             TriggerHivebornLocked(player, gem, centre, now);
         return true;
     }
+
+    static int OfferingLimit(IReadOnlyDictionary<uint, int> stats) =>
+        GolemStat(stats, Stat.AllowMultipleOfferings) != 0 ? int.MaxValue
+            : GolemStat(stats, Stat.Allow2Offerings) != 0 ? 2 : 1;
 
     static Dictionary<uint, int> MinionOfferingStats(Player player, double now)
     {
@@ -339,7 +343,7 @@ static partial class Game
         Dictionary<uint, int> Player() => stats ??= new Dictionary<uint, int>(CharacterPlayerStats(player));
         if (player.Summons.Offerings.Count > 1)
         {
-            int limit = GolemStat(Player(), Stat.AllowMultipleOfferings) != 0 ? 3 : GolemStat(Player(), Stat.Allow2Offerings) != 0 ? 2 : 1;
+            int limit = OfferingLimit(Player());
             while (player.Summons.Offerings.Count > limit) player.Summons.Offerings.RemoveAt(0);
         }
         SelfOfferingTick(player, Player, now);

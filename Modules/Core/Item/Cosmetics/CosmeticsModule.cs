@@ -732,7 +732,12 @@ public static class CosmeticsFeature
             if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), pet.Blob()),
                 $"0x02bb create pet 0x{id:x} {type} at ({x}, {y})")) continue;
             if (player.Closed) { RemoveDepartedPet(player, id); break; }
-            lock (player.Pets) player.Pets[id] = new SpawnedPet(player.NewWalk(x, y, player.Walk.Speed), worn.Slot == 18 ? 1 : -1);
+            // Pets use PetAi's 1000-expansion ClientPathfinder budget (0x141e50f90) instead of WalkEstimator's 200k-node fallback.
+            var petWalk = new WalkEstimator(x, y, Math.Max(1, player.Walk.Speed), player.Layout.Walkable,
+                player.Layout.GridW > 0 ? player.Layout.GridW : 4096,
+                player.Layout.GridH > 0 ? player.Layout.GridH : 4096,
+                blockers: static () => [], size: 1, limit: ClientPathfinder.SearchLimit.Expansions1000);
+            lock (player.Pets) player.Pets[id] = new SpawnedPet(petWalk, worn.Slot == 18 ? 1 : -1);
             await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 pet 0x{id:x} enters wake zone");
         }
     }
@@ -801,6 +806,14 @@ public static class CosmeticsFeature
     internal static byte[] PetMove(Player player, uint id, SpawnedPet pet, (int X, int Y) to, double now, bool following = false)
     {
         int percent = ApplyPetSpeed(player, id, pet, now);
+        // When an owner teleports across a disconnected region or far off-screen, snap directly instead of running A*
+        // across unreachable terrain only to teleport after the path falls short.
+        if (following && Dist(pet.Walk.Position(now), to) > PetTeleportRange)
+        {
+            pet.Walk.Teleport(to.X, to.Y, now);
+            global::Game.SetStats(player, id, [(Stat.MovementVelocityPlusPct, percent)]);
+            return InstanceProtocol.Teleport(id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+        }
         var from = pet.Walk.Order(to.X, to.Y, now);
         // Local gates can put the owner in a separate walkable component. A finite loot walk must stop
         // where its path ends, but a following pet rejoins its owner when that path falls short.
