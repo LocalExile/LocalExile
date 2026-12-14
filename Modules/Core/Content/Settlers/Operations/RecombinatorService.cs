@@ -164,7 +164,8 @@ public sealed class RecombinatorService(IOperationsHost host)
         Item item0,
         Item item1,
         IReadOnlyList<(ItemMod Mod, ModCatalog.Mod Def)> selected,
-        ItemCatalog catalog)
+        ItemCatalog catalog,
+        ItemRolls rolls)
     {
         var bt0 = catalog.ByHash(item0.TypeHash);
         var bt1 = catalog.ByHash(item1.TypeHash);
@@ -191,8 +192,10 @@ public sealed class RecombinatorService(IOperationsHost host)
             combinedWeightFactor *= weightFactor * tierPenalty;
         }
 
-        int maxAffixes = bt0.Class.Contains("Jewel", StringComparison.OrdinalIgnoreCase) ? 2 : 3;
-        if (prefixes > maxAffixes || suffixes > maxAffixes) return 0;
+        // Predictable mode retains all selected modifiers while either input can become the result's base.
+        var (prefixCap0, suffixCap0) = rolls.RareMaxAffixes(item0);
+        var (prefixCap1, suffixCap1) = rolls.RareMaxAffixes(item1);
+        if (prefixes > Math.Min(prefixCap0, prefixCap1) || suffixes > Math.Min(suffixCap0, suffixCap1)) return 0;
 
         double baseBonus = item0.TypeHash == item1.TypeHash ? 1.12 : 1.0;
         double rawChance = Math.Pow(combinedWeightFactor, 0.72) * baseBonus;
@@ -318,6 +321,7 @@ public sealed class RecombinatorService(IOperationsHost host)
 
         OperationsData.EnsureLoaded();
         var catalog = ItemsFor(player);
+        var rolls = RollsFor(player);
         // Wire mode byte: 0 = Predictable, 1 = Unpredictable (verified at 0x141d6c8f0 / 0x141d6d700).
         byte wireMode = (byte)(req.PredictableMode ? 0 : 1);
 
@@ -330,7 +334,7 @@ public sealed class RecombinatorService(IOperationsHost host)
             {
                 var pSelected = CollectSelectedMods(p0.Item, req.Slot0SelectedModIndices, p1.Item, req.Slot1SelectedModIndices, catalog);
                 previewBps = req.PredictableMode
-                    ? ComputePredictableChanceBps(p0.Item, p1.Item, [.. pSelected.Select(s => (s.Mod, s.Def))], catalog)
+                    ? ComputePredictableChanceBps(p0.Item, p1.Item, [.. pSelected.Select(s => (s.Mod, s.Def))], catalog, rolls)
                     : 10_000u;
             }
             await Send(player, InstanceVillage.RecombinationChance(previewBps, wireMode),
@@ -369,7 +373,7 @@ public sealed class RecombinatorService(IOperationsHost host)
                 var bt1 = catalog.ByHash(slot1.Item.TypeHash);
                 selected = CollectSelectedMods(slot0.Item, req.Slot0SelectedModIndices, slot1.Item, req.Slot1SelectedModIndices, catalog);
                 chanceBps = req.PredictableMode
-                    ? ComputePredictableChanceBps(slot0.Item, slot1.Item, [.. selected.Select(s => (s.Mod, s.Def))], catalog)
+                    ? ComputePredictableChanceBps(slot0.Item, slot1.Item, [.. selected.Select(s => (s.Mod, s.Def))], catalog, rolls)
                     : 10_000u;
                 (goldCost, dustCost) = ComputeCosts(slot0.Item, slot1.Item, [.. selected.Select(s => s.Def)], req.PredictableMode, catalog);
 
@@ -406,8 +410,8 @@ public sealed class RecombinatorService(IOperationsHost host)
                             Item? result = null;
                             if (succeeded)
                                 result = req.PredictableMode
-                                    ? BuildPredictableResult(slot0.Item, slot1.Item, selected, catalog, RollsFor(player), rng)
-                                    : BuildUnpredictableResult(slot0.Item, slot1.Item, catalog, RollsFor(player), rng);
+                                    ? BuildPredictableResult(slot0.Item, slot1.Item, selected, catalog, rolls, rng)
+                                    : BuildUnpredictableResult(slot0.Item, slot1.Item, catalog, rolls, rng);
                             if (!inv.TryExchangePair(PlayerInventories.RecombinatorInput, slot0, slot1,
                                     PlayerInventories.RecombinatorOutput, result, out placedOutput))
                             {
@@ -536,7 +540,7 @@ public sealed class RecombinatorService(IOperationsHost host)
         HashSet<ushort>? influenceLegalHashes = chosenBase.Influences != ItemInfluence.None
             ? rolls.Pool(baseType, outIlvl, chosenBase.Influences).Select(p => p.Mod.Hash).ToHashSet()
             : null;
-        int maxAffixes = baseType.Class.Contains("Jewel", StringComparison.OrdinalIgnoreCase) ? 2 : 3;
+        var (prefixCap, suffixCap) = rolls.RareMaxAffixes(chosenBase);
 
         void AddPool(Item src, bool isBase)
         {
@@ -564,13 +568,13 @@ public sealed class RecombinatorService(IOperationsHost host)
         bool prefixesFirst = rng.Next(2) == 0;
         if (prefixesFirst)
         {
-            PickAffixes(prefixPool, chosenExplicits, usedFamilies, ref hasExclusive, maxAffixes, rng);
-            PickAffixes(suffixPool, chosenExplicits, usedFamilies, ref hasExclusive, maxAffixes, rng);
+            PickAffixes(prefixPool, chosenExplicits, usedFamilies, ref hasExclusive, prefixCap, rng);
+            PickAffixes(suffixPool, chosenExplicits, usedFamilies, ref hasExclusive, suffixCap, rng);
         }
         else
         {
-            PickAffixes(suffixPool, chosenExplicits, usedFamilies, ref hasExclusive, maxAffixes, rng);
-            PickAffixes(prefixPool, chosenExplicits, usedFamilies, ref hasExclusive, maxAffixes, rng);
+            PickAffixes(suffixPool, chosenExplicits, usedFamilies, ref hasExclusive, suffixCap, rng);
+            PickAffixes(prefixPool, chosenExplicits, usedFamilies, ref hasExclusive, prefixCap, rng);
         }
 
         var preservedImplicits = chosenBase.Mods.Where(m => m.Section is ModSection.Implicit or ModSection.Enchant).ToList();
