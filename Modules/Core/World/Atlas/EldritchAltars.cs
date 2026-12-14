@@ -1139,9 +1139,15 @@ public static class EldritchAltars
         {
             var dropCtx = DropContext.MapCurrency(roll.Monster.Rarity, areaId: roll.Player.Layout.Id,
                 leagueId: league.Id, hardMode: league.HardMode);
+            string? requiredTag = statId switch
+            {
+                Stat.MapBossAdditionalDivinationCardsGemsQualityToDrop => "gems_quality_divination",
+                Stat.MapBossAdditionalDivinationCardsUniqueJewelleryToDrop => "unique_jewellery_divination",
+                _ => null,
+            };
             for (int i = 0; i < count; i++)
-                if (drops.Card(rng, roll.Monster.Level, null, dropCtx) is { } card)
-                    roll.Made.Add(card.Item);
+                if (drops.Card(rng, roll.Monster.Level, null, dropCtx, requiredTag) is { } card)
+                    roll.Made.Add(requiredTag is null ? card.Item : card.Item with { StackSize = 1 });
         }
     }
 
