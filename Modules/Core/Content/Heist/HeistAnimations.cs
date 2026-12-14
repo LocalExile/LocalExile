@@ -28,8 +28,14 @@ static partial class HeistAnimations
     static Dictionary<string, int> LoadClips(string model)
     {
         var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        if (Controller(model) is not { } controller || Rig().Match(controller) is not { Success: true } rig
-            || GamePack.Default.TryRead(rig.Groups["amd"].Value) is not { } data) return result;
+        if (Controller(model) is not { } controller || Rig().Match(controller) is not { Success: true } rig) return result;
+        string amd = rig.Groups["amd"].Value;
+        // A game pack extracted before it held .amd files (game-pack 10) lacks the rig: callers fall back to the events.
+        if (!GamePack.Covers(amd) || GamePack.Default.TryRead(amd) is not { } data)
+        {
+            Console.WriteLine($"[heist] {amd} is not in {GamePack.DefaultFile} (re-run scripts/dev/extract-data.ps1): {model}'s clip lengths are unknown");
+            return result;
+        }
         // An .amd lists each clip as its quoted name, once/loop and its length in ms.
         foreach (Match clip in Clip().Matches(TerrainText.Decode(data)))
             result.TryAdd(clip.Groups["name"].Value, int.Parse(clip.Groups["ms"].Value, CultureInfo.InvariantCulture));
