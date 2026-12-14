@@ -335,7 +335,8 @@ public static partial class Game
             ? ToxicPodDps(Get, Own, totem is not null, placedKind.Trap, placedKind.Mine, recentMine)
                 * (mirage ? MirageDamageFactor(own) : 1) * podDamageFactor : 0;
         if (totem is not null && dps > 0)
-            dps *= Math.Max(0, 1 + Get(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+            dps *= DamageFactor(Own(Stat.SupportTotemDamagePlusPctFinal))
+                * DamageFactor(Own(Stat.SupportAdditionalTotemDamagePlusPctFinal));
         double? withered = Own(Stat.ToxicRainSporesApplyWithered) != 0
             ? WitheredPct * Math.Max(0, 1 + Get(Stat.WitheredEffectPlusPct) / 100d) : null;
         int witheredResistances = withered is null ? 0 : Math.Min(0, Get(Stat.EnemiesYouWitherHaveAllResistancesPct));
