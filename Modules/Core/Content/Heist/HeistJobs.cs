@@ -56,6 +56,10 @@ static class HeistJobs
             Ends = now + impact + (left <= 0 ? 0 : Math.Round(left / length, MidpointRounding.AwayFromZero) * length);
         }
 
+        // A single clip without a known hit (Tullina's flip through a laser grid, a vent climb) must play out:
+        // the job ends with the clip, never before it, or the rogue's next order cuts the clip short.
+        public void EndAfter(double until) => Ends = Math.Max(Ends, until);
+
         public bool Next(out uint attacker) => hits.TryDequeue(out attacker);
 
         public void Lose(double now) => Ends = Math.Min(Ends + Setback, now + duration);
@@ -583,6 +587,8 @@ static class HeistJobs
             order.NextSwing = now + hit.Length;
             order.Progress.EndOnHit(now, hit.Impact, hit.Length);
         }
+        else if (sent && !channel && order.Swing is null)
+            order.Progress.EndAfter(now + SkillsFor(order.Leader).CastTimeMs(effect) / 1000d);
         return sent && channel;
     }
 
