@@ -235,6 +235,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Guild hideouts (`0x7b` `0x22` arg 1, `0x1f2`/`0x1f5` guild bit, `0x254` bit 15, `Hideout2`): offline verified.
 - Smuggler's Caches in maps: area modifiers can add caches, scale Rogue Markers and Blueprint chances as caches open,
   and drop fully revealed Blueprints. Open caches stay open on re-entry.
+  Every cache drops at least one regular contract; Atlas and league scaling only add more (not checked live).
   ESTIMATED: below level 48 (Act 6 caches at 45-47) the contract is a Bunker or Underbelly at the area's level.
 - Heist quest contracts (not checked live): after the Trial Run each cache drops one open quest contract (not one
   held or completed, the preceding contract done first). A finished chain's unique finale drops from caches as a

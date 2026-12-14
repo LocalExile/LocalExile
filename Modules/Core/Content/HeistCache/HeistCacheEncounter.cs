@@ -327,6 +327,7 @@ public sealed class HeistCacheEncounter
         }
 
         // 2. Contracts (DropLevel <= areaLevel, L48-60+; scaled by Atlas map_heist_contract_item_drop_chance_+% and league rules).
+        // Retail (poewiki 3.13.0): a cache always drops an ordinary contract, beside the quest contract if one can drop.
         // Estimated: caches appear from Act 6 (area level 45), below the lowest contract's drop level of 48. There
         // they drop the level-48 bases (Bunker, Underbelly) at the area's own level, with the jobs open at that level.
         double leagueScale = Math.Max(0, LeagueFor(player).Rules.ItemDropMultiplier);
@@ -336,7 +337,9 @@ public sealed class HeistCacheEncounter
             double contractScale = Math.Max(0, 100 + stats.GetValueOrDefault(Stat.MapHeistContractItemDropChancePlusPct)) / 100.0 * leagueScale;
             double expected = (rng.Next(100) < ContractDoubleChance.Value ? 2.0 : 1.0) * contractScale;
             // No fractional draw at scale 1, so the later rolls keep the same sequence as before the scale existed.
-            int contractCount = (int)Math.Floor(expected) + (contractScale != 1.0 && rng.NextDouble() < expected - Math.Floor(expected) ? 1 : 0);
+            // The scale only adds: a league or Atlas scale below 1 still leaves the one contract every cache drops.
+            int contractCount = Math.Max(1, (int)Math.Floor(expected)
+                + (contractScale != 1.0 && rng.NextDouble() < expected - Math.Floor(expected) ? 1 : 0));
             for (int i = 0; i < contractCount; i++)
             {
                 if (contracts.Roll(rng) is { } drop)
