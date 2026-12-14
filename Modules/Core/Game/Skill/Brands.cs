@@ -1910,14 +1910,21 @@ public static partial class Game
 
     // ---- 5. Arcanist Brand (Linked Spell Triggering) --------------------------------------------------------------------
 
-    static List<(ushort Id, SupportedGem Gem)> ArcanistBrandLinkedSpellsLocked(Player player, SupportedGem brand)
+    const string ArcanistBrandSupportEffect = "SupportBrandSupport";
+
+    static List<(ushort Id, SupportedGem Gem)> ArcanistBrandLinkedSpellsLocked(Player player, ushort brandSkill, SupportedGem brand)
     {
         var result = new List<(ushort, SupportedGem)>();
-        foreach (var source in PlayerSkillSourcesLocked(player).Where(s => s.Active && s.SourceGem is not null
+        var sources = PlayerSkillSourcesLocked(player);
+        int? brandSocket = sources.FirstOrDefault(s => s.Id == brandSkill && s.Active && s.SourceGem is not null)?.Identity.Socket;
+        foreach (var source in sources.Where(s => s.Active && (s.SourceGem is not null || s.WornGrant is not null)
             && s.Identity.Host == brand.Host && s.Effect != brand.Effect).OrderBy(s => s.Identity.Socket))
         {
             var linked = SupportedSkill(player, source.Id);
-            if (linked.Group == brand.Group && linked.RequirementsMet && linked.Supports.Any(s => s.Effect.Id == "SupportBrandSupport")
+            if (!linked.RequirementsMet || (source.WornGrant is null && linked.Group != brand.Group)) continue;
+            // For a worn grant the real brand socket applies throughout the granting item.
+            if (linked.Supports.Any(s => s.Effect.Id == ArcanistBrandSupportEffect
+                    && (source.WornGrant is null || s.Gem.Socket == brandSocket))
                 && TriggeredSpellExecutable(player, source.Id, linked))
                 result.Add((source.Id, linked));
         }
@@ -1929,7 +1936,7 @@ public static partial class Game
     {
         var liveBrand = SupportedSkill(player, brand.SkillId);
         if (!liveBrand.RequirementsMet || !SameTriggerSource(brand.Gem, liveBrand)) return;
-        var linked = ArcanistBrandLinkedSpellsLocked(player, liveBrand);
+        var linked = ArcanistBrandLinkedSpellsLocked(player, brand.SkillId, liveBrand);
         if (linked.Count == 0) return;
 
         var catalog = SkillsFor(player);
