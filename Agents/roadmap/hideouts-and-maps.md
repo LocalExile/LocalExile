@@ -97,6 +97,7 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   The map device, Nessa and stash were checked live, including restored positions after reconnect.
   Live checks remain for guests using moved station skins and for waypoint and bench resets during a visit.
   Kingsmarch boundaries, queued configuration changes and unchanged-state publication have regression coverage (#1754).
+  Per-item disenchant costs and the Orichalcum pickup sound and crew timing still need live verification.
   Other installed objects use the same handler; their individual editor interactions need manual verification.
   The seed 1 floor check covers 103 generated hideouts. Verify portal access on the three capture-only layouts when available.
   Device edits rebuild native walkability through 0x161 and replace the server footprint at the saved position.
