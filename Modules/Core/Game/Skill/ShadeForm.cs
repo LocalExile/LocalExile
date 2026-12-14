@@ -24,6 +24,19 @@ public static partial class Game
     }
 
     static readonly RuleTable<Player, ShadeFormState> ShadeFormStates = new();
+    sealed class ShadeFormWhenHitGrant { public bool Available; }
+    static readonly RuleTable<StatSourcesResult, ShadeFormWhenHitGrant> PassiveShadeFormWhenHitGrants = new();
+
+    static bool HasPassiveShadeFormWhenHitGrant(Player player)
+    {
+        var sources = player.StatSourcesCache;
+        if (sources is not null && PassiveShadeFormWhenHitGrants.TryGetValue(sources, out var found)) return found.Available;
+        bool available = false;
+        foreach (var s in PlayerSkillSourcesLocked(player))
+            if (s.Active && s.PassiveGrant?.EffectId == ShadeFormWhenHitEffect) { available = true; break; }
+        if (sources is not null) PassiveShadeFormWhenHitGrants.AddOrUpdate(sources, new() { Available = available });
+        return available;
+    }
 
     static bool ShadeFormCurrent(Player player, ShadeFormState state) =>
         ReferenceEquals(state.Rules, CombatLifetime) && state.Epoch == player.ProjectileEpoch
@@ -51,6 +64,7 @@ public static partial class Game
         if (!ShadeFormStates.TryGetValue(player, out var state) || state.Stealth == 0
             || AreaTime(player) >= state.Until || !ShadeFormCurrent(player, state))
             return stats;
+        StatsChangeAt(state.Until, () => AreaTime(player));
         var result = new Dictionary<uint, int>(stats);
         result[Stat.StealthPlusPct] = result.GetValueOrDefault(Stat.StealthPlusPct) + state.Stealth;
         return result;
@@ -111,17 +125,27 @@ public static partial class Game
     /// <summary>Formless: the passive-granted Shade Form triggers when an enemy hit lands on the player.</summary>
     static void TryTriggerShadeFormWhenHitLocked(Player player, double now)
     {
-        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null || player.PlayerLife == 0
-            || InTown(player) || ShadeFormActiveAt(player, now)) return;
-        var source = PlayerSkillSourcesLocked(player).FirstOrDefault(s => s.Active
-            && s.PassiveGrant is { EffectId: ShadeFormWhenHitEffect });
-        if (source is not { PassiveGrant: { } grant }) return;
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PendingTransfer is not null
+            || player.Paused || player.PlayerLife == 0 || InTown(player)
+            || !HasPassiveShadeFormWhenHitGrant(player) || ShadeFormActiveAt(player, now)) return;
+        ushort skillId = 0;
+        uint host = 0;
+        bool matched = false;
+        foreach (var s in PlayerSkillSourcesLocked(player))
+            if (s.Active && s.PassiveGrant is { EffectId: ShadeFormWhenHitEffect } found)
+            {
+                skillId = s.Id;
+                host = found.Host;
+                matched = true;
+                break;
+            }
+        if (!matched) return;
 
         using var mutation = ProjectileMutation(player, advance: false);
         var session = ProjectilesFor(player);
         if (!session.Active) return;
-        var gem = SupportedSkill(player, source.Id);
-        ActivateShadeFormLocked(player, session, source.Id, gem, grant.Host,
+        var gem = SupportedSkill(player, skillId);
+        ActivateShadeFormLocked(player, session, skillId, gem, host,
             gem.Stats.GetValueOrDefault(Stat.CastWhenHitPct), now, "being hit");
     }
 
@@ -175,6 +199,7 @@ public static partial class Game
         state.Until = now + duration;
         state.Session = session;
         ulong gen = ++state.Generation;
+        InvalidatePlayerStatSources(player);
 
         player.Area.Buffs.Set(player.Id, new(ShadeFormBuffRow, player.Id, skill,
             U68: Buff.Seconds(duration)));

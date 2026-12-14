@@ -1376,6 +1376,17 @@ public static partial class Game
         auraEffects = StatConditions.AuraSet(AffectingAuras(player).Where(a => a.EffectId != "Vulnerability").Select(a => a.EffectId)
             .Concat(cursedByVulnerability ? ["Vulnerability"] : []));
         bool lowLife = CriticalOnLowLife(player, curseInputs);
+        bool convertsForFlag = omniAmulet is not null && active.Contains(omniAmulet);
+        var freshAttributes = (convertsForFlag ? default : AttributeInputs(rawAttributes)).Apply(
+            c.Strength + (player.God ? 1000 : 0),
+            c.Dexterity + (player.God ? 1000 : 0),
+            c.Intelligence + (player.God ? 1000 : 0));
+        int topAttr = Math.Max(freshAttributes.Strength, Math.Max(freshAttributes.Dexterity, freshAttributes.Intelligence));
+        int secondAttr = freshAttributes.Strength == topAttr
+            ? Math.Max(freshAttributes.Dexterity, freshAttributes.Intelligence)
+            : freshAttributes.Dexterity == topAttr
+                ? Math.Max(freshAttributes.Strength, freshAttributes.Intelligence)
+                : Math.Max(freshAttributes.Strength, freshAttributes.Dexterity);
         conditionFlags = new Dictionary<string, bool>(conditionFlags)
         {
             ["_while_on_low_life"] = lowLife,
@@ -1387,6 +1398,7 @@ public static partial class Game
             ["_while_not_cursed"] = player.PlayerLife > 0 && !cursed,
             ["_while_blinded"] = conditionFlags.GetValueOrDefault("_while_blinded")
                 && !(Stat.CannotBeBlinded is var blindImmunity && curseInputs.GetValueOrDefault(blindImmunity) != 0),
+            ["_while_two_highest_attributes_equal"] = topAttr > 0 && topAttr == secondAttr,
         };
         var phaseInputs = curseInputs;
         conditionFlags = RequalifyAvatarOfFire(player, RequalifyElusive(player,
@@ -1508,12 +1520,7 @@ public static partial class Game
         bool everlasting = sources.GetValueOrDefault(Stat.KeystoneEverlastingSacrificeIfAtLeast6CorruptedItemsEquipped) != 0;
         bool sacrifice = sources.GetValueOrDefault(Stat.KeystoneSacrificeOfBloodIfAtLeast8CorruptedItemsEquipped) != 0;
         int perMagic = sources.GetValueOrDefault(Stat.DamagePlusPctPerEquippedMagicItem);
-        // The Architect of Chaos's Glimpse Chaos: life, Energy Shield and resistances per corrupted item.
-        int lifePerCorrupted = sources.GetValueOrDefault(Stat.MaximumLifePlusPctPerEquippedCorruptedItem);
-        int shieldPerCorrupted = sources.GetValueOrDefault(Stat.MaximumEsPlusPctPerEquippedCorruptedItem);
-        int resistPerCorrupted = sources.GetValueOrDefault(Stat.AllResistancesPctPerEquippedCorruptedItem);
-        if (corruptedThreshold > 0 || shepherd || everlasting || sacrifice || perMagic != 0
-            || lifePerCorrupted != 0 || shieldPerCorrupted != 0 || resistPerCorrupted != 0)
+        if (corruptedThreshold > 0 || shepherd || everlasting || sacrifice || perMagic != 0)
         {
             // Hidden Potential and corruption thresholds count physical slots by id, excluding passive
             // jewels, reflected modifiers, module-supplied items and a disabled third ring.
@@ -1537,15 +1544,6 @@ public static partial class Game
             }
             if (perMagic != 0 && magicWorn > 0)
                 sources[Stat.DamagePlusPct] = ActorScale.Saturate(sources.GetValueOrDefault(Stat.DamagePlusPct) + (long)magicWorn * perMagic);
-            void PerCorrupted(uint target, int per)
-            {
-                if (per != 0 && corruptedWorn > 0)
-                    sources[target] = ActorScale.Saturate(sources.GetValueOrDefault(target) + (long)corruptedWorn * per);
-            }
-            PerCorrupted(Stat.MaximumLifePlusPct, lifePerCorrupted);
-            PerCorrupted(Stat.MaximumEnergyShieldPlusPct, shieldPerCorrupted);
-            PerCorrupted(Stat.BaseResistAllElementsPct, resistPerCorrupted);
-            PerCorrupted(Stat.BaseChaosDamageResistancePct, resistPerCorrupted);
             if (shepherd && corruptedWorn >= 4) sources[Stat.KeystoneShepherdOfSouls] = 1;
             if (everlasting && corruptedWorn >= 6) sources[Stat.KeystoneEverlastingSacrifice] = 1;
             if (sacrifice && corruptedWorn >= 8) sources[Stat.KeystoneSacrificeOfBlood] = 1;
@@ -2462,22 +2460,15 @@ public static partial class Game
                     ? sources.GetValueOrDefault(Stat.LightRadiusPlusPct) : 0);
             return value;
         }
-        // The Herald's Future notables: defences while one of your own heralds is affecting you.
-        int WhileAffectedBy(string herald, uint key) => auras.Any(a => a.IsHerald && a.AffectsSelf
-            && a.ExternalEffectPct is null && AuraCatalog.Family(a.EffectId) == herald) ? EquipmentInput(key) : 0;
         bonus = bonus with
         {
             FireResistance = bonus.FireResistance + aura.FireResistance + extraCommanderRes,
             ColdResistance = bonus.ColdResistance + aura.ColdResistance + extraCommanderRes,
             LightningResistance = bonus.LightningResistance + aura.LightningResistance + extraCommanderRes,
-            ChaosResistance = bonus.ChaosResistance + aura.ChaosResistance + sentinelChaos
-                + WhileAffectedBy("HeraldOfAgony", Stat.ChaosDamageResistancePctWhileAffectedByHeraldOfAgony),
-            FireMaxResistance = bonus.FireMaxResistance + aura.FireMaxResistance
-                + WhileAffectedBy("HeraldOfAsh", Stat.MaximumFireDamageResistancePctWhileAffectedByHeraldOfAsh),
-            ColdMaxResistance = bonus.ColdMaxResistance + aura.ColdMaxResistance
-                + WhileAffectedBy("HeraldOfIce", Stat.MaximumColdDamageResistancePctWhileAffectedByHeraldOfIce),
-            LightningMaxResistance = bonus.LightningMaxResistance + aura.LightningMaxResistance
-                + WhileAffectedBy("HeraldOfThunder", Stat.MaximumLightningDamageResistancePctWhileAffectedByHeraldOfThunder),
+            ChaosResistance = bonus.ChaosResistance + aura.ChaosResistance + sentinelChaos,
+            FireMaxResistance = bonus.FireMaxResistance + aura.FireMaxResistance,
+            ColdMaxResistance = bonus.ColdMaxResistance + aura.ColdMaxResistance,
+            LightningMaxResistance = bonus.LightningMaxResistance + aura.LightningMaxResistance,
             ChaosMaxResistance = bonus.ChaosMaxResistance + aura.ChaosMaxResistance + player.FlaskGrounds.MaximumChaosResistance,
             Accuracy = AccuracyRating.Flat(activeWeapon, RawAccuracy),
             AccuracyPct = AccuracyRating.Increased(activeWeapon, RawAccuracy),
@@ -2583,8 +2574,7 @@ public static partial class Game
         if (EquipmentInput(Stat.ModifiersToMaximumFireResistanceApplyToMaximumColdAndLightningResistance) != 0)
         {
             long flaskFireMax = utilityStats.Where(row => row.Stat == Stat.BaseMaximumFireDamageResistancePct).Sum(row => (long)row.Value);
-            long fireMaximum = (long)EquipmentInput(Stat.BaseMaximumFireDamageResistancePct) + aura.FireMaxResistance + flaskFireMax
-                + WhileAffectedBy("HeraldOfAsh", Stat.MaximumFireDamageResistancePctWhileAffectedByHeraldOfAsh);
+            long fireMaximum = (long)EquipmentInput(Stat.BaseMaximumFireDamageResistancePct) + aura.FireMaxResistance + flaskFireMax;
             bonus = bonus with
             {
                 ColdMaxResistance = ActorScale.Saturate(bonus.ColdMaxResistance + fireMaximum),

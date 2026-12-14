@@ -2,7 +2,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    // The Herald's Damnation: after being hit by an element's damage, take less of that element for 4 seconds.
+    // The Herald's Damnation: for each Element you've been hit by Damage of Recently (4 s),
+    // take 25% reduced Damage of that Element (additive *_damage_taken_+%).
     const double ElementalAdaptationSeconds = 4;
     static readonly (DamageType Type, uint Taken)[] ElementalAdaptations =
     [
@@ -14,31 +15,57 @@ public static partial class Game
     sealed record ElementalAdaptationWindows(GameArea Area, double[] Until);
     static readonly RuleTable<Player, ElementalAdaptationWindows> ElementalAdaptation = new();
 
-    static void ElementalAdaptationOnHitLocked(Player player, IReadOnlyList<DamageType> hitBy, double now,
+    static void ElementalAdaptationOnHitLocked(Player player, DamagePacket taken, double now,
         IReadOnlyDictionary<uint, int> stats)
     {
-        if (hitBy.Count == 0 || player.Frames.Area is not { } area
+        if (player.PlayerLife == 0 || player.Frames.Area is not { } area
             || stats.GetValueOrDefault(Stat.DamageTakenPlusPctToAnElementFor4SecondsWhenHitByDamageFromAnElement) == 0)
             return;
+        int mask = 0;
+        for (int i = 0; i < ElementalAdaptations.Length; i++)
+            if (taken[ElementalAdaptations[i].Type].Min > 0) mask |= 1 << i;
+        if (mask == 0) return;
         if (!ElementalAdaptation.TryGetValue(player, out var windows) || !ReferenceEquals(windows.Area, area))
             ElementalAdaptation.AddOrUpdate(player, windows = new(area, new double[ElementalAdaptations.Length]));
         var until = windows.Until;
+        double expires = now + ElementalAdaptationSeconds;
         for (int i = 0; i < ElementalAdaptations.Length; i++)
-            if (hitBy.Contains(ElementalAdaptations[i].Type)) until[i] = now + ElementalAdaptationSeconds;
-        MarkPlayerStats(player, PlayerStatStep.Sources);
-        AfterSeconds(player, ElementalAdaptationSeconds, () => MarkPlayerStats(player, PlayerStatStep.Sources));
+            if ((mask & (1 << i)) != 0) until[i] = expires;
+        InvalidatePlayerStatSources(player);
+    }
+
+    static void ClearElementalAdaptation(Player player)
+    {
+        if (!ElementalAdaptation.TryGetValue(player, out _)) return;
+        ElementalAdaptation.Remove(player);
+        InvalidatePlayerStatSources(player);
     }
 
     static Dictionary<uint, int> WithElementalAdaptationStats(Player player, Dictionary<uint, int> stats)
     {
+        if (player.PlayerLife == 0) return stats;
         int taken = stats.GetValueOrDefault(Stat.DamageTakenPlusPctToAnElementFor4SecondsWhenHitByDamageFromAnElement);
         if (taken == 0 || !ElementalAdaptation.TryGetValue(player, out var windows)
             || !ReferenceEquals(windows.Area, player.Frames.Area)) return stats;
         double now = AreaTime(player);
+        double nextExpiry = double.PositiveInfinity;
+        int activeMask = 0;
+        for (int i = 0; i < ElementalAdaptations.Length; i++)
+        {
+            double until = windows.Until[i];
+            if (now < until)
+            {
+                activeMask |= 1 << i;
+                if (until < nextExpiry) nextExpiry = until;
+            }
+        }
+        if (activeMask == 0) return stats;
+        StatsChangeAt(nextExpiry, () => AreaTime(player));
         var result = new Dictionary<uint, int>(stats);
         for (int i = 0; i < ElementalAdaptations.Length; i++)
-            if (now < windows.Until[i])
-                result[ElementalAdaptations[i].Taken] = result.GetValueOrDefault(ElementalAdaptations[i].Taken) + taken;
+            if ((activeMask & (1 << i)) != 0)
+                result[ElementalAdaptations[i].Taken] = ActorScale.Saturate(
+                    (long)result.GetValueOrDefault(ElementalAdaptations[i].Taken) + taken);
         return result;
     }
 }

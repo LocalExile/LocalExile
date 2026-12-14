@@ -397,27 +397,6 @@ public static partial class Game
                     && (a.IsHerald || skills.IsAura(a.Effect))).Select(a => a.EffectId).Distinct(StringComparer.Ordinal).Count();
                 AddTo(stats, Stat.DamagePlusPct, (long)damagePerAura * count);
             }
-            if (GetIn(stats, Stat.PhysicalDamageReductionPctWhileAffectedByHeraldOfPurity) is int purityReduction and not 0
-                && auras.Any(a => a.IsHerald && a.AffectsSelf && a.ExternalEffectPct is null
-                    && AuraCatalog.Family(a.EffectId) == "HeraldOfPurity"))
-                AddTo(stats, Stat.BaseAdditionalPhysicalDamageReductionPct, purityReduction);
-            // Scavenged shield affix: spell leech needs the equipped shield's own block chance to be at least 30%.
-            if (GetIn(stats, Stat.LifeLeechFromSpellDamagePermyriadIfShieldHas30PctBlockChance) is int shieldLeech and not 0
-                && ActiveOffHand(player) is { Type.Class: "Shield" } shield
-                && ItemModStats.ShieldBlock(ItemsFor(player), shield.Item, shield.Type) >= 30)
-                AddTo(stats, Stat.BaseLifeLeechFromSpellDamagePermyriad, shieldLeech);
-            // Scavenger's Leadership's Price: Scorching, Brittle and Sapping Conflux while the two highest Attributes are equal.
-            if (GetIn(stats, Stat.GainScorchingSappingBrittleConfluxesWhileTwoHighestAttributesEqual) != 0)
-            {
-                var (str, dex, intelligence) = (player.Pools.Strength, player.Pools.Dexterity, player.Pools.Intelligence);
-                int top = Math.Max(str, Math.Max(dex, intelligence));
-                if (top > 0 && (str == top ? 1 : 0) + (dex == top ? 1 : 0) + (intelligence == top ? 1 : 0) >= 2)
-                    foreach (var ailment in AlternateAilments)
-                    {
-                        stats[Stat.Of($"all_damage_can_{ailment.Can}")] = 1;
-                        stats[ailment.Always] = 1;
-                    }
-            }
             var minionAuras = SelectMinionAuras(player, player.Id, auras, player.Pools.AuraEffectPct);
             var personalAuras = WithHeraldScaledOwnAuras(auras.Where(a => a.AffectsSelf), SkillsFor(player), auraPerHerald, heralds);
             bool loneMessenger = GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0;

@@ -152,8 +152,7 @@ public static partial class Game
 
         void Forget(SpawnedMonster m)
         {
-            if (m.HasSourceValues && m.HasSourceValue(player.Id, NearbyLifeReservationSourceKey))
-                SetNearbyLifeReservation(player, m.ObjectId, m, 0);
+            bool hadLifeReserved = m.HasSourceValues && m.HasSourceValue(player.Id, NearbyLifeReservationSourceKey);
             bool hadProfaneMalediction = m.HasSourceValues && (m.HasSourceValue(player.Id, ProfaneMaledictionSourceKey)
                 || m.HasSourceValue(player.Id, NearbyMaledictionSourceKey));
             m.ForgetSource(player.Id);
@@ -164,6 +163,7 @@ public static partial class Game
                     m.PlayerAuras.Remove(key);
                     player.Area.Buffs.Clear(m.ObjectId, key.Definition, player.Id);
                 }
+            if (hadLifeReserved) SyncNearbyLifeReservation(player, m.ObjectId, m);
             if (hadProfaneMalediction) PresentMaledictionLocked(player, m.ObjectId, m, now);
             RemovePlayerCursesOnMonsterLocked(player, m.ObjectId, m, allOwned: true);
             RemovePhysicalEnemyAuras(m, player);
@@ -367,11 +367,12 @@ public static partial class Game
         NearbyLightningExposureZone = 0x10007, RamakoZone = 0x10008, SettlingAshZone = 0x10009, ChampionTauntZone = 0x1000A,
         FortifyTakenZone = 0x1000B, OriginalSinZone = 0x1000C, PresenceZone = 0x1000D, MaddeningPresenceZone = 0x10012,
         MaledictionZone = 0x10013, LifeReservationZone = 0x10014;
-    // Bog Shaman's Vile Imprecations: the same reach as the other nearby-enemy stat auras.
+    // Bog Shaman's Vile Imprecations (BuffTemplates 676 CustomAscendancyMalediction, AuraRadius 60).
     const int MaledictionAuraRadius = 60;
-    // Puppeteer's Enervating Presence.
+    // Puppeteer's Enervating Presence (BuffTemplates 673 CustomAscendancyNearbyEnemyLifeReserved, AuraRadius 60,
+    // BuffDefinitions 2168 unique_life_reservation_aura).
     const int LifeReservationAuraRadius = 60;
-    const ushort LifeReservationBuffRow = 673;
+    const ushort LifeReservationBuffRow = 2168;
     const string NearbyLifeReservationSourceKey = "nearby_enemy_life_reserved";
     static readonly uint[] NearbyExposureZones = [NearbyFireExposureZone, NearbyColdExposureZone, NearbyLightningExposureZone];
     const int OriginalSinAuraTemplate = 280, OriginalSinAuraRadius = 60;
@@ -685,9 +686,26 @@ public static partial class Game
 
     static void SetNearbyLifeReservation(Player player, uint id, SpawnedMonster m, int pct)
     {
-        m.SetSourceValue(player.Id, NearbyLifeReservationSourceKey, pct > 0 ? 1 : 0);
-        m.LifeReservedPct = pct;
-        if (pct > 0 && !m.Dead) player.Area.Buffs.Keep(id, new(LifeReservationBuffRow, id));
+        int clamped = Math.Clamp(pct, 0, 99);
+        int current = 0;
+        if (m.HasSourceValues)
+            foreach (var (source, value) in m.SourceValues(NearbyLifeReservationSourceKey))
+                if (source == player.Id) { current = value; break; }
+        if (current == clamped && (!m.Dead ? (clamped == 0 || m.LifeReservedPct >= clamped) : m.LifeReservedPct == 0)) return;
+        m.SetSourceValue(player.Id, NearbyLifeReservationSourceKey, clamped);
+        SyncNearbyLifeReservation(player, id, m);
+    }
+
+    // "Nearby Enemy Monsters have at least X% of Life Reserved": take the largest active source across all players.
+    static void SyncNearbyLifeReservation(Player player, uint id, SpawnedMonster m)
+    {
+        int effective = 0;
+        if (!m.Dead && m.HasSourceValues)
+            foreach (var (_, value) in m.SourceValues(NearbyLifeReservationSourceKey))
+                if (value > effective) effective = value;
+        effective = Math.Clamp(effective, 0, 99);
+        m.LifeReservedPct = effective;
+        if (effective > 0 && !m.Dead) player.Area.Buffs.Keep(id, new(LifeReservationBuffRow, id, Values: [(uint)effective]));
         else if (player.Area.Buffs.Has(id, LifeReservationBuffRow, id)) player.Area.Buffs.Clear(id, LifeReservationBuffRow, id);
     }
 
@@ -1251,9 +1269,9 @@ public static partial class Game
             m.SetSourceValue(player.Id, NearbyMaledictionSourceKey, maledicted ? 1 : 0);
             PresentMaledictionLocked(player, id, m, now);
         }
-        // ponytail: one reserving player per monster; take the largest if two players ever run this.
         int reserved = living && In(LifeReservationZone) ? scope.LifeReserved : 0;
-        if ((reserved > 0) != (m.HasSourceValues && m.HasSourceValue(player.Id, NearbyLifeReservationSourceKey)))
+        if (reserved > 0 || (m.HasSourceValues && m.HasSourceValue(player.Id, NearbyLifeReservationSourceKey))
+            || (m.Dead && m.LifeReservedPct > 0))
             SetNearbyLifeReservation(player, id, m, reserved);
         // Ramako, Sun's Light: while stationary, nearby enemies' Fire Resistance against DoT is -20% (0% Hardmode).
         m.SetSourceValue(player.Id, RamakoFireDotResistKey,

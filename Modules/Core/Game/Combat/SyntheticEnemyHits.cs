@@ -103,6 +103,8 @@ public static partial class Game
                 physicalDamage: Math.Max(0, physicalDealt));
             RecentHitLifeLossOnHitLocked(player, now);
             UnhingedHitRecoveryLocked(player, now, stats);
+            if (player.PlayerLife > 0 && stats.GetValueOrDefault(Stat.DamageTakenPlusPctToAnElementFor4SecondsWhenHitByDamageFromAnElement) != 0)
+                ElementalAdaptationOnHitLocked(player, ailmentTaken, now, stats);
             RageWhenHitLocked(player);
             if (source is not null && report.Taken is { } hitTaken)
                 GameEvents.RunMonsterHitTaken(new(player, source.ObjectId, source, shifted, hitTaken, report.Damage, blocked, now));

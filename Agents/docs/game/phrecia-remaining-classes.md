@@ -4,19 +4,20 @@ Blind Prophet, Architect of Chaos, Servant of Arakaali, Wildspeaker, Bog Shaman,
 Puppeteer and Scavenger, through the `phreciaascendancies` mod. Each is off until `Game_VERIFIED_<CLASS>=1`, with
 the same read-only graph check as the other classes ([Phrecia modules](phrecia-modules.md)).
 
-**Not checked live.** Node stats and values come from `data/client.db` (3.29.3c). Most have an engine from another
-source (item, mastery, keystone); this list is what these classes added.
+**Not checked live.** Node stats, granted skills and buff radii come from `data/client.db` (3.29.3c). Most stats
+already run through existing item, mastery, keystone, `StatConditions` and `fx_modifiers` consumers; this list is
+what these classes added or completed.
 
-| Class | Added | Assumed |
+| Class | Added / completed | Already handled by existing consumers |
 |---|---|---|
-| Blind Prophet | Formless: the passive Shade Form triggers when hit, with its stealth | |
-| Architect of Chaos | life, Energy Shield and resistances per equipped corrupted item | "all resistances" includes chaos |
-| Servant of Arakaali | physical damage gained as chaos at maximum Power Charges | |
-| Wildspeaker | nothing new | |
-| Bog Shaman | nearby enemies have Malediction; maximum resistances while poisoned | aura radius 60 |
-| Herald | defences while affected by each Herald; less damage from an element for 4 seconds after it hits | |
-| Daughter of Oshabi | `spellslinger_mana_reservation_+%` | |
-| Puppeteer | nearby enemies have part of their Life reserved (`SpawnedMonster.LifeReservedPct`) | aura radius 60; one reserving player per monster |
-| Scavenger | Scorching, Brittle and Sapping Conflux; spell damage leeched as life with a 30% block shield | a conflux also makes hits inflict its ailment |
+| Blind Prophet | Formless: passive `ShadeFormWhenHit` (lv 30, 20 s CD, 3 s duration, +100% stealth) triggers when hit | |
+| Architect of Chaos | | Glimpse Chaos per-corrupted life/ES/all-res (`StatConditions.EquipmentAmountId`) |
+| Servant of Arakaali | | Fatal Bite phys-as-chaos at max Power Charges (`fx_modifiers`); Envy/Spider no-reservation (`ActiveSkills` input stats); passive `RaiseSpiders`, `PenanceMark` |
+| Wildspeaker | Boon of the First Ones: passive `local_display_enemies_killed_nearby_count_as_being_killed_by_you` (`BuffTemplates` 675, radius 60) in `HasGravebind` | Cat/Avian no-reservation (`ActiveSkills`); `SummonSpectralWolfTriggered` |
+| Bog Shaman | Vile Imprecations: passive `local_display_nearby_enemies_have_malediction` (`BuffTemplates` 676, radius 60) | Venom Drinker max resistances while poisoned (`fx_modifiers`); `Pacify`, Fell Fen |
+| Herald | Damnation: 25% reduced elemental damage taken for 4 s after being hit by that element | Future notables (`StatConditions.AuraSet`); Coming Calamity (`OwnAuraRestriction.BaseDisabled`) |
+| Daughter of Oshabi | Spellslinging: `spellslinger_mana_reservation_+%` on mana-reserving Spellslinger links | Spellslinger cooldown (`KeystoneMechanics`); Oath of the Maji; Woodland Shrines; Forest Tracking |
+| Puppeteer | Enervating Presence: nearby enemies reserve at least 20% Life (`BuffTemplates` 673, radius 60, `BuffDefinitions` 2168, `SpawnedMonster.LifeReservedPct`, co-op max aggregation, `AreaLife` `reservedPctBp`) | Marination (`GolemModifiers` `minion_` strip → `GolemPools`) |
+| Scavenger | Leadership's Price: `all_damage_can_scorch`/`inflict_brittle`/`sap` in `fx_modifiers` + `StatConditions` (`BuffDefinitions` 1665–1667) and immediate attribute-equality re-evaluation | Cerberus Limb 30% block shield spell leech (`StatConditions.EquipmentPropertyThresholdId`); Starforge physical shock; Tawhoa's Felling |
 
 Scavenger's Tabula Rasa has no stats or granted effect in the client data and does nothing.

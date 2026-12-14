@@ -5078,7 +5078,7 @@ public static partial class Game
         ReservationWhenHitLocked(player, id, m, blocked, now);
         OnPlayerHitAscendancyLocked(player, now, stats);
         if (player.PlayerLife > 0 && StatOf(Stat.DamageTakenPlusPctToAnElementFor4SecondsWhenHitByDamageFromAnElement) != 0)
-            ElementalAdaptationOnHitLocked(player, [.. ailmentTaken.Components.Where(c => c.Range.Min > 0).Select(c => c.Type)], now, stats);
+            ElementalAdaptationOnHitLocked(player, ailmentTaken, now, stats);
         if (player.PlayerLife == 0) { ClearIncomingHitTriggers(player); player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
         RecordHardcoreDeath(player);
         if (player.PlayerLife > 0)
