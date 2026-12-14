@@ -950,6 +950,7 @@ public static partial class Game
                         HitLeechSources(playerStats, true, ownPenetration, weapon.LocalSources, weapon.Melee),
                         playerStats, weapon, hand == AttackHand.Off),
                     targetId, critical);
+                bool impaledBeforeBowHit = weapon.Bow && m.Impale.LiveStacks(at) > 0;
                 (damage, stored, impaled) = WithImpaleHitLocked(player, m, damage, ownRolled, critical,
                     ActorScale.Saturate((long)sourceCriticalMultiplier + LifeCriticalMultiplier(m, playerStats, ownPenetration)),
                     WeaponImpaleRules(playerStats, Stats, attack: true, ownPenetration, weapon, critical, melee: weapon.Melee), splashDamageMore);
@@ -1105,7 +1106,7 @@ public static partial class Game
                 }
                 if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, at, critical);
                 TriggerGloveEnchantsOnHitLocked(player, m, attack: true, critical, at);
-                TriggerItemElementalOnHitLocked(player, m, attack: true, critical, at, melee: weapon.Melee);
+                TriggerItemElementalOnHitLocked(player, m, attack: true, critical, at, melee: weapon.Melee, impaledBeforeBowHit);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
                 if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
                 if (player.TinctureEffects.AnyEffective)
