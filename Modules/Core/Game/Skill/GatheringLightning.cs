@@ -7,15 +7,23 @@ static partial class Game
     const ushort GatheringLightningBuffRow = 2687;
     static readonly RuleTable<Player, GatheringLightningState> GatheringLightningStates = new();
 
-    sealed class GatheringLightningState(GameArea area, int stacks)
+    sealed class GatheringLightningState(GameArea area)
     {
         public readonly GameArea Area = area;
-        public readonly int Stacks = stacks;
-        public double Until;
+        public readonly List<double> Expiries = [];
+        public double Until => Expiries.Count == 0 ? 0 : Expiries[^1];
         public GatheringLightningProjection? Projection;
+
+        public int StacksAt(double now)
+        {
+            int first = 0;
+            while (first < Expiries.Count && Expiries[first] <= now) first++;
+            return Expiries.Count - first;
+        }
     }
 
-    sealed record GatheringLightningProjection(IReadOnlyList<GrantedSkill> BaseSkills, IReadOnlyList<GrantedSkill> Skills);
+    sealed record GatheringLightningProjection(int Stacks, IReadOnlyList<GrantedSkill> BaseSkills,
+        IReadOnlyList<GrantedSkill> Skills);
 
     static GatheringLightningState? CurrentGatheringLightning(Player player, double now) =>
         GatheringLightningStates.TryGetValue(player, out var state) && ReferenceEquals(player.Area, state.Area)
@@ -34,17 +42,19 @@ static partial class Game
         IReadOnlyList<GrantedSkill> skills, double now)
     {
         if (CurrentGatheringLightning(player, now) is not { } state) return skills;
-        if (state.Projection is { } projection && ReferenceEquals(skills, projection.BaseSkills)) return projection.Skills;
+        int stacks = state.StacksAt(now);
+        if (state.Projection is { } projection && projection.Stacks == stacks
+            && ReferenceEquals(skills, projection.BaseSkills)) return projection.Skills;
         GrantedSkill Project(GrantedSkill skill)
         {
             if (!IsGatheringLightning(player, skill) || skill.Stats is not { } stats) return skill;
             int Get(uint key) => stats.FirstOrDefault(stat => stat.Key == key).Value;
-            int chains = GatheringLightningChains(Get, state.Stacks);
+            int chains = GatheringLightningChains(Get, stacks);
             return skill with { Stats = [.. stats.Where(stat => stat.Key != Stat.VirtualNumberOfChainsForBeams),
                 (Stat.VirtualNumberOfChainsForBeams, chains)] };
         }
         var projected = skills.Select(Project).ToArray();
-        state.Projection = new(skills, projected);
+        state.Projection = new(stacks, skills, projected);
         return projected;
     }
 
@@ -69,7 +79,7 @@ static partial class Game
         var source = SupportedSkill(player, skillId);
         int Own(uint id) => source.Stats.GetValueOrDefault(id);
         var state = CurrentGatheringLightning(player, now);
-        int stacks = state?.Stacks ?? 0;
+        int stacks = state?.StacksAt(now) ?? 0;
         double more = Math.Max(0, 1 + (double)Own(Stat.HitAndAilmentDamagePlusPctFinalPerGatheringLightning) * stacks / 100);
         double repeatMore = MeleeRepeatDamageMore(player, skillId, repeat);
         var contacts = new List<uint>();
@@ -118,29 +128,44 @@ static partial class Game
             }
         }
 
+        // Only the initial swing of a paid attack grants Gathering Lightning, even if several targets are hit.
+        if (repeat != 0) return;
         int cap = Own(Stat.StaticStrikeMaximumGatheringLightningStacks);
         int gained = Own(Stat.StaticStrikeNumberGatheringLightningToGainOnHit);
         int duration = Own(Stat.BaseSkillEffectDuration);
         if (cap <= 0 || gained <= 0 || duration <= 0) return;
-        int newStacks = (int)Math.Min(Math.Min(cap, ushort.MaxValue), stacks + (long)gained * contacts.Count);
         double seconds = SkillDurationModifiers.Seconds(duration, key => playerStats.GetValueOrDefault(key), Own);
         if (seconds <= 0) return;
-        bool changed = newStacks != stacks;
-        var refreshed = changed ? new GatheringLightningState(area, newStacks) : state!;
+        var active = state ?? new GatheringLightningState(area);
+        int limit = Math.Min(cap, ushort.MaxValue);
+        int added = Math.Min(limit, gained);
         double expires = now + seconds;
-        refreshed.Until = expires;
-        if (changed) GatheringLightningStates.AddOrUpdate(player, refreshed);
-        area.Buffs.Set(player.Id, new(GatheringLightningBuffRow, player.Id,
-            U68: Buff.Seconds(seconds), Stacks: (ushort)newStacks));
-        if (changed) PublishGatheringLightningSkills(player, session, now);
+        active.Expiries.RemoveAll(expiry => expiry <= now);
+        int replaced = active.Expiries.Count + added - limit;
+        if (replaced > 0) active.Expiries.RemoveRange(0, replaced);
+        for (int i = 0; i < added; i++) active.Expiries.Add(expires);
+        active.Expiries.Sort();
+        if (state is null) GatheringLightningStates.AddOrUpdate(player, active);
+        PresentGatheringLightning(player, active, now);
+        if (active.Expiries.Count != stacks) PublishGatheringLightningSkills(player, session, now);
         session.Runtime.Schedule(ProjectileRuntime.Time(expires), () =>
         {
-            if (!session.Active || refreshed.Until != expires
-                || !GatheringLightningStates.TryGetValue(player, out var latest) || !ReferenceEquals(latest, refreshed))
+            if (!session.Active || !GatheringLightningStates.TryGetValue(player, out var latest)
+                || !ReferenceEquals(latest, active) || active.Expiries.RemoveAll(expiry => expiry <= expires) == 0)
                 return;
-            GatheringLightningStates.Remove(player);
-            area.Buffs.Clear(player.Id, GatheringLightningBuffRow, player.Id);
+            if (active.Expiries.Count == 0 || !area.Buffs.Has(player.Id, GatheringLightningBuffRow, player.Id))
+            {
+                GatheringLightningStates.Remove(player);
+                area.Buffs.Clear(player.Id, GatheringLightningBuffRow, player.Id);
+            }
+            else PresentGatheringLightning(player, active, expires);
             PublishGatheringLightningSkills(player, session, expires);
         });
+    }
+
+    static void PresentGatheringLightning(Player player, GatheringLightningState state, double now)
+    {
+        state.Area.Buffs.Set(player.Id, new(GatheringLightningBuffRow, player.Id,
+            U68: Buff.Seconds(state.Until - now), Stacks: (ushort)state.Expiries.Count));
     }
 }

@@ -50,7 +50,7 @@ public static partial class Game
                 cooldownAt: now) || ticket?.TryExecute(player, dash.Effect) != true) return null;
 
         ticket.CommitNativeUse(player, grant.Id, synchronizeProgress: true);
-        player.Walk.Teleport(to.X, to.Y, now);
+        player.Walk.TeleportForSkill(to.X, to.Y, now);
         player.Walk.Face(from, to);
         PlaceFlameDashGround(player, from, to, grant.Id, dash.Effect, now);
         ushort sequence = player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff;

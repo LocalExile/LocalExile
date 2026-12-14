@@ -5,20 +5,10 @@ using static CampaignBossHelpers;
 using static Program;
 
 /// <summary>
-/// Act 6 — Shavronne's Tower (<c>2_6_7_2</c>) Shavronne the Returned &amp; Reassembled Brutus 2-phase encounter:
-/// <list type="bullet">
-/// <item><b>Phase 1</b>: Shavronne (<c>ShavronneTower[5488]</c>) fights alone while Reassembled Brutus
-/// (<c>BruteTower[5482]</c>) remains dormant/invulnerable at <c>BruteCradlePart2</c>. Shavronne teleports
-/// (<c>ShavronneTeleportTower[5066]</c>), summons <c>ShavronneTowerLightningBook[5492]</c> (<i>Tome of Thunder</i>,
-/// <c>NoRewards = true</c>), and casts <c>ShavronneLightningPulse[6671]</c> and <c>ShavronneProjectileBarrage[6715]</c>.</item>
-/// <item><b>Phase 2</b> (triggered at 50% Shavronne HP or if Shavronne falls): Reassembled Brutus awakens while
-/// Shavronne levitates and channels <c>ShavronneEmpowerBeam[6691]</c>, empowering Brutus's
-/// <c>BrutusLightningMultiSlam[6711]</c>, <c>BrutusWallHookEmpowered[6368]</c> (chain pull + lightning impact), and
-/// <c>BrutusLevitationSlam[6369]</c>. Survives portal re-entry via <c>SyncSavedPhases</c> and handles either boss
-/// dying first cleanly.</item>
-/// </list>
+/// Act 6, Shavronne's Tower. Shavronne supports Brutus, takes over the fight,
+/// then possesses him. Only the possessed Brutus remains for the final kill.
 /// </summary>
-internal sealed class ShavronneBrutusEncounter : IEncounter
+internal sealed partial class ShavronneBrutusEncounter : IEncounter
 {
     public const string Area = "2_6_7_2";
     public const string Shavronne = "Metadata/Monsters/Shavronne/ShavronneTower";             // MV 5488
@@ -26,16 +16,27 @@ internal sealed class ShavronneBrutusEncounter : IEncounter
     public const string LightningBook = "Metadata/Monsters/Totems/ShavronneTowerLightningBook"; // MV 5492
 
     const string PhaseKey = "ShavronneBrutus";
-    static readonly int[] PhaseThresholds = [50];
-    static readonly int[] ShavronneEffects = [3804, 6671, 5066, 6673, 6674, 6691, 6675, 6715];
+    // BruteTower.act uses its second stance for cradle_idle, including the first frame on wake.
+    internal const byte CradleStance = 1;
+    internal static bool StartsRestrained(Player player, MonsterCatalog.Variety variety) =>
+        variety.Id == Brutus && player.Layout.Id == Area && !IsStarted(player.Instance, PhaseKey);
+
+    // Approximate life fractions from the campaign boss bars, independent of the Tower map.
+    static readonly int[] PhaseThresholds = [35];
+    const int PossessedLifePercent = 75;
+    enum Phase { Reassembled, ShavronneActive, Possessing, Possessed }
+    static readonly int[] ShavronneEffects = [Bolt, Pulse, Warp, Levitate, Books, Empower, TargetBooks, Barrage, Storm];
     static readonly int[] BrutusEffects = [492, 493, 6709, 6711, 6367, 6368, 6369];
 
-    const string EmpowerBeamArt = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/vilainther/act/empower_beam_01.ao";
-    const string LightningBoltsArt = "Metadata/Effects/Spells/monsters_effects/act4/shavronne/lightning_touch/lightningtouchbolts_shav.ao";
+    const string BubbleArt = "Metadata/Effects/Spells/monsters_effects/act4/Shavronne/ShavronneBubbl.ao";
+    const string TeleportOutArt = "Metadata/Effects/Spells/monsters_effects/act4/Shavronne/teleport/poof.ao";
+    const string TeleportInArt = "Metadata/Effects/Spells/monsters_effects/act4/Shavronne/teleport/shavteleport_explosion.ao";
+    // intro_channel pulses at 0, 0.389 and 1.327 seconds before the loop restarts.
+    const double CradleChannelSeconds = 2.033;
+    const double BubbleFadeSeconds = 0.958;
     const string LightningGlowArt = "Metadata/Effects/Spells/monsters_effects/act4/shavronne/lightning_touch/lightningtouchglow_shav.ao";
     const string ProjectileExplodeArt = "Metadata/Effects/Spells/monsters_effects/act4/shavronne/projectile_explode.ao";
-    const string BrutusBigSlamArt = "Metadata/Effects/Spells/monsters_effects/act4/shavronne/bruteslam_big.ao";
-    const string BrutusSmallSlamArt = "Metadata/Effects/Spells/monsters_effects/act4/shavronne/bruteslam_smol.ao";
+    const ushort EmpoweredBuff = 853; // brutus_empowered, visual 699
 
     // Per-instance fight: the host owns one encounter object for the area instance.
     readonly EncounterContext context;
@@ -72,10 +73,18 @@ internal sealed class ShavronneBrutusEncounter : IEncounter
     static bool HasBoss(Player player) =>
         player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id is Shavronne or Brutus);
 
-    sealed record PendingHook(double At, uint TargetId, (int X, int Y) BossPos, (int X, int Y) AimSpot,
-        bool Empowered, int Generation);
+    sealed record WallHook(double Start, (int X, int Y) Wall, int Generation, MonsterAttack Attack)
+    {
+        public readonly HashSet<uint> Hit = [];
+        public (int X, int Y)? Previous;
+    }
 
-    sealed class Fight
+    sealed record Levitation(double Start, uint Target, int Generation)
+    {
+        public (int X, int Y)? Landing;
+    }
+
+    sealed partial class Fight
     {
         readonly ShavronneBrutusEncounter encounter;
         readonly GameArea area;
@@ -83,16 +92,25 @@ internal sealed class ShavronneBrutusEncounter : IEncounter
         EncounterMath Formulas => encounter.Formulas;
         EncounterRng Rng => encounter.Rng;
         readonly (int X, int Y)? cachedMiddle;
-        readonly (int X, int Y)? cachedCradle;
+        readonly GlyphQuest.Placement? cradle;
 
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
-        readonly List<PendingHook> pendingHooks = [];
+        uint empoweredActor;
+        Swing? swing;
+        MultiSlam? multi;
+        WallHook? hook;
+        Levitation? slam;
         readonly HashSet<uint> books = [];
 
-        uint shavId, brutusId;
+        uint shavId, brutusId, bubbleId, cradleId;
+        (int X, int Y) circleSpot;
+        double releaseAt;
+        double bubbleGoneAt;
         (int X, int Y) arenaCenter;
-        bool initialized, phase2Active, cleaned, stopped;
+        bool openingStaged, initialized, cleaned, stopped;
+        Phase phase;
+        double introEndsAt, possessionEndsAt, beamEndsAt;
         double nextShavChaseAt, nextTeleportAt, nextPulseAt, nextBarrageAt, nextBookAt, nextBookPulseAt, nextEmpowerAt;
         double nextBrutusChaseAt, nextMultiSlamAt, nextHookAt, nextLevSlamAt;
 
@@ -100,25 +118,40 @@ internal sealed class ShavronneBrutusEncounter : IEncounter
         {
             this.encounter = encounter;
             area = owner.Area;
+            world = owner.Instance.World;
+            if (owner.Instance.HasState(PhaseFlag(PhaseKey, 2))) phase = Phase.Possessed;
+            else if (owner.Instance.HasState(PhaseFlag(PhaseKey, 1))) phase = Phase.Possessing;
+            else if (owner.Instance.HasState(PhaseFlag(PhaseKey, 0))) phase = Phase.ShavronneActive;
             var placed = AreaPlacements(owner);
+            markerSpots = [.. placed.Of("Metadata/MiscellaneousObjects/TeleportMarker").Select(p => (p.X, p.Y)).Distinct()];
+            cradle = placed.Of("Metadata/Monsters/Brute/BruteCradlePart2").FirstOrDefault();
             cachedMiddle = placed.Of("Metadata/Monsters/Shavronne/ShavronneArenaMiddle").FirstOrDefault() is { } m ? (m.X, m.Y) : null;
-            cachedCradle = placed.Of("Metadata/Monsters/Brute/BruteCradlePart2").FirstOrDefault() is { } c ? (c.X, c.Y) : null;
         }
 
         public void StopAndClear()
         {
             stopped = true;
+            ClearEmpowerment();
+            RetireShots();
+            ArenaHazards.RetireObjects(area, effects.Concat(spellEffects).Select(fx => fx.Id).ToArray());
+            if (beamId != 0) ArenaHazards.RetireObjects(area, [beamId]);
+            RetireMonsters(area, world, books);
             if (brutusId != 0 && area.Monsters.TryGetValue(brutusId, out var br))
+            {
                 ClearInvulnerableOnUnload(area, brutusId, br, CannotBeDamagedBuff);
+                ClearBossBarProtection(area, brutusId);
+            }
             if (shavId != 0 && area.Monsters.TryGetValue(shavId, out var sh))
+            {
                 ClearInvulnerableOnUnload(area, shavId, sh, CannotBeDamagedBuff);
+                ClearBossBarProtection(area, shavId);
+            }
         }
 
         public async Task Step(Player runner, double now)
         {
             if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
-            await ResolveHits(runner, hits, effects, now, () => !stopped);
 
             var shavEntry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == Shavronne);
             var brutusEntry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == Brutus);
@@ -135,185 +168,293 @@ internal sealed class ShavronneBrutusEncounter : IEncounter
                 return;
             }
 
-            if (shav is not null)
-                SyncSavedPhases(runner.Instance, shav, PhaseKey, PhaseThresholds);
-
-            // Hold Brutus dormant and invulnerable before Phase 2 awakens (unless Shavronne already died/crossed 50%).
-            bool savedPhase2 = (shav?.LifePhases?.Completed ?? 0) > 0 || !shavAlive || IsPhase2Flagged(runner.Instance);
-            if (savedPhase2 && !phase2Active)
-                phase2Active = true;
-
-            if (!phase2Active && brutusAlive && brutus is not null)
+            // Keep the inactive partner immune even before a player has entered attack range.
+            if (brutusAlive && shavAlive)
             {
-                if (brutus.Effects[Stat.BaseCannotBeDamaged] == 0)
-                    SetInvulnerable(runner, brutusId, brutus, true, CannotBeDamagedBuff);
-                brutus.EntranceGrace = true;
+                brutus!.LifePhases ??= new(PhaseThresholds);
+                shav!.LifePhases ??= new(PhaseThresholds);
+                if (phase == Phase.Reassembled && !IsStarted(runner.Instance, PhaseKey))
+                {
+                    Protect(runner, shavId, shav, true);
+                    Protect(runner, brutusId, brutus, true);
+                    await StepOpening(runner, shav, brutus, now);
+                    return;
+                }
+                if (now < introEndsAt) return;
+                if (bubbleId == 0 && phase is Phase.Reassembled or Phase.ShavronneActive)
+                {
+                    // The rooftop room puts a single 0.7-scale shield on mapboss1.
+                    // It stays on the same spot when the protected actor changes.
+                    var guarded = phase == Phase.Reassembled ? shav : brutus;
+                    bubbleId = await SpawnTimedEffect(runner, effects, guarded.Walk.Position(now),
+                        BubbleArt, double.PositiveInfinity, scale: 0.7f);
+                }
+                if (phase == Phase.Reassembled &&
+                    (brutus.LifePhases.Active || brutus.LifePhases.Begin(brutus.Life, brutus.MaxLife)))
+                {
+                    Protect(runner, brutusId, brutus, true);
+                    // The client completes a launched hook even after a teleport. Hold the life
+                    // floor and finish its travel without letting either boss start a new cast.
+                    if (hook is not null)
+                    {
+                        await StepTravel(runner, brutus, now);
+                        if (hook is not null) return;
+                    }
+                    phase = Phase.ShavronneActive;
+                    MarkPhaseCompleted(runner.Instance, PhaseKey, 0);
+                    brutus.LifePhases.Finish();
+                    swing = null;
+                    multi = null;
+                    ClearEmpowerment();
+                    StopAction(brutus, now);
+                    StopAction(shav, now);
+                    await CancelSpells(runner);
+                    nextBarrageAt = now + 5;
+                    nextPulseAt = now + 2;
+                    nextBookAt = now + 9;
+                    hits.Clear();
+                    // A queued Teleport cast can replay from the circle after the swap.
+                    // Move both on this tick and leave the ordinary cast for subsequent warps.
+                    var circle = shav.Walk.Position(now);
+                    var dest = RingSpot(runner, arenaCenter, Rng.NextDouble() * Math.Tau, 24);
+                    await Reposition(runner, shavId, shav, dest, now, "[Shavronne] Leave circle");
+                    shav.BusyUntil = now + 2 + runner.LockstepActionTail;
+                    nextTeleportAt = now + 12;
+                    if (runner.Layout.WalkableFor(circle.X, circle.Y, Math.Max(1, brutus.Variety!.ObjectSize - 1)) &&
+                        !runner.Barrier.Contains(circle))
+                        await Reposition(runner, brutusId, brutus, circle, now, "[Brutus] Withdraw to circle");
+                    else if (bubbleId != 0)
+                        await FadeBubble(runner, now); // Rebuild around Brutus if the circle was obstructed.
+                    Console.WriteLine("[gateway] Shavronne & Brutus: Phase 2 — Shavronne takes over");
+                }
+                if (phase == Phase.ShavronneActive && shav.LifePhases.Begin(shav.Life, shav.MaxLife))
+                {
+                    phase = Phase.Possessing;
+                    MarkPhaseCompleted(runner.Instance, PhaseKey, 1);
+                    StopAction(shav, now);
+                    await CancelSpells(runner);
+                    hits.Clear();
+                }
+                if (phase == Phase.Possessing)
+                {
+                    Protect(runner, shavId, shav, true);
+                    Protect(runner, brutusId, brutus, true);
+                    if (bubbleId != 0) await FadeBubble(runner, now);
+                    if (now < bubbleGoneAt) return;
+                    if (possessionEndsAt == 0)
+                        await BeginPossession(runner, shav, brutus, now);
+                }
             }
 
-            var anchorPos = shavAlive ? shav!.Walk.Position(now) : brutus!.Walk.Position(now);
-            var target = NearestLivingTarget(runner, anchorPos, now, maxRange: 130, awakeId: shavAlive ? shavId : brutusId);
+            if (phase == Phase.Possessing && brutusAlive)
+            {
+                if (now < possessionEndsAt) return;
+                // Retire her without a kill. Only Brutus's final death should award credit and spawn Sin.
+                if (shavAlive)
+                {
+                    Protect(runner, shavId, shav!, false);
+                    await RetireMonsters(runner, [shavId]);
+                    shavAlive = false;
+                }
+                await RetireMonsters(runner, books);
+                books.Clear();
+                await HealBoss(runner, brutusId, brutus!, (uint)((ulong)brutus!.MaxLife * PossessedLifePercent / 100),
+                    "[Brutus] Possession heal");
+                phase = Phase.Possessed;
+                MarkPhaseCompleted(runner.Instance, PhaseKey, 2);
+            }
+
+            bool shavFights = shavAlive && (!brutusAlive || phase == Phase.ShavronneActive);
+            if (shavAlive) Protect(runner, shavId, shav!, !shavFights);
+            if (brutusAlive) Protect(runner, brutusId, brutus!, shavFights);
+            // Missing actors must not leave an unfinishable life floor or a permanently immune survivor.
+            if (!brutusAlive || !shavAlive)
+            {
+                if (bubbleId != 0) await FadeBubble(runner, now);
+                var survivor = brutusAlive ? brutus! : shav!;
+                if (survivor.LifePhases is { Completed: 0 } gate)
+                {
+                    if (gate.Active) gate.Finish();
+                    else AdvancePhases(gate, 1);
+                    PublishBossBarProtection(area, brutusAlive ? brutusId : shavId, survivor, false);
+                }
+            }
+
+            // Changing stance cancels the active clip, so wait for the full release.
+            if (brutusAlive && !initialized) await LeaveCradleStance(runner);
+            if (brutusAlive && !shavFights)
+                await StepTravel(runner, brutus!, now);
+            if (shavAlive) await StepSpells(runner, shav!, brutusAlive, now);
+            else if (beamId != 0 || spellEffects.Count != 0 || pending is not null || volley is not null)
+                await CancelSpells(runner);
+            bool empowered = brutusAlive && !shavFights && (phase == Phase.Possessed || now < beamEndsAt);
+            if (empowered && empoweredActor == 0)
+            {
+                // Use the client aura for presentation only. Damage belongs to the chosen skill.
+                empoweredActor = brutusId;
+                area.Buffs.Set(brutusId, new(EmpoweredBuff, brutusId, Values: [0, 0]));
+            }
+            else if (!empowered) ClearEmpowerment();
+            await StepBooks(runner, now);
+            await ResolveHits(runner, hits, effects, now, () => !stopped);
+
+            var anchorPos = (shavFights ? shav! : brutus!).Walk.Position(now);
+            var target = NearestLivingTarget(runner, anchorPos, now, maxRange: 130, awakeId: shavFights ? shavId : brutusId);
             if (target is null) return;
 
             if (!initialized)
             {
                 initialized = true;
                 arenaCenter = cachedMiddle ?? anchorPos;
-                MarkStarted(runner.Instance, PhaseKey);
-                if (shav is not null)
-                {
-                    shav.Aggro = true;
-                    await BindEffects(runner, shavId, shav, ShavronneEffects);
-                    await EnsureBossBar(runner, shavId, shav);
-                }
-                if (brutus is not null)
-                    await BindEffects(runner, brutusId, brutus, BrutusEffects);
+                if (shavAlive) await BindEffects(runner, shavId, shav!, ShavronneEffects);
+                if (brutusAlive) await BindEffects(runner, brutusId, brutus!, BrutusEffects);
                 nextTeleportAt = now + 7.5;
                 nextPulseAt = now + 4.5;
                 nextBarrageAt = now + 6.0;
-                nextBookAt = now + 5.5;
+                nextBookAt = now + 3.5;
                 nextBookPulseAt = now + 3.5;
-                nextEmpowerAt = now + 2.5;
+                nextEmpowerAt = now + 1.75;
                 nextMultiSlamAt = now + 4.5;
                 nextHookAt = now + 7.5;
                 nextLevSlamAt = now + 10.0;
-                Console.WriteLine($"[gateway] Shavronne & Brutus controller active (phase2={phase2Active})");
+                Console.WriteLine($"[gateway] Shavronne & Brutus controller active (phase={phase})");
             }
 
-            // Transition to Phase 2 at 50% Shavronne HP or if Shavronne falls
-            if (!phase2Active && (!shavAlive || (shav!.LifePhases is { } ph && ph.Begin(shav.Life, shav.MaxLife))))
-            {
-                phase2Active = true;
-                MarkPhaseCompleted(runner.Instance, PhaseKey, 0);
-                if (shav?.LifePhases is { Active: true } ph2) ph2.Finish();
-                if (brutusAlive && brutus is not null)
-                {
-                    brutus.EntranceGrace = false;
-                    brutus.Aggro = true;
-                    brutus.Target = target;
-                    SetInvulnerable(runner, brutusId, brutus, false, CannotBeDamagedBuff);
-                    await EnsureBossBar(runner, brutusId, brutus);
-                    var bPos = brutus.Walk.Position(now);
-                    await SpawnTimedEffect(runner, effects, bPos, LightningGlowArt, now + 2.2, scale: 1.4f);
-                }
-                Console.WriteLine("[gateway] Shavronne & Brutus: Phase 2 — Reassembled Brutus awakened!");
-            }
 
-            // Ensure Brutus is unlocked in Phase 2 even after portal re-entry
-            if (phase2Active && brutusAlive && brutus is not null)
+            if (shavAlive)
             {
-                if (brutus.Effects[Stat.BaseCannotBeDamaged] != 0)
-                    SetInvulnerable(runner, brutusId, brutus, false, CannotBeDamagedBuff);
-                brutus.EntranceGrace = false;
-                brutus.Aggro = true;
+                shav!.Aggro = true;
+                if (shavFights) await EnsureBossBar(runner, shavId, shav);
+                await StepShavronne(runner, shav, shavFights ? null : brutus, target, now);
+            }
+            if (brutusAlive)
+            {
+                await EnsureBossBar(runner, brutusId, brutus!);
+                if (shavFights) return;
+                brutus!.Aggro = true;
                 brutus.Target = target;
-                await EnsureBossBar(runner, brutusId, brutus);
-            }
-
-            await StepBooks(runner, target, now);
-
-            if (shavAlive && shav is not null)
-                await StepShavronne(runner, shav, brutusAlive ? brutus : null, target, now);
-
-            if (phase2Active && brutusAlive && brutus is not null)
-            {
-                await StepPendingHooks(runner, brutus, now);
-                await StepBrutus(runner, brutus, empowered: shavAlive, target, now);
+                await StepBrutus(runner, brutus, empowered, target, now);
             }
         }
 
-        static bool IsPhase2Flagged(InstanceState instance) => instance.HasState(PhaseFlag(PhaseKey, 0));
-
-        async Task StepShavronne(Player runner, SpawnedMonster shav, SpawnedMonster? brutus, Player target, double now)
+        static void Protect(Player runner, uint id, SpawnedMonster actor, bool immune)
         {
-            shav.Target = target;
-            await EnsureBossBar(runner, shavId, shav);
-            if (!CanAct(shav, now)) return;
+            if (actor.DamageImmune == immune) return;
+            SetInvulnerable(runner, id, actor, immune, CannotBeDamagedBuff);
+            PublishBossBarProtection(runner.Area, id, actor, immune);
+        }
 
-            var pos = shav.Walk.Position(now);
-            var aim = target.Walk.Position(now);
+        void StopAction(SpawnedMonster actor, double now)
+        {
+            actor.ActionGeneration++;
+            Game.CancelMonsterAction(area, actor);
+            actor.Walk.StopAt(now);
+            actor.BusyUntil = now;
+            actor.Target = null;
+        }
 
-            // In Phase 2 while Brutus lives, Shavronne periodically channels ShavronneEmpowerBeam[6691] onto Brutus
-            if (phase2Active && brutus is not null && Alive(brutus) && now >= nextEmpowerAt)
+        async Task StepOpening(Player runner, SpawnedMonster shav, SpawnedMonster brutus, double now)
+        {
+            var foot = brutus.Walk.Position(now);
+            if (!openingStaged)
             {
-                nextEmpowerAt = now + 9.0;
-                var bPos = brutus.Walk.Position(now);
-                // ShavronneEmpowerBeam[6691] (ActionType 683, tgt=[3] ally): CanUse rejects targetEntity == null.
-                if (await CastAction(runner, shavId, shav, 6691, bPos, 2.0, now, "[Shavronne] Empower Beam", targetObjectId: brutusId) is not null)
-                {
-                    await SpawnTimedEffect(runner, effects, pos, EmpowerBeamArt, now + 2.2, scale: 1.2f);
-                    await SpawnTimedEffect(runner, effects, bPos, LightningGlowArt, now + 2.2, scale: 1.2f);
-                    return;
-                }
+                (int X, int Y) body = cradle is null ? foot : (cradle.X, cradle.Y);
+                // mapboss1 marks the empty shield. Shavronne starts beside the table.
+                circleSpot = runner.Instance.World.MonsterOrigins.TryGetValue(shavId, out var origin)
+                    ? (origin.Object.GridX, origin.Object.GridY) : shav.Walk.Position(now);
+                bubbleId = await SpawnTimedEffect(runner, effects, circleSpot, BubbleArt, double.PositiveInfinity, scale: 0.7f);
+                if (cradle is not null)
+                    cradleId = await SpawnTimedEffect(runner, effects, (cradle.X, cradle.Y), cradle.Model,
+                        double.PositiveInfinity, rotation: cradle.Rotation);
+                // This stationary pose overlaps the table hull. Snapping to a walkable cell
+                // puts her hand pulses out of reach. She warps to the shield before combat.
+                var beside = (X: foot.X + (body.X - foot.X) * 2 / 5 + (circleSpot.X - foot.X) / 10,
+                              Y: foot.Y + (body.Y - foot.Y) * 2 / 5 + (circleSpot.Y - foot.Y) / 10);
+                shav.Walk.Teleport(beside.X, beside.Y, now);
+                await Output.SendWorldRecord(runner, shavId,
+                    [.. InstanceProtocol.Teleport(shavId, beside.X, beside.Y, worldZ: InstanceProtocol.FollowTerrainZ),
+                     .. InstanceProtocol.Orientation(shavId, MathF.Atan2(body.X - beside.X, beside.Y - body.Y))],
+                    "[Shavronne] Beside cradle");
+                openingStaged = true;
             }
-
-            // Summon Tome of Thunder (ShavronneTowerLightningBook[5492], NoRewards = true)
-            if (now >= nextBookAt)
+            if (releaseAt == 0)
             {
-                nextBookAt = now + (phase2Active ? 13.0 : 10.5);
-                int living = books.Count(id => runner.Area.Monsters.TryGetValue(id, out var b) && Alive(b));
-                if (living < 3)
-                {
-                    var rng = Rng;
-                    var spot = RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 15);
-                    if (await CastAction(runner, shavId, shav, 6674, spot, 1.0, now, "[Shavronne] Summon Tome") is not null)
-                    {
-                        await SpawnAdd(runner, LightningBook, shav.Level, spot, shavId, books,
-                            ownedCurrent: () => !stopped && !cleaned && Alive(shav));
-                        return;
-                    }
-                }
+                if (NearestLivingTarget(runner, foot, now, 90, brutusId) is null) return;
+                await Output.SendWorldRecord(runner, shavId, InstanceProtocol.AnimationUpdate(shavId, 0, 13),
+                    "[Shavronne] Channel by cradle");
+                releaseAt = now + CradleChannelSeconds;
+                return;
             }
+            if (now < releaseAt) return;
 
-            // ShavronneTeleportTower[5066] reposition
-            if (now >= nextTeleportAt)
-            {
-                nextTeleportAt = now + 10.5;
-                var dest = RingSpot(runner, arenaCenter, Rng.NextDouble() * Math.Tau, 24);
-                if (await CastAction(runner, shavId, shav, 5066, dest, 0.9, now, "[Shavronne] Teleport") is not null)
-                {
-                    await SpawnTimedEffect(runner, effects, pos, LightningGlowArt, now + 1.0, scale: 1.0f);
-                    shav.Walk.Teleport(dest.X, dest.Y, now);
-                    await Output.SendWorldRecord(runner, shavId, InstanceProtocol.Teleport(shavId, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
-                    await SpawnTimedEffect(runner, effects, dest, LightningBoltsArt, now + 1.1, scale: 1.0f);
-                    return;
-                }
-            }
+            MarkStarted(runner.Instance, PhaseKey);
+            await Reposition(runner, shavId, shav, circleSpot, now, "[Shavronne] Enter circle");
+            // The two cradle_emerge tracks and Shavronne's intro_02 share a six-second timeline.
+            if (cradleId != 0)
+                await Output.SendWorldRecord(runner, cradleId, InstanceProtocol.AnimationUpdate(cradleId, 0, 0),
+                    "[Brutus] Release restraints");
+            await Output.SendWorldRecord(runner, brutusId, InstanceProtocol.AnimationUpdate(brutusId, 0, 3),
+                "[Brutus] Cradle emergence");
+            await Output.SendWorldRecord(runner, shavId,
+                MonsterNativeCombatCues.StartRigClip(shavId, 12, 1f, circleSpot, cachedMiddle ?? foot),
+                "[Shavronne] Cradle introduction");
+            introEndsAt = now + 6;
+        }
 
-            // ShavronneLightningPulse[6671] nova
-            if (now >= nextPulseAt && Distance(pos, aim) <= 36)
-            {
-                nextPulseAt = now + 6.5;
-                if (await CastAction(runner, shavId, shav, 6671, aim, 1.15, now, "[Shavronne] Lightning Pulse") is { } gen)
-                {
-                    await SpawnTimedEffect(runner, effects, pos, LightningBoltsArt, now + 1.2, scale: 1.3f);
-                    hits.Add(new(now + 0.75, shavId, shav, pos, 22,
-                        ElementalSpellAttack(shav, DamageType.Lightning, 1.15, 22), gen, ProjectileExplodeArt, 1.2f));
-                    return;
-                }
-            }
+        async Task LeaveCradleStance(Player runner)
+        {
+            var origins = runner.Instance.World.MonsterOrigins;
+            if (!origins.TryGetValue(brutusId, out var origin) || origin.Object.ActorStance != CradleStance) return;
+            origins[brutusId] = origin with { Object = origin.Object with { ActorStance = 0 } };
+            await Output.SendWorldRecord(runner, brutusId,
+                InstanceProtocol.SetStance(brutusId, 0, InstanceProtocol.WorldOrderKey(brutusId), 0xa001),
+                "[Brutus] Leave cradle stance");
+        }
 
-            // ShavronneProjectileBarrage[6715] / ShavronneLevitatingProjectile[6673]
-            if (now >= nextBarrageAt && Distance(pos, aim) <= 70)
-            {
-                nextBarrageAt = now + 5.0;
-                int effect = phase2Active ? 6673 : 6715;
-                if (await CastAction(runner, shavId, shav, effect, aim, 1.1, now, "[Shavronne] Barrage") is { } gen)
-                {
-                    double baseAngle = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
-                    var atk = ElementalSpellAttack(shav, DamageType.Lightning, 0.9, 10);
-                    for (int i = -1; i <= 1; i++)
-                    {
-                        double a = baseAngle + i * 0.24;
-                        var drop = WalkableNear(runner, (
-                            (int)Math.Round(pos.X + Math.Cos(a) * Math.Min(42, Distance(pos, aim) + 6)),
-                            (int)Math.Round(pos.Y + Math.Sin(a) * Math.Min(42, Distance(pos, aim) + 6))));
-                        hits.Add(new(now + 0.65 + Math.Abs(i) * 0.12, shavId, shav, drop, 9.5, atk, gen, ProjectileExplodeArt, 1.0f));
-                    }
-                    return;
-                }
-            }
+        async Task FadeBubble(Player runner, double now)
+        {
+            // The rig's second clip plays the shield collapse before the paired Dance.
+            bubbleGoneAt = now + BubbleFadeSeconds;
+            await Output.SendWorldRecord(runner, bubbleId, InstanceProtocol.AnimationUpdate(bubbleId, 0, 1),
+                "[Shavronne] Shield collapse");
+            int index = effects.FindIndex(fx => fx.Id == bubbleId);
+            if (index >= 0) effects[index] = effects[index] with { Ends = bubbleGoneAt };
+            bubbleId = 0;
+        }
 
-            nextShavChaseAt = await StepChaseOrMelee(runner, shavId, shav, target, now, nextShavChaseAt, hits, meleeScale: 0.9, meleeEffect: 3804);
+        async Task BeginPossession(Player runner, SpawnedMonster shav, SpawnedMonster brutus, double now)
+        {
+            // The two Dance clips share the hand contact at ~2.25 s. Put her within reach
+            // and start them on the same tick, even when the last hook crossed the room.
+            var at = brutus.Walk.Position(now);
+            var from = shav.Walk.Position(now);
+            var beside = RingSpot(runner, at, Math.Atan2(from.Y - at.Y, from.X - at.X), 8);
+            await Reposition(runner, shavId, shav, beside, now, "[Shavronne] Join Brutus");
+            await PlayPossession(runner, shavId, shav, at, brutusId, now);
+            await PlayPossession(runner, brutusId, brutus, beside, shavId, now);
+            // Shavronne's rig lasts 8.333 s, Brutus's 6.333 s.
+            possessionEndsAt = now + 8.333;
+            Console.WriteLine("[gateway] Shavronne & Brutus: Phase 3 — Shavronne possesses Brutus");
+        }
+
+        async Task Reposition(Player runner, uint id, SpawnedMonster actor, (int X, int Y) dest, double now, string log)
+        {
+            // Both one-shot clips start on the swap tick. Let the residual sparks finish.
+            await SpawnTimedEffect(runner, effects, actor.Walk.Position(now), TeleportOutArt, now + 1.541);
+            actor.Walk.Teleport(dest.X, dest.Y, now);
+            await Output.SendWorldRecord(runner, id, InstanceProtocol.Teleport(id, dest.X, dest.Y,
+                worldZ: InstanceProtocol.FollowTerrainZ), log);
+            await SpawnTimedEffect(runner, effects, dest, TeleportInArt, now + 2.041);
+        }
+
+        async Task PlayPossession(Player runner, uint id, SpawnedMonster actor, (int X, int Y) aim, uint partner, double now)
+        {
+            StopAction(actor, now);
+            if (Game.SkillsFor(runner).ActionSkillId("ShavronnePossess") is not ushort skill) return;
+            var pos = actor.Walk.Position(now);
+            ushort sequence = runner.Connection.LockstepClient ? actor.NextSequence() : runner.NextActionSequence();
+            await Output.SendWorldRecord(runner, id, InstanceProtocol.ActionStartedNow(id, pos.X, pos.Y,
+                aim.X, aim.Y, skill, sequence, 0x0801, partner), "[Shavronne] ShavronnePossess");
         }
 
         async Task StepBrutus(Player runner, SpawnedMonster brutus, bool empowered, Player target, double now)
@@ -323,122 +464,246 @@ internal sealed class ShavronneBrutusEncounter : IEncounter
             var aim = target.Walk.Position(now);
             double dist = Distance(pos, aim);
 
-            // BrutusLevitationSlam[6369] — empowered flying slam onto target
-            if (empowered && now >= nextLevSlamAt && dist <= 52)
+            if (phase == Phase.Possessed && now >= nextLevSlamAt && dist <= 52)
             {
-                nextLevSlamAt = now + 11.0;
-                var landing = WalkableNear(runner, aim);
-                if (await CastAction(runner, brutusId, brutus, 6369, landing, 1.7, now, "[Brutus] Levitation Slam") is { } gen)
+                if (await CastAction(runner, brutusId, brutus, 6369, aim, 4 + runner.LockstepActionTail, now,
+                    "[Brutus] Levitation Slam", targetObjectId: target.Id, attackInPlace: true) is { } gen)
                 {
-                    await SpawnTimedEffect(runner, effects, landing, LightningGlowArt, now + 1.35, scale: 1.4f);
-                    brutus.Walk.Teleport(landing.X, landing.Y, now);
-                    await Output.SendWorldRecord(runner, brutusId, InstanceProtocol.Teleport(brutusId, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
-                    hits.Add(new(now + 1.25, brutusId, brutus, landing, 18,
-                        HybridAttack(brutus, DamageType.Lightning, 1.0, 0.95, 18), gen, BrutusBigSlamArt, 1.35f));
+                    nextLevSlamAt = now + 15;
+                    slam = new(now, target.Id, gen);
                     return;
                 }
             }
 
-            // BrutusWallHookEmpowered[6368] (or BrutusWallHook[6367]) — telegraphed chain throw with 0.4s dodge window
-            if (now >= nextHookAt && dist is >= 16 and <= 58)
+            if (now >= nextHookAt && dist is >= 16 and <= 58 && WallAhead(runner, brutus, pos, aim) is { } wall)
             {
-                nextHookAt = now + 9.5;
                 int effect = empowered ? 6368 : 6367;
-                if (await CastAction(runner, brutusId, brutus, effect, aim, 1.15, now, "[Brutus] Wall Hook") is { } gen)
+                if (await CastAction(runner, brutusId, brutus, effect, wall, 2 + runner.LockstepActionTail, now,
+                    empowered ? "[Brutus] Empowered Wall Hook" : "[Brutus] Wall Hook", attackInPlace: true) is { } gen)
                 {
-                    await SpawnTimedEffect(runner, effects, aim, empowered ? LightningGlowArt : BrutusSmallSlamArt, now + 0.55, scale: 0.95f);
-                    pendingHooks.Add(new(now + 0.4, target.Id, pos, aim, empowered, gen));
+                    nextHookAt = now + 10;
+                    hook = new(now, wall, gen, BrutusHit(runner, brutus, effect));
                     return;
                 }
             }
 
-            // BrutusLightningMultiSlam[6711] (or BrutusMultiSlam[6709]) — 3-hit cascading slam
-            if (now >= nextMultiSlamAt && dist <= 32)
+            if (now >= nextMultiSlamAt && dist is > 1 and <= 32)
             {
-                nextMultiSlamAt = now + 6.5;
                 int effect = empowered ? 6711 : 6709;
-                if (await CastAction(runner, brutusId, brutus, effect, aim, 1.65, now, "[Brutus] Multi Slam") is { } gen)
+                // The client plays the complete 3.5s action at authored speed, including its two facing windows.
+                var attack = BrutusHit(runner, brutus, effect) with { Seconds = 3.5 };
+                if (await CastAction(runner, brutusId, brutus, effect, aim, attack.Seconds + runner.LockstepActionTail,
+                    now, empowered ? "[Brutus] Lightning Multi Slam" : "[Brutus] Multi Slam", target.Id,
+                    attackInPlace: true) is { } gen)
                 {
-                    double angle = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
-                    var atk = empowered
-                        ? HybridAttack(brutus, DamageType.Lightning, 0.85, 0.85, 14)
-                        : PhysicalAttack(brutus, 1.25, 14);
-                    for (int s = 1; s <= 3; s++)
-                    {
-                        var slamSpot = WalkableNear(runner, (
-                            (int)Math.Round(pos.X + Math.Cos(angle) * (s * 10)),
-                            (int)Math.Round(pos.Y + Math.Sin(angle) * (s * 10))));
-                        hits.Add(new(now + 0.45 + s * 0.35, brutusId, brutus, slamSpot, 13, atk, gen,
-                            s == 3 ? BrutusBigSlamArt : BrutusSmallSlamArt, s == 3 ? 1.25f : 1.0f));
-                    }
+                    nextMultiSlamAt = now + 10;
+                    var stats = Game.GolemData.Skill(Game.SkillsFor(runner), effect, brutus.Level).Stats;
+                    double halfAngle = stats.GetValueOrDefault(Stat.GroundSlamConeAngleOverride, 30) / 2d;
+                    // No base reach in the table. Use the rooftop's estimated 30 cells before the radius modifier.
+                    double reach = 30 * (1 + stats.GetValueOrDefault(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d);
+                    multi = new(now, gen, target, pos, attack, halfAngle, reach) { Aim = aim };
+                }
+                return;
+            }
+
+            double range = brutus.Variety!.AttackRange + 2;
+            if (dist > range)
+            {
+                if (now >= nextBrutusChaseAt)
+                {
+                    await MoveToward(runner, brutusId, brutus, aim, now, range - 4);
+                    nextBrutusChaseAt = now + 0.7;
+                }
+                return;
+            }
+
+            int melee = empowered ? 493 : 492;
+            var strike = BrutusHit(runner, brutus, melee) with { Range = range };
+            ushort sequence = 0;
+            if (await CastAction(runner, brutusId, brutus, melee, aim, strike.Seconds + runner.LockstepActionTail,
+                now, empowered ? "[Brutus] Empowered Melee" : "[Brutus] Melee", target.Id,
+                attackInPlace: true, onStarted: seq => sequence = seq) is { } action)
+            {
+                var clip = Game.SkillsFor(runner).MonsterContact(Brutus, "Melee", sequence);
+                swing = new(now + strike.Seconds * (clip?.ContactFraction ?? 0.5), target, action, sequence, strike);
+            }
+        }
+
+        void ClearEmpowerment()
+        {
+            if (empoweredActor == 0) return;
+            area.Buffs.Clear(empoweredActor, EmpoweredBuff, empoweredActor);
+            empoweredActor = 0;
+        }
+
+        static MonsterAttack BrutusHit(Player runner, SpawnedMonster brutus, int effect)
+        {
+            var attack = BossKits.TriggeredHit(runner, brutus, brutus.Variety!, effect) with
+            {
+                SkillId = SkillIdFor(brutus, effect), Scripted = true, Use = null,
+            };
+            // Empowered melee, hook and landing convert physical damage in TriggeredHit.
+            // Lightning Multi Slam keeps all of its physical damage and gains lightning on top.
+            if (effect == 6711)
+            {
+                var stats = Game.GolemData.Skill(Game.SkillsFor(runner), effect, brutus.Level).Stats;
+                var gain = stats.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsLightning);
+                var conversion = new DamageConversion().AddGain(DamageType.Physical, DamageType.Lightning, gain);
+                attack = attack with { Damage = attack.Damage.Convert(conversion) };
+            }
+            return attack;
+        }
+
+        sealed record Swing(double At, Player Target, int Generation, ushort Sequence, MonsterAttack Attack);
+        sealed record MultiSlam(double Start, int Generation, Player Target, (int X, int Y) Origin,
+            MonsterAttack Attack, double HalfAngle, double Reach)
+        {
+            public (int X, int Y) Aim;
+            public int Index;
+            public double Reached = -1;
+            public readonly HashSet<uint> Hit = [];
+        }
+
+        // Clip times in seconds on BruteTower's 3.5s multislam timeline.
+        static readonly (double FaceFrom, double FaceUntil, double Contact)[] SlamCues =
+            [(0, 0, 1.100), (1.312, 1.585, 1.866), (2.098, 2.355, 2.633)];
+
+        async Task StepMultiSlam(Player runner, SpawnedMonster brutus, MultiSlam cast, double now)
+        {
+            double elapsed = now - cast.Start;
+            var cue = SlamCues[cast.Index];
+            if (elapsed >= cue.FaceFrom && elapsed < cue.FaceUntil && cast.Target.Area == area
+                && !cast.Target.LeavingArea && !cast.Target.Closed && cast.Target.PlayerLife > 0)
+            {
+                var aim = cast.Target.Walk.Position(now);
+                if (aim != cast.Origin) cast.Aim = aim;
+            }
+            if (elapsed < cue.Contact) return;
+
+            // The client renders the physical or lightning spines for this action.
+            // Sweep once per victim per wave, leaving the sides and the space behind Brutus safe.
+            double front = Math.Min(cast.Reach, (elapsed - cue.Contact) * GroundSlamWave.CellsPerSecond);
+            var direction = GroundSlamWave.Direction(cast.Origin, cast.Aim);
+            bool Inside((int X, int Y) at) => Distance(cast.Origin, at) > cast.Reached
+                && GroundSlamWave.Covers(direction, cast.Origin, at, cast.HalfAngle, front)
+                && (runner.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(cast.Origin, at, sight, 1));
+            foreach (var p in ActivePlayers(runner))
+                await ArenaHazards.Hit(p, brutusId, brutus, cast.Attack, Inside,
+                    () => !stopped && Alive(brutus) && brutus.ActionGeneration == cast.Generation,
+                    minionFactor: 1, actorSource: true, affectsMinions: true, contact: cast.Hit.Add);
+            cast.Reached = front;
+            if (front < cast.Reach) return;
+            cast.Hit.Clear();
+            cast.Reached = -1;
+            if (++cast.Index == SlamCues.Length) multi = null;
+        }
+
+        static (int X, int Y)? WallAhead(Player runner, SpawnedMonster brutus, (int X, int Y) from, (int X, int Y) aim)
+        {
+            // The chain attaches to terrain beyond the target. Do not cross a blocked tile or exit.
+            int clearance = Math.Max(1, brutus.Variety!.ObjectSize - 1);
+            double scale = 115 / Distance(from, aim);
+            var end = (from.X + (int)Math.Round((aim.X - from.X) * scale),
+                       from.Y + (int)Math.Round((aim.Y - from.Y) * scale));
+            var last = from;
+            foreach (var cell in ClientPathfinder.Line(from, end))
+            {
+                if (!runner.Layout.WalkableFor(cell.X, cell.Y, clearance) || runner.Barrier.Contains(cell))
+                    return Distance(from, last) >= 12 ? last : null;
+                last = cell;
+            }
+            return null;
+        }
+
+        async Task StepTravel(Player runner, SpawnedMonster brutus, double now)
+        {
+            bool Current(int gen) => !stopped && Alive(brutus) && !brutus.WorldHidden &&
+                brutus.ActionGeneration == gen && Formulas.ActionFactor(brutus, now) > 0;
+
+            if (swing is { } strike && (now >= strike.At || !Current(strike.Generation)))
+            {
+                swing = null;
+                var victim = strike.Target;
+                if (Current(strike.Generation) && victim.Area == area && !victim.Closed && !victim.LeavingArea
+                    && !victim.Paused && victim.PlayerLife > 0)
+                {
+                    await Game.MonsterContact(victim, brutusId, brutus, strike.Generation, strike.Sequence, strike.Attack);
+                }
+            }
+            if (multi is { } cast)
+            {
+                if (Current(cast.Generation)) await StepMultiSlam(runner, brutus, cast, now);
+                else multi = null;
+            }
+
+            // BruteTower.act HookOut = pullslam. Only the moving body hits, once per victim.
+            if (hook is { } h)
+            {
+                if (!Current(h.Generation)) { hook = null; return; }
+                double start = h.Start + 1.266, end = h.Start + 1.533;
+                if (now < start) return;
+                if (h.Previous is null)
+                {
+                    h.Previous = brutus.Walk.Position(start);
+                    brutus.Walk.Slide(h.Wall.X, h.Wall.Y, end - start, start);
+                }
+                var from = h.Previous.Value;
+                var to = brutus.Walk.Position(now);
+                h.Previous = to;
+                double dx = to.X - from.X, dy = to.Y - from.Y;
+                bool Touches((int X, int Y) point)
+                {
+                    double x = point.X - from.X, y = point.Y - from.Y;
+                    double t = Math.Clamp((x * dx + y * dy) / Math.Max(1, dx * dx + dy * dy), 0, 1);
+                    return Math.Pow(x - dx * t, 2) + Math.Pow(y - dy * t, 2) <= 6.5 * 6.5;
+                }
+                foreach (var p in ActivePlayers(runner))
+                    await ArenaHazards.Hit(p, brutusId, brutus, h.Attack, Touches, () => Current(h.Generation),
+                        minionFactor: 1, actorSource: true, affectsMinions: true, contact: h.Hit.Add);
+                if (now >= end) hook = null;
+            }
+
+            // HookIn = levitationslam. Lock aim halfway through the clip, then land on hit_ground.
+            if (slam is not { } s) return;
+            if (!Current(s.Generation)) { slam = null; return; }
+            if (now < s.Start + 2) return;
+            if (s.Landing is null)
+            {
+                var target = ActivePlayers(runner).FirstOrDefault(p => p.Id == s.Target && p.PlayerLife > 0 &&
+                    !p.Paused && !Formulas.InGracePeriod(p));
+                if (target is null) { slam = null; return; }
+                var spot = WalkableNear(runner, target.Walk.Position(now));
+                if (!runner.Layout.WalkableFor(spot.X, spot.Y, Math.Max(1, brutus.Variety!.ObjectSize - 1)) || runner.Barrier.Contains(spot))
+                {
+                    slam = null;
                     return;
                 }
+                s.Landing = spot;
+                await SpawnTimedEffect(runner, effects, spot, LightningGlowArt, s.Start + 3.172, scale: 1.4f);
             }
-
-            nextBrutusChaseAt = await StepChaseOrMelee(runner, brutusId, brutus, target, now, nextBrutusChaseAt, hits,
-                meleeScale: empowered ? 1.2 : 1.05, meleeEffect: empowered ? 493 : 492);
-        }
-
-        async Task StepBooks(Player runner, Player target, double now)
-        {
-            if (now < nextBookPulseAt || books.Count == 0) return;
-            nextBookPulseAt = now + 3.0;
-            var aim = target.Walk.Position(now);
-            foreach (uint bid in books.ToArray())
-            {
-                if (!runner.Area.Monsters.TryGetValue(bid, out var bm) || !Alive(bm))
-                {
-                    books.Remove(bid);
-                    continue;
-                }
-                if (Distance(bm.Walk.Position(now), aim) > 55) continue;
-                await SpawnTimedEffect(runner, effects, aim, LightningBoltsArt, now + 0.9, scale: 0.85f);
-                hits.Add(new(now + 0.5, bid, bm, aim, 8.5,
-                    ElementalSpellAttack(bm, DamageType.Lightning, 0.7, 8.5), null));
-            }
-        }
-
-        async Task StepPendingHooks(Player runner, SpawnedMonster brutus, double now)
-        {
-            if (pendingHooks.Count == 0) return;
-            for (int i = pendingHooks.Count - 1; i >= 0; i--)
-            {
-                var h = pendingHooks[i];
-                if (now < h.At) continue;
-                pendingHooks.RemoveAt(i);
-                if (!Alive(brutus) || brutus.ActionGeneration != h.Generation || Formulas.ActionFactor(brutus, now) == 0)
-                    continue;
-                var target = ActivePlayers(runner).FirstOrDefault(p => p.Id == h.TargetId
-                    && p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p));
-                if (target is null) continue;
-                // Only connect if the player did not dodge out of the chain hook line/impact zone.
-                var curAt = target.Walk.Position(now);
-                double hookAngle = Math.Atan2(h.AimSpot.Y - h.BossPos.Y, h.AimSpot.X - h.BossPos.X);
-                double hookLen = Distance(h.BossPos, h.AimSpot) + 6;
-                double dx = curAt.X - h.BossPos.X, dy = curAt.Y - h.BossPos.Y;
-                double along = dx * Math.Cos(hookAngle) + dy * Math.Sin(hookAngle);
-                double perp = Math.Abs(-dx * Math.Sin(hookAngle) + dy * Math.Cos(hookAngle));
-                bool caught = Distance(curAt, h.AimSpot) <= 9.0 || (along >= 6 && along <= hookLen && perp <= 6.5);
-                if (!caught) continue;
-
-                var bPos = brutus.Walk.Position(now);
-                var pullSpot = RingSpot(runner, bPos, Math.Atan2(curAt.Y - bPos.Y, curAt.X - bPos.X), 7);
-                target.Walk.Teleport(pullSpot.X, pullSpot.Y, now);
-                await Output.SendWorldRecord(target, target.Id, InstanceProtocol.Teleport(target.Id, pullSpot.X, pullSpot.Y, worldZ: InstanceProtocol.FollowTerrainZ),
-                    "[Brutus] chain hook pull");
-                var atk = h.Empowered
-                    ? HybridAttack(brutus, DamageType.Lightning, 0.7, 0.65, 12)
-                    : PhysicalAttack(brutus, 1.05, 12);
-                await SpawnTimedEffect(runner, effects, pullSpot, h.Empowered ? LightningBoltsArt : BrutusSmallSlamArt, now + 1.0, scale: 1.1f);
-                await ArenaHazards.Hit(target, brutusId, brutus, atk, _ => true, () => !stopped && Alive(brutus));
-            }
+            if (now < s.Start + 3.172) return;
+            slam = null;
+            var at = s.Landing.Value;
+            if (!Current(s.Generation) || runner.Barrier.Contains(at)) return;
+            brutus.Walk.Teleport(at.X, at.Y, now);
+            await Output.SendWorldRecord(runner, brutusId, InstanceProtocol.Teleport(brutusId, at.X, at.Y,
+                worldZ: InstanceProtocol.FollowTerrainZ), "[Brutus] Levitation landing");
+            // HookIn plays the landing explosion. Apply the hit once, at the locked spot.
+            var attack = BrutusHit(runner, brutus, 6369);
+            double radius = BossKits.AreaRadius(Game.SkillsFor(runner), 6369, brutus.Level) ?? 18;
+            hits.Add(new(now, brutusId, brutus, at, radius, attack, s.Generation));
         }
 
         async Task Cleanup(Player runner)
         {
             cleaned = true;
+            ClearEmpowerment();
+            swing = null;
+            multi = null;
+            await CancelSpells(runner);
             hits.Clear();
-            pendingHooks.Clear();
+            hook = null;
+            slam = null;
             await RetireMonsters(runner, books);
             books.Clear();
             await ClearAllEffects(runner, effects);

@@ -55,10 +55,13 @@ public static partial class Game
         ProjectileUse? anomaly = null;
         double anomalyDuration = 0;
         int anomalyRadius = 0, anomalyLimit = 0;
-        if (effect == "KineticRain")
+        if (effect == "KineticRain" && SupportedSkill(player, gem.Id).SourceGem is { } sourceGem)
         {
-            var child = GemSkillEffects(player).FirstOrDefault(g => g.Gem == gem.Gem &&
-                SkillsFor(player).EffectId(g.Effect) == KineticAnomalyEffect);
+            var sourceIdentity = PlayerInventories.GemIdentity(sourceGem);
+            var child = GemSkillEffects(player).FirstOrDefault(g => g.Gem == gem.Gem
+                && SkillsFor(player).EffectId(g.Effect) == KineticAnomalyEffect
+                && SupportedSkill(player, g.Id).SourceGem is { } childGem
+                && ReferenceEquals(sourceIdentity, PlayerInventories.GemIdentity(childGem)));
             if (child.Name is not null)
             {
                 var stats = SupportedSkill(player, child.Id).Stats;

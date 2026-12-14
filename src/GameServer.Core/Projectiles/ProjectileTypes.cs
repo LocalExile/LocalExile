@@ -93,6 +93,8 @@ public sealed record ProjectileEmissionRecipe(ProjectileProfile Child, bool Radi
     /// <summary>Adapts the parent's release data once for each group of child projectiles.</summary>
     public Func<object?, object?>? ChildPayload { get; init; }
     public bool ExcludeImpactTarget { get; init; }
+    /// <summary>Continuing siblings prefer chain targets the group has neither met nor picked.</summary>
+    public bool ShareChainTargets { get; init; }
     /// <summary>Stop a travel recipe after this many emitted groups. Null keeps emitting until the flight ends.</summary>
     public int? TravelGroups { get; init; }
     /// <summary>Emit children on continuing enemy contacts (chain, fork, split, pierce) as well as terminal stops.</summary>
@@ -292,6 +294,7 @@ public sealed record ProjectileProfile(string Id)
     /// <summary>The contact area supplies the direct victim's damage profile.</summary>
     public bool ContactAreaReplacesDirectContact { get; init; }
     public bool ContactAreaOnReturn { get; init; } = true;
+    public bool ContactAreaOnForceWall { get; init; }
     /// <summary>Suppress outbound terminal areas after actor contacts, including terrain contact areas.</summary>
     public bool TerminalAreaRequiresNoContact { get; init; }
     public ProjectileEmissionRecipe? EndEmission { get; init; }
@@ -371,6 +374,12 @@ public sealed record ProjectileUse(ProjectileProfile Profile, ProjectileActorKey
     public uint RepeatsLeft { get; init; }
 }
 
+internal sealed class ProjectileChainTargets
+{
+    public readonly HashSet<ProjectileActorKey> Contacts = [];
+    public readonly Dictionary<long, ProjectileActorKey> Reservations = [];
+}
+
 public sealed class ProjectileEntity
 {
     internal ProjectileEntity(long id, long useId, long emissionId, long parent, ProjectileUse use,
@@ -441,6 +450,7 @@ public sealed class ProjectileEntity
     public Random RewardRandomSource { get; }
     public Random ReactionRandomSource { get; }
     internal readonly HashSet<ProjectileActorKey> Contacts = [];
+    internal ProjectileChainTargets? SharedChainTargets;
     internal readonly HashSet<long> Interactions = [];
     internal bool ContactedForceWall;
     /// <summary>Host state acquired from an augmenting surface and carried by the continuing flight.</summary>
@@ -469,6 +479,8 @@ public sealed record ProjectileDamage(ProjectileEntity Projectile, ProjectileAct
     public int Phase { get; } = Projectile.Phase;
     /// <summary>Selects the host's area offensive snapshot without changing direct-hit admission.</summary>
     public bool IsArea { get; init; }
+    /// <summary>The flight collided with this actor, even when splash damage replaces its direct damage.</summary>
+    public bool IsDirectContact { get; init; }
 }
 
 public sealed record ProjectileEvent(ProjectileEventKind Kind, ProjectileEntity Projectile, long At,

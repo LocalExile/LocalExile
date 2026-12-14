@@ -168,7 +168,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
 
     ProjectileEntity Spawn(ProjectileUse use, long useId, long emission, long parent,
         ProjectileVector position, ProjectileVector direction, ProjectileEntity? continuing = null, bool split = false,
-        int index = 0, bool fork = false)
+        int index = 0, bool fork = false, ProjectileChainTargets? sharedChainTargets = null)
     {
         var splitForm = split ? use.Profile.SplitForm : null;
         if (splitForm is { } form && (form.Metadata is not null || form.ContactCells is not null || form.EndArea is not null || form.HidePredictedVisual))
@@ -183,7 +183,10 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             } };
         }
         var p = new ProjectileEntity(++sequence, useId, emission, parent, use, position, direction, Now)
-            { VolleyIndex = index, HasSplit = split || continuing?.HasSplit == true };
+        {
+            VolleyIndex = index, HasSplit = split || continuing?.HasSplit == true,
+            SharedChainTargets = sharedChainTargets ?? continuing?.SharedChainTargets,
+        };
         projectiles.Add(p.Id, p);
         p.MoveIndex = moving.Count;
         moving.Add(p);
@@ -604,6 +607,11 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         if (c.Target is { } target)
         {
             p.Contacts.Add(target.Key);
+            if (p.SharedChainTargets is { } shared)
+            {
+                shared.Reservations.Remove(p.Id);
+                shared.Contacts.Add(target.Key);
+            }
             if (p.Phase > 0) p.ReturnContacts++;
             else p.OutboundContacts++;
             bool targetPierces = !p.Profile.CannotPierce && !p.Profile.StopOnEnemy
@@ -621,7 +629,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             ProjectileVector? centre = contactArea is { CentreOnContactTarget: true } ? target.Position(Now) : null;
             var contactDamage = terminal ?? (p.Profile.ContactAreaReplacesDirectContact ? contactArea : null);
             var result = Damage(p, target, contactDamage?.Stage ?? "direct", multiplier: contactDamage?.Multiplier ?? 1,
-                admissionStage: "direct", isArea: contactDamage is not null);
+                admissionStage: "direct", isArea: contactDamage is not null, isDirectContact: true);
             if (result == ProjectileHitResult.Miss) return;
             if (contactArea is not null && (!contactArea.RequiresEnemyHit || result == ProjectileHitResult.Hit))
                 Area(p, contactArea, contactArea.ExcludeContactTarget ? target.Key : null, centre);
@@ -655,6 +663,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         }
         else if (c.End == ProjectileEndReason.Terrain)
         {
+            p.SharedChainTargets?.Reservations.Remove(p.Id);
             if (AllowsTerminalArea(p) && (p.Phase == 0 || p.Profile.ContactAreaOnReturn)
                 && p.Profile.ContactArea is { RequiresEnemyHit: false } area) Area(p, area);
             if (p.Profile.SplitOnTerrain && !p.Profile.CannotSplit && p.Split > 0)
@@ -667,13 +676,12 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             // wall it meets with chains left may chain it again, and the client's terminal tries the Chain before a Bounce
             // (Agents/docs/re/projectiles/continuation-and-memory.md: eligibility 0x141bb0250, "Chain before Bounce").
             if (p.TerrainChainChance > 0 && !p.Profile.CannotChain && p.Chain > 0
-                && Nearby(p, actors).FirstOrDefault(a => a.CanBeChainTarget
-                    && world.TraceTerrain(p.Position + c.Normal * .001, a.Position(Now)) is null)
-                    is { } chainTarget
+                && SelectChainTarget(p, actors, p.Position + c.Normal * .001) is { } chainTarget
                 && p.Random.Next(100) < p.TerrainChainChance)
             {
                 p.Chain--;
                 p.CompletedChains++;
+                if (p.SharedChainTargets is { } shared) shared.Reservations[p.Id] = chainTarget.Key;
                 if (p.Profile.PierceAllAfterChain && !p.Profile.CannotPierce) p.Pierce = -1;
                 p.TerrainLeg = null;
                 p.Position += c.Normal * .001;
@@ -742,7 +750,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
 
     ProjectileHitResult Damage(ProjectileEntity p, ProjectileActor target, string stage,
         long? group = null, ProjectileHitRule? rule = null, double multiplier = 1, string? admissionStage = null,
-        bool isArea = false, int? admissionPhase = null)
+        bool isArea = false, int? admissionPhase = null, bool isDirectContact = false)
     {
         rule ??= (admissionStage ?? stage) == "direct" ? DirectHitRule(p) : p.Profile.HitRule;
         long g = group ?? (rule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId);
@@ -756,7 +764,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 multiplier *= Math.Max(0, 1 + p.Profile.LifetimeDamageGainPercent / 100d
                     * Math.Clamp((Now - p.CreatedAt) / (double)life, 0, 1));
             }
-            result = world.Hit(new(p, target.Key, Now, stage, p.Position, multiplier * p.DamageMultiplier) { IsArea = isArea });
+            result = world.Hit(new(p, target.Key, Now, stage, p.Position, multiplier * p.DamageMultiplier)
+                { IsArea = isArea, IsDirectContact = isDirectContact });
             return result != ProjectileHitResult.Miss;
         });
         if (result == ProjectileHitResult.Hit)
@@ -797,10 +806,11 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             return true;
         }
         if (!profile.CannotChain && p.Chain > 0
-            && Nearby(p, actors).FirstOrDefault(a => a.CanBeChainTarget) is { } next)
+            && SelectChainTarget(p, actors) is { } next)
         {
             p.Chain--;
             p.CompletedChains++;
+            if (p.SharedChainTargets is { } shared) shared.Reservations[p.Id] = next.Key;
             if (p.Profile.PierceAllAfterChain && !p.Profile.CannotPierce) p.Pierce = -1;
             p.Direction = (next.Position(Now) - p.Position).Unit;
             // A chain jump starts a new movement instance, so its 15 m cap is fresh; Distance stays total for Far Shot.
@@ -809,6 +819,28 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             return true;
         }
         return false;
+    }
+
+    ProjectileActor? SelectChainTarget(ProjectileEntity p, IReadOnlyList<ProjectileActor> actors,
+        ProjectileVector? terrainOrigin = null)
+    {
+        var shared = p.SharedChainTargets;
+        ProjectileActor? best = null;
+        int bestPriority = int.MaxValue;
+        foreach (var candidate in Nearby(p, actors))
+        {
+            if (!candidate.CanBeChainTarget || terrainOrigin is { } from
+                && world.TraceTerrain(from, candidate.Position(Now)) is not null) continue;
+            if (shared is null) return candidate;
+            // Prefer targets the group has not contacted, then those no sibling is already flying towards.
+            int priority = (shared.Contacts.Contains(candidate.Key) ? 2 : 0)
+                + (shared.Reservations.ContainsValue(candidate.Key) ? 1 : 0);
+            if (priority == 0) return candidate;
+            if (priority >= bestPriority) continue;
+            best = candidate;
+            bestPriority = priority;
+        }
+        return best;
     }
 
     IEnumerable<ProjectileActor> Nearby(ProjectileEntity p, IReadOnlyList<ProjectileActor> actors, double? range = null) => actors
@@ -860,6 +892,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     void End(ProjectileEntity p, ProjectileEndReason reason, bool allowReturn = true, ProjectileActorKey? victim = null,
         ProjectileVector? terrainNormal = null, ProjectileActorKey? hitTarget = null)
     {
+        p.SharedChainTargets?.Reservations.Remove(p.Id);
         if (allowReturn && ReturnDestination(p, reason) is { } destination)
         {
             if (p.Profile.EndAreaOnReturnTurnaround && AllowsEndArea(p, reason) && p.Profile.EndArea is { } turnArea)
@@ -884,12 +917,21 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         {
             p.GroundChains--;
             p.GroundBounces++;
+            p.CompletedChains++;
+            p.Remaining = Math.Max(.001, p.Profile.GroundBounceKeepsRange ? p.Profile.Range : p.Profile.GroundBounceDistance);
             if (p.Profile.RandomGroundBounceDirection)
             {
-                double angle = p.Random.NextDouble() * Math.Tau;
-                p.Direction = new(Math.Cos(angle), Math.Sin(angle));
+                // Re-query after the landing's damage: a target killed by this impact cannot direct the next one.
+                var target = Nearby(p, world.ActorsNear(p.Position, p.Remaining, Now), p.Remaining)
+                    .FirstOrDefault(a => a.CanBeChainTarget && (a.Position(Now) - p.Position).Length > .001);
+                if (target is not null)
+                    p.Direction = (target.Position(Now) - p.Position).Unit;
+                else
+                {
+                    double angle = p.Random.NextDouble() * Math.Tau;
+                    p.Direction = new(Math.Cos(angle), Math.Sin(angle));
+                }
             }
-            p.Remaining = Math.Max(.001, p.Profile.GroundBounceKeepsRange ? p.Profile.Range : p.Profile.GroundBounceDistance);
             Publish(ProjectileEventKind.Redirect, p);
             return;
         }

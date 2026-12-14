@@ -54,9 +54,40 @@ public static partial class Game
     }
 
     static bool ActivePlayerLink(Player source, Player peer, LinkSkills.Link link, double now) =>
-        source.PlayerLife > 0 && !source.Closed && !source.LeavingArea && source.PendingTransfer is null
+        source.PlayerLife > 0 && PlayerLinkRecipientPresent(source, peer, link, now);
+
+    static bool PlayerLinkRecipientPresent(Player source, Player peer, LinkSkills.Link link, double now) =>
+        !source.Closed && !source.LeavingArea && source.PendingTransfer is null
         && peer.PlayerLife > 0 && LinkPeerPresent(source, peer)
         && ReferenceEquals(peer.Links.Incoming?.Link, link) && now < LinkEndAt(link);
+
+    sealed record LinkedDeathProtection(int Epoch, double From, double Until);
+    static readonly RuleTable<Player, LinkedDeathProtection> LinkedDeathProtections = new();
+
+    static void ProtectLinkedPlayersOnDeath(Player source)
+    {
+        if (source.Links.Count == 0) return;
+        int seconds = PlayerStat(source, Stat.LinkSkillLinkTargetCannotDieForXSeconds);
+        if (seconds <= 0) return;
+        double deathAt = source.LastLifeEndedAt ?? AreaTime(source);
+        foreach (var link in source.Links.All)
+        {
+            if (link.PlayerTarget is not { } peer || !PlayerLinkRecipientPresent(source, peer, link, deathAt)) continue;
+            int epoch = peer.ProjectileEpoch;
+            double from = deathAt, until = deathAt + seconds;
+            if (LinkedDeathProtections.TryGetValue(peer, out var pending) && pending.Epoch == epoch
+                && deathAt <= pending.Until)
+            {
+                from = Math.Min(from, pending.From);
+                until = Math.Max(until, pending.Until);
+            }
+            LinkedDeathProtections.AddOrUpdate(peer, new(epoch, from, until));
+        }
+    }
+
+    static bool LinkedDeathProtectionActive(Player peer, double at) =>
+        LinkedDeathProtections.TryGetValue(peer, out var protection) && peer.ProjectileActive(protection.Epoch)
+        && at >= protection.From && at < protection.Until;
 
     static Dictionary<uint, int> WithPlayerLinkSources(Player peer, Dictionary<uint, int> sources)
     {

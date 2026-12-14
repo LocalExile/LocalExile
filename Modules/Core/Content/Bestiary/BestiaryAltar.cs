@@ -221,9 +221,9 @@ public static class BestiaryAltar
             // count ("Number of shared states is different on client and server").
             StateMachine = new StateMachineData([], 0),
         };
+        // Awake = true sets ObjectFlags 0x02 so 0x02bb puts the altar into the wake zone directly (no separate 0x01a9).
         await SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(Type), obj.Blob()),
             $"0x02bb create the Blood Altar 0x{id:x} at ({altar.X}, {altar.Y}) of {player.Layout.Id}");
-        await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 Blood Altar 0x{id:x} enters wake zone");
         await RegisterStationaryCollision(player, id, Type, altar.X, altar.Y, altar.Rotation, editorKey: null, model: altar.Model);
         altar.Id = id;
         altar.Ids.Add(id);
@@ -920,7 +920,6 @@ public static class BestiaryAltar
                 var obj = new QuestObject(x, y, ["Positioned", "BaseEvents", "Animated"], facing, Model: GateModel) { Awake = true };
                 await SendWorldCreate(player, gate, InstanceEntities.CreateObject(gate, InstanceEntities.ObjectTypeHash(StandType), obj.Blob()),
                     $"0x02bb the Menagerie arena gate 0x{gate:x} closes at ({x}, {y})");
-                await SendWorldRecord(player, gate, InstanceProtocol.EnterWakeZone(gate), $"0x01a9 arena gate 0x{gate:x} enters wake zone");
                 // Blockers are per player: every client in the instance is walled in (newcomers on entering).
                 foreach (var c in Clients(player)) c.SetBlocker(gate, x, y, GateBlocker);
                 altar.ArenaGates[i] = (gate, x, y);
@@ -952,7 +951,6 @@ public static class BestiaryAltar
             var obj = new QuestObject(altar.X, altar.Y, ["Positioned", "BaseEvents", "Animated"], altar.Rotation, Model: altar.Model) { Awake = true };
             await SendWorldCreate(player, stand, InstanceEntities.CreateObject(stand, InstanceEntities.ObjectTypeHash(StandType), obj.Blob()),
                 $"0x02bb create the sealed Blood Altar 0x{stand:x}");
-            await SendWorldRecord(player, stand, InstanceProtocol.EnterWakeZone(stand), $"0x01a9 sealed Blood Altar 0x{stand:x} enters wake zone");
             altar.Stand = stand;
             Keep(player, altar);
             return;

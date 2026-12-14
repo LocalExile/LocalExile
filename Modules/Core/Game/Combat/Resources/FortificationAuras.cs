@@ -368,6 +368,17 @@ public static partial class Game
         return aura;
     }
 
+    static KingmakerAura PeerKingmakerAt(FortificationShare share, (int X, int Y) ownerAt, (int X, int Y) recipient)
+    {
+        KingmakerAura aura = Dist(recipient, ownerAt) <= share.KingmakerRadius
+            ? new(share.KingmakerFortify, share.KingmakerCulling, share.KingmakerCritMulti, share.KingmakerIir, share.KingmakerRadius)
+            : default;
+        var ag = share.GuardianKingmaker;
+        if (share.AnimatedGuardianAt is { } guardian && Dist(recipient, guardian) <= ag.Radius)
+            aura = MergeKingmaker(aura, new(ag.Fortify, ag.Culling, ag.CritMulti, ag.Iir, ag.Radius));
+        return aura;
+    }
+
     static bool HasGuardianOrPeerFortificationAura(Player player)
     {
         if (player.PlayerLife == 0) return false;
@@ -401,12 +412,7 @@ public static partial class Game
                 var peerPos = peer.Walk.Position(now);
                 if (share.ChampionFortification > 0 && Dist(here, peerPos) <= share.ChampionRadius)
                     championFort = Math.Max(championFort, share.ChampionFortification);
-                bool peerKm = share.KingmakerFortify > 0 || share.KingmakerCulling || share.KingmakerCritMulti > 0 || share.KingmakerIir > 0;
-                if (!peerKm) continue;
-                bool inRange = Dist(here, peerPos) <= share.KingmakerRadius
-                    || share.AnimatedGuardianAt is { } peerAg && Dist(here, peerAg) <= share.KingmakerRadius;
-                if (inRange)
-                    km = MergeKingmaker(km, new(share.KingmakerFortify, share.KingmakerCulling, share.KingmakerCritMulti, share.KingmakerIir));
+                km = MergeKingmaker(km, PeerKingmakerAt(share, peerPos, here));
             }
 
         return new(championFort, km.Fortify, km.Culling, km.CritMulti, km.Iir);
@@ -458,11 +464,13 @@ public static partial class Game
         }
         var ownKm = OwnEquippedKingmakerLocked(player);
         var (ag, agKm) = LiveAnimatedGuardianKingmakerLocked(player);
-        var combined = ag is not null && agKm.Active ? MergeKingmaker(ownKm, agKm) : ownKm;
         (int X, int Y)? agPos = ag is not null && agKm.Active ? ag.Monster.Walk.Position(now) : null;
-        if (championFort <= 0 && !combined.Active) return null;
-        return new(championFort, ChampionFortitudeRadius, combined.Fortify, combined.Culling,
-            combined.CritMulti, combined.Iir, KingmakerAuraRadius, agPos);
+        if (championFort <= 0 && !ownKm.Active && agPos is null) return null;
+        return new(championFort, ChampionFortitudeRadius, ownKm.Fortify, ownKm.Culling, ownKm.CritMulti,
+            ownKm.Iir, ownKm.Radius, agPos)
+        {
+            GuardianKingmaker = (agKm.Fortify, agKm.Culling, agKm.CritMulti, agKm.Iir, agKm.Radius),
+        };
     }
 
     public static Dictionary<uint, int> FortificationAllyPlayerStats(Player player, Dictionary<uint, int> stats)
@@ -548,10 +556,7 @@ public static partial class Game
                 var peerPos = peer.Walk.Position(now);
                 if (share.ChampionFortification > 0 && Dist(minionAt, peerPos) <= share.ChampionRadius)
                     championFort = Math.Max(championFort, share.ChampionFortification);
-                bool peerKm = share.KingmakerFortify > 0 || share.KingmakerCulling || share.KingmakerCritMulti > 0 || share.KingmakerIir > 0;
-                if (peerKm && (Dist(minionAt, peerPos) <= share.KingmakerRadius
-                    || share.AnimatedGuardianAt is { } peerAg && Dist(minionAt, peerAg) <= share.KingmakerRadius))
-                    km = MergeKingmaker(km, new(share.KingmakerFortify, share.KingmakerCulling, share.KingmakerCritMulti, share.KingmakerIir));
+                km = MergeKingmaker(km, PeerKingmakerAt(share, peerPos, minionAt));
             }
 
         return new(championFort, km.Fortify, km.Culling, km.CritMulti, km.Iir);

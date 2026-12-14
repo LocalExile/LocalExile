@@ -28,7 +28,7 @@ public static class GatewayProjectileModifiers
         // and the raw inputs, including the two legacy quiver stats.
         bool arrowSkill = arrows && attack && get(Stat.MainHandWeaponType) == WeaponTypeStats.Bow
             && get(Stat.SkillCanFireArrows) != 0;
-        long rawPierce = Math.Max(get(Stat.ProjectileNumberOfTargetsToPierce), get(Stat.ProjectileBaseNumberOfTargetsToPierce));
+        long rawPierce = (long)get(Stat.ProjectileNumberOfTargetsToPierce) + get(Stat.ProjectileBaseNumberOfTargetsToPierce);
         if (get(Stat.QuiverProjectilesPierce1AdditionalTarget) != 0) rawPierce += 1;
         if (get(Stat.QuiverProjectilesPierce2AdditionalTargets) != 0) rawPierce += 2;
         if (arrowSkill)
@@ -48,7 +48,9 @@ public static class GatewayProjectileModifiers
         // "Supported Skills Chain X% more times" (Greater Chain): a more multiplier on the whole count. PoB keeps the
         // resulting fraction instead of rounding up, so a single chain no longer gains one from a fractional result.
         int chainMore = get(Stat.SupportChainCountPlusPctFinal);
-        if (chains > 0 && chainMore > 0) chains = (int)(chains * (1 + chainMore / 100.0));
+        bool convertsProjectilesToGroundChains = p.CountConsumer == ProjectileCountConsumer.GroundChains;
+        if (!convertsProjectilesToGroundChains && chains > 0 && chainMore > 0)
+            chains = (int)(chains * (1 + chainMore / 100.0));
         if (chainInputConsumed) chains = 0;
         bool forks = get(Stat.ProjectilesFork) != 0 || get(Stat.VirtualProjectilesFork) != 0
             || (attack ? get(Stat.AttackProjectilesFork) != 0 : get(Stat.ProjectilesFromSpellsFork) != 0)
@@ -141,6 +143,8 @@ public static class GatewayProjectileModifiers
                 + get(Stat.ActiveSkillProjectileSpeedPlusPctVariationFinal) / 2, 0, 99)
         }, modifiers));
         // Children receive already resolved continuation grants, never another count expansion.
+        if (!chainInputConsumed && convertsProjectilesToGroundChains && p.GroundChains > 0 && chainMore > 0)
+            p = p with { GroundChains = (int)(p.GroundChains * (1 + chainMore / 100.0)) };
         if ((p.EndEmission is not null || p.TravelEmission is not null) && modifiers.ExtraProjectiles != 0)
             modifiers = modifiers with { ExtraProjectiles = 0 };
         if (p.EndEmission is { } endEmission)
@@ -165,7 +169,11 @@ public static class GatewayProjectileModifiers
             };
         }
         if (get(Stat.MaximumNumberOfProjectilesToFireIs1) != 0)
+        {
             p = p with { Count = Math.Min(1, p.Count) };
+            if (p.CountConsumer == ProjectileCountConsumer.ContactAreas && p.ContactArea is { } area)
+                p = p with { ContactArea = area with { Count = Math.Min(1, area.Count) } };
+        }
         if (get(Stat.MinimumNumberOfProjectilesToFireIs1) != 0)
             p = p.CountConsumer switch
             {

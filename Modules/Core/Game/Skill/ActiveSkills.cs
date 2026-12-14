@@ -85,7 +85,7 @@ public static partial class Game
         readonly bool costsMaximumMana, costsMaximumLife;
         double costMore = double.NaN;
         bool? shockedForPayment;
-        (int ManaSupport, uint MaximumMana, uint MaximumLife, int WarcryLifePercent) resourceCostPools = (-1, 0, 0, 0);
+        (int ManaSupport, uint MaximumMana, uint MaximumLife, int ExtraLifePercent) resourceCostPools = (-1, 0, 0, 0);
         IReadOnlyDictionary<uint, int> costStats;
         object? mapMods;
         uint cooldownWard = uint.MaxValue;
@@ -145,15 +145,15 @@ public static partial class Game
             // The last character frame can predate an ailment change in this use's admission frame.
             bool? shocked = LightningCostShock(owner, costScope, playerStats, Supported.Stats);
             if (shocked != shockedForPayment) { shockedForPayment = shocked; graph.MarkRule(merge); }
-            int warcryLifePercent = WarcryLifeCostPercent(costScope, playerStats, Supported.Stats);
+            int extraLifePercent = AdditionalLifeCostPercent(costScope, playerStats, Supported.Stats);
             var nextPools = (ManaSupport: ManaCostPool(owner, Supported),
                 MaximumMana: costsMaximumMana ? owner.Pools.Mana : 0u,
-                MaximumLife: costsMaximumLife || warcryLifePercent > 0 ? owner.Pools.Life : 0u,
-                WarcryLifePercent: warcryLifePercent);
+                MaximumLife: costsMaximumLife || extraLifePercent != 0 ? owner.Pools.Life : 0u,
+                ExtraLifePercent: extraLifePercent);
             if (resourceCostPools != nextPools)
             {
                 resourceCostPools = nextPools;
-                costStats = WithResourcePoolCosts(owner, Supported, Supported.Stats, nextPools.ManaSupport, nextPools.WarcryLifePercent);
+                costStats = WithResourcePoolCosts(owner, Supported, Supported.Stats, nextPools.ManaSupport, nextPools.ExtraLifePercent);
                 graph.MarkRule(merge);
                 graph.MarkRule(area);
                 graph.MarkRule(timing);

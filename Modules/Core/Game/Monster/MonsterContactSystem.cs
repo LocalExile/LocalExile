@@ -10,7 +10,7 @@ using GameServer.Core.World;
 /// </summary>
 public static partial class Game
 {
-    sealed class PendingMonsterContact(Player player, MonsterAiCadence? cadence, uint id, SpawnedMonster monster,
+    class PendingMonsterContact(Player player, MonsterAiCadence? cadence, uint id, SpawnedMonster monster,
         int action, ushort sequence, MonsterAttack attack, bool useMeleeClock, double contactAt)
     {
         public readonly Player Player = player;
@@ -24,6 +24,13 @@ public static partial class Game
         public readonly double ContactAt = contactAt;
     }
 
+    sealed class LightningStrikeContact(Player player, MonsterAiCadence? cadence, uint id, SpawnedMonster monster,
+        int action, ushort sequence, MonsterAttack attack, bool useMeleeClock, double contactAt, (int X, int Y) aim)
+        : PendingMonsterContact(player, cadence, id, monster, action, sequence, attack, useMeleeClock, contactAt)
+    {
+        public readonly (int X, int Y) Aim = aim;
+    }
+
     sealed class AreaContactQueue
     {
         public readonly List<PendingMonsterContact> Pending = [];
@@ -33,10 +40,12 @@ public static partial class Game
     static readonly ConditionalWeakTable<GameArea, AreaContactQueue> AreaContacts = new();
 
     static void QueueMonsterMeleeContact(Player player, MonsterAiCadence? cadence, uint id, SpawnedMonster m,
-        int action, ushort sequence, MonsterAttack a, bool useMeleeClock, double contactAt)
+        int action, ushort sequence, MonsterAttack a, bool useMeleeClock, double contactAt, (int X, int Y)? aim)
     {
         var queue = AreaContacts.GetValue(player.Area, _ => new());
-        queue.Pending.Add(new(player, cadence, id, m, action, sequence, a, useMeleeClock, contactAt));
+        queue.Pending.Add(a.Effect == ExileLightningStrikeEffect && aim is { } target
+            ? new LightningStrikeContact(player, cadence, id, m, action, sequence, a, useMeleeClock, contactAt, target)
+            : new PendingMonsterContact(player, cadence, id, m, action, sequence, a, useMeleeClock, contactAt));
     }
 
     internal static void StartMonsterContacts(GameArea area, Player player, object source)
@@ -135,8 +144,8 @@ public static partial class Game
                                     Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{c.Id:x} ({c.Monster.Label}) frozen: its swing is cancelled");
                                 continue;
                             }
-                            var outcome = CommitMonsterHitLocked(player, c.Id, c.Monster, c.Attack, now, here,
-                                c.Monster.Walk.Position(now), checkRange: true, sequence: c.Sequence);
+                            var outcome = CommitMonsterMeleeContact(player, c.Id, c.Monster, c.Attack, now, here,
+                                (c as LightningStrikeContact)?.Aim, c.Sequence);
                             if (outcome is null) continue;
                             (outcomes ??= []).Add((c.Id, outcome));
                             string? log = ServerTrace.Combat

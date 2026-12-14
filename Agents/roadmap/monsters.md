@@ -22,7 +22,17 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   and cooldowns against an official encounter ([status](../status/monsters.md#partly-working)).
   Act 10 has three heart intervals and the allied finale; calibrate HP thresholds, AI weights and hazard geometry.
   Check Malachai’s two Act 4 cleanses, estimated heart thresholds and recovery against a reference fight.
-  Act 5 Kitava has the body/heart and rescue sequence; calibrate phase thresholds and AI weights against a reference.
+  Calibrate Act 5 Kitava's attack weights, shockwave reach, swipe hit intervals, darkness trails and X Blast radii
+  against a campaign capture.
+  Verify Casticus's raven release timing, lifetime and recipient of the summon skill's damage reduction against a
+  campaign capture.
+  Check Templar wave sizes, Divine Beam tracking speed and interaction with active Guardians, Divine Call spacing
+  and Guardian uptime against a campaign capture.
+  Check the boss bar for a second player joining during summons, a flood, Tukohama's shield or the rooftop handoff.
+  Calibrate Tukohama's ray speed, the rooftop life thresholds, tome lifetimes and Brutus's slam reach,
+  the Brine King's attack arcs and flood hazard spacing.
+  Check Greust's beast timing and shared spear trajectories in a party.
+  Check the Reef introduction with a mixed-class party and verify whether water orbs persist in the final quarter.
   Verify Maligaro's life bar in live co-op on late entry, after both Sanctum intermissions and after a reload.
   Arakaali has the Silk/stance transition and linked turret rails; corner travel and laser/HP calibration remain.
   Yugul still needs calibration of Fearful magnitudes, orb escalation and aura radii.
@@ -31,7 +41,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Check late joins during the Caer Blaidd revival and after Renkarr changes stance in Silo.
   Check siege flare placement and bone-spire spacing in co-op footage when the targeted player leaves.
   Check Tower and Iceberg after party handoff and Distant Memory shields after a game module reload on a live client.
-  Check Betrayal combo impacts, wheel state on re-entry and Malice's death spikes in both client networking modes.
+  Check Vorici's slash positions for a second player, wheel state on re-entry and Malice's death spikes in both client networking modes.
   Verify normal and Uber Sirus storm radii and projection timing in co-op, then calibrate AI and reward weights.
   Act 11 pinnacle bosses (Maven, Infinite Hunger, Black Star, Eater of Worlds, Searing Exarch, and Incarnations of
   Neglect, Fear, and Dread) have dedicated multi-phase controllers and boss drop tables.

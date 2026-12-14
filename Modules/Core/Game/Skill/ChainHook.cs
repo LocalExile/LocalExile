@@ -180,7 +180,7 @@ public static partial class Game
                     if (!ChainHookSight(player, centre, point) || Dist(centre, point) > range) return;
                     var landing = ChainHookLanding(player, centre, point, direction);
                     if (landing == centre || Dist(landing, point) > closeRange) return;
-                    player.Walk.Teleport(landing.X, landing.Y, at);
+                    player.Walk.TeleportForSkill(landing.X, landing.Y, at);
                     session.ChainHookRest = player.Layout.Walkable?.Invoke(landing.X, landing.Y) == false ? landing : null;
                     session.World(player.Id, InstanceProtocol.Teleport(player.Id, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Chain Hook pull");
                     centre = landing;

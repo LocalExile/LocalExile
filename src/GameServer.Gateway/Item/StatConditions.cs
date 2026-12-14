@@ -95,6 +95,8 @@ public static class StatConditions
         "additive_spell_damage_modifiers_apply_to_attack_damage_at_%_value_while_wielding_wand",
         "spell_block_while_dual_wielding_%",
         FullShieldSuppression,
+        // Monster hits check the recent stun before deciding whether the hit can critically strike.
+        "cannot_be_crit_if_you_have_been_stunned_recently",
         // PanelStats.WhileMoving consumes these live from player.Walk.Moving(now).
         "life_regeneration_per_minute_while_moving",
         "life_regeneration_rate_per_minute_%_while_moving",
@@ -437,6 +439,8 @@ public static class StatConditions
             "spell_damage_taken_+%" => "base_spell_damage_taken_+%",
             "life_regeneration_per_minute" => "base_life_regeneration_rate_per_minute",
             "life_regeneration_rate_per_minute" => "base_life_regeneration_rate_per_minute",
+            "energy_shield_regeneration_rate_per_minute" when statId.EndsWith("_if_rare_or_unique_enemy_nearby", StringComparison.Ordinal)
+                => "base_energy_shield_regeneration_rate_per_minute",
             "elemental_ailment_duration_on_self_+%" => "self_elemental_status_duration_-%",
             "life_regeneration_per_minute_%" or "life_regeneration_%_per_minute" => "life_regeneration_rate_per_minute_%",
             "energy_shield_regeneration_%_per_minute" or "energy_shield_regeneration_rate_per_minute_%"
@@ -1424,7 +1428,7 @@ public static class StatConditions
     static readonly System.Text.RegularExpressions.Regex EquipmentThresholdId =
         new(@"_if_(?<n>\d+)_(?<kind>[a-z_]+)_items$", System.Text.RegularExpressions.RegexOptions.Compiled);
     static readonly System.Text.RegularExpressions.Regex EquipmentAmountId =
-        new(@"_(?:per|for_each)_equipped_(?<kind>[a-z_]+?)(?:_item)?$", System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"_(?:(?:per|for_each)_equipped_(?<kind>[a-z_]+?)(?:_item)?|per_(?<kind>shaper)_item_equipped)$", System.Text.RegularExpressions.RegexOptions.Compiled);
     static readonly System.Text.RegularExpressions.Regex EquipmentCollectionId =
         new(@"(?:_with_(?<mode>no|all)_(?<kind>[a-z_]+?)_equipped_items|_if_(?<mode>all)_(?<kind>[a-z_]+?)_items_equipped)$", System.Text.RegularExpressions.RegexOptions.Compiled);
     static readonly System.Text.RegularExpressions.Regex AttributeComparisonId =

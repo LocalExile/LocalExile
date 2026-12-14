@@ -2165,6 +2165,7 @@ public sealed class SkillCatalog
         /// <summary>Raw item-local and weapon-scoped modifiers captured with this weapon, including penetration and impale chance.</summary>
         public IReadOnlyDictionary<uint, int>? LocalSources { get; init; }
         public string? ItemClass { get; init; }
+        public int UnlinkedSockets { get; init; }
         public static readonly Unarmed Witch = new(833, 2, 5, 8);
 
         /// <summary>The weapon's own added elemental/chaos damage (its local added damage mods, ItemWeapons), added to

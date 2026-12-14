@@ -444,8 +444,13 @@ public static class PanelStats
         var result = new List<(uint, int)>();
         int projectileBlock = get(Stat.AdditionalBlockChanceAgainstProjectilesPct);
         if (projectileBlock != 0)
+        {
+            double uncapped = pools.AttackBlockBeforeMultipliers is { } block
+                ? Math.Round(Math.Max(0L, (long)block.Base + projectileBlock) * block.Factor)
+                : (long)pools.BlockChanceUncapped + projectileBlock;
             result.Add((Stat.ProjectileAttackBlockPct, pools.AttackBlockAtMaximum ? pools.BlockChanceMax
-                : Math.Clamp(pools.BlockChanceUncapped + projectileBlock, 0, pools.BlockChanceMax)));
+                : (int)Math.Clamp(uncapped, 0, pools.BlockChanceMax)));
+        }
         int spellProjectileBlock = get(Stat.BaseSpellProjectileBlockPct);
         if (spellProjectileBlock != 0)
         {

@@ -89,7 +89,12 @@ public static partial class Game
         TargetStateSnapshot.From(target, at, player.Id, blinded: blinded,
             burning: BurningTarget(player, target, at),
             nearby: nearby,
-            onConsecratedGround: EnemyOnConsecratedGround(player, targetId)) with { League = LeagueFor(player) };
+            onConsecratedGround: EnemyOnConsecratedGround(player, targetId)) with
+        {
+            League = LeagueFor(player),
+            AttackerHasLowerLifePercentage = player.PlayerLife > 0 && player.PlayerMaxLife > 0 && target.MaxLife > 0
+                && (ulong)player.PlayerLife * target.MaxLife < (ulong)target.Life * player.PlayerMaxLife,
+        };
 
     static bool InCloseRange(Player player, SpawnedMonster target, double at) =>
         TargetAccuracy.InCloseRange(Dist(player.Walk.Position(at), target.Walk.Position(at)));

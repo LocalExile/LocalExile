@@ -490,7 +490,7 @@ public static class AreaTransitionCatalog
                     placed.Add(new AreaTransitionObject(o.X, o.Y, SubAreaHash(e.FeatureWorldArea) ?? areaHash,
                         string.IsNullOrEmpty(o.Model) ? null : o.Model, Rotation: o.Rotation, Height: height,
                         Type: teleportType)
-                        { TeleportTo = target, Kind = 1, Label = LabelHash(e.Label), SourceType = o.Type, LayoutDisabled = !e.Enabled, Feature = e.Feature, StateMachine = teleportSm });
+                        { TeleportTo = target, Kind = 1, Label = LabelHash(e.Label ?? StairsLabel(o.Model)), SourceType = o.Type, LayoutDisabled = !e.Enabled, Feature = e.Feature, StateMachine = teleportSm });
                     notes.Add($"{what}: teleport{e.Number}{(e.Enabled ? "" : "disabled")}{(e.Label is null ? "" : "-" + e.Label)} to ({target.X}, {target.Y}) within the area ({e.Why})");
                     placed[^1] = placed[^1] with { TeleportNumber = e.Number };
                     break;
@@ -546,6 +546,11 @@ public static class AreaTransitionCatalog
 
     /// <summary>The ClientStrings HASH32 of a gate's label key (the ClientStrings client table), null for "%areaname%",
     /// an unknown key or without the table.</summary>
+    // A teleport whose room line names no label shows the area's name; a staircase within the area (The Ancient Pyramid's
+    // dungeon_stairs_up/down) is "Stairs" (ClientStrings Stairs), as the Sanctum's own stairs are.
+    static string? StairsLabel(string? model) =>
+        model is not null && model.Split('/')[^1].Contains("stairs", StringComparison.OrdinalIgnoreCase) ? "Stairs" : null;
+
     public static uint? LabelHash(string? key) => key is null or "%areaname%" ? null : ClientStrings?.GetValueOrDefault(key);
 
     static Dictionary<string, uint>? ClientStrings = default!;

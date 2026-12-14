@@ -46,7 +46,7 @@ public static partial class Game
             && ClientPathfinder.Line(from, to).All(cell => !player.SightBarrier.Contains(cell)
                 && (player.Layout.Sight?.Invoke(cell.X, cell.Y) ?? (player.Layout.WalkableFor(cell.X, cell.Y, 0) ? 1 : 0)) >= 1))
         {
-            player.Walk.Teleport(to.X, to.Y, now);
+            player.Walk.TeleportForSkill(to.X, to.Y, now);
             bytes.World(player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Smoke Mine teleport");
         }
 
