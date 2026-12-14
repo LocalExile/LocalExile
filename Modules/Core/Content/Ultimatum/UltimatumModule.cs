@@ -521,7 +521,11 @@ public sealed partial class UltimatumModule : IModule
         {
             if (live.Run.Current == UltimatumRun.Stage.Failed) return true;
             if (live.Run.Current == UltimatumRun.Stage.Claimed)
+            {
+                // Completed ordinary trials still offer dialogue. Bloodline selection has its own eligibility check.
+                if (!live.Run.HasBoss && live.Run.Completed == live.Run.Limit) return false;
                 return !(Descendancies.Find("Trialmaster") is { } chaos && CanUseBloodlineAltar(p, chaos.Index));
+            }
             if (live.Run.Current == UltimatumRun.Stage.Waiting)
             {
                 if (!Owner(p, live) || p.PlayerLife == 0) return true;
