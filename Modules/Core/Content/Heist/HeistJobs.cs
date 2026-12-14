@@ -52,10 +52,12 @@ static class HeistJobs
         public void Lose(double now) => Ends = Math.Min(Ends + Setback, now + duration);
     }
 
-    sealed class Order(Player leader, int job, int level, uint target, StateMachineData? states, int x, int y, Work work,
-        Func<Player, Task> complete)
+    sealed class Order(Player leader, HeistContractPlan plan, byte hired, int job, int level, uint target,
+        StateMachineData? states, int x, int y, Work work, Func<Player, Task> complete)
     {
         public readonly Player Leader = leader;
+        public readonly HeistContractPlan Plan = plan;
+        public readonly byte Hired = hired;
         public readonly int Job = job, Tier = level;
         public readonly uint Target = target;
         // The target's lock states (heist_lock_type, drill), for its animation.
@@ -64,6 +66,7 @@ static class HeistJobs
         public readonly Work Progress = work;
         public readonly Func<Player, Task> Complete = complete;
         public double BusyUntil;
+        public bool Complained;
         public IDisposable? Watch;
         // The rogue plays a HeistLockPick skill: the client shows the bar and sets it back on a hit.
         public bool Bar;
@@ -155,11 +158,46 @@ static class HeistJobs
     }
     static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<uint, Order>> Orders = new();
 
+    // The rogue's voice lines: HeistNPCDialogue rows by DialogueEvent and
+    // HeistNPCs row, AudioNormal before the wing's alarm and AudioLoud after
+    // it (the louder takes; an empty list falls back to the other), with the
+    // row's chance (__col4) and the event's Timer as the rogue's cooldown for
+    // it. The speaker is the rogue's ally NPCs row (NPCTextAudio.NPCs).
+    // Estimated: which moment each event belongs to is read from its name and
+    // lines; VaultBreaking (26) has no job of its own and is not played.
+    // The JobLine order is the HeistJobs rows (Speed above).
+    static readonly int[] JobLine = [20, 21, 24, 22, 28, 27, 23, 25, 29];
+    internal const int HitLine = 2, BusyLine = 13, CombatStartLine = 14, CombatEndLine = 15;
+    static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<(byte, int), double>> Spoken = new();
+
+    internal static async Task Say(Player p, HeistContractPlan plan, byte hired, uint id, int line)
+    {
+        if (id == 0 || p.Closed || p.LeavingArea || ClientTables.TableOrNull("HeistNPCDialogue") is not { } dialogue
+            || ClientTables.TableOrNull("HeistNPCs")?.Row(hired)?.IntOrNull("Ally_NPCsKey") is not int npc) return;
+        if (dialogue.Cast<ClientRow?>().FirstOrDefault(r => r!.Value.IntOrNull("DialogueEventKey") == line
+            && r.Value.IntOrNull("HeistNPCsKey") == hired) is not { } row) return;
+        bool loud = HeistWingGuards.Alarmed(p, plan);
+        int[] normal = row.Ints("AudioNormal"), louder = row.Ints("AudioLoud");
+        int[] takes = loud && louder.Length > 0 || normal.Length == 0 ? louder : normal;
+        if (takes.Length == 0) return;
+        var random = AreaRng(p);
+        if (random.Next(100) >= (row.IntOrNull("__col4") ?? 100)) return;
+        double now = AreaTime(p);
+        var spoken = Spoken.GetOrCreateValue(p.Instance);
+        if (spoken.TryGetValue((hired, line), out double until) && now < until) return;
+        double timer = (ClientTables.TableOrNull("DialogueEvent")?.Row(line)?.IntOrNull("Timer") ?? 0) / 1000d;
+        spoken[(hired, line)] = now + timer;
+        int take = takes[random.Next(takes.Length)];
+        await PlayerOf(p).Send(InstanceNpcs.TextAudio(id, (ushort)npc, (ushort)take, 0, mode: 1),
+            $"Heist rogue {hired} says NPCTextAudio {take} (event {line}{(loud ? ", loud" : "")})");
+    }
+
     public static void Clear()
     {
         foreach (var (_, orders) in Orders)
             foreach (var order in orders.Values) order.Watch?.Dispose();
         Orders.Clear();
+        Spoken.Clear();
     }
 
     // The client times the job bar itself (0x141eb0ee0): the job's speed stat,
@@ -195,8 +233,12 @@ static class HeistJobs
         tier = Math.Clamp(tier + Math.Clamp(bonus, 0, 2), 1, 6);
         double seconds = Seconds(job, tier, timeMs, key => HeistCrew.Bonus(p, plan, key, hired));
         int avoid = HeistCrew.Bonus(p, plan, Stat.HeistInterruptionResistancePct, hired);
-        var order = new Order(p, job, tier, target, states, x, y, new Work(seconds, avoid, AreaRng(p)), complete);
-        if (!orders.TryAdd(id, order)) return;
+        var order = new Order(p, plan, hired, job, tier, target, states, x, y, new Work(seconds, avoid, AreaRng(p)), complete);
+        if (!orders.TryAdd(id, order))
+        {
+            await Say(p, plan, hired, id, BusyLine);
+            return;
+        }
         bool sent = false;
         try
         {
@@ -291,6 +333,7 @@ static class HeistJobs
                     if (order.Job == 4) await HeistBarriers.Working(runner, order.Target, true);
                     string? name = ClientTables.Table("HeistJobs")[order.Job].Text("Name");
                     await PlayerOf(p).Tell($"{ally.Variety?.Name} is performing {name}.");
+                    await Say(p, order.Plan, order.Hired, id, JobLine[order.Job]);
                 }
                 // The hit's 0x1af is what sets the client's action back, so the
                 // timer loses the same 2 s only for a hit the client is shown:
@@ -302,6 +345,13 @@ static class HeistJobs
                     {
                         if (!order.Bar || !runner.Area.Monsters.TryGetValue(attacker, out var source) || source.Dead) continue;
                         order.Progress.Lose(now);
+                        // Estimated: once per job; the event has no Timer and a
+                        // line per hit would talk over itself.
+                        if (!order.Complained)
+                        {
+                            order.Complained = true;
+                            await Say(p, order.Plan, order.Hired, id, HitLine);
+                        }
                         var from = source.Walk.Position(now);
                         var to = ally.Walk.Position(now);
                         await SendWorldRecord(runner, attacker, InstanceProtocol.ActionHit(attacker, 0xffff, id,

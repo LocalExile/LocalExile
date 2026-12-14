@@ -561,6 +561,9 @@ static partial class HeistWingGuards
     static string Posted(HeistContractPlan plan) => $"Heist.posted.{plan.WingIndex}";
     static string Alarm(HeistContractPlan plan) => $"Heist.waves.{plan.WingIndex}";
 
+    // The wing's alarm has gone off (its reinforcement waves have started).
+    internal static bool Alarmed(Player p, HeistContractPlan plan) => p.Instance.ContentState.ContainsKey(Alarm(plan));
+
     // HeistMinibossBase owns a hidden icon with a 250-cell view distance.
     // Nenet reveals it through heist_scouted. Patrol leaders without that
     // component use the ordinary monster minimap stat.
@@ -645,6 +648,22 @@ static partial class HeistWingGuards
         }
     }
 
+    // A rogue calls the fight when the wing's guards first turn on the party
+    // and again when none is left fighting (HeistCombatStart/End, chance and
+    // Timer in HeistJobs.Say). Estimated: one rogue speaks, picked at random.
+    static async Task Callout(Player player, HeistContractPlan plan, Duty duty)
+    {
+        bool fighting = duty.Roster.Keys.Any(id =>
+            player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Aggro && !m.Asleep);
+        if (fighting == duty.Fighting) return;
+        duty.Fighting = fighting;
+        var speakers = duty.Following.Select(hired => (hired, id: CompanionId(player, plan, hired)))
+            .Where(s => s.id != 0 && player.Area.Monsters.TryGetValue(s.id, out var ally) && !ally.Dead).ToArray();
+        if (speakers.Length == 0) return;
+        var (rogue, rogueId) = speakers[AreaRng(player).Next(speakers.Length)];
+        await HeistJobs.Say(player, plan, rogue, rogueId, fighting ? HeistJobs.CombatStartLine : HeistJobs.CombatEndLine);
+    }
+
     sealed class Duty
     {
         public readonly byte[] Hired, Following;
@@ -659,7 +678,7 @@ static partial class HeistWingGuards
         public Guard[][]? Waves;
         public int Next;
         public double Remaining, Walk, Refresh, NextVisual;
-        public bool Reverse, Recovered, Posted, Alerted;
+        public bool Reverse, Recovered, Posted, Alerted, Fighting;
         public Support[]? Crew;
     }
 
@@ -721,6 +740,8 @@ static partial class HeistWingGuards
         {
             duty.NextVisual = .1;
             await Visuals(player, duty);
+            if (player.Closed || player.LeavingArea || instance != player.Instance) return;
+            await Callout(player, plan, duty);
             if (player.Closed || player.LeavingArea || instance != player.Instance) return;
         }
         if (duty.Waves is not { } waves)
