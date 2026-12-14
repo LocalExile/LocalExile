@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using GameServer.Core;
@@ -73,6 +74,8 @@ static class HeistJobs
         public bool Bar;
         public int Size, Tries;
         public (int X, int Y) Stand;
+        // A chest's opening side: the cell before it that the rogue works from.
+        public (int X, int Y)? Front;
         public double Retry = double.PositiveInfinity;
     }
 
@@ -324,6 +327,7 @@ static class HeistJobs
                 ally.Aggro = false;
                 order.Size = p.StationaryInteractionSize(target);
                 order.Stand = p.Walk.Position(now);
+                order.Front = states is null ? Front(p, target, order.Size) : null;
                 return Approach(p, id, ally, order, now);
             }, $"Heist rogue {hired} takes job {job} at ({x}, {y}) for {seconds:0.###}s");
         }
@@ -347,8 +351,19 @@ static class HeistJobs
         var place = HeistWingGuards.Unstick(p, ally, from)
             ?? (dx * dx + dy * dy > HeistWingGuards.CatchUpRange * HeistWingGuards.CatchUpRange || order.Tries == PlaceOnTry ? HeistWingGuards.RogueStand(p, ally, order.Stand) : null);
         if (place is { } cell && cell != from) return HeistWingGuards.PlaceRecord(id, ally, cell, now);
-        var (_, to, arrives) = ally.Walk.WalkUpTo(order.X, order.Y, order.Size, now);
-        bool there = ally.Walk.Floor(to.X, to.Y) && PlayerWalk.InReach(to, (order.X, order.Y), order.Size, ally.Walk.Floor);
+        (int X, int Y) to = from;
+        double arrives = now;
+        bool there = false;
+        if (order.Front is { } front)
+        {
+            (_, to, arrives) = ally.Walk.Approach(front.X, front.Y, 1, now);
+            there = ally.Walk.Floor(to.X, to.Y) && Math.Abs(to.X - front.X) <= 1 && Math.Abs(to.Y - front.Y) <= 1;
+        }
+        if (!there)
+        {
+            (_, to, arrives) = ally.Walk.WalkUpTo(order.X, order.Y, order.Size, now);
+            there = ally.Walk.Floor(to.X, to.Y) && PlayerWalk.InReach(to, (order.X, order.Y), order.Size, ally.Walk.Floor);
+        }
         if (!there)
         {
             // An object with no floor cell in its exact reach (a chest or
@@ -369,6 +384,31 @@ static class HeistJobs
         else order.Retry = Math.Max(arrives, now + RetrySeconds);
         if (there) ally.BusyUntil = order.BusyUntil = order.Progress.Ends;
         return InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, 0x2909, 0xffff, p.MonsterOrderFlags);
+    }
+
+    // A chest opens on its front, the side its placement's rotation faces.
+    // The rotation is the one the area sent the chest with: the Positioned
+    // component of its create (x, y, rotation after the awake byte and an
+    // empty var list). A Positioned object at rotation θ faces (sin θ, -cos θ),
+    // the convention the rogue and monster facings use. The rogue stands
+    // FrontGap cells beyond the chest's body on that side; a front off the
+    // floor leaves the old walk up to any side.
+    const int FrontGap = 2;
+
+    static (int X, int Y)? Front(Player p, uint target, int size)
+    {
+        foreach (var (id, _, blob) in p.Area.Objects.SnapshotCreates())
+        {
+            if (id != target) continue;
+            if (blob.Length < 14 || blob[1] != 0) return null;
+            int x = BinaryPrimitives.ReadInt32LittleEndian(blob.AsSpan(2)), y = BinaryPrimitives.ReadInt32LittleEndian(blob.AsSpan(6));
+            float rotation = BinaryPrimitives.ReadSingleLittleEndian(blob.AsSpan(10));
+            if (!float.IsFinite(rotation)) return null;
+            int reach = Math.Max(size, 1) + FrontGap;
+            var front = ((int)Math.Round(x + reach * Math.Sin(rotation)), (int)Math.Round(y - reach * Math.Cos(rotation)));
+            return p.Walk.Floor(front.Item1, front.Item2) ? front : null;
+        }
+        return null;
     }
 
     // The player can fight or move while the rogue works. Never hold a packet
