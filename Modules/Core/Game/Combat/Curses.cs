@@ -705,7 +705,7 @@ public static partial class Game
         double bestGap = double.MaxValue;
         foreach (var m in player.Area.Monsters.Values)
         {
-            if (m.Dead || m.Life == 0 || !m.Hostile) continue;
+            if (m.WorldHidden || !MinionMayTarget(m)) continue;
             double gap = Dist(m.Walk.Position(now), aim) - Math.Clamp((m.Variety?.ObjectSize ?? 1) - 1, 0, 127);
             if (gap <= 6 && gap < bestGap) { best = m; bestGap = gap; }
         }
