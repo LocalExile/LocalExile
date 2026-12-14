@@ -330,6 +330,7 @@ static class HeistRewards
             roll.Rarity *= Math.Max(0, 1 + Bonus(Stat.HeistItemRarityPlusPct) / 100d);
             if (Bonus(Stat.MapHeistContractNpcItemsCannotDrop) != 0) return;
             var random = AreaRng(p);
+            // Estimated: no published rogue gear drop rate; 5% of the currency rate.
             double chance = CurrencyDropExpected(monster.Rarity) * roll.Quantity * 0.05
                 * (1 + HeistTrinket.Bonus(p, Stat.HeistItemQuantityPlusPct) / 100d);
             if (random.NextDouble() < chance && DropsFor(p).RewardPoolDrop("heist_rogue_gear", plan.AreaLevel, random,
