@@ -14,7 +14,8 @@ static class HeistTrip
     internal const string Paid = "Heist.signed";
     const string HardModeKey = "Heist.hardMode";
     const string StateKey = "Heist.contract", Portal = "Heist.portal";
-    const string Slot = "Heist.slot", Payload = "Heist.payload", Cost = "Heist.cost";
+    // The kept signature (HeistSignature) the owner's first arrival spends.
+    const string Token = "Heist.token";
     static readonly ConditionalWeakTable<MapDevice.Run, HeistContractPlan> Plans = new();
 
     // Back through the heist's exit the player arrives outside the harbour's mission portal (GameEvents.ArrivalSpot).
@@ -131,7 +132,9 @@ static class HeistTrip
         return null;
     }
 
-    static uint? Prepare(Player player, HeistContractPlan plan, MapMods mods, ushort plugin, byte[] state)
+    // On the frame: the generation inputs read from the player and the Harbour. The returned work builds the level and
+    // touches neither, so it runs off the message loop.
+    static Func<uint?> Prepare(Player player, HeistContractPlan plan, MapMods mods, ushort plugin, byte[] state)
     {
         // A signing check must use the same generation inputs as the non-Atlas run. Even
         // a white contract gets map_device_type. Reserving an empty context forces a new
@@ -141,9 +144,12 @@ static class HeistTrip
         if (player.Instance.KeptAreaStats?.GetValueOrDefault(Stat.MapDeepwaterLeague) is > 0 and var deepwater)
             stats[Stat.MapDeepwaterLeague] = deepwater;
         int category = player.Instance.LeagueCategory(() => LeagueCategory.None);
-        uint seed = ServerLevels.PlayableSeed(plan.Area, plan.Seed, plan.AreaLevel, stats, category,
-            [(plugin, state)], LeagueFor(player).HardMode);
-        return Ready(ServerLevels.For(plan.Area, seed, plan.AreaLevel), plan) ? seed : null;
+        bool hardMode = LeagueFor(player).HardMode;
+        return () =>
+        {
+            uint seed = ServerLevels.PlayableSeed(plan.Area, plan.Seed, plan.AreaLevel, stats, category, [(plugin, state)], hardMode);
+            return Ready(ServerLevels.For(plan.Area, seed, plan.AreaLevel), plan) ? seed : null;
+        };
     }
 
     public static async Task<bool> Start(IModuleContext module, Player player, HeistContractPlan plan,
@@ -156,34 +162,55 @@ static class HeistTrip
             || AreaTransitionCatalog.HashOf(plan.Area) is not { } area
             || AreaTransitionCatalog.HashOf(WaypointCatalog.HeistHub) is null) return false;
         var mods = new MapMods(stats) { MapRarity = entry.Item.Rarity, Corrupted = entry.Item.Corrupted };
-        if (Prepare(player, plan, mods, plugin, state) is not uint seed) return false;
-        var destination = new MapDevice.MapArea(area, plan.Area, AreaTransitionCatalog.NameOf(area) ?? plan.Area, 0)
-            { Level = plan.AreaLevel };
-        var ticket = new Dictionary<string, string>
-        {
-            [StateKey] = Convert.ToHexString(state), [Slot] = entry.Id.ToString(), [Cost] = cost.ToString(),
-            [Payload] = Convert.ToHexString(entry.Item.Payload()),
-        };
-        // The plugin bytes carry no game mode. Keep the signer's mode with the ticket for
-        // reloads. Existing tickets used the standard room pool in both leagues.
-        if (!plan.Blueprint && LeagueFor(player).HardMode) ticket[HardModeKey] = "1";
-        HeistTravel.Invite(player, ticket);
-        HeistCrew.Capture(player, plan, ticket);
-        var run = new MapDevice.Run(CharacterName(player), destination, mods) { Atlas = false, ContentData = ticket };
-        Plans.Add(run, plan);
-        int crew = plan.Wings.SelectMany(w => w.Wing.Crew).Distinct().Count();
-        module.Log($"{run.Owner}: signing Heist {plan.ContractRow} ({plan.Wings.Count} wings), {plan.Area} level {plan.AreaLevel}, "
-            + $"layout seed {plan.Seed}, terrain seed {seed}, crew {crew}, objective {plan.Objective}, {cost} Markers due on arrival");
-        var transfer = new PendingTransfer(area, 0, New: true, AtSpawn: true)
-        {
-            Map = run, Seed = seed, TransitionType = InstanceTransfer.TransitionMapPortal,
-        };
+        var generate = Prepare(player, plan, mods, plugin, state);
         byte row = plan.Blueprint ? HeistTables.BlueprintMissionRow : HeistTables.ContractMissionRow;
-        if (!await HeistTravel.Sign(player, transfer, row, entry.Id, ticket[Payload]))
-            await ChangeArea(player, transfer, "Heist contract");
-        else if (HubRules is byte rules)
-            await Send(player, InstanceRulesets.Data(rules, [1, (byte)area, (byte)(area >> 8)]),
-                $"0x02c9 HeistHubRules mission portal area {AreaTransitionCatalog.NameOf(area) ?? area.ToString()}");
+        // Retail takes the contract from Adiyah's slot as the portal opens; the save keeps it until the first arrival.
+        if (await HeistSignature.Take(player, row, entry, cost) is not { } token)
+        {
+            await PlayerOf(player).Tell("The contract or your Rogue's Markers changed. Nothing was taken.");
+            return true;
+        }
+        int signing = await HeistTravel.Retire(player);
+        // Building the level takes hundreds of milliseconds: off the message loop, so the player keeps moving while the
+        // old portal closes. The rest continues in the player's frame.
+        _ = AreaFrames.Start(async () =>
+        {
+            uint? built;
+            try { built = await Task.Run(generate); }
+            catch (Exception ex)
+            {
+                module.Log($"{CharacterName(player)}: Heist layout failed: {ex.Message}");
+                built = null;
+            }
+            if (built is not uint seed)
+            {
+                await HeistTravel.Abandon(player, signing);
+                await HeistSignature.Refund(player, token, "That Heist layout is unavailable.");
+                return;
+            }
+            var destination = new MapDevice.MapArea(area, plan.Area, AreaTransitionCatalog.NameOf(area) ?? plan.Area, 0)
+                { Level = plan.AreaLevel };
+            var ticket = new Dictionary<string, string> { [StateKey] = Convert.ToHexString(state), [Token] = token };
+            // The plugin bytes carry no game mode. Keep the signer's mode with the ticket for
+            // reloads. Existing tickets used the standard room pool in both leagues.
+            if (!plan.Blueprint && LeagueFor(player).HardMode) ticket[HardModeKey] = "1";
+            HeistTravel.Invite(player, ticket);
+            HeistCrew.Capture(player, plan, ticket);
+            var run = new MapDevice.Run(CharacterName(player), destination, mods) { Atlas = false, ContentData = ticket };
+            Plans.Add(run, plan);
+            int crew = plan.Wings.SelectMany(w => w.Wing.Crew).Distinct().Count();
+            module.Log($"{run.Owner}: signing Heist {plan.ContractRow} ({plan.Wings.Count} wings), {plan.Area} level {plan.AreaLevel}, "
+                + $"layout seed {plan.Seed}, terrain seed {seed}, crew {crew}, objective {plan.Objective}, {cost} Markers paid");
+            var transfer = new PendingTransfer(area, 0, New: true, AtSpawn: true)
+            {
+                Map = run, Seed = seed, TransitionType = InstanceTransfer.TransitionMapPortal,
+            };
+            if (!await HeistTravel.Sign(player, transfer, signing, token))
+                await ChangeArea(player, transfer, "Heist contract");
+            else if (HubRules is byte rules)
+                await Send(player, InstanceRulesets.Data(rules, [1, (byte)area, (byte)(area >> 8)]),
+                    $"0x02c9 HeistHubRules mission portal area {AreaTransitionCatalog.NameOf(area) ?? area.ToString()}");
+        });
         return true;
     }
 
@@ -199,6 +226,7 @@ static class HeistTrip
         var id = module.Manifest.Id;
         var travel = new HeistTravel(missions);
         travel.Register(id);
+        HeistSignature.Register(id);
         HeistContraband.Register(id);
         HeistBlueprintRolls.PlanAnomaly.Add(id, PlanAnomaly);
         InstanceEvents.TerrainPluginStates.Add(id, request => Plan(request.Map) is { } plan
@@ -226,14 +254,12 @@ static class HeistTrip
             if (!Ready(player.Layout.Level, plan)
                 || (returning ? !travel.Admit(player) : !IsOwner(player) || !plan.Wings.All(w => HeistWingEncounter.Supported(player, w)))
                 || !await AddPortal(player, hub)
-                || (!returning && (!uint.TryParse(data.GetValueOrDefault(Slot), out uint slot)
-                    || !int.TryParse(data.GetValueOrDefault(Cost), out int cost) || cost < 0
-                    || data.GetValueOrDefault(Payload) is not { } payload
-                    || !await HeistPlanning.Pay(player, plan, slot, payload, cost))))
+                || (!returning && !await HeistPlanning.Begin(player, plan, data.GetValueOrDefault(Token))))
             {
                 module.Log($"{CharacterName(player)}: contract not admitted in {plan.Area} seed {player.Seed}");
+                // A refused first arrival keeps the signature: it is returned in the harbour (HeistSignature).
                 await PlayerOf(player).Tell(returning ? "That Heist is no longer available to you."
-                    : "Unable to start that Heist. No payment taken.");
+                    : "Unable to start that Heist.");
                 await Return(player, hub);
                 return;
             }

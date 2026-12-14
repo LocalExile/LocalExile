@@ -390,37 +390,22 @@ public static class HeistPlanning
         return true;
     }
 
-    // Arrival is the commit point. A rejected transfer, unavailable objective, or changed mission slot
-    // must never debit either inventory or expose rewards. Concurrent arrivals share one paid flag.
-    internal static async Task<bool> Pay(Player player, HeistContractPlan plan, uint slot, string payload, int cost)
+    // The owner's first arrival spends the signature taken at signing (HeistSignature) and marks the instance paid. A
+    // changed crew or quest state refuses it; the kept contract and Markers are then returned in the harbour.
+    internal static async Task<bool> Begin(Player player, HeistContractPlan plan, string? token)
     {
-        byte row = plan.Blueprint ? HeistTables.BlueprintMissionRow : HeistTables.ContractMissionRow;
-        var items = ItemsOf(player);
-        uint coin = InstanceEntities.ObjectTypeHash(HeistTables.HeistCoinPath);
-        PlayerInventories.Payment? main = null, locker = null;
-        bool paid = false;
+        bool begun = false;
         Saves.Atomically(() =>
         {
             if (!Current(player) || player.PlayerLife == 0 || HeistTrip.Current(player) is not null
-                || items.Items(row).FirstOrDefault() is not { } entry || entry.Id != slot
-                || Convert.ToHexString(entry.Item.Payload()) != payload
                 || !CrewQualified(player, plan)
                 || plan.Quest is not null && HeistQuest.Refusal(player, plan) is not null
-                || !TryComputeMarkerSplit(items, coin, cost, out int fromMain, out int fromLocker)) return;
-            if (fromMain > 0) main = items.Pay(PlayerInventories.MainInventory, coin, fromMain)
-                ?? throw new InvalidOperationException("Rogue's Markers disappeared from inventory");
-            if (fromLocker > 0) locker = items.Pay(HeistTables.HeistLockerRow, coin, fromLocker)
-                ?? throw new InvalidOperationException("Rogue's Markers disappeared from locker");
-            if (items.Remove(row, slot) is null) throw new InvalidOperationException("Contract disappeared during payment");
+                || !HeistSignature.Redeem(player, token)) return;
             HeistTrip.MarkPaid(player);
-            paid = true;
+            begun = true;
         });
-        if (!paid) return false;
+        if (!begun) return false;
         if (plan.Quest is not null) await HeistQuest.Start(player, plan);
-        await SendMarkerPayments(player, items, main, locker);
-        await PlayerOf(player).Send(
-            InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [slot], []),
-            $"0x00bf signed Heist item {slot} for {cost} Markers");
         return true;
     }
 

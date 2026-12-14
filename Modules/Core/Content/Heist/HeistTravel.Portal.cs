@@ -7,7 +7,7 @@ sealed partial class HeistTravel
     internal const string MissionPortal = "Metadata/Terrain/Leagues/Heist/Objects/MissionEntryPortal";
     const string OpenFlag = "HeistMissionPortalOpen";
     const double CloseSeconds = 1.433;
-    sealed record Passage(uint Id, int X, int Y, PendingTransfer Visit, Route? Trip, byte Slot, uint Item, string? Payload);
+    sealed record Passage(uint Id, int X, int Y, PendingTransfer Visit, Route? Trip, string? Token);
 
     // One Adiyah per Harbour view. Only an admitted, paid instance is
     // available to guests. A pending signature still belongs to its signer.
@@ -19,72 +19,105 @@ sealed partial class HeistTravel
     // Set while the viewer's stand is open, so a module reload closes only an open one.
     static string OpenKey(Player p) => PortalKey(p) + ".open";
 
-    bool Valid(Player p, Passage passage) => passage.Trip is { } route ? Available(p, route)
-        : ItemsOf(p).Items(passage.Slot).FirstOrDefault() is { } item && item.Id == passage.Item
-            && Convert.ToHexString(item.Item.Payload()) == passage.Payload;
+    // An unentered signature's portal stands while its contract is kept (HeistSignature).
+    bool Valid(Player p, Passage passage) => passage.Trip is { } route ? Available(p, route) : HeistSignature.Pending(p, passage.Token);
 
-    public static Task<bool> Sign(Player p, PendingTransfer transfer, byte slot, uint item, string payload) =>
-        Offer(p, transfer, null, slot, item, payload);
-
-    static async Task<bool> Offer(Player p, PendingTransfer transfer, Route? route, byte slot = 0, uint item = 0,
-        string? payload = null)
+    /// <summary>The first half of a signature, on the message loop: the standing portal starts closing at once and this
+    /// signature becomes the latest, so an older one still being prepared drops. Returns the signature's number for
+    /// <see cref="Sign"/> or <see cref="Abandon"/>.</summary>
+    public static async Task<int> Retire(Player p)
     {
-        if (p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == MissionPortal) is not { } tile) return false;
         var view = harbours.GetOrCreateValue(p);
-        var instance = p.Instance;
-        bool wait;
-        int signing = 0;
         await view.Gate.WaitAsync();
         var previous = Program.ViewOf.Value;
         Program.ViewOf.Value = p;
         try
         {
-            if (instance != p.Instance || p.LeavingArea || p.Closed || p.PendingTransfer is not null) return true;
-            if (route is not null && (view.Adiyah is not null || view.Placing))
-                return view.Adiyah is not null && view.Adiyah.Trip == route;
-            // A new signature retires the standing portal: it closes, then the new one is placed and opens. The harbour
-            // has one MissionEntryPortal (hub_1.arm, globals.mission_portal), so the opening follows the closing
-            // (Estimated: retail's own timing unseen). The wait runs off the player's message loop.
-            wait = view.Placing;
-            if (view.Adiyah is not null)
+            // A new signature retires the standing portal: it closes, then the new one opens. The harbour has one
+            // MissionEntryPortal (hub_1.arm, globals.mission_portal), so the opening follows the closing (Estimated:
+            // retail's own timing unseen).
+            if (view.Adiyah is not null && !p.Closed && !p.LeavingArea)
             {
                 await Dismiss(p, view, replacing: true);
-                wait = true;
+                view.ClosedAt = Environment.TickCount64;
             }
-            if (!wait) return await Place(p, view, instance, tile, transfer, route, slot, item, payload);
-            signing = ++view.Signing;
+            return ++view.Signing;
         }
         finally
         {
             Program.ViewOf.Value = previous;
             view.Gate.Release();
         }
-        _ = AreaFrames.Start(async () =>
+    }
+
+    /// <summary>Opens the portal of a prepared signature once the retired one has finished closing. False when the harbour
+    /// has no portal stand (the caller travels at once).</summary>
+    public static async Task<bool> Sign(Player p, PendingTransfer transfer, int signing, string token)
+    {
+        if (p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == MissionPortal) is not { } tile) return false;
+        var view = harbours.GetOrCreateValue(p);
+        var instance = p.Instance;
+        double wait = CloseSeconds - (Environment.TickCount64 - Interlocked.Read(ref view.ClosedAt)) / 1000.0;
+        if (wait > 0)
         {
-            try { await AreaDelay(p, CloseSeconds); }
+            try { await AreaDelay(p, wait); }
             catch (OperationCanceledException) { }
-            await view.Gate.WaitAsync();
-            var previousView = Program.ViewOf.Value;
-            Program.ViewOf.Value = p;
-            try
-            {
-                if (view.Signing != signing) return;
-                view.Signed = signing;
-                if (instance == p.Instance && !p.LeavingArea && !p.Closed && p.PendingTransfer is null)
-                    await Place(p, view, instance, tile, transfer, route, slot, item, payload);
-            }
-            finally
-            {
-                Program.ViewOf.Value = previousView;
-                view.Gate.Release();
-            }
-        });
-        return true;
+        }
+        await view.Gate.WaitAsync();
+        var previous = Program.ViewOf.Value;
+        Program.ViewOf.Value = p;
+        try
+        {
+            if (view.Signing != signing) return true;
+            view.Signed = signing;
+            if (instance == p.Instance && !p.LeavingArea && !p.Closed && p.PendingTransfer is null)
+                await Place(p, view, instance, tile, transfer, null, token);
+            return true;
+        }
+        finally
+        {
+            Program.ViewOf.Value = previous;
+            view.Gate.Release();
+        }
+    }
+
+    /// <summary>Ends a signature that will not open (its layout could not be built).</summary>
+    public static async Task Abandon(Player p, int signing)
+    {
+        var view = harbours.GetOrCreateValue(p);
+        await view.Gate.WaitAsync();
+        try
+        {
+            if (view.Signing == signing) view.Signed = signing;
+        }
+        finally { view.Gate.Release(); }
+    }
+
+    // A paid route offered again (return, relog, new harbour).
+    static async Task<bool> Offer(Player p, PendingTransfer transfer, Route route)
+    {
+        if (p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == MissionPortal) is not { } tile) return false;
+        var view = harbours.GetOrCreateValue(p);
+        var instance = p.Instance;
+        await view.Gate.WaitAsync();
+        var previous = Program.ViewOf.Value;
+        Program.ViewOf.Value = p;
+        try
+        {
+            if (instance != p.Instance || p.LeavingArea || p.Closed || p.PendingTransfer is not null) return true;
+            if (view.Adiyah is not null || view.Placing) return view.Adiyah is not null && view.Adiyah.Trip == route;
+            return await Place(p, view, instance, tile, transfer, route, null);
+        }
+        finally
+        {
+            Program.ViewOf.Value = previous;
+            view.Gate.Release();
+        }
     }
 
     // Under view.Gate and the viewer's ViewOf.
     static async Task<bool> Place(Player p, Harbour view, InstanceState instance,
-        GameServer.Data.Terrain.Generation.PlacedTileObject tile, PendingTransfer transfer, Route? route, byte slot, uint item, string? payload)
+        GameServer.Data.Terrain.Generation.PlacedTileObject tile, PendingTransfer transfer, Route? route, string? token)
     {
         // MissionEntryPortal.ot drives the driver's local open_portal state
         // and the three client-only socket animations on the 0 -> 1 edge. The create sets open = 0 as the server's
@@ -97,7 +130,7 @@ sealed partial class HeistTravel
         bool created = view.Stand == 0;
         if (created && !await CreateStand(p, view, instance, tile, opening ? 0 : 1)) return false;
         uint id = view.Stand;
-        view.Adiyah = new(id, tile.X, tile.Y, transfer, route, slot, item, payload);
+        view.Adiyah = new(id, tile.X, tile.Y, transfer, route, token);
         instance.ContentState[OpenKey(p)] = "1";
         await SendPlayerQuestFlags(p, "Heist mission portal enabled");
         if (opening || !created) await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id, 3, OpenState(1)),

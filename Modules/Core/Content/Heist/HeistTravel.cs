@@ -29,6 +29,8 @@ sealed partial class HeistTravel(HeistMissionController missions)
         // A signature whose portal waits for the retired one's closing; Signing names the latest, so an older wait drops.
         // Written under Gate, read by Tick outside it.
         public volatile int Signing, Signed;
+        // When the retired portal started closing (Environment.TickCount64), for the next one's wait.
+        public long ClosedAt;
         public bool Placing => Signing != Signed;
     }
 
