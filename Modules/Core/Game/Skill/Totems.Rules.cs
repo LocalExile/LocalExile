@@ -1487,6 +1487,13 @@ public static partial class Game
                 spell: true, crit, caster, skill.Stats, lifeBefore) with { Owner = null } : null;
             CommitAcceptedHitLocked(player, id, m, accepted, damage, now, "totem", playerKill: false,
                 stun: stun, skill: skill.Stats);
+            if (accepted.Life == 0)
+            {
+                TotemDevourOnKillLocked(m, skill.Stats);
+                if (ConsumeDevouredCorpseLocked(player, id, m, now, playerConsumes: false))
+                    session.Enqueue(() => SendWorldRemoval(player, id,
+                        $"0x02bd corpse 0x{id:x} ({m.Label}) devoured by the supported skill"));
+            }
         }
 
         long release = session.Runtime.Now;
