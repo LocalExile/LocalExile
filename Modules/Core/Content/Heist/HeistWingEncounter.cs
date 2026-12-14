@@ -250,9 +250,8 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                     if (plan.Blueprint)
                     {
                         var offer = HeistRewards.RollCurioOffer(p, plan, index, random);
-                        int hookSeed = random.Next();
                         if (!instance.ContentState.ContainsKey(TargetKey(plan, index)) && GameEvents.HeistCurioRoll.Any)
-                            GameEvents.RunHeistCurioRoll(new HeistCurioRollContext(p, plan.AreaLevel, new Random(hookSeed), [offer]));
+                            GameEvents.RunHeistCurioRoll(new HeistCurioRollContext(p, plan.AreaLevel, new Random(unchecked(seed * 397 ^ index)), [offer]));
                         target = offer.Item;
                     }
                     else
