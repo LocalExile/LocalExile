@@ -8,8 +8,8 @@ public static partial class Game
     // applying the skill's per-target damage through the totem/trap/mine pipeline.
     static void ReleaseVaalIceNovaCore(Player player, ProjectileSession session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
-        (int X, int Y) origin, ushort sequence, Func<bool> current, IReadOnlyDictionary<uint, int> caster,
-        SkillCriticalRoll? critical, double damageMore,
+        (int X, int Y) origin, Func<bool> current, IReadOnlyDictionary<uint, int> caster,
+        double damageMore,
         Action<uint, (int X, int Y), int, double, Action<uint>?> hit)
     {
         bool CastCurrent() => session.Active && current();
@@ -80,8 +80,8 @@ public static partial class Game
             ScheduleContact(ProjectileRuntime.Time(releaseAt), () => current() && CastCurrent(), () =>
             {
                 var origin = Player.Walk.Position(ProjectileWorldTime(Player));
-                ReleaseVaalIceNovaCore(Player, this, gem, source, origin, sequence, CastCurrent,
-                    CharacterPlayerStats(Player), critical, 1, (id, at, radius, more, onHit) =>
+                ReleaseVaalIceNovaCore(Player, this, gem, source, origin, CastCurrent,
+                    CharacterPlayerStats(Player), 1, (id, at, radius, more, onHit) =>
                     {
                         var hit = AreaSkillHitForUse(null, Player, gem.Id, gem, at, at, immediate: true,
                             sequence: sequence, radiusOverride: radius, criticalRoll: critical, sacrifice: sacrifice,

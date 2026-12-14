@@ -464,10 +464,9 @@ public static partial class Game
                 {
                     var kind = PlacedKind(SupportedSkill(player, requested));
                     // Intrinsic Vaal traps/mines are placed too: each placed copy spends one stored Vaal use.
-                    vaalPlacedProxy = vaal != null && (kind.Trap || kind.Mine);
+                    vaalPlacedProxy = kind.Trap || kind.Mine;
                     vaalPlacedMine = kind.Mine;
-                    vaalTotemProxy = vaal != null && !vaalPlacedProxy && IsTotemSkill(player, requested);
-                    if (vaal is null) return false;
+                    vaalTotemProxy = !vaalPlacedProxy && IsTotemSkill(player, requested);
                     var world = player.RampageWorld;
                     if (!player.OwnedCombatWorker.Bind(player, CombatLifetime!, world.SourceOwner, world, out long generation))
                         return false;

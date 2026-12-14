@@ -11,8 +11,8 @@ public static partial class Game
     // The strike callback resolves the hit through the direct spell pipeline or the totem/trap/mine pipeline.
     static void ReleaseVaalStormCall(Player player, ProjectileSession session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
-        (int X, int Y) aim, ushort sequence, Func<bool> current,
-        IReadOnlyDictionary<uint, int> caster, SkillCriticalRoll? critical, double damageMore,
+        (int X, int Y) aim, Func<bool> current,
+        IReadOnlyDictionary<uint, int> caster, double damageMore,
         Action<(int X, int Y), int, double> strike)
     {
         if (!session.Active || !current()) return;
@@ -95,8 +95,8 @@ public static partial class Game
             // Initial admission remains action-gated; later strikes follow the paid cast like the direct skill.
             if (!MarkerCurrent()) return false;
             ScheduleContact(ProjectileRuntime.Time(releaseAt), () => current() && MarkerCurrent(), () =>
-                ReleaseVaalStormCall(Player, this, gem, source, aim, sequence, MarkerCurrent,
-                    CharacterPlayerStats(Player), critical, 1, (at, radius, more) =>
+                ReleaseVaalStormCall(Player, this, gem, source, aim, MarkerCurrent,
+                    CharacterPlayerStats(Player), 1, (at, radius, more) =>
                     {
                         var strike = AreaSkillHitForUse(null, Player, gem.Id, gem, at, at, immediate: true,
                             sequence: sequence, radiusOverride: radius, criticalRoll: critical, sacrifice: sacrifice,

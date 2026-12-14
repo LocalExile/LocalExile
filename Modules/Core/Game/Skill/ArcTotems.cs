@@ -150,14 +150,13 @@ public static partial class Game
     // Shared Vaal Arc chain release for totem/trap/mine proxies: the Lucky Arc buff belongs to the owner,
     // while each branch hit resolves through the proxy's own hit pipeline.
     static void ReleaseVaalArcProxy(Player player, ProjectileSession session, ushort skillId,
-        (int X, int Y) origin, (int X, int Y) aim, uint first, ushort sequence, Func<bool> current,
-        IReadOnlyDictionary<uint, int> caster, SkillCriticalRoll? critical, double damageMore,
+        SupportedGem source, (int X, int Y) origin, (int X, int Y) aim, uint first, Func<bool> current,
+        IReadOnlyDictionary<uint, int> caster, double damageMore,
         Action<uint, double, (int X, int Y)> land)
     {
         bool Current() => session.Active && current();
         if (!Current()) return;
         double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
-        var source = SupportedSkill(player, skillId);
         ApplyLuckyArcBuff(player, skillId, source, caster);
         first = FirstVaalArcTarget(player, aim, now, first);
         if (first == 0) return;

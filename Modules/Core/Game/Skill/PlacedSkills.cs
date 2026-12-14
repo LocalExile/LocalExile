@@ -1422,15 +1422,16 @@ public static partial class Game
         bool cremation = CremationEffect(effect);
         bool affliction = IsAfflictionEffect(effect);
         bool flameSurge = effect is "FlameSurge" or "FlameSurgeAltX";
+        uint aimTargetId = 0;
         if (forceWall || frostWall || flameWall || bladefall || purifyingFlame || conviction || bladeBlast || lance || manabond || conduit || tornado
             || cascade || effect == "ShockNovaAltX" || flameSurge
-            || IsLightningWarpEffect(effect) || IsFlameDashEffect(effect) || IsFrostblinkEffect(effect)
-            || effect?.StartsWith("BlinkArrow", StringComparison.Ordinal) == true
-            || effect?.StartsWith("MirrorArrow", StringComparison.Ordinal) == true
+            || IsLightningWarpEffect(effect) || IsFlameDashEffect(effect) || frostblink
+            || IsCloneArrowEffectId(effect)
             || (SkillsFor(player).IsNova(placed.Effect) && CharacterPlayerStats(player).GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0))
         {
             var enemy = triggeringEnemy.Value is not null ? triggeringEnemy
                 : PlacedSpellTarget(player, placed.At, 60, now);
+            if (!locusAim && enemy.Value is not null) aimTargetId = enemy.Key;
             aim = locusAim ? player.Walk.Position(now) : enemy.Value?.Walk.Position(now) ?? placed.At;
             if (cascade && aim == placed.At) aim = (placed.At.X + 1, placed.At.Y);
         }
@@ -1439,7 +1440,7 @@ public static partial class Game
         if (!arc)
             PlacedActionRecords(bytes, placed.Id, placed.At, aim, 0x4000, 0xffff, player.MonsterOrderFlags);
         if (currentSkill && placed.Source is { } source && SupportedSkill(player, placed.Skill) is var gem
-            && (TriggerSummonSpell(player, gem) || PlacedUtilityPayload(effect) || zone || arc || vaalArc || vaalIceNova || vaalStormCall || vaalFirestorm || vaalRainOfArrows || vaalColdSnap || lightningWarp || flameDash || frostblink || storm || brand
+            && (TriggerSummonSpell(player, gem) || PlacedUtilityPayload(effect) || zone || arc || vaalArc || vaalIceNova || vaalStormCall || vaalFirestorm || vaalRainOfArrows || vaalColdSnap || lightningWarp || flameDash || frostblink || cloneArrow || storm || brand
                 || frostBomb || stormOrb || voidSphere || hydrosphere || tornado || staticOrb || bladefall || detonateDead || volatileDead
                 || purifyingFlame || conviction || bladeBlast
                 || unloading || lance || manabond || conduit || shockNova || cascade || ruin || voltaxicBurst || forceWall || frostWall || flameWall
@@ -1447,6 +1448,8 @@ public static partial class Game
         {
             var session = ProjectilesFor(player);
             var lifetime = CombatLifetime;
+            var placedGem = gem with { Stats = placed.Own };
+            var placedCaster = placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(player));
             bool Current()
             {
                 if (!ReferenceEquals(lifetime, CombatLifetime) || player.Closed || player.LeavingArea || player.PlayerLife == 0
@@ -1459,9 +1462,9 @@ public static partial class Game
                 session.Enqueue(() => ReleaseVaalMinions(player, placed.Skill, placed.At, Current));
             else if (cloneArrow && Current())
             {
-                var spell = SupportedSkill(player, placed.Skill);
                 var castAim = aim;
-                ReleaseProxyCloneArrow(player, session, placed.Skill, spell, effect, placed.At, castAim, Current,
+                ReleaseProxyCloneArrow(player, session, placed.Skill, placedGem, effect, placed.At, castAim, Current,
+                    placedCaster,
                     to => session.World(placed.Id, InstanceProtocol.Teleport(placed.Id, to.X, to.Y,
                         worldZ: InstanceProtocol.FollowTerrainZ), "Blink Arrow trap landing"));
             }
@@ -1677,11 +1680,11 @@ public static partial class Game
             }
             else if (frostblink && Current())
             {
-                var caster = placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(player));
                 var critical = CaptureSkillCriticalRoll(player, placed.Skill);
                 var castAim = aim;
-                ReleaseProxyFrostblink(player, session, payload, placed.At, castAim, (ushort)placed.Id, Current, caster,
-                    critical, releaseMore,
+                uint? castTarget = aimTargetId == 0 ? null : aimTargetId;
+                ReleaseProxyFrostblink(player, session, payload, placedGem, placed.At, castAim, castTarget, Current, placedCaster,
+                    releaseMore,
                     (at, radius, more) =>
                     {
                         if (Current())
@@ -1693,41 +1696,37 @@ public static partial class Game
             }
             else if (flameDash && Current())
             {
-                var caster = placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(player));
                 var critical = CaptureSkillCriticalRoll(player, placed.Skill);
                 var castAim = aim;
-                ReleaseProxyFlameDash(player, session, payload, placed.At, castAim, (ushort)placed.Id, Current, caster,
-                    critical, releaseMore,
+                ReleaseProxyFlameDash(player, session, payload, placedGem, placed.At, castAim, Current, placedCaster,
+                    releaseMore,
                     (from, to, radius) =>
                     {
                         if (!Current()) return;
                         double outer = Math.Ceiling(Dist(from, to)) + radius;
                         PlacedAreaDamageLocked(player, placed, to, outer, ProjectileWorldTime(player), releaseMore,
-                            currentSkill: true, spellDamage: true, spatialSpell: true,
+                            currentSkill: true, spellDamage: true, spatialSpell: true, sharedCritical: critical,
                             targetFilter: (_, at) => FlameDashPointToSegment(at, from, to) <= radius);
                     },
                     to => session.World(placed.Id, InstanceProtocol.Teleport(placed.Id, to.X, to.Y,
-                        worldZ: InstanceProtocol.FollowTerrainZ), "Flame Dash trap landing"));
+                        worldZ: InstanceProtocol.FollowTerrainZ), "Flame Dash trap landing"),
+                    mine: placed.Mine, trap: !placed.Mine);
             }
             else if (lightningWarp && Current())
             {
-                var caster = placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(player));
-                var spell = SupportedSkill(player, placed.Skill);
                 var critical = CaptureSkillCriticalRoll(player, placed.Skill);
-                int warpRadius = SkillRadius(player, SkillArea.BaseRadius(SkillsFor(player).EffectId(placed.Effect), placed.Own.GetValueOrDefault), placed.Own, spell: true, placed.Effect, caster);
                 var castAim = aim;
-                ReleaseProxyLightningWarp(player, session, payload, placed.At, castAim, Current, caster, critical,
-                    releaseMore,
+                ReleaseProxyLightningWarp(player, session, payload, placedGem, placed.At, castAim, Current, placedCaster,
                     (at, reach) =>
                     {
                         if (Current())
                             PlacedAreaDamageLocked(player, placed, at, reach, ProjectileWorldTime(player), releaseMore,
                                 currentSkill: true, spellDamage: true);
                     },
-                    (at, targets) =>
+                    (at, reach, targets) =>
                     {
                         if (Current())
-                            PlacedAreaDamageLocked(player, placed, at, warpRadius, ProjectileWorldTime(player), releaseMore,
+                            PlacedAreaDamageLocked(player, placed, at, reach, ProjectileWorldTime(player), releaseMore,
                                 currentSkill: true, spellDamage: true, targetFilter: (id, _) => targets.ContainsKey(id));
                     },
                     to => session.World(placed.Id, InstanceProtocol.Teleport(placed.Id, to.X, to.Y,
@@ -1735,66 +1734,57 @@ public static partial class Game
             }
             else if (vaalColdSnap && Current())
             {
-                var caster = placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(player));
                 var centre = SkillsFor(player).IsNova(placed.Effect)
                     ? SpellCentre(player, placed.Effect, placed.At, aim) : placed.At;
-                ProjectilesFor(player).PlaceColdSnapPlacedGround(placed, payload.Gem, caster, releaseMore);
+                ProjectilesFor(player).PlaceColdSnapPlacedGround(placed, payload.Gem, placedCaster, releaseMore);
                 PlacedAreaDamageLocked(player, placed, centre, radius, now, releaseMore, currentSkill: true,
                     spellDamage: spellDamage);
             }
             else if (vaalRainOfArrows && Current())
             {
-                var caster = placed.Offense?.Caster ?? CharacterPlayerStats(player);
                 var critical = CaptureSkillCriticalRoll(player, placed.Skill);
-                var spell = SupportedSkill(player, placed.Skill);
                 var enemy = triggeringEnemy.Value is not null ? triggeringEnemy : PlacedSpellTarget(player, placed.At, 60, now);
                 var castAim = locusAim ? player.Walk.Position(now) : enemy.Value?.Walk.Position(now) ?? placed.At;
-                session.ReleaseVaalRainOfArrows(payload, castAim, (ushort)placed.Id, Current, spell, caster, critical,
+                session.ReleaseVaalRainOfArrows(payload, castAim, (ushort)placed.Id, Current, placedGem, placedCaster, critical,
                     releaseMore, null, placedMine: placed.Mine, placedFrom: placed.At);
             }
             else if (vaalFirestorm && Current())
             {
-                var caster = placed.Offense?.Caster ?? CharacterPlayerStats(player);
                 var critical = CaptureSkillCriticalRoll(player, placed.Skill);
-                var spell = SupportedSkill(player, placed.Skill);
                 var enemy = triggeringEnemy.Value is not null ? triggeringEnemy : PlacedSpellTarget(player, placed.At, 60, now);
                 var castAim = locusAim ? player.Walk.Position(now) : enemy.Value?.Walk.Position(now) ?? placed.At;
-                ReleaseVaalFirestorm(player, session, payload, spell, placed.At, castAim, (ushort)placed.Id, Current,
-                    caster, critical, releaseMore, (point, radius, more) =>
+                ReleaseVaalFirestorm(player, session, payload, placedGem, placed.At, castAim, Current,
+                    placedCaster, releaseMore, (point, radius, more) =>
                         PlacedAreaDamageLocked(player, placed, point, radius, ProjectileWorldTime(player), more,
-                            currentSkill: true, spellDamage: true, sharedCritical: critical), proxy: true);
+                            currentSkill: true, spellDamage: true, sharedCritical: critical), proxy: true,
+                    mine: placed.Mine, trap: !placed.Mine);
             }
             else if (vaalStormCall && Current())
             {
-                var caster = placed.Offense?.Caster ?? CharacterPlayerStats(player);
                 var critical = CaptureSkillCriticalRoll(player, placed.Skill);
-                var spell = SupportedSkill(player, placed.Skill);
                 var enemy = triggeringEnemy.Value is not null ? triggeringEnemy : PlacedSpellTarget(player, placed.At, 60, now);
                 var castAim = locusAim ? player.Walk.Position(now) : enemy.Value?.Walk.Position(now) ?? placed.At;
-                ReleaseVaalStormCall(player, session, payload, spell, castAim, (ushort)placed.Id, Current,
-                    caster, critical, releaseMore, (at, radius, more) =>
+                ReleaseVaalStormCall(player, session, payload, placedGem, castAim, Current,
+                    placedCaster, releaseMore, (at, radius, more) =>
                         PlacedAreaDamageLocked(player, placed, at, radius, ProjectileWorldTime(player), more,
                             currentSkill: true, spellDamage: true, spatialSpell: true, sharedCritical: critical));
             }
             else if (vaalIceNova && Current())
             {
-                var caster = placed.Offense?.Caster ?? CharacterPlayerStats(player);
                 var critical = CaptureSkillCriticalRoll(player, placed.Skill);
-                ReleaseVaalIceNovaCore(player, session, payload, SupportedSkill(player, placed.Skill), placed.At,
-                    (ushort)placed.Id, Current, caster, critical, releaseMore, (victim, at, radius, more, onHit) =>
+                ReleaseVaalIceNovaCore(player, session, payload, placedGem, placed.At,
+                    Current, placedCaster, releaseMore, (victim, at, radius, more, onHit) =>
                         PlacedAreaDamageLocked(player, placed, at, radius, ProjectileWorldTime(player), more,
                             currentSkill: true, spellDamage: true, spatialSpell: true, sharedCritical: critical,
                             targetFilter: (id, _) => id == victim, onHit: onHit));
             }
             else if (vaalArc && Current())
             {
-                var caster = placed.Offense?.Caster ?? CharacterPlayerStats(player);
                 var critical = CaptureSkillCriticalRoll(player, placed.Skill);
                 var arcAim = aim;
                 uint preferred = triggeringEnemy.Key;
-                var castSequence = (ushort)placed.Id;
-                ReleaseVaalArcProxy(player, session, placed.Skill, placed.At, arcAim, preferred, castSequence,
-                    Current, caster, critical, releaseMore, (victim, more, _) =>
+                ReleaseVaalArcProxy(player, session, placed.Skill, placedGem, placed.At, arcAim, preferred,
+                    Current, placedCaster, releaseMore, (victim, more, _) =>
                     {
                         if (!player.Area.Monsters.TryGetValue(victim, out var live)) return;
                         var at = live.Walk.Position(ProjectileWorldTime(player));

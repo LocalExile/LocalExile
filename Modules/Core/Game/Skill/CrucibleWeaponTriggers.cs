@@ -114,13 +114,23 @@ public static partial class Game
             family: TriggerSourceFamily.ItemGrant);
     }
 
+    static bool IsCloneArrowEffectId(string? effect) =>
+        effect?.StartsWith("BlinkArrow", StringComparison.Ordinal) == true
+        || effect?.StartsWith("MirrorArrow", StringComparison.Ordinal) == true;
+
+    static SummonCatalog.Definition? CloneArrowDefinition(string? effect)
+    {
+        if (!IsCloneArrowEffectId(effect)) return null;
+        bool blink = effect!.StartsWith("BlinkArrow", StringComparison.Ordinal);
+        return SummonData.Find(effect) ?? SummonData.Find(blink ? "BlinkArrow" : "MirrorArrow");
+    }
+
     internal static void ReleaseProxyCloneArrow(Player player, ProjectileSession session, ushort skillId,
         SupportedGem gem, string? effect, (int X, int Y) origin, (int X, int Y) aim, Func<bool> current,
-        Action<(int X, int Y)>? teleport = null)
+        IReadOnlyDictionary<uint, int> caster, Action<(int X, int Y)>? teleport = null)
     {
         bool blink = effect?.StartsWith("BlinkArrow", StringComparison.Ordinal) == true;
-        var definition = effect is null ? null : SummonData.Find(effect)
-            ?? SummonData.Find(blink ? "BlinkArrow" : "MirrorArrow");
+        var definition = CloneArrowDefinition(effect);
         if (definition is null) return;
         session.Enqueue(async () =>
         {
@@ -135,7 +145,7 @@ public static partial class Game
             }
             if (blink)
             {
-                var landing = MovementLanding(player, gem.Effect, origin, aim);
+                var landing = MovementLanding(player, gem.Effect, origin, aim, gem.Stats, caster);
                 if (landing != origin) teleport?.Invoke(landing);
             }
             if (clone != 0) SaveSummons(player);

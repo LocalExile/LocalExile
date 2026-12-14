@@ -85,6 +85,10 @@ public static partial class Game
     public static (int X, int Y) MovementLanding(Player player, int effect, (int X, int Y) from, (int X, int Y) aim) =>
         MovementLanding(player, effect, from, aim, 0, 0);
 
+    public static (int X, int Y) MovementLanding(Player player, int effect, (int X, int Y) from, (int X, int Y) aim,
+        IReadOnlyDictionary<uint, int>? own, IReadOnlyDictionary<uint, int> caster) =>
+        MovementLanding(player, effect, from, aim, 0, own, caster);
+
     /// <summary>Admits a travel skill inside the cooldown critical section only when its resolved landing moves the player
     /// at least five cells, as Flame Dash (0x141d39830) and Misty Reflection (0x141c08830) require before spending a
     /// charge, and hands the resolved timing and landing to <paramref name="onAccepted"/> so rejected casts never
@@ -115,7 +119,12 @@ public static partial class Game
             });
     }
 
-    static (int X, int Y) MovementLanding(Player player, int effect, (int X, int Y) from, (int X, int Y) aim, ushort skill, ushort flags)
+    static (int X, int Y) MovementLanding(Player player, int effect, (int X, int Y) from, (int X, int Y) aim, ushort skill, ushort flags) =>
+        MovementLanding(player, effect, from, aim, flags,
+            skill != 0 ? SupportedSkill(player, skill).Stats : null, CharacterPlayerStats(player));
+
+    static (int X, int Y) MovementLanding(Player player, int effect, (int X, int Y) from, (int X, int Y) aim,
+        ushort flags, IReadOnlyDictionary<uint, int>? own, IReadOnlyDictionary<uint, int> caster)
     {
         string? id = SkillsFor(player).EffectId(effect);
         if (player.Layout.Walkable is not { } floor) return IsFlameDashEffect(id) || id == MistyReflectionEffect ? from : aim;
@@ -123,8 +132,7 @@ public static partial class Game
         if (id == "FrostblinkAltX")
         {
             const uint distanceStat = Stat.SkillMaximumTravelDistancePlusPct;
-            int travel = GolemStat(CharacterPlayerStats(player), distanceStat);
-            if (skill != 0) travel += GolemStat(SupportedSkill(player, skill).Stats, distanceStat);
+            int travel = GolemStat(caster, distanceStat) + (own is null ? 0 : GolemStat(own, distanceStat));
             return InstantLocationSkill.TryResolveLanding(player, from, aim, travel, allowTerrainFallback: true, out var landing)
                 ? landing : from;
         }
@@ -133,7 +141,7 @@ public static partial class Game
             // 3.29.3c 0x141d39ea0 / 0x141d39d10 / 0x141d399a0 / 0x141d3b790 / 0x141d39830: Flame Dash clamps to
             // [25, 60 * (100 + travel + maxTravel) / 100], checks layer-1 sight along direct travel, falls back with
             // the same layer-0-abort / layer-1-record trace as IceDash, and requires dx^2 + dy^2 >= 25.
-            return FlameDashLanding(player, from, aim, skill, minRange: 25);
+            return FlameDashLanding(player, from, aim, own, caster, minRange: 25);
         }
         if (id == MistyReflectionEffect)
         {
@@ -144,8 +152,7 @@ public static partial class Game
                 aim = (from.X + x, from.Y + y);
             }
             const uint travelDistance = Stat.SkillTravelDistancePlusPct;
-            int travel = GolemStat(CharacterPlayerStats(player), travelDistance);
-            if (skill != 0) travel += GolemStat(SupportedSkill(player, skill).Stats, travelDistance);
+            int travel = GolemStat(caster, travelDistance) + (own is null ? 0 : GolemStat(own, travelDistance));
             return DashLanding(player.Layout, player.Barrier, from, aim, travel, reverse: true,
                 size: 1, sightBarriers: player.SightBarrier);
         }
@@ -154,8 +161,7 @@ public static partial class Game
         if (IsDashEffect(id))
         {
             const uint distanceStat = Stat.SkillTravelDistancePlusPct;
-            int travel = GolemStat(CharacterPlayerStats(player), distanceStat);
-            if (skill != 0) travel += GolemStat(SupportedSkill(player, skill).Stats, distanceStat);
+            int travel = GolemStat(caster, distanceStat) + (own is null ? 0 : GolemStat(own, distanceStat));
             return DashLanding(player.Layout, player.Barrier, from, aim, travel, (flags & 1) != 0,
                 size: 1, sightBarriers: player.SightBarrier);
         }
@@ -315,19 +321,20 @@ public static partial class Game
     }
 
     internal static bool ReleaseProxyFlameDash(Player player, ProjectileSession session,
-        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
-        (int X, int Y) origin, (int X, int Y) aim, ushort sequence, Func<bool> current,
-        IReadOnlyDictionary<uint, int> caster, SkillCriticalRoll? critical, double damageMore,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
+        (int X, int Y) origin, (int X, int Y) aim, Func<bool> current,
+        IReadOnlyDictionary<uint, int> caster, double damageMore,
         Action<(int X, int Y), (int X, int Y), double> hit,
-        Action<(int X, int Y)>? teleport = null)
+        Action<(int X, int Y)>? teleport = null, bool mine = false, bool trap = false,
+        TotemState.Totem? totem = null)
     {
         if (!session.Active || !current()) return false;
-        var landing = FlameDashLanding(player, origin, aim, gem.Id, minRange: 25);
+        var landing = FlameDashLanding(player, origin, aim, source.Stats, caster, minRange: 25);
         if (landing == origin) return false;
-        var source = SupportedSkill(player, gem.Id);
         int radius = SkillRadius(player, SkillArea.BaseRadius(SkillsFor(player).EffectId(gem.Effect), source.Stats.GetValueOrDefault), source.Stats, spell: true, gem.Effect, caster);
         teleport?.Invoke(landing);
-        PlaceFlameDashGround(player, origin, landing, gem.Id, gem.Effect, ProjectileWorldTime(player), caster, source.Stats);
+        PlaceFlameDashGround(player, origin, landing, gem.Id, gem.Effect, ProjectileWorldTime(player), caster, source.Stats,
+            proxy: true, mine: mine, trap: trap, totem: totem, damageMore: damageMore);
         hit(origin, landing, radius);
         return true;
     }
@@ -336,12 +343,16 @@ public static partial class Game
         ushort skill, int minRange)
     {
         var stats = CharacterPlayerStats(player);
-        int travel = GolemStat(stats, Stat.SkillTravelDistancePlusPct) + GolemStat(stats, Stat.SkillMaximumTravelDistancePlusPct);
-        if (skill != 0)
-        {
-            var own = SupportedSkill(player, skill).Stats;
+        var own = skill != 0 ? SupportedSkill(player, skill).Stats : null;
+        return FlameDashLanding(player, from, aim, own, stats, minRange);
+    }
+
+    static (int X, int Y) FlameDashLanding(Player player, (int X, int Y) from, (int X, int Y) aim,
+        IReadOnlyDictionary<uint, int>? own, IReadOnlyDictionary<uint, int> caster, int minRange)
+    {
+        int travel = GolemStat(caster, Stat.SkillTravelDistancePlusPct) + GolemStat(caster, Stat.SkillMaximumTravelDistancePlusPct);
+        if (own is not null)
             travel += GolemStat(own, Stat.SkillTravelDistancePlusPct) + GolemStat(own, Stat.SkillMaximumTravelDistancePlusPct);
-        }
         return InstantLocationSkill.TryResolveLanding(player, from, aim, travel, allowTerrainFallback: true,
             out var landing, minRange: minRange, baseMaxRange: 60) ? landing : from;
     }

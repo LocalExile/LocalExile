@@ -227,6 +227,8 @@ public static partial class Game
         if (IsUnsupportedVaalProxy(player, gem, totem: true)) return "this Vaal skill has no spell-totem executor";
         if (id is StormCascadeEffect or "StormCascade") return "this item-triggered cascade has no spell-totem executor";
         if (IsBrandsurge(player, effect)) return "brand detonation skills have no spell-totem executor";
+        if (IsCloneArrowEffectId(id) && CloneArrowDefinition(id) is null)
+            return "this clone arrow skill has no spell-totem executor";
         if (ProxyMovementRefusal(player, gem, totem: true, "spell-totem") is { } movement) return movement;
         if (skills.IsAura(effect) || skills.HasType(effect, "Aura")) return "aura skills have no spell-totem executor";
         if (skills.IsGuard(effect) || skills.HasType(effect, "Guard"))
@@ -258,6 +260,9 @@ public static partial class Game
         if (IsUnsupportedVaalProxy(player, gem, totem: false)) return $"this Vaal skill has no {kind} executor";
         if (id is StormCascadeEffect or "StormCascade") return "this item-triggered cascade has no " + kind + " executor";
         if (IsBrandsurge(player, effect)) return $"brand detonation skills have no {kind} executor";
+        if (id is "VaalFlameblast" or VaalBlightEffect) return $"this Vaal skill has no {kind} executor";
+        if (IsCloneArrowEffectId(id) && CloneArrowDefinition(id) is null)
+            return $"this clone arrow skill has no {kind} executor";
         bool intrinsicPlaced = Supports.Of(effect)?.Types.Contains(mine ? 35 : 32) == true;
         if (!intrinsicPlaced && ProxyMovementRefusal(player, gem, totem: false, kind) is { } movement) return movement;
         if (!intrinsicPlaced && (skills.IsAura(effect) || skills.HasType(effect, "Aura")))
@@ -289,7 +294,7 @@ public static partial class Game
             || id == SmokeMineEffect
             || IsProxyMovementExecutableId(player, effect)
             || id is VaalArcEffect or "VaalIceNova" or VaalStormCallEffect or VaalFirestormEffect
-                or "VaalFlameblast" or VaalBlightEffect or "VaalDetonateDead" or VaalRainOfArrowsEffect
+                or "VaalDetonateDead" or VaalRainOfArrowsEffect
                 or "VaalColdSnap" or "VaalLightningWarpInstant";
         if (!hit && !utility) return $"this skill has no {kind} executor";
         return null;

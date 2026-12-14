@@ -110,37 +110,34 @@ public static partial class Game
         }
     }
 
-    static double ProxyLightningWarpDelay(Player player, SupportedGem source, (int X, int Y) origin, (int X, int Y) landing)
+    static double ProxyLightningWarpDelay(Player player, SupportedGem source, IReadOnlyDictionary<uint, int> caster,
+        (int X, int Y) origin, (int X, int Y) landing)
     {
-        var playerStats = CharacterPlayerStats(player);
         int walkMs = (int)Math.Min(int.MaxValue, 1000 * Dist(origin, landing) / player.Walk.Speed);
-        return .1 + SkillDurationModifiers.Seconds(walkMs, n => GolemStat(playerStats, n),
+        return .1 + SkillDurationModifiers.Seconds(walkMs, n => GolemStat(caster, n),
             n => GolemStat(source.Stats, n));
     }
 
     internal static bool ReleaseProxyLightningWarp(Player player, ProjectileSession session,
-        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
         (int X, int Y) origin, (int X, int Y) aim, Func<bool> current, IReadOnlyDictionary<uint, int> caster,
-        SkillCriticalRoll? critical, double damageMore,
         Action<(int X, int Y), double> hit,
-        Action<(int X, int Y), IReadOnlyDictionary<uint, SpawnedMonster>>? hitTargets = null,
+        Action<(int X, int Y), double, IReadOnlyDictionary<uint, SpawnedMonster>>? hitTargets = null,
         Action<(int X, int Y)>? teleport = null, Action? completed = null)
     {
         if (!session.Active || !current()) return false;
         string? effect = SkillsFor(player).EffectId(gem.Effect);
         bool vaal = effect == VaalLightningWarpEffect;
-        var source = SupportedSkill(player, gem.Id);
-        var landing = MovementLanding(player, gem.Effect, origin, aim);
+        var landing = MovementLanding(player, gem.Effect, origin, aim, source.Stats, caster);
         if (landing == origin || player.Walk.Speed <= 0) return false;
-        int radius = SkillRadius(player, SkillArea.BaseRadius(SkillsFor(player).EffectId(gem.Effect), source.Stats.GetValueOrDefault), source.Stats, spell: true, gem.Effect, caster);
-        double delay = ProxyLightningWarpDelay(player, source, origin, landing);
+        int radius = SkillRadius(player, SkillArea.BaseRadius(effect, source.Stats.GetValueOrDefault), source.Stats, spell: true, gem.Effect, caster);
+        double delay = ProxyLightningWarpDelay(player, source, caster, origin, landing);
         session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(delay),
             () => session.Active && current(), () =>
             {
                 if (vaal)
                 {
-                    WarpEnemiesProxy(player, session, gem, source, origin, landing, caster, critical, damageMore,
-                        current, hitTargets);
+                    WarpEnemiesProxy(player, session, gem, source, origin, landing, radius, current, hitTargets);
                     completed?.Invoke();
                     return;
                 }
@@ -154,19 +151,17 @@ public static partial class Game
 
     static void WarpEnemiesProxy(Player player, ProjectileSession session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
-        SupportedGem source, (int X, int Y) origin, (int X, int Y) landing,
-        IReadOnlyDictionary<uint, int> caster, SkillCriticalRoll? critical, double damageMore,
-        Func<bool> inArea, Action<(int X, int Y), IReadOnlyDictionary<uint, SpawnedMonster>>? hitTargets)
+        SupportedGem source, (int X, int Y) origin, (int X, int Y) landing, int radius,
+        Func<bool> inArea, Action<(int X, int Y), double, IReadOnlyDictionary<uint, SpawnedMonster>>? hitTargets)
     {
         bool Current() => inArea() && SameTriggerSource(source, SupportedSkill(player, gem.Id));
         if (!Current() || hitTargets is null) return;
-        int radius = SkillRadius(player, SkillArea.BaseRadius(SkillsFor(player).EffectId(gem.Effect), source.Stats.GetValueOrDefault), source.Stats, spell: true, gem.Effect, caster);
         double now = ProjectileWorldTime(player);
         var targets = player.Area.MonstersNear(origin, radius).Where(entry =>
                 entry.Value is { Hostile: true, Dead: false, Life: > 0, WorldHidden: false, Invulnerable: false, OwnerId: null }
                 && Dist(origin, entry.Value.Walk.Position(now)) <= radius).ToDictionary();
         if (targets.Count == 0) return;
-        hitTargets(origin, targets);
+        hitTargets(origin, radius, targets);
         if (!Current()) return;
         var arrivals = new Dictionary<uint, SpawnedMonster>();
         foreach (var (id, target) in targets)
@@ -190,7 +185,7 @@ public static partial class Game
             session.World(id, InstanceProtocol.Teleport(id, destination.X, destination.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Vaal Lightning Warp");
             arrivals.Add(id, target);
         }
-        if (arrivals.Count > 0) hitTargets(landing, arrivals);
+        if (arrivals.Count > 0) hitTargets(landing, radius, arrivals);
     }
 
     static void WarpEnemies(Player player, ProjectileSession session,

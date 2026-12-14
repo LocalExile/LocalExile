@@ -24,8 +24,8 @@ public static partial class Game
     // Shared Vaal Flameblast release: automatic stages release a blast every three stages up to fifteen.
     static void ReleaseVaalFlameblast(Player player, ProjectileSession session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
-        (int X, int Y) aim, ushort sequence, double stageSeconds, Func<bool> current,
-        IReadOnlyDictionary<uint, int> caster, SkillCriticalRoll? critical,
+        (int X, int Y) aim, double stageSeconds, Func<bool> current,
+        IReadOnlyDictionary<uint, int> caster,
         Action<(int X, int Y), int, double, double> hit)
     {
         if (!session.Active || !current() || stageSeconds <= 0) return;
@@ -79,8 +79,8 @@ public static partial class Game
             ScheduleContact(ProjectileRuntime.Time(releaseAt), () => current() && CurrentBlast()
                 && SameTriggerSource(source, SupportedSkill(Player, gem.Id)), () =>
             {
-                ReleaseVaalFlameblast(Player, this, gem, source, aim, sequence, stageSeconds, CurrentBlast,
-                    CharacterPlayerStats(Player), critical, (at, radius, hitMore, ailmentMore) =>
+                ReleaseVaalFlameblast(Player, this, gem, source, aim, stageSeconds, CurrentBlast,
+                    CharacterPlayerStats(Player), (at, radius, hitMore, ailmentMore) =>
                     {
                         Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, at, at, immediate: true,
                             sequence: sequence, radiusOverride: radius, criticalRoll: critical, sacrifice: sacrifice,

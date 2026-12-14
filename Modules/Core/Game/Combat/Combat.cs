@@ -2511,35 +2511,54 @@ public static partial class Game
         FrostblinkAreas(player, gem, from, to, use, triggeredCurrent, null);
 
     internal static bool ReleaseProxyFrostblink(Player player, ProjectileSession session,
-        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
-        (int X, int Y) origin, (int X, int Y) aim, ushort sequence, Func<bool> current,
-        IReadOnlyDictionary<uint, int> caster, SkillCriticalRoll? critical, double damageMore,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
+        (int X, int Y) origin, (int X, int Y) aim, uint? targetId, Func<bool> current,
+        IReadOnlyDictionary<uint, int> caster, double damageMore,
         Action<(int X, int Y), double, double> hit,
         Action<(int X, int Y)>? teleport = null)
     {
         if (!session.Active || !current()) return false;
-        var source = SupportedSkill(player, gem.Id);
         var own = source.Stats;
         var playerStats = caster;
         int Own(uint name) => GolemStat(own, name);
         int Player(uint name) => GolemStat(playerStats, name);
-        int travelPct = ActorScale.Saturate((long)Own(Stat.SkillMaximumTravelDistancePlusPct)
-            + Player(Stat.SkillMaximumTravelDistancePlusPct));
-        var landing = InstantLocationSkill.TryResolveLanding(player, origin, aim, travelPct,
-            allowTerrainFallback: true, out var resolved) ? resolved : origin;
+        string? effectId = SkillsFor(player).EffectId(gem.Effect);
+        bool wintry = effectId == "FrostblinkAltX";
+        (int X, int Y) landing;
+        if (wintry)
+        {
+            landing = WintryBlastLanding(player, gem.Id, origin, aim, targetId, ProjectileWorldTime(player), own, playerStats);
+        }
+        else
+        {
+            int travelPct = ActorScale.Saturate((long)Own(Stat.SkillMaximumTravelDistancePlusPct)
+                + Player(Stat.SkillMaximumTravelDistancePlusPct));
+            landing = InstantLocationSkill.TryResolveLanding(player, origin, aim, travelPct,
+                allowTerrainFallback: true, out var resolved) ? resolved : origin;
+        }
         var groundStats = SkillAreaStats(player, own, gem.Effect, playerStats);
         int groundRadius = SkillArea.Radius(16, groundStats.GetValueOrDefault, spell: true);
         double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player,
             key => key == SkillDurationModifiers.IncreasedDuration
                 ? ActorScale.Saturate((long)Own(key) + Player(Stat.IceDashDurationPlusPct) + Own(Stat.IceDashDurationPlusPct))
                 : Own(key));
-        int hitRadius = SkillRadius(player, SkillArea.BaseRadius(SkillsFor(player).EffectId(gem.Effect), own.GetValueOrDefault), own, spell: true, gem.Effect, caster);
-        teleport?.Invoke(landing);
-        if (duration > 0 && groundRadius > 0)
+        int hitRadius = SkillRadius(player, SkillArea.BaseRadius(effectId, own.GetValueOrDefault), own, spell: true, gem.Effect, caster);
+        if (landing != origin) teleport?.Invoke(landing);
+        if (!wintry && duration > 0 && groundRadius > 0)
         {
-            PlaceSkillChillingGroundLocked(player, origin, groundRadius, duration, groundStats, proxy: true);
-            if (landing != origin)
-                PlaceSkillChillingGroundLocked(player, landing, groundRadius, duration, groundStats, proxy: true);
+            if (ChillingAreaIncreasesColdTaken(groundStats))
+            {
+                PlaceSkillChillingGroundLocked(player, origin, groundRadius, duration, groundStats, proxy: true);
+                if (landing != origin)
+                    PlaceSkillChillingGroundLocked(player, landing, groundRadius, duration, groundStats, proxy: true);
+            }
+            else
+            {
+                double until = ProjectileWorldTime(player) + duration;
+                AddChilledGroundLocked(player, origin, until, groundRadius, SkillChilledGroundArt);
+                if (landing != origin)
+                    AddChilledGroundLocked(player, landing, until, groundRadius, SkillChilledGroundArt);
+            }
         }
         hit(origin, hitRadius, damageMore);
         if (landing != origin) hit(landing, hitRadius, damageMore);
@@ -2619,11 +2638,13 @@ public static partial class Game
     }
 
     static (int X, int Y) WintryBlastLanding(Player player, ushort skillId, (int X, int Y) origin,
-        (int X, int Y) aim, uint? targetId, double now)
+        (int X, int Y) aim, uint? targetId, double now,
+        IReadOnlyDictionary<uint, int>? ownStats = null, IReadOnlyDictionary<uint, int>? casterStats = null)
     {
-        var own = SupportedSkill(player, skillId).Stats;
+        var own = ownStats ?? SupportedSkill(player, skillId).Stats;
+        var caster = casterStats ?? CharacterPlayerStats(player);
         int travelPct = GolemStat(own, Stat.SkillMaximumTravelDistancePlusPct)
-            + GolemStat(CharacterPlayerStats(player), Stat.SkillMaximumTravelDistancePlusPct);
+            + GolemStat(caster, Stat.SkillMaximumTravelDistancePlusPct);
         if (targetId is uint id && player.Area.Monsters.TryGetValue(id, out var target)
             && !target.Dead && target.Life > 0 && target.Variety is { ObjectSize: >= 1 and <= 128 } variety)
         {

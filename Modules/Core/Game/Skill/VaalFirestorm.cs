@@ -12,9 +12,10 @@ public static partial class Game
     // origin direction toward the aim, with a burning ground under every impact.
     static void ReleaseVaalFirestorm(Player player, ProjectileSession session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
-        (int X, int Y) from, (int X, int Y) aim, ushort sequence, Func<bool> current,
-        IReadOnlyDictionary<uint, int> caster, SkillCriticalRoll? critical, double damageMore,
-        Action<(int X, int Y), int, double> hit, bool proxy, TotemState.Totem? totem = null)
+        (int X, int Y) from, (int X, int Y) aim, Func<bool> current,
+        IReadOnlyDictionary<uint, int> caster, double damageMore,
+        Action<(int X, int Y), int, double> hit, bool proxy, TotemState.Totem? totem = null,
+        bool mine = false, bool trap = false)
     {
         if (!session.Active || !current()) return;
         var area = player.Area;
@@ -31,8 +32,8 @@ public static partial class Game
         int spread = SkillRadius(player, VaalFirestormSpread, source.Stats, spell: true, gem.Effect, caster);
         double duration = SkillDurationModifiers.Seconds(Own(Stat.FirestormDropBurningGroundDurationMs),
             Caster, Own, SkillDurationModifiers.Kinds.Vaal);
-        double dps = FireSpellGroundDps(player, source.Stats, caster, areaStats, duration, Own(Stat.BaseFireDamageToDealPerMinute))
-            * damageMore;
+        double dps = FireSpellGroundDps(player, source.Stats, caster, areaStats, duration,
+            Own(Stat.BaseFireDamageToDealPerMinute), mine: mine, trap: trap, totem: totem is not null) * damageMore;
         var loot = KillLootSupport.Read(source.Stats);
         long spacing = Math.Max(1, ProjectileRuntime.Time(interval));
         long start = session.Runtime.Now;
@@ -72,8 +73,8 @@ public static partial class Game
                 && RetainedVaalPaymentCurrent(Player, paid, gem.Id, gem.Effect) && sacrifice.Current
                 && SameTriggerSource(source, SupportedSkill(Player, gem.Id));
             ScheduleContact(ProjectileRuntime.Time(releaseAt), () => current() && CurrentStorm(), () =>
-                ReleaseVaalFirestorm(Player, this, gem, source, from, aim, sequence, CurrentStorm,
-                    CharacterPlayerStats(Player), critical, paid.PactDamageMore, (point, radius, more) =>
+                ReleaseVaalFirestorm(Player, this, gem, source, from, aim, CurrentStorm,
+                    CharacterPlayerStats(Player), paid.PactDamageMore, (point, radius, more) =>
                     {
                         Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, point, point, immediate: true,
                             sequence: sequence, hitAndAilmentMore: more, radiusOverride: radius,
