@@ -92,6 +92,8 @@ public static class AstrolabesAndVaults
     }
 
     static readonly Store<InstanceState, VaultInstanceState> VaultInstances = new();
+    sealed record StandaloneVaultPortal(string AreaId, uint Id);
+    static readonly Store<Player, StandaloneVaultPortal> StandaloneVaultPortals = new();
     static readonly string[] FlagNone = [];
 
     public static IReadOnlyDictionary<string, MissionTypeInfo> Astrolabes => _byAstrolabeId;
@@ -623,12 +625,17 @@ public static class AstrolabesAndVaults
         if (!opened)
         {
             var (px, py) = player.Layout.Near((player.Layout.SpawnX + 8, player.Layout.SpawnY));
-            opened = await global::Game.SpawnCustomPortal(player, px, py, areaInfo.Hash16,
-                new PortalOptions(UsesLeft: MapDevice.PortalCount, SpawnReturnPortal: true, Owner: CharacterName(player))) is not null;
+            if (await global::Game.SpawnCustomPortal(player, px, py, areaInfo.Hash16,
+                new PortalOptions(UsesLeft: MapDevice.PortalCount, SpawnReturnPortal: true, Owner: CharacterName(player))) is { } portal)
+            {
+                StandaloneVaultPortals.AddOrUpdate(player, new(vault.AreaId, portal));
+                opened = true;
+            }
         }
         if (!opened) return null;
 
-        await SetLeagueQuestFlags(player, [LqfVaultAvailable], on: false);
+        // A shaped quadrant remains pending until the player actually enters its vault.
+        if (!fromRegion) await SetLeagueQuestFlags(player, [LqfVaultAvailable], on: false);
         var toSet = new[] { LqfVaultActive, LqfVaultPortalsSeen }
             .Where(f => !player.Character.LeagueQuestFlags.Contains(f)).ToList();
         if (toSet.Count > 0) await SetLeagueQuestFlags(player, toSet, on: true);
@@ -642,6 +649,22 @@ public static class AstrolabesAndVaults
     {
         var vault = Vaults.FirstOrDefault(v => string.Equals(v.AreaId, player.Layout.Id, StringComparison.OrdinalIgnoreCase));
         if (vault is null) return;
+
+        var gate = VaultGate(player);
+        await gate.WaitAsync();
+        try
+        {
+            var data = WorldOf(PlayerOf(player)).AccountData;
+            bool lastVisit = Saves.Atomically(() =>
+            {
+                var pending = PendingVaults(data);
+                if (!pending.Remove((byte)vault.Index)) return false;
+                SavePendingVaults(data, pending);
+                return pending.Count == 0;
+            });
+            if (lastVisit) await SetLeagueQuestFlags(player, [LqfVaultAvailable], on: false);
+        }
+        finally { gate.Release(); }
 
         if (player.Character.LeagueQuestFlags.Contains(LqfVaultActive))
             await SetLeagueQuestFlags(player, [LqfVaultActive], on: false);
