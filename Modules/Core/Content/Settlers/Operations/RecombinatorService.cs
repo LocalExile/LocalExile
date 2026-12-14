@@ -56,10 +56,14 @@ public sealed class RecombinatorService(IOperationsHost host)
         if (item.Mirrored) return "mirrored items cannot be recombined";
         if (!item.Identified) return "unidentified items cannot be recombined";
         if (item.Rarity == ItemRarity.Unique) return "unique items cannot be recombined";
+        if (HasUnrevealedAffix(item, catalog.Mods)) return "veiled items cannot be recombined";
         foreach (var s in item.Sockets)
             if (s.Gem is not null) return "remove socketed gems before recombining";
         return null;
     }
+
+    static bool HasUnrevealedAffix(Item item, ModCatalog mods) => item.Mods.Any(mod => mod.Section == ModSection.Explicit
+        && mods.ByHash(mod.Hash) is { } definition && definition.Stats.Any(static stat => stat.Id == Stat.VeiledModType));
 
     public string? ValidateInputPlacementAt(Player player, Item item, InventoryItem? replaced, byte x, byte y)
     {
@@ -321,7 +325,8 @@ public sealed class RecombinatorService(IOperationsHost host)
         {
             var previewPair = GetInputPair(player);
             uint previewBps = 0;
-            if (previewPair is var (p0, p1))
+            if (previewPair is var (p0, p1) && !HasUnrevealedAffix(p0.Item, catalog.Mods)
+                && !HasUnrevealedAffix(p1.Item, catalog.Mods))
             {
                 var pSelected = CollectSelectedMods(p0.Item, req.Slot0SelectedModIndices, p1.Item, req.Slot1SelectedModIndices, catalog);
                 previewBps = req.PredictableMode
