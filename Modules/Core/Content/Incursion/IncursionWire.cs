@@ -19,6 +19,7 @@ public static class IncursionWire
     /// ObjectMagicProperties, MinimapIcon, InteractionAction, Transitionable (3 states). It extends AreaTransition, so
     /// only this module's click handler moves the character.</summary>
     public const string Portal1Type = "Metadata/Terrain/Leagues/Incursion/Objects/IncursionPortal1";
+    public const string Portal2Type = "Metadata/Terrain/Leagues/Incursion/Objects/IncursionPortal2";
     /// <summary>A cursed treasure. Read: Positioned, Animated, Transitionable, InteractionAction, StateMachine, Chest,
     /// ObjectMagicProperties, Stats.</summary>
     public const string TreasureType = "Metadata/Chests/IncursionChests/AlvaCursedTreasure";
@@ -67,11 +68,12 @@ public static class IncursionWire
 
     /// <summary>IncursionPortal1: the position, <c>00 00 00 00 00</c>, the measured 19 bytes, the Transitionable
     /// state and the empty task list [capture 57/57].</summary>
-    public static byte[] Portal1Body((int X, int Y) cell, byte tail0 = 1, byte tail1 = 1, byte flag = 2, float rotation = 0f) =>
+    // Both objects extend IncursionPortalBase. The past side starts in its targetable state (IncursionPortal2.ot).
+    public static byte[] PortalBody((int X, int Y) cell, byte state = 1, byte flag = 2, float rotation = 0f) =>
         Position(flag, cell, rotation)
             .Zeros(5)
             .Bytes(Convert.FromHexString("0100710f000000000000004040010800000000"))
-            .U8(tail0).U8(tail1)
+            .U8(1).U8(state)
             .U8(0)
             .ToArray();
 

@@ -113,7 +113,7 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   live checks of the Act 7 Trialmaster introduction and party re-entry at both campaign altars;
   retail calibration for Ultimatum density, hazard placement, remaining boss contacts and reward weights;
   check both architect icons on a late join and their removal on a kill or timeout,
-  compare Alva’s dialogue at earlier sites with retail and check for a separate exit portal in timed rooms,
+  compare Alva’s dialogue, return portal placement and early party departures with retail,
   calibrate Alva’s one-entry fallback, cache and Vial odds, normal Sadist’s Den possession count,
   wall volleys, phantasm count and shield per sacrifice,
   Betrayal board calibration,

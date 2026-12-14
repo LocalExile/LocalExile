@@ -30,7 +30,7 @@ namespace GameServer.Modules.Incursion;
 /// and the run's outcome is applied to it and saved under the owner's character. The temple panel (0x223 state and 0x7b
 /// kind 0x18) opens at a run's start and closes at its end.</item>
 /// </list>
-/// IncursionPortal2 is not captured yet, so the run ends on its timer. <see cref="TempleRun"/> redeems the plan.
+/// Players can return early through the telepad. The last departure through it settles the room. <see cref="TempleRun"/> redeems the plan.
 /// </summary>
 public sealed class IncursionEncounter
 {
@@ -71,7 +71,7 @@ public sealed class IncursionEncounter
         /// <summary>Held by the flow (a click, a reveal, the end); the tick skips its turn rather than wait on it, since a
         /// create awaits the frame the tick is part of.</summary>
         public readonly SemaphoreSlim Gate = new(1, 1);
-        public uint Alva, Portal, Effect, Merchant;
+        public uint Alva, Portal, ExitPortal, Effect, Merchant;
         // Spent portals disappear, but their Alvas remain in the area's object replay.
         public readonly Dictionary<uint, (int X, int Y)> FinishedAlvas = [];
         public string? InitialPlan;
@@ -111,7 +111,7 @@ public sealed class IncursionEncounter
         bool AnySuccess = false, bool MissionFailed = false,
         Dictionary<uint, PassageDoor>? Doors = null, uint[]? PassageStones = null, Dictionary<string, int>? HeldStones = null,
         uint Merchant = 0, string? InitialPlan = null, Reward[]? Rewards = null,
-        Dictionary<uint, (int X, int Y)>? FinishedAlvas = null);
+        Dictionary<uint, (int X, int Y)>? FinishedAlvas = null, uint ExitPortal = 0);
     const string SaveKey = "Incursion.encounter.v1";
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
 
@@ -137,7 +137,7 @@ public sealed class IncursionEncounter
             live.Temple?.ToJson(), live.Pick, live.RoomId, [.. live.RoomObjects], spawned, new(live.Treasures),
             live.Clock, live.EnteredAt, live.EffectAt, live.Started, live.Building, [.. bodies],
             live.AnySuccess, live.MissionFailed, new(live.Doors), stones, held, live.Merchant, live.InitialPlan, rewards,
-            live.FinishedAlvas), Json);
+            live.FinishedAlvas, live.ExitPortal), Json);
         Interlocked.CompareExchange(ref live.Dirty, 0, revision);
     }
 
@@ -149,7 +149,7 @@ public sealed class IncursionEncounter
         var live = new Live(IncursionRun.Restore(s.Run))
         {
             Merchant = s.Merchant, InitialPlan = s.InitialPlan,
-            Alva = s.Alva, Portal = s.Portal, Effect = s.Effect, AlvaCell = s.AlvaCell, PortalCell = s.PortalCell,
+            Alva = s.Alva, Portal = s.Portal, ExitPortal = s.ExitPortal, Effect = s.Effect, AlvaCell = s.AlvaCell, PortalCell = s.PortalCell,
             RoomCentre = s.Centre, Landing = s.Landing, Owner = Member(s.Owner), Temple = IncursionTemple.FromJson(s.Temple),
             Pick = s.Pick, RoomId = s.Room, Clock = s.Clock, EnteredAt = s.EnteredAt, EffectAt = s.EffectAt,
             Started = s.Started, Building = s.Building, AnySuccess = s.AnySuccess, MissionFailed = s.MissionFailed, Bindings = s.Bodies,
@@ -661,7 +661,7 @@ public sealed class IncursionEncounter
         live.Portal = player.TakeObjectId();
         uint id = live.Portal;
         await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(IncursionWire.Portal1Type),
-                IncursionWire.Portal1Body(live.PortalCell, flag: 0)), $"IncursionPortal1 0x{id:x} at ({live.PortalCell.X}, {live.PortalCell.Y})",
+                IncursionWire.PortalBody(live.PortalCell, flag: 0)), $"IncursionPortal1 0x{id:x} at ({live.PortalCell.X}, {live.PortalCell.Y})",
             wake: true, awaitBirth: false);
     }
 
@@ -759,6 +759,8 @@ public sealed class IncursionEncounter
         if (use.TargetId == live.Portal && live.Portal != 0)
             return await Interact(player, live, use, requestedAt, live.PortalCell, 4, () =>
                 use.TargetId == live.Portal ? Enter(player, live) : Task.CompletedTask);
+        if (use.TargetId == live.ExitPortal && live.ExitPortal != 0)
+            return await Interact(player, live, use, requestedAt, live.Landing, 6, () => Exit(player, live, use.TargetId));
         if (live.Treasures.TryGetValue(use.TargetId, out var treasure))
             return await Interact(player, live, use, requestedAt, treasure.Cell, 4, () => OpenTreasure(player, live, use.TargetId));
         if (live.Doors.TryGetValue(use.TargetId, out var door))
@@ -846,6 +848,21 @@ public sealed class IncursionEncounter
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null, still: () => PlayerActionCurrent(player, action));
         }
         return true;
+    }
+
+    // Interact holds the room gate. Recheck after walking since the timer may have expired in transit.
+    async Task Exit(Player player, Live live, uint portal)
+    {
+        if (portal != live.ExitPortal || !InRunningRoom(player, live) || live.Owner is null || !Current(live.Owner)) return;
+        if (InsideClients(player, live).Count == 1)
+        {
+            await Finish(player, live);
+            return;
+        }
+
+        await DropHeldPassageStones(player, live);
+        await LeaveRoom(player, live);
+        await ReturnToAlva(player, live, [player]);
     }
 
     /// <summary>The open portal is clicked: the run starts for that player, or, when one is going, they join it. The timer
@@ -1041,6 +1058,10 @@ public sealed class IncursionEncounter
         // doors, the architects, the monsters. Treasures and doors are created awake (flag 2), so no 0x1a9 follows; nothing
         // follows them in this frame, so their creates do not wait for a birth.
         await Place(player, live.Landing);
+        uint exit = live.ExitPortal = player.TakeObjectId();
+        live.RoomObjects.Add(exit);
+        await SendWorldCreate(player, exit, () => InstanceEntities.CreateObject(exit, InstanceEntities.ObjectTypeHash(IncursionWire.Portal2Type),
+            IncursionWire.PortalBody(live.Landing, state: 2)), $"IncursionPortal2 0x{exit:x} at {live.Landing}", awaitBirth: false);
         // Treasure Hunt (PassiveSkills 3517) enables the room markers. The markers alone never grant chests.
         var treasureSpots = mods?.Get(Stat.MapAlvaCursedTreasure) > 0 ? live.Room?.Chests : null;
         foreach (var offset in treasureSpots ?? [])
@@ -1264,7 +1285,7 @@ public sealed class IncursionEncounter
 
     // ---- the end -------------------------------------------------------------------------------------------------
 
-    /// <summary>The timer reached 0: the timer and the progress go to 0, everyone inside is put at Alva + (−3, −9)
+    /// <summary>Time expired or the last player took the exit: the timer and the progress go to 0, everyone inside is put at Alva + (−3, −9)
     /// [capture 1/1], the run's entities are removed, the outcome goes to the owner's temple plan, Alva's state machine goes
     /// to (2, 1, 0) and the portal's Transitionable to 3. The finished Alva stays, as in the captures.</summary>
     async Task Finish(Player player, Live live)
@@ -1444,12 +1465,17 @@ public sealed class IncursionEncounter
         lock (live.Inside) inside = [.. live.Inside];
         foreach (var client in inside) await ClearRoomUi(client);
         inside.RemoveAll(client => !client.HasClient || !Current(client) || client.PlayerLife == 0);
+        await ReturnToAlva(player, live, inside);
+        return inside;
+    }
+
+    static async Task ReturnToAlva(Player player, Live live, List<Player> inside)
+    {
         var layout = player.Layout;
         var back = (X: live.AlvaCell.X + IncursionTables.ExitOffset.X, Y: live.AlvaCell.Y + IncursionTables.ExitOffset.Y);
         var to = OnFloor(layout, back) ? back : OnFloor(layout, live.AlvaCell) ? live.AlvaCell : ((int X, int Y)?)null;
         if (to is { } cell && inside.Count > 0)
             await Task.WhenAll(inside.Select(client => Delivered(client, Place(client, cell, "incursion return"))));
-        return inside;
     }
 
     /// <summary>Removes the run's monsters that are still alive from the instance and its objects from the client; a monster
@@ -1460,6 +1486,7 @@ public sealed class IncursionEncounter
         {
             if (DetachRoomMonster(player, id)) await EndRecord(player, id);
         }
+        live.ExitPortal = 0;
         foreach (uint id in live.RoomObjects) await EndRecord(player, id);
         live.RoomObjects.Clear();
         live.Treasures.Clear();
