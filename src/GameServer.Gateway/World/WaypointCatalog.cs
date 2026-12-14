@@ -1,7 +1,9 @@
+using System.Text;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using GameServer.Core;
+using GameServer.Data.Ggpk;
 
 /// <summary>
 /// Waypoints (Agents/docs/protocol/16-waypoints.md): which areas have one and their bit in S→C 0x4c (WorldAreas, see
@@ -69,12 +71,29 @@ public static class WaypointCatalog
     /// <summary>The area's waypoint, or null when it has none or its place is not known yet.</summary>
     public static WaypointObject? For(ushort hash, string id, uint seed)
     {
-        // League hubs (the Azurite Mine Encampment, the Menagerie) have a waypoint their tile places but no WorldAreas
-        // waypoint bit of their own: the object is still sent, so it can be clicked; 0x4c cannot light it (0x141fe3950).
-        if (Areas.BitOf(hash) is null) return LoadCapture(id, seed) is { } hub ? hub with { Active = 1 } : null;
+        // League hubs (the Azurite Mine Encampment, the Menagerie, The Sovereign) have a waypoint their tile places
+        // but no WorldAreas waypoint bit of their own: the object is still sent, so it can be clicked; 0x4c cannot
+        // light it (0x141fe3950). Waypoint.ot's on_or_create_state_active_1 runs PlayAnimation(inert), which drives
+        // inert-attached particles on animated hub models (e.g. Deepwater/Waypoint/waypoint.ao) but throws a GEAL
+        // [CRIT] on static/virtual tile waypoint models without an AnimationController (e.g. Menagerie_Hub).
+        if (Areas.BitOf(hash) is null)
+            return LoadCapture(id, seed) is { } hub
+                ? ModelHasAnimationController(hub.Model) ? hub with { Active = 1 } : hub
+                : null;
         var captured = LoadCapture(id, seed);
         if (captured is not null) return captured;
         return hash == AreaLayouts.LioneyesWatch ? TownFallback : null;
+    }
+
+    static bool ModelHasAnimationController(string? model)
+    {
+        if (string.IsNullOrWhiteSpace(model) || !model.EndsWith(".ao", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!File.Exists(GamePack.DefaultFile)) return false;
+        if (GamePack.Default.TryRead(model) is not { Length: > 0 } bytes) return false;
+        string text = bytes.Length >= 2 && bytes[0] == 0xff && bytes[1] == 0xfe
+            ? Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2)
+            : Encoding.UTF8.GetString(bytes);
+        return text.Contains("AnimationController", StringComparison.Ordinal);
     }
 
     static WaypointObject? LoadCapture(string id, uint seed)

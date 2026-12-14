@@ -191,6 +191,7 @@ public static partial class Game
         if (Get(Stat.CastSpeedIncreaseFromArcaneSurgeAlsoAppliesToMoveSpeed) > 0)
             Add(Stat.BaseMovementVelocityPlusPct, Buff(castSpeed));
         Add(Stat.ManaRegenerationRatePlusPct, Buff(manaRegen));
+        Add(Stat.LifeRegenerationRatePlusPct, Buff(Get(Stat.ArcaneSurgeOnYouLifeRegenerationRatePlusPct)));
         Add(ArcaneSurgeSpellMore, Buff(Get(Stat.ArcaneSurgeOnYouSpellDamagePlusPctFinalFromHierophant)));
         Add(SkillArea.BaseIncreased, Get(Stat.AreaOfEffectPlusPctWhileYouHaveArcaneSurge));
         Add(Stat.BaseLifeLeechFromSpellDamagePermyriad, Get(Stat.LifeLeechFromSpellDamagePermyriadWhileYouHaveArcaneSurge));

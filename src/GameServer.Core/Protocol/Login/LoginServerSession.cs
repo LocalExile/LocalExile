@@ -468,6 +468,7 @@ public sealed class LoginServerSession(AccountService accounts)
         if (Leagues.FindLoaded(c.League) is not { Parent: { Length: > 0 } parentName } source
             || string.Equals(parentName, HardcoreDeathRules.VoidLeague, StringComparison.OrdinalIgnoreCase)
             || Leagues.FindLoaded(parentName) is not { } parent
+            || source.Disabled || parent.Disabled
             || !SupportsManualProgressMigration(source, parent))
             return [new U16Message(MigrateResultId, ResultLeagueDoesNotExist)];
         var r = accounts.MigrateCharacterLeague(Session.AccountId, c.Id, parent.Name);
@@ -501,6 +502,8 @@ public sealed class LoginServerSession(AccountService accounts)
             if (Leagues.FindLoaded(c.League) is not { Parent: { Length: > 0 } parentName } source) continue;
             if (string.Equals(parentName, HardcoreDeathRules.VoidLeague, StringComparison.OrdinalIgnoreCase)) continue;
             if (Leagues.FindLoaded(parentName) is not { } parent) continue;
+            // A league turned off is not offered, nor a way into or out of one.
+            if (source.Disabled || parent.Disabled) continue;
             if (!SupportsManualProgressMigration(source, parent)) continue;
             if (!seen.Add(source.Name)) continue;
             pairs.Add((source, parent));

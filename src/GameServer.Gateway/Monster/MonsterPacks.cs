@@ -430,6 +430,7 @@ public static class AreaPopulation
 
     public sealed record AdditionalPacks(string Source, IReadOnlyList<PackCatalog.Pack> Packs, int Count, double Size = 1)
     {
+        public int PercentOfOrdinaryPacks { get; init; }
         public bool MirrorRare { get; init; }
         public IReadOnlyDictionary<int, int>? Weights { get; init; }
     }
@@ -975,7 +976,7 @@ public static class AreaPopulation
             }
         }
         bool mapArea = area.MapRarity ?? ServerLevels.IsMapArea(area.AreaId);
-        foreach (var request in additionalPacks ?? [])
+        void PlaceAdditionalPacks(AdditionalPacks request, int count)
         {
             int placed = 0, first = spawns.Count;
             var choices = request.Packs.Where(p => p.Entries.Count > 0 && p.Entries.All(e => spawnable(e.Variety))
@@ -983,7 +984,7 @@ public static class AreaPopulation
             if (choices.Count > 0)
                 foreach (var c in candidates)
                 {
-                    if (placed >= request.Count) break;
+                    if (placed >= count) break;
                     if (InSafeZone(c, spawnClearance, transitionClearance)
                         || centres.AnyNear(c) || scatterable is not null && !scatterable(c.X, c.Y)) continue;
                     var eligible = grounds is null ? choices : choices.Where(p => GroundAllows(p, c)).ToList();
@@ -1013,7 +1014,26 @@ public static class AreaPopulation
                     centres.Add(c);
                     placed++;
                 }
-            notes.Add($"additional packs {request.Source}: placed {placed}/{request.Count}, {spawns.Count - first} monsters");
+            notes.Add($"additional packs {request.Source}: placed {placed}/{count}, {spawns.Count - first} monsters");
+        }
+
+        foreach (var request in additionalPacks ?? [])
+            if (request.PercentOfOrdinaryPacks <= 0) PlaceAdditionalPacks(request, request.Count);
+
+        void PlaceProportionalPacks()
+        {
+            if (additionalPacks is null || !additionalPacks.Any(request => request.PercentOfOrdinaryPacks > 0)) return;
+            int ordinaryCount = spawns.Where(spawn => spawn.PackId > 0 && spawn.AdditionalSource is null)
+                .GroupBy(spawn => spawn.PackId)
+                .Count(pack => pack.All(spawn => spawn.Rarity != MonsterRarity.Unique));
+            foreach (var request in additionalPacks)
+            {
+                if (request.PercentOfOrdinaryPacks <= 0) continue;
+                long numerator = (long)ordinaryCount * request.PercentOfOrdinaryPacks;
+                int remainder = (int)(numerator % 100);
+                long count = numerator / 100 + (remainder > 0 && rng.Next(100) < remainder ? 1 : 0);
+                if (count > 0) PlaceAdditionalPacks(request, (int)Math.Min(count, candidates.Count));
+            }
         }
         if (packs.Count == 0 || !ordinaryPacks) return spawns;
         double size = scale.Size > 0 ? scale.Size : 1;
@@ -1023,7 +1043,12 @@ public static class AreaPopulation
         // already exceed that budget.
         wanted = Math.Max(0, wanted - roomPlaced)
             + Math.Max(0, scale.ExtraNormal) + Math.Max(0, scale.ExtraMagic) + Math.Max(0, scale.ExtraRare);
-        if (wanted <= 0) { notes.Add($"{roomPlaced} room pack point(s) place the area's packs"); return spawns; }
+        if (wanted <= 0)
+        {
+            notes.Add($"{roomPlaced} room pack point(s) place the area's packs");
+            PlaceProportionalPacks();
+            return spawns;
+        }
         var plans = new List<((int X, int Y) At, PackCatalog.Pack Pack)>();
         bool hasGroundFilter = grounds is not null && packs.Any(p => p.Pack.RequiredGrounds.Count > 0 || p.Pack.ExcludedGrounds.Count > 0);
         foreach (var c in candidates)
@@ -1082,6 +1107,7 @@ public static class AreaPopulation
                     spawns[member] = spawns[member] with { DropsAreaCard = true };
             placedPacks++;
         }
+        PlaceProportionalPacks();
         notes.Add($"{placedPacks} scattered packs ({rarities.Take(placedPacks).Count(r => r == MonsterRarity.Magic)} magic, {rarities.Take(placedPacks).Count(r => r == MonsterRarity.Rare)} with a rare) " +
             $"for {walkableCells} walkable cells, {points.Count} room point(s), {spawns.Count} monsters");
         return spawns;

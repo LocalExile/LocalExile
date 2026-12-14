@@ -3,6 +3,21 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    static void RecoverOnReachingLowLifeLocked(Player player, uint previousLife, IReadOnlyDictionary<uint, int> stats)
+    {
+        int chance = stats.GetValueOrDefault(Stat.ChancePctToReturnToFullLifeOnReachingLowLife);
+        if (chance <= 0 || player.PlayerLife == 0 || player.PlayerLife >= previousLife) return;
+        int threshold = LowLifeThresholdPct(stats);
+        if (LowLife.Is(previousLife, player.PlayerMaxLife, threshold)
+            || !LowLife.Is(player.PlayerLife, player.PlayerMaxLife, threshold)
+            || LifeRecovery.NonLeechBlocked(stats.GetValueOrDefault)
+            || !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) return;
+        double carry = 0;
+        player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, player.PlayerMaxLife, ref carry,
+            ceilingPct: PetrifiedBlood.RecoveryCeilingPct(stats.GetValueOrDefault));
+        TrimLeechLocked(player);
+    }
+
     internal static void ApplySelfHitLocked(Player player, DamagePacket hit, double now, bool reflectedPhysical = false,
         bool reflectedElemental = false)
     {
@@ -68,6 +83,7 @@ public static partial class Game
             lifeDamage: toLife, damaged: taken.MaxTotal > 0, enemy: false);
         RecentHitLifeLossOnHitLocked(player, now);
         UnhingedHitRecoveryLocked(player, now, stats);
+        RecoverOnReachingLowLifeLocked(player, (uint)lifeBefore, stats);
         if (player.PlayerLife == 0) { ClearIncomingHitTriggers(player); player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
         RecordHardcoreDeath(player);
     }
@@ -217,7 +233,7 @@ public static partial class Game
     static int DamagePlayerHitFrom(Player player, int physical, int other, int chaos, double at,
         IReadOnlyDictionary<uint, int> playerStats, DamagePacket types, uint attacker, bool enemyHit, bool reportHit,
         out (DamagePacket? Taken, int Damage, double LifeLeech) report, DamagePacket? lifeAndShieldRecoup = null,
-        bool recoupSuppressed = false, bool blocked = false)
+        bool recoupSuppressed = false, bool blocked = false, bool recoupCritical = false)
     {
         report = (reportHit ? DamagePacket.Empty : null, 0, 0);
         uint lifeBefore = player.PlayerLife;
@@ -268,7 +284,7 @@ public static partial class Game
                 double chaosShare = chaos > 0 ? kept.Chaos / (double)chaos : 1;
                 recoup = recoup.Select((type, range) => range.Scale(type == DamageType.Chaos ? chaosShare : nonChaosShare));
             }
-            RecoupHitLocked(player, recoup, at, playerStats, recoupSuppressed);
+            RecoupHitLocked(player, recoup, at, playerStats, recoupSuppressed, recoupCritical);
         }
         physical = nonChaos == 0 ? 0 : (int)((long)physical * kept.NonChaos / nonChaos);
         other = kept.NonChaos - physical;
@@ -719,8 +735,8 @@ public static partial class Game
         return capped ? 0 : rate;
     }
 
-    // Divine Shield: "3% of Physical Damage prevented from Hits Recently (past 4 s) is Regenerated as Energy Shield
-    // per second". Shares the exact prevented-physical calculation of Untiring (PreventedDamage.cs) over a 4 s window.
+    // Divine Shield and Bound by Destiny both regenerate Energy Shield from recently prevented physical damage.
+    // Share the prevented-physical calculation of Untiring (PreventedDamage.cs) over a 4 s window.
     public const double DivineShieldWindowSeconds = 4.0;
     public const double DivineShieldRatePerSecond = 0.03;
 
@@ -755,16 +771,18 @@ public static partial class Game
     public static void RecordDivineShieldPreventedLocked(Player player, double now, double amount,
         IReadOnlyDictionary<uint, int> stats)
     {
-        if (amount <= 0 || stats.GetValueOrDefault(Stat.KeystoneDivineShield) == 0) return;
+        if (amount <= 0 || (stats.GetValueOrDefault(Stat.KeystoneDivineShield) == 0
+            && stats.GetValueOrDefault(Stat.GainPermilliageTotalPhysDamagePreventedRecentlyAsEsRegenPerSec) <= 0)) return;
         DivineShieldStates.GetValue(player, static _ => new()).Add(now, amount);
     }
 
     public static double TakeDivineShieldPreventedLocked(Player player, double from, double now, Func<uint, int> get)
     {
         if (!DivineShieldStates.TryGetValue(player, out var state)) return 0;
-        if (get(Stat.KeystoneDivineShield) == 0) { state.Clear(); return 0; }
-        double perSecond = DivineShieldRatePerSecond * EnergyShield.RegenerationMultiplier(get);
-        return state.Take(from, now, perSecond);
+        double perSecond = (get(Stat.KeystoneDivineShield) != 0 ? DivineShieldRatePerSecond : 0)
+            + Math.Max(0, get(Stat.GainPermilliageTotalPhysDamagePreventedRecentlyAsEsRegenPerSec)) / 1000d;
+        if (perSecond <= 0) { state.Clear(); return 0; }
+        return state.Take(from, now, perSecond * EnergyShield.RegenerationMultiplier(get));
     }
 
     public static void ClearDivineShield(Player player)

@@ -247,7 +247,17 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 {
                     def = Resolve(plan.Biome, job, 0, hard, plan.Blueprint);
                     index = choice++;
-                    target = plan.Blueprint ? HeistRewards.Curio(p, plan, index, random) : HeistRewards.ContractTarget(p, plan);
+                    if (plan.Blueprint)
+                    {
+                        var offer = HeistRewards.RollCurioOffer(p, plan, index, random);
+                        if (!instance.ContentState.ContainsKey(TargetKey(plan, index)) && GameEvents.HeistCurioRoll.Any)
+                            GameEvents.RunHeistCurioRoll(new HeistCurioRollContext(p, plan.AreaLevel, new Random(unchecked(seed * 397 ^ index)), [offer]));
+                        target = offer.Item;
+                    }
+                    else
+                    {
+                        target = HeistRewards.ContractTarget(p, plan);
+                    }
                     // Advance the same RNG even on replay so the subsequent chest types stay fixed.
                     if (!instance.ContentState.TryAdd(TargetKey(plan, index),
                         JsonSerializer.Serialize(CharacterSaves.ToSaved(target, ItemsFor(p).Mods), ItemJson)))

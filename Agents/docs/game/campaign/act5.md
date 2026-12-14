@@ -34,6 +34,15 @@ yet. What differs from the sections below:
 - Kitava's socket starts the encounter at `force:mapboss`, not at the socket itself. `KitavaActFive` owns the
   body/heart sequence and completes the quest after Sign destruction and Sin's rescue. The −30 % resistance penalty
   refreshes the character panel immediately; Sin's dialogue does not stack it, and earned Act 10 completion adds −30 %.
+- Avarius summons at 50 % and Innocence at 66 % and 33 %.
+  Each 24-second interval holds the boss at ArenaMiddle and hides the statues.
+  The three waves follow the skills' eight-second durations.
+  Wave sizes and the Guardians' 15-second active time are provisional.
+  Divine Beam starts at a hand socket and uses an absolute endpoint in world units.
+  The hand glow, ray and impact are separate effects. Dormant Guardians stop the ray and its damage
+  at the near edge of their projectile hull, even if they turn to stone during the cast.
+  The Purging Orb animation has one delivery contact followed by five pairs of releases.
+  Each ring shares a hit limit across its projectiles. Dormant Guardians block individual paths.
 - The Templar Courts door, the Ossuary tomb and the socket take their items; the Control Blocks' and the Chamber's
   exits, the court gate and Lilly follow their serialisation flags; Innocence appears where Avarius dies, Sin where
   Innocence dies (also on a later visit until `a5q6-QuestReceived`); Bannon appears after Avarius, Utula leaves town.
@@ -46,6 +55,13 @@ yet. What differs from the sections below:
 `Kitava1`, `Kitava2` and `Kitava3` are distinct native actors; their ACT files supply the emerge, beam-hit,
 recovery and destruction actions. The first two have eleven and fourteen granted effects respectively. The last
 uses the `KitavaDestroySign` basic action. The heart is a separate target with guards, not an attackable body overlay.
+The player's `SinPickup` clip reaches contact at 5466 ms on all seven rigs, just before the dock transition.
+The first change occurs at 90% life, the heart appears at 75% and 60%, and the fight ends at 50%.
+The client draws `UniqueBossFrameImmuneOverlay` at
+`cannot_drop_below_%_life`. Clearing `virtual_is_hidden_monster` resets it before the next hit.
+The two actors share the five-second `phase2_beamhit` clock.
+The Sign's model lists beam, explode, idle and loop in that order. Its destruction rig reaches `buildupend`
+1299 ms after starting, while Kitava's `end_beam` is at 5333 ms.
 AMD contact points are model coordinates, converted with `WorldUnits.PerCell` and the placed actor's rotation.
 
 The `PortalToggleable` in `bossentry.arm` uses Steam portal art: exposing it as a generic telepad draws a blue
@@ -182,6 +198,13 @@ The Eyes of Zeal are used in `a5q4` (Templar Courts door), which sets `a5q2-Used
 | Eyes of Zeal | BaseItemTypes 1569 `Metadata/Items/QuestItems/Act5/TemplarCourtKey` | dropped by Casticus (server rule, as Hailrake's Medicine Chest in a1q5) | no | drop once per instance while the character has neither `a5q2-HaveKey` nor `a5q2-UsedKey`, and holds no key and none lies on the ground; pickup sets `a5q2-HaveKey` |
 | Casticus' arena doors | `Metadata/QuestObjects/Act5/BloodWingBlockingDoor` ×2 (Positioned, BaseEvents server_only, Animated, Transitionable, TriggerableBlockage start_blocked, save_as_diff) | tile `Metadata/Terrain/Theopolis/SlaveDens/Feature/slave_thinwall_doorway_straight_boss_v01_03.tdt` record `slave_thinwall_doorway_straight_Boss_v01_03_animation` (11, 11) | not created (not a transition type) | none for the driver: a server_only door that is never created does not block the client. A faithful fight would close them while Casticus lives |
 | Utula, Lani | town NPCs | `town_01.arm` | placed | — |
+
+### Casticus
+
+The campaign and map shield throws have different GrantedEffects but share the Bloodwing projectile.
+The campaign throw follows the windup direction. Lacerate checks each wave separately, so moving
+between contacts can avoid the second hit. The summon clip has six contacts for five ravens. Using
+the first five and treating the four-second duration as each bird's lifetime are provisional.
 
 ### Gates
 

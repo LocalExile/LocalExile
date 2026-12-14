@@ -354,23 +354,33 @@ public static partial class Game
         return admitted;
     }
 
-    public static async Task SendWorldRemoval(Player player, uint id, string? log = null, Func<bool>? still = null, Func<byte[]?>? atGate = null)
+    public static Task SendWorldRemoval(Player player, uint id, string? log = null, Func<bool>? still = null, Func<byte[]?>? atGate = null) =>
+        TrySendWorldRemoval(player, id, log, still, atGate);
+
+    public static async Task<bool> TrySendWorldRemoval(Player player, uint id, string? log = null, Func<bool>? still = null, Func<byte[]?>? atGate = null)
     {
+        bool admitted;
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
         {
+            bool sent = false;
             var viewer = Program.ViewOf.Value;
             await Send(player, InstanceProtocol.RemoveObject(id), log, still, atGate: () =>
             {
                 var current = atGate is null ? InstanceProtocol.RemoveObject(id) : atGate();
-                if (current is { Length: > 0 } && viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
-                    player.Area.Objects.RecordDirect(id, current, AreaDelta.Kind.Remove, player, log);
+                if (current is { Length: > 0 })
+                {
+                    sent = true;
+                    if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
+                        player.Area.Objects.RecordDirect(id, current, AreaDelta.Kind.Remove, player, log);
+                }
                 return current;
             });
+            admitted = sent;
         }
         else
         {
             var target = player.Connection.WorldOutput.PublishedObject(id);
-            bool admitted = await SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ =>
+            admitted = await SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ =>
             {
                 var bytes = atGate is null ? InstanceProtocol.RemoveObject(id) : atGate();
                 if (bytes is null) return null;
@@ -385,6 +395,7 @@ public static partial class Game
         // counts the living ones again. A corpse that is consumed changes nothing, and the count is only sent when it
         // really differs (MonsterRemaining.cs).
         await SendRemainingMonsters(player);
+        return admitted;
     }
 
     static OutputRecord PresentedRecord(WorldObject target, byte[] bytes, string? log = null) =>

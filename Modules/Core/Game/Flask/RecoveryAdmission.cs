@@ -51,6 +51,9 @@ public static partial class Game
         if (use.LifePerUse > 0)
         {
             player.RecentEvents.Record(StatConditions.UsedLifeFlask, now);
+            int rage = character(Stat.GainXRageWhenYouUseALifeFlask);
+            if (rage > 0)
+                player.Rage.Gain(rage, now, RageStats.Inputs(player, character), character(Stat.HasSoulGainPrevention) != 0);
             if (character(Stat.RemoveBleedOnLifeFlaskUse) != 0)
                 player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
         }

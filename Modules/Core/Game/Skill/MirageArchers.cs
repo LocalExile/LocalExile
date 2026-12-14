@@ -204,7 +204,8 @@ public static partial class Game
             double shortest = double.PositiveInfinity;
             foreach (var (id, monster) in area.MonstersNear(from, range))
             {
-                if (!monster.Hostile || monster.Dead || monster.Life == 0) continue;
+                // As a minion's: nothing held by an encounter (an imprisoned Essence monster) or that cannot be damaged.
+                if (!monster.Hostile || monster.Dead || monster.Life == 0 || !MinionMayTarget(monster) || monster.WorldHidden) continue;
                 var position = monster.Walk.Position(at);
                 double distance = Dist(from, position);
                 if (distance <= range && distance < shortest)

@@ -4,7 +4,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    const string FuseArrowProjectile = "Metadata/Projectiles/FuseArrow";
+    internal const string FuseArrowProjectile = "Metadata/Projectiles/FuseArrow";
     const string ExplosiveArrowExplosion = "Metadata/Effects/Spells/explosivearrow_2/explosion/explosion.ao";
 
     static bool IsExplosiveArrow(string? effect) =>

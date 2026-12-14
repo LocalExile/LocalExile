@@ -47,7 +47,8 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) end, double now, int epoch, SkillCriticalRoll roll,
         ushort sequence, int repeat, double more, bool cryExerted, bool seismicExerted, double radiusMore,
-        int? rallyingDamage, int fistArea = 0, ProjectileUse? prepared = null, uint? mirage = null, bool arrived = false)
+        int? rallyingDamage, int fistArea = 0, ProjectileUse? prepared = null, uint? mirage = null, bool arrived = false,
+        SupportedGem? slam = null, AttackHand hand = default, SkillCatalog.Unarmed? weapon = null, int? offCritical = null)
     {
         var origin = ProjectileSession.Vector(end);
         var direction = (origin - ProjectileSession.Vector(from)).Unit;
@@ -63,6 +64,15 @@ public static partial class Game
             cryExerted: cryExerted, repeat: repeat, capturedSkill: source, otherWarcryExertions: seismicExerted ? 1 : 0, rallyingDamage: rallyingDamage,
             seismicExerted: seismicExerted);
         var shot = (ProjectileOffense)use.Payload!;
+        if (weapon is not null && slam is { } parent && parent.Stats.GetValueOrDefault(Stat.SupportCrystalfallChanceToTriggerCrystalfallOnHitPct) > 0)
+        {
+            shot = shot with
+            {
+                CrystalfallContact = (enemy, at) => TriggerSlamSupportLocked(player, skillId, parent, hand, weapon,
+                    offCritical, enemy.Walk.Position(at), at, Stat.SupportCrystalfallChanceToTriggerCrystalfallOnHitPct,
+                    "TriggeredSupportCrystalfall"),
+            };
+        }
         var profile = use.Profile with
         {
             NativeVolley = new() { Angles = RandomVolleyAngles(sequence, use.Profile.Count, mirage ?? player.Id, aim - origin, (uint)repeat) },

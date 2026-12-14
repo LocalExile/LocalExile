@@ -131,6 +131,7 @@ public static partial class Game
                 }, wake: true);
                 Drench(sphere, destination, destination);
                 PulseHydrosphere(sphere);
+                sphere.NextPulse = Runtime.Now + sphere.PulseEvery;
                 Runtime.Schedule(Runtime.Now + HydroDrenchTick, () => StepHydrosphere(sphere));
                 return;
             }
@@ -207,8 +208,12 @@ public static partial class Game
                 sphere.LightningVisual = lightning;
                 PresentHydroState(sphere);
             }
-            bool pulsing = !sphere.Moving && (cold || lightning);
-            if (pulsing && now >= sphere.NextPulse) PulseHydrosphere(sphere);
+            bool pulsing = cold || lightning;
+            if (pulsing && now >= sphere.NextPulse)
+            {
+                PulseHydrosphere(sphere);
+                sphere.NextPulse = now + sphere.PulseEvery;
+            }
             long next = Math.Min(sphere.Until, now + HydroDrenchTick);
             if (pulsing) next = Math.Min(next, sphere.NextPulse);
             Runtime.Schedule(next, () => StepHydrosphere(sphere));
@@ -228,7 +233,6 @@ public static partial class Game
                 Console.WriteLine($"[hydrosphere] actor={sphere.Id:x} caster={sphere.Caster:x} at={seconds:F3} centre={at.X},{at.Y} wet={sphere.Drenched.Count} cold={cold} lightning={lightning}");
             sphere.Hit(at, sphere.PulseRadius, (id, _) => Player.Area.Monsters.GetValueOrDefault(id) is { } target
                 && sphere.Drenched.GetValueOrDefault(target) > seconds, lightning ? cold ? 50 : 0 : 100, lightning ? cold ? 50 : 100 : 0);
-            sphere.NextPulse = now + sphere.PulseEvery;
         }
 
         void RemoveHydrosphere(WaterSphere sphere, bool retire)
@@ -263,36 +267,52 @@ public static partial class Game
                 .Hit(packet).Scale(contact.Multiplier).Roll(rng);
             bool critical = RollCriticalStrikeCore(Player, shot.CriticalChance, out _, shot.SkillStats,
                 !shot.Spell, shot.Spell, shot.CriticalRoll, stats, forced: false, random: null, shot.FinalSpellRepeat);
+            if (critical && !shot.NoExtraCriticalDamage)
+                hit = hit.Scale(Math.Max(0, shot.CriticalMultiplier) / 100d);
             ApplyHydroHit(sphere, hit, critical, stats, shot.SkillStats, contact.At, rng);
             return ProjectileHitResult.Hit;
         }
 
+        bool RollHydroCritical(ref DamagePacket packet, ushort skill, SupportedGem gem, bool attack,
+            SkillCriticalRoll? skillRoll, IReadOnlyDictionary<uint, int> playerStats)
+        {
+            bool critical = RollCriticalStrike(Player, SupportedCriticalChanceFor(Player, skill, release: false),
+                gem.Stats, attack: attack, skillRoll: skillRoll, playerStats: playerStats);
+            if (critical && !CriticalHitsDealNoExtraDamage(playerStats, gem.Stats))
+                packet = packet.Scale(Math.Max(0, SupportedCriticalMultiplier(Player, gem, null, playerStats)) / 100d);
+            return critical;
+        }
+
         internal void HydrospheresInArea(ushort skill, int effect, (int X, int Y) centre, int radius, bool spell,
-            SkillCriticalRoll? criticalRoll)
+            SkillCriticalRoll? criticalRoll, Func<uint, (int X, int Y), bool>? targetFilter,
+            double damageMore, int extraShockChance)
         {
             if (waterSphere is not { } sphere || HydrosphereEffect(SkillsFor(Player).EffectId(effect))) return;
             long at = Runtime.Now;
-            if (at < sphere.HitAgain || !HydroCurrent(sphere, at)
-                || (sphere.Position(at) - Vector(centre)).Length > radius
+            if (at < sphere.HitAgain || !HydroCurrent(sphere, at)) return;
+            var position = sphere.Position(at);
+            if ((position - Vector(centre)).Length > radius
+                || targetFilter?.Invoke(sphere.Id, ((int)Math.Round(position.X), (int)Math.Round(position.Y))) == false
                 || SupportedHitInputsFor(Player, skill, area: true) is not { } inputs) return;
             var supported = SupportedSkill(Player, skill);
             var caster = CharacterPlayerStats(Player);
             var random = AreaRng(Player);
             var packet = new SkillDamageContext(spell ? SkillHitKind.Spell : SkillHitKind.Attack, caster)
                 .Hit(SupportedHitFrom(inputs, suppress: false)).Roll(random);
-            bool crit = RollCriticalStrike(Player, SupportedCriticalChanceFor(Player, skill, release: false), supported.Stats,
+            bool crit = RollHydroCritical(ref packet, skill, supported,
                 attack: !spell, skillRoll: criticalRoll, playerStats: caster);
-            ApplyHydroHit(sphere, packet, crit, caster, supported.Stats, at, random);
+            ApplyHydroHit(sphere, packet.Scale(damageMore), crit, caster, supported.Stats, at, random, extraShockChance);
         }
 
         void ApplyHydroHit(WaterSphere sphere, DamagePacket damage, bool critical,
-            IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> skill, long at, Random random)
+            IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> skill, long at, Random random, int extraShockChance = 0)
         {
             sphere.HitAgain = at + sphere.HitCooldown;
             damage = HitRollModifiers.ApplyStrikeDamage(damage, critical, caster);
             double now = at / (double)ProjectileRuntime.QuantaPerSecond;
             int Get(uint name) => name == Stat.NeverChill ? 1
-                : ActorScale.Add(name, caster.GetValueOrDefault(name), PanelStats.Of(name, skill.GetValueOrDefault));
+                : ActorScale.Saturate((long)ActorScale.Add(name, caster.GetValueOrDefault(name),
+                    PanelStats.Of(name, skill.GetValueOrDefault)) + (name == Stat.ChanceToShockPct ? extraShockChance : 0));
             // WaterSphere.ot applies a 40% freeze threshold multiplier and 1500% for shock, brittle and sap.
             double baseThreshold = sphere.AilmentThreshold;
             var standard = new MonsterElementalAilments().Inflict(damage, critical, baseThreshold * 15, now, Get,

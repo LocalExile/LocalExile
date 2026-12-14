@@ -30,7 +30,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Leagues and character creation: Standard and the league modules' (Allflame, Ruthless) with their variants on the create
   screen (S→C 0x1b), 24 character slots, any class in any league (C→S 0x12 → 0x15, 0x13), straight into the game;
   the league under the area name in game (0x1d); the hardcore death screen from the character's league;
-  `Game_LEAGUES`.
+  `Game_LEAGUES`; leagues and modes a user turns off (`data/disabled-leagues.json`).
   Code: `LeagueCatalog.cs`, `LoginServerSession.cs`, Auth, Gateway.
   Docs: [01](../docs/protocol/01-login.md) §7.
 - Character deletion on the character screen (C→S 0x0c → new list 0x15 + result 0x0d);

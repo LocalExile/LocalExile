@@ -61,7 +61,12 @@ public static partial class Game
     // primary: the use's first target; once-per-use grants (the Frenzy gem) come only from it. skillStats: the used
     // skill's stats with its supports' (Power Charge on Critical); without them the gem's own.
     public static void ChargesOnHit(Player player, SpawnedMonster m, bool critical, bool spell, int effect = -1, int level = 1,
-        int quality = 0, bool? melee = null, bool primary = true, IReadOnlyDictionary<uint, int>? skillStats = null)
+        int quality = 0, bool? melee = null, bool primary = true, IReadOnlyDictionary<uint, int>? skillStats = null) =>
+        ChargesOnHit(player, m, critical, spell, criticalUse: null, effect, level, quality, melee, primary, skillStats);
+
+    static void ChargesOnHit(Player player, SpawnedMonster m, bool critical, bool spell, SkillCriticalRoll? criticalUse,
+        int effect = -1, int level = 1, int quality = 0, bool? melee = null, bool primary = true,
+        IReadOnlyDictionary<uint, int>? skillStats = null)
     {
         if (critical)
             TryGainElusiveLocked(player, critical: true, kill: false, ProjectileWorldTime(player),
@@ -78,11 +83,11 @@ public static partial class Game
         {
             var skills = SkillsFor(player);
             var cache = ChargeHitSkillStats.GetOrCreateValue(skills);
-            skill = cache.GetOrAdd((effect, level, quality), key =>
+            skill = cache.GetOrAdd((effect, level, quality), static (key, catalog) =>
             {
-                var own = skills.EffectStats(key.Effect, key.Level, key.Quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
+                var own = catalog.EffectStats(key.Effect, key.Level, key.Quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
                 return name => own.GetValueOrDefault(name);
-            });
+            }, skills);
         }
         if (skill is not null && (m.Dead || m.Life == 0))
             KillingSkills.GetOrCreateValue(m).Stats = skill;
@@ -95,6 +100,7 @@ public static partial class Game
         {
             Monster = m,
             NoArmour = facts.NoArmour,
+            CriticalUse = criticalUse,
             NoEvasion = facts.NoEvasion,
             Ignited = m.Ignites.Burning || m.Ignites.DiedBurning,
             Chilled = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
@@ -612,12 +618,20 @@ public static partial class Game
     static void StartCharges(Player player, PlayerUpdatesState updates)
     {
         var session = ChargesOf(player);
-        if (CarriedCharges.TryRemove(player.Ticket, out var entry) && entry.Charges is var carried)
+        if (CarriedCharges.TryRemove(player.Ticket, out var entry) && entry.Charges is { Count: > 0 } carried)
+        {
+            // A town takes the charges: the client clears its buff bar there, so charges kept on the server went on giving
+            // their stats (a Frenzy Charge's speed) and orbited the character with nothing on the bar until they ran out.
+            if (InTown(player))
+                Console.WriteLine($"[gateway] {player.Connection.Remote} charges carried from the last area dropped in town: " +
+                    string.Join(", ", carried.Select(c => $"{c.Held} {Charges.Name(c.Type)}")));
+            else
             {
                 session.State.Restore(carried, updates.Schedule.Now(player));
                 Console.WriteLine($"[gateway] {player.Connection.Remote} charges carried from the last area: " +
                     string.Join(", ", carried.Select(c => $"{c.Held} {Charges.Name(c.Type)} ({c.Remaining:0.0} s left)")));
             }
+        }
         session.Woken = () => WakeCharges(player);
         WakeCharges(player);
     }
@@ -758,7 +772,7 @@ public static partial class Game
         // (0x1b4 records replace no skill record, so no skill-bar restore is due).
         await SendPlayerStatSnapshot(player,
             () => PlayerSkillsBatchesIfChanged(player, skills),
-            $"0x02bc player Actor: {skills.Count} skill(s), charge stats");
+            $"player Actor: {skills.Count} skill(s), stats ({why})");
         await SendPlayerEnergyShield(player);
     }
 }
