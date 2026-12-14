@@ -279,6 +279,7 @@ public static partial class Game
             bool sirusClaimed = Sirus.ClaimRewards(player, m);
             if (m.Rarity == MonsterRarity.Unique && m.Variety is { } boss)
             {
+                int bossDropStart = drops.Count;
                 // The Incarnations' encounter-only uniques drop through AtlasBosses.Drops alone.
                 if (!AtlasBosses.IsFear(boss) && !AtlasBosses.IsDread(boss))
                     drops.AddRange(DropsFor(player).EncounterJewels(boss.Id, m.Level, rng, DropDataProvider.Default.Current));
@@ -304,6 +305,11 @@ public static partial class Game
                         snapshot: data, fragmentQuantityFactor: bossFragIiq))
                         if (modded?.AllowsBossReward(reward.Type.Id) != false) drops.Add(reward);
                 }
+                if (ElderFight.UsesShaperEscort(player.Layout.Id, boss) && !ElderFight.ShaperSurvived(m))
+                    for (int i = drops.Count - 1; i >= bossDropStart; i--)
+                        if (drops[i].Type.Id == "Metadata/Items/Jewels/JewelPrismatic"
+                            && UniquesFor(player).NameOf(drops[i].Item) == "Watcher's Eye")
+                            drops.RemoveAt(i);
                 if (IsTwilightStrandHillock(player.Layout.Id, boss.Id))
                 {
                     drops.AddRange(DropsFor(player).RollHillockStarterDrop(player.Character.ClassRow, rng));
