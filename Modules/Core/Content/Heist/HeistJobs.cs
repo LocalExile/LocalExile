@@ -81,6 +81,9 @@ static class HeistJobs
     // spot on the third walk, and the job dropped after the eighth.
     const double RetrySeconds = 0.5;
     const int PlaceOnTry = 3, MaxTries = 8;
+    // Cells beyond the object's reach a rogue may still work it from when no
+    // floor cell is in the reach itself (Estimated: about a player's arm).
+    const int NearSlack = 3;
 
     // The client's HeistLockPick action (ActionTypes, 0x141af41c0) drives every
     // timed job: it reads the target's heist_lock_type, takes the job from that
@@ -150,7 +153,7 @@ static class HeistJobs
         _ => null,
     };
 
-    static (ushort Id, bool Channel) JobSkill(Player p, SpawnedMonster ally, int job, StateMachineData? target)
+    static (ushort Id, bool Channel, int Effect) JobSkill(Player p, SpawnedMonster ally, int job, StateMachineData? target)
     {
         var skills = SkillsFor(p);
         int type = -1, drill = -1, wallVent = -1;
@@ -166,10 +169,10 @@ static class HeistJobs
         foreach (string[]? art in (string[]?[])[LockArt(type, drill, wallVent, laser, door), JobArt[job]])
             foreach (string name in art ?? [])
                 foreach (var (effect, id) in ally.SkillIds)
-                    if (skills.EffectId(effect) == name && IsJobSkill(effect)) return (id, Channel(effect));
+                    if (skills.EffectId(effect) == name && IsJobSkill(effect)) return (id, Channel(effect), effect);
         foreach (var (effect, id) in ally.SkillIds)
-            if (Channel(effect)) return (id, true);
-        return (0, false);
+            if (Channel(effect)) return (id, true, effect);
+        return (0, false, -1);
     }
     static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<uint, Order>> Orders = new();
 
@@ -348,6 +351,17 @@ static class HeistJobs
         bool there = ally.Walk.Floor(to.X, to.Y) && PlayerWalk.InReach(to, (order.X, order.Y), order.Size, ally.Walk.Floor);
         if (!there)
         {
+            // An object with no floor cell in its exact reach (a chest or
+            // door against a wall, a marker with no blocker) is still worked
+            // from close by: the rogue walks as near as the floor allows
+            // before it falls back to the player's spot, which left it
+            // standing where it was.
+            int near = order.Size + NearSlack;
+            (_, to, arrives) = ally.Walk.Approach(order.X, order.Y, near, now);
+            there = ally.Walk.Floor(to.X, to.Y) && Math.Abs(to.X - order.X) <= near && Math.Abs(to.Y - order.Y) <= near;
+        }
+        if (!there)
+        {
             (_, to, arrives) = ally.Walk.Approach(order.Stand.X, order.Stand.Y, 2, now);
             there = ally.Walk.Floor(to.X, to.Y) && Math.Abs(to.X - order.Stand.X) <= 4 && Math.Abs(to.Y - order.Stand.Y) <= 4;
         }
@@ -458,8 +472,16 @@ static class HeistJobs
     // its own length (the object's pick time, not the clip's).
     static async Task<bool> Act(Player runner, uint id, SpawnedMonster ally, Order order, double now)
     {
-        var (skill, channel) = JobSkill(order.Leader, ally, order.Job, order.States);
+        var (skill, channel, effect) = JobSkill(order.Leader, ally, order.Job, order.States);
         if (skill == 0) return false;
+        // The granted record carries no skill_art_variation, so an Art skill
+        // (HeistDemolitionistTrapDisarmArt3: art 3, the DoubleSlash keys of
+        // Isla's .act) played art 0's ChannelUnleash/Channel keys, which her
+        // .act does not have: nothing played. The art goes on the skill's own
+        // stats before the action, as monster skills carry it (Monsters.Art).
+        if (SkillsFor(order.Leader).ArtVariation(effect) is int art and > 0)
+            await SendWorldRecord(runner, id, InstanceEntities.SkillStatsUpdate(id, skill, 0,
+                [(Stat.SkillArtVariation, art)]), $"Heist rogue 0x{id:x} skill 0x{skill:x} art {art}");
         var pos = ally.Walk.Position(now);
         return await SendWorldRecord(runner, id, () => InstanceProtocol.ActionStarted(id, pos.X, pos.Y,
             order.X, order.Y, skill, ally.NextSequence(), 0x0800, order.Target),
