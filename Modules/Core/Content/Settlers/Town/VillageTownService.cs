@@ -622,8 +622,6 @@ public static class VillageTownService
         byte[] workerPkt, recruitPkt;
         byte[][] shipPkts = new byte[VillageData.ShipCount][];
         byte[][] quotaPkts = new byte[VillageData.PortCount][];
-        byte[]?[] mapNamePkts = new byte[VillageData.MapDeviceCount][];
-        byte rewardNotice;
 
         lock (state.Gate)
         {
@@ -631,11 +629,7 @@ public static class VillageTownService
             workerPkt = InstanceVillage.FullWorkerList(state.ToWireWorkers());
             recruitPkt = InstanceVillage.RecruitPool(state.RecruitPoolFlag, state.ToWireRecruits());
             for (int i = 0; i < VillageData.ShipCount; i++)
-            {
-                var s = state.Ships[i];
-                byte portRow = s.State == 0 ? InstanceVillage.NoneRow : s.PortRow;
-                shipPkts[i] = InstanceVillage.ShipUpdate((byte)i, portRow, s.FailureRow, s.CargoExports);
-            }
+                shipPkts[i] = state.Ships[i].ToWireUpdate();
             for (int p = 0; p < VillageData.PortCount; p++)
             {
                 var slots = new InstanceVillage.PortQuotaSlot[VillageData.QuotasPerPort];
@@ -643,27 +637,21 @@ public static class VillageTownService
                     slots[q] = state.PortQuotas[p][q].ToWire();
                 quotaPkts[p] = InstanceVillage.PortQuotas((byte)p, slots);
             }
-            for (int d = 0; d < VillageData.MapDeviceCount; d++)
-            {
-                string mapName = state.MapDevices[d].CurrentMapName;
-                if (!string.IsNullOrEmpty(mapName))
-                    mapNamePkts[d] = InstanceVillage.MapDeviceCurrentMapName((byte)d, mapName);
-            }
-            rewardNotice = state.ActiveRewardNotice;
         }
 
+        await PublishStateAsync(player, state, force: true);
         await Program.Send(player, workerPkt, "0x02c9[0x00] village full worker list");
         await Program.Send(player, recruitPkt, "0x02c9[0x01] village recruit pool");
         for (int i = 0; i < VillageData.ShipCount; i++)
+        {
+            // Entry clears the transient name even for running devices. The timer and history live in 04.
+            await Program.Send(player, InstanceVillage.MapDeviceCurrentMapName((byte)i, ""),
+                $"0x02c9[0x0d] clear map device {i} name");
             await Program.Send(player, shipPkts[i], $"0x02c9[0x02] village ship {i} state");
+        }
+        await Program.Send(player, InstanceVillage.ActiveRewardNotice(0), "0x02c9[0x08] clear active reward notice");
         for (int p = 0; p < VillageData.PortCount; p++)
             await Program.Send(player, quotaPkts[p], $"0x02c9[0x03] village port {p + 1} quotas");
-        await PublishStateAsync(player, state, force: true);
-        for (int d = 0; d < VillageData.MapDeviceCount; d++)
-            if (mapNamePkts[d] is { } pkt)
-                await Program.Send(player, pkt, $"0x02c9[0x0d] map device {d} current map name");
-        if (rewardNotice > 0)
-            await Program.Send(player, InstanceVillage.ActiveRewardNotice(rewardNotice), $"0x02c9[0x08] active reward notice {rewardNotice}");
 
         await NotifyStateSyncedAsync(player, state);
     }
@@ -723,10 +711,7 @@ public static class VillageTownService
         lock (state.Gate)
         {
             for (int i = 0; i < VillageData.ShipCount; i++)
-            {
-                var s = state.Ships[i];
-                pkts[i] = InstanceVillage.ShipUpdate((byte)i, s.PortRow, s.FailureRow, s.CargoExports);
-            }
+                pkts[i] = state.Ships[i].ToWireUpdate();
         }
         for (int i = 0; i < VillageData.ShipCount; i++)
             await Program.Send(player, pkts[i], $"0x02c9[0x02] village ship {i} update");

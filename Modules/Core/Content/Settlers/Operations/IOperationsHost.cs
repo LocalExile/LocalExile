@@ -830,10 +830,10 @@ public static class OperationsSubsystem
         // Flush any funded offline catch-up / arrived ships / map runs / disenchants on area enter.
         await TickOperationsAsync(player, 0.0);
 
-        // Only perform village wire syncs in areas where VillageRules (0x9b) is relevant (Kingsmarch, Karui Shores, Hideouts).
-        // VillageTownService.SyncFullAsync already sends ships, quotas, and active map names; only refresh reward notice visibility here.
-        if (!IsVillageArea(player)) return;
-        await Rewards.SyncRewardVisibilityAsync(player);
+        // SyncFullAsync already cleared the previous area's reward notice.
+        if (IsVillageArea(player))
+            await Send(player, InstanceVillage.RulesetEvent(InstanceVillage.EventCheckRewardIconVisibility),
+                "0x001e village check_reward_icon_visibility");
     }
 
     /// <summary>Advances Shipping, Mapping, and Disenchanting on the authoritative funded clock (online tick or offline catch-up).</summary>

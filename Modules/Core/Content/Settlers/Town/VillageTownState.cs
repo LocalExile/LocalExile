@@ -491,6 +491,10 @@ public sealed class TownShip
         && ((TimerTotal > 0 && TimerElapsed >= TimerTotal)
             || (ArrivalUtc > DepartedUtc && ElapsedSeconds >= TotalVoyageSeconds - 1e-6));
     public bool IsAtSea => State == 1 && !BossPending && !IsVoyageComplete;
+
+    internal byte[] ToWireUpdate() => State == Operations.VillageShippingService.ShipStateIdle
+        ? Operations.VillageShippingService.IdleShipUpdate((byte)ShipIndex)
+        : InstanceVillage.ShipUpdate((byte)ShipIndex, PortRow, FailureRow, CargoExports);
 }
 
 /// <summary>One of the 3 Atlas Runner map devices (<c>device_index = 0..2</c>).</summary>
@@ -519,8 +523,8 @@ public sealed class TownMapDevice
 
     public InstanceVillage.MapDeviceState ToWire()
     {
-        byte f1 = State == 1 ? (byte)(StateFlags1 & ~0x01) : (byte)(StateFlags1 | 0x01);
-        return new(TimerElapsed, TimerTotal, f1, StateFlags2, [.. MapCompletionPercents]);
+        byte f1 = IsRunning ? (byte)(StateFlags1 & ~0x01) : (byte)(StateFlags1 | 0x01);
+        return new(IsRunning ? TimerElapsed : 0, IsRunning ? TimerTotal : 0, f1, StateFlags2, [.. MapCompletionPercents]);
     }
 }
 
@@ -666,7 +670,7 @@ public sealed class VillageTownState
             }
             else
             {
-                shipTimers[i] = new(s.TimerElapsed, s.TimerTotal);
+                shipTimers[i] = new(0, 0);
             }
             if (shipKidnapSlot == 0 && (s.BossPending || s.State == 3))
             {
