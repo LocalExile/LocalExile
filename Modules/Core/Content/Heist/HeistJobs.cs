@@ -67,7 +67,8 @@ static class HeistJobs
         public readonly Func<Player, Task> Complete = complete;
         public double BusyUntil;
         public bool Complained;
-        public IDisposable? Watch;
+        // The job is under way: the wing's hit observer (HeistWingGuards.Observe) sets it back.
+        public bool Watch;
         // The rogue plays a HeistLockPick skill: the client shows the bar and sets it back on a hit.
         public bool Bar;
         public int Size, Tries;
@@ -240,10 +241,18 @@ static class HeistJobs
         return JobLine[order.Job];
     }
 
+    // The wing's hit observer reports every hostile hit on the rogue; only a
+    // job under way loses time to it. A hit outside a job does nothing.
+    // Runs under the combat lock: no allocation.
+    internal static void Contact(InstanceState instance, uint id, uint attacker, double now)
+    {
+        if (Orders.TryGetValue(instance, out var orders) && orders.TryGetValue(id, out var order) && order.Watch)
+            order.Progress.Contact(attacker, now);
+    }
+
     public static void Clear()
     {
-        foreach (var (_, orders) in Orders)
-            foreach (var order in orders.Values) order.Watch?.Dispose();
+        HeistWingGuards.ReleaseObservers();
         Orders.Clear();
         Spoken.Clear();
     }
@@ -356,7 +365,7 @@ static class HeistJobs
                     continue;
                 }
             }
-            else if (order.Watch is null && now < order.Progress.Starts) continue;
+            else if (!order.Watch && now < order.Progress.Starts) continue;
             // The rogue keeps working while the player fights or walks elsewhere in the
             // instance, as long as the player stays in the run (Estimated: retail rogues
             // finish a job without the player beside them).
@@ -364,18 +373,15 @@ static class HeistJobs
                 && p.Area.Objects.Has(order.Target);
             if (!runner.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead)
             {
-                if (orders.TryRemove(id, out _))
-                {
-                    order.Watch?.Dispose();
-                    if (order.Job == 4) await HeistBarriers.Working(runner, order.Target, false);
-                }
+                if (orders.TryRemove(id, out _) && order.Job == 4) await HeistBarriers.Working(runner, order.Target, false);
                 continue;
             }
             if (live && now < order.Progress.Ends)
             {
-                if (order.Watch is null)
+                if (!order.Watch)
                 {
-                    order.Watch = ObserveAllyHits(p, id, ally, order.Progress.Contact);
+                    order.Watch = true;
+                    HeistWingGuards.Observe(p, order.Plan, id, ally);
                     await JobState(runner, id, ally, order.Job, order.Tier);
                     order.Bar = await Act(runner, id, ally, order, now);
                     if (order.Job == 4) await HeistBarriers.Working(runner, order.Target, true);
@@ -413,7 +419,6 @@ static class HeistJobs
                 continue;
             }
             if (!orders.TryRemove(id, out _)) continue;
-            order.Watch?.Dispose();
             if (ally.BusyUntil == order.BusyUntil)
             {
                 ally.Aggro = true;
@@ -422,14 +427,14 @@ static class HeistJobs
             // A single-clip skill ends by itself; ending it would cut a clip
             // longer than the job (Tibbs' 2170 ms smash on a 500 ms marker).
             if (order.Bar) await SendWorldRecord(runner, id, InstanceProtocol.ActionEnded(id), $"Heist rogue 0x{id:x} ends job {order.Job}");
-            if (order.Watch != null) await JobState(runner, id, ally, -1, -1);
+            if (order.Watch) await JobState(runner, id, ally, -1, -1);
             if (live) await order.Complete(p);
             // No client text exists for a rogue that cannot reach its job
             // (Estimated wording, in the style of the "is performing" line).
             // The order is gone, so the same object can be ordered again.
             if (stuck && !order.Progress.Started && p.Instance == runner.Instance && !p.Closed && !p.LeavingArea && p.PlayerLife != 0)
                 await PlayerOf(p).Tell($"{ally.Variety?.Name} cannot reach the job.");
-            if (order.Job == 4 && order.Watch is not null) await HeistBarriers.Working(runner, order.Target, false);
+            if (order.Job == 4 && order.Watch) await HeistBarriers.Working(runner, order.Target, false);
         }
     }
 

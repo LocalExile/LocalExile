@@ -421,7 +421,10 @@ static partial class HeistWingGuards
         if (player.Frames.MemberCount == 1)
         {
             if (player.PlayerLife > 0 && HeistTrip.WingAt(player) is { } wing)
+            {
+                ObserveWing(player, wing.WingIndex);
                 await FollowCrew(player, player, wing, dt);
+            }
             return;
         }
         var party = player.Frames.Players();
@@ -459,7 +462,11 @@ static partial class HeistWingGuards
         await Step(player, plan, duty, dt);
         if (instance != player.Instance || instance != leader.Instance || player.LeavingArea || leader.LeavingArea) return;
         foreach (byte hired in duty.Following)
-            await FollowRogue(player, leader, CompanionId(player, plan, hired), !duty.Recovered);
+        {
+            uint id = CompanionId(player, plan, hired);
+            if (id != 0 && player.Area.Monsters.TryGetValue(id, out var ally) && !ally.Dead) Observe(leader, plan, id, ally);
+            await FollowRogue(player, leader, id, !duty.Recovered);
+        }
         duty.Recovered = true;
     }
 
@@ -703,9 +710,63 @@ static partial class HeistWingGuards
         public double Remaining, Walk, Refresh, NextVisual;
         public bool Reverse, Recovered, Posted, Alerted, Fighting;
         public Support[]? Crew;
+        // The rogues' hit observers, by rogue id (see Observe).
+        public readonly ConcurrentDictionary<uint, Observed> Observers = new();
     }
 
+    sealed record Observed(Player Owner, SpawnedMonster Body, IDisposable Token);
+
     static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<int, Duty>> Watches = new();
+    // The wing whose rogues are observed now, per instance (-1: none).
+    static readonly ConditionalWeakTable<InstanceState, StrongBox<int>> ObservedWing = new();
+
+    // Guards see a rogue for its whole time in the wing, not only while it
+    // works a job: NPCAlliesBase.ot makes the rogues team 1 monsters with a
+    // LifeMultiplier of 400 and HeistNPCLifeRegen, meant to be hit. The rogue
+    // keeps DamageImmune and never dies (set_cannot_die = 1 there). Unknown:
+    // what retail does to a rogue at low life. NPCAlliesBase declares a
+    // server-set damage_penalty state and Huck, Tibbs and Vinderi have
+    // basic_action FleeFaceTarget, with no source for either's trigger, so
+    // no downed, flee or cannot-die state is built. A hit outside a job does
+    // nothing; HeistJobs.Contact sets back a running job.
+    // Registering again only when the owner or the body changes keeps the
+    // per-tick call free of allocations.
+    internal static void Observe(Player owner, HeistContractPlan plan, uint id, SpawnedMonster ally)
+    {
+        var observers = Watch(owner, plan).Observers;
+        if (observers.TryGetValue(id, out var current) && current.Owner == owner && current.Body == ally) return;
+        var instance = owner.Instance;
+        var next = new Observed(owner, ally, ObserveAllyHits(owner, id, ally,
+            (attacker, now) => HeistJobs.Contact(instance, id, attacker, now)));
+        // A new registration for the same id already retired the old token.
+        if (observers.TryGetValue(id, out var old)) old.Token.Dispose();
+        observers[id] = next;
+    }
+
+    static void Release(Duty duty)
+    {
+        foreach (var (id, observed) in duty.Observers)
+            if (duty.Observers.TryRemove(id, out _)) observed.Token.Dispose();
+    }
+
+    // Moving to another wing ends the last one's observers.
+    static void ObserveWing(Player player, int wing)
+    {
+        var current = ObservedWing.GetValue(player.Instance, static _ => new(-1));
+        if (current.Value == wing) return;
+        if (current.Value >= 0 && Watches.TryGetValue(player.Instance, out var duties)
+            && duties.TryGetValue(current.Value, out var last))
+            Release(last);
+        current.Value = wing;
+    }
+
+    // A hot reload drops the callbacks into this module.
+    internal static void ReleaseObservers()
+    {
+        foreach (var (_, duties) in Watches)
+            foreach (var (_, duty) in duties) Release(duty);
+        foreach (var (_, wing) in ObservedWing) wing.Value = -1;
+    }
 
     // A patrol member is a patrol only, never also a guard: the game rolls patrols and
     // guards as separate kinds (heist_patrols_are_* / heist_guards_are_*, *_patrol_damage
