@@ -101,6 +101,7 @@ public sealed partial class AbyssEncounter
         [JsonIgnore] public readonly ConcurrentQueue<(int X, int Y)> Kills = new();
         public bool Final = true;
         public uint Crystal, DepthEntrance;
+        [JsonIgnore] public bool DepthGatePublished;
         public ulong DepthInstance;
         public string DepthArea = "AbyssLeagueBoss";
         public bool Consort, Spire;
@@ -526,11 +527,18 @@ public sealed partial class AbyssEncounter
 
     async Task Advance(Player player, State state, double seconds)
     {
-        if (state.Stage == Stage.Over || !IsMonsterRunner(player) || !Current(player)) return;
+        // A hot reload restores completed pits without firing PlayerEntered for current players.
+        if (state.Stage == Stage.Over && (state.DepthEntrance == 0 || state.DepthGatePublished)) return;
+        if (!IsMonsterRunner(player) || !Current(player)) return;
         await state.Gate.WaitAsync();
         try
         {
-            if (state.Stage == Stage.Over || !Current(player)) return;
+            if (!Current(player)) return;
+            if (state.Stage == Stage.Over)
+            {
+                if (state.DepthEntrance != 0 && !state.DepthGatePublished) await ShowDepthEntrance(player, state);
+                return;
+            }
             await Sync(player, state);
             state.Now += Math.Max(0, seconds);
             double now = AreaTime(player);
