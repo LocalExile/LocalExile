@@ -944,7 +944,18 @@ public sealed partial class UltimatumModule : IModule
         return new(mods, [], new(stats));
     }
 
-    static int Radius(Player p, Live live) => Math.Clamp(70 + S(p, "map_ultimatum_encounter_radius_+%_per_round") * live.Run.Completed * 70 / 100, 20, 150);
+    static int Radius(Player p, Live live)
+    {
+        int radius = 70;
+        foreach (ushort hash in live.Run.Active)
+        {
+            if (UltimatumTables.Find(hash) is not { Id: "Radius1", ArenaRadius: > 0 } limited) continue;
+            radius = limited.ArenaRadius;
+            break;
+        }
+        int atlasGrowth = S(p, "map_ultimatum_encounter_radius_+%_per_round");
+        return Math.Clamp(radius + atlasGrowth * live.Run.Completed * radius / 100, 20, 150);
+    }
 
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
 
@@ -992,13 +1003,14 @@ public sealed partial class UltimatumModule : IModule
                 if (p.Area.Monsters.TryGetValue(id, out var monster) && (monster.Dead || monster.Life == 0))
                 { live.Run.Killed(id); changed = true; }
             double now = AreaTime(p);
+            int radius = Radius(p, live);
             foreach (var peer in Challengers(p, live).ToArray())
             {
                 // BuildWave sets LastTick for a new round. A restored fight must reclaim its player buffs.
                 await PlayerEffects(peer, live);
                 string name = CharacterName(peer);
                 if (live.Inscription is not null || p.Layout.Id == BossArena
-                    || Distance(peer.Walk.Position(now), (live.X, live.Y)) <= Radius(p, live)) live.Outside.Remove(name);
+                    || Distance(peer.Walk.Position(now), (live.X, live.Y)) <= radius) live.Outside.Remove(name);
                 else if (!live.Outside.TryGetValue(name, out double since)) live.Outside[name] = now;
                 else if (now - since >= 5 && live.Party.Fail(name))
                 {
