@@ -14,15 +14,10 @@ public static partial class Game
         // These restrictions belong to the player using the skill himself, not to the mirage.
         foreach (uint name in new[] { Stat.KeystoneAncestralBond, Stat.DealNoDamageYourself })
             caster.Remove(name);
-        return shot with
+        return shot.ScaleHitAndAilmentDamage(factor) with
         {
             MirageSource = null, Mirage = true, CriticalTrigger = null, ClientPredicted = false,
-            ActualCaster = caster, Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),
-            Hit = shot.Hit.Scale(factor), AreaHit = shot.AreaHit?.Scale(factor),
-            Ignite = shot.Ignite.ScaleDamage(factor),
-            Poison = shot.Poison.ScaleDamage(factor),
-            Bleed = shot.Bleed with { Min = shot.Bleed.Min * factor, Max = shot.Bleed.Max * factor,
-                CriticalMin = shot.Bleed.CriticalMin * factor, CriticalMax = shot.Bleed.CriticalMax * factor }
+            ActualCaster = caster, Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty)
         };
     }
 
