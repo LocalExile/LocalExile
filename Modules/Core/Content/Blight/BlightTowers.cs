@@ -277,13 +277,13 @@ public static class BlightTowers
     /// Stone Gaze, and Lightning Storm).</summary>
     public static double BaseInterval(string towerId, int empower, IReadOnlyDictionary<uint, int> ringStats)
     {
+        if (towerId == "LightningStormTower") return 10.0;
         double interval = towerId switch
         {
             "ChillingTower1" or "ChillingTower2" or "ChillingTower3" => 1.00,
             "FreezingTower" => 1.50,
             "IcePrisonTower" => empower switch { 1 => 4.50, 2 => 4.00, 3 => 3.50, _ => 5.00 },
             "ShockingTower1" or "ShockingTower2" or "ShockingTower3" => 1.00,
-            "LightningStormTower" => empower switch { 1 => 0.34, 2 => 0.28, 3 => 0.22, _ => 0.40 },
             "ArcingTower" => 0.575,
             "StunningTower1" => 0.70,
             "StunningTower2" => 0.35,
@@ -299,7 +299,6 @@ public static class BlightTowers
         {
             "IcePrisonTower" => ringStats.GetValueOrDefault(Stat.BlightGlacialcageTowerCooldownRecoveryPlusPct),
             "PetrificationTower" => ringStats.GetValueOrDefault(Stat.BlightStonegazeTowerCooldownRecoveryPlusPct),
-            "LightningStormTower" => -ringStats.GetValueOrDefault(Stat.BlightLightningstormTowerDelayPlusPct),
             "FlameTower1" or "FlameTower2" or "FlameTower3" => ringStats.GetValueOrDefault(Stat.BlightFireballTowerCastSpeedPlusPct),
             "FlamethrowerTower" => ringStats.GetValueOrDefault(Stat.BlightFlamethrowerTowerCastSpeedPlusPct),
             _ => 0,
@@ -510,6 +509,7 @@ public static class BlightTowers
         // 1. Expire timed control debuffs (Stone Gaze, Glacial Cage, Seismic stun, Brittle/Sap/Scorch/Malediction) and step Meteor burning ground.
         ExpireTimedControls(d, player, now);
         await StepBurningGrounds(player, d, living, now);
+        await StepLightningStorms(player, d, living, now, update);
 
         var members = membersOf(player);
         await StepShockGrounds(player, d, living, now);
@@ -584,12 +584,18 @@ public static class BlightTowers
                 if (dist <= effectiveRadius) inRange.Add((enemy.Id, enemy.Lane, enemy.M, enemy.Pos, dist, immune && !bypasses));
             }
             if (inRange.Count == 0) continue;
-            inRange.Sort((a, b) => a.Dist.CompareTo(b.Dist));
+            bool isLightningStorm = tower.Id == "LightningStormTower";
+            if (isLightningStorm)
+                inRange.Sort(static (a, b) => a.Dist == b.Dist ? a.Id.CompareTo(b.Id) : a.Dist.CompareTo(b.Dist));
+            else
+                inRange.Sort(static (a, b) => a.Dist.CompareTo(b.Dist));
 
             lock (d) spot.NextFire = now + interval;
 
             // Emit native tower cast animation for the exact Empowering tier (0..3), triggering EmptyAction* child projectiles via 0x01ce.
-            await SendTowerCast(player, d, spot, empower, inRange[0].Pos.X, inRange[0].Pos.Y, update);
+            var aim = isLightningStorm && ringStats.GetValueOrDefault(Stat.BlightLightningstormTowerStormsOnEnemies) <= 0
+                ? (X: spot.X, Y: spot.Y) : inRange[0].Pos;
+            await SendTowerCast(player, d, spot, empower, aim.X, aim.Y, update);
 
             // Pure control towers (no damage): Glacial Cage & Stone Gaze.
             if (tower.Id == "IcePrisonTower")
@@ -650,6 +656,11 @@ public static class BlightTowers
                 continue;
             }
 
+            if (isLightningStorm)
+            {
+                StartLightningStorm(d, spot, aim, effectiveRadius, scaledDmg, empower, bypasses, ringStats, now);
+                continue;
+            }
             await FireDamageTower(player, d, spot, tower, inRange, living, scaledDmg, empower, bypasses, ringStats, now,
                 effectiveRadius);
         }
@@ -777,19 +788,6 @@ public static class BlightTowers
                     + ringStats.GetValueOrDefault(Stat.BlightShocknovaTowerShockEffectPlusPct);
                 await PlaceShockGrounds(player, d, spot, effectiveRadius, now, bypasses, groundBase, groundShockEffect);
                 await StepShockGrounds(player, d, allLiving, now);
-                break;
-            }
-            case "LightningStormTower":
-            {
-                bool onEnemies = ringStats.GetValueOrDefault(Stat.BlightLightningstormTowerStormsOnEnemies) > 0;
-                int strikes = (onEnemies ? 5 : 3) + empower;
-                int shockPct = Math.Min(50, 20 + empower * 5);
-                for (int i = 0; i < Math.Min(strikes, inRange.Count); i++)
-                {
-                    var t = inRange[i];
-                    if (!t.Immune) ApplyTowerAilment(t.M, MonsterElementalAilments.Kind.Shock, 3.0, shockPct, now);
-                    await HitBlightMonster(player, d, t.Id, t.M, EffectiveHit(damage, t.Immune), DamageType.Lightning, now, tower.Name);
-                }
                 break;
             }
             case "ArcingTower":
@@ -1004,6 +1002,76 @@ public static class BlightTowers
         }
         foreach (uint id in expired)
             await BlightEncounter.Shared(player, member => SendWorldRemoval(member, id, "Blight Shock Nova ground expired"));
+    }
+
+    static void StartLightningStorm(Defence d, Spot spot, (int X, int Y) centre, double radius, int damage, int empower, bool bypasses,
+        IReadOnlyDictionary<uint, int> ringStats, double now)
+    {
+        // GrantedEffects 1505–1508 and GrantedEffectStatSets 1516–1519: cast, then a 13-second storm.
+        double castTime = 3.0 / Math.Max(0.25, 1.0 + EmpoweringCastSpeedPct(empower, ringStats) / 100.0);
+        double interval = (0.200 - 0.030 * empower)
+            * Math.Max(0.01, 1.0 + ringStats.GetValueOrDefault(Stat.BlightLightningstormTowerDelayPlusPct) / 100.0);
+        // GrantedEffectStatSets[1520]: each triggered explosion has a base radius of 10 grid units.
+        int impactArea = 0;
+        double impactRadius = 10 * SkillArea.RadiusMultiplier(impactArea);
+        lock (d)
+        {
+            ushort impact = spot.TriggeredSkillIds.Length > empower ? spot.TriggeredSkillIds[empower] : (ushort)0;
+            d.LightningStorms.Add(new(spot.Id, impact, centre.X, centre.Y, radius, impactRadius, now + castTime + 13.0, interval,
+                now + castTime + interval, damage, 3 + empower, 20 + empower * 5, bypasses));
+        }
+    }
+
+    static async Task StepLightningStorms(Player player, Defence d,
+        List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> living, double now,
+        Func<Player, uint, Func<byte[]>, string, Task> update)
+    {
+        List<(LightningStormZone Storm, int Strikes)>? due = null;
+        lock (d)
+        {
+            for (int i = d.LightningStorms.Count - 1; i >= 0; i--)
+            {
+                var storm = d.LightningStorms[i];
+                if (now >= storm.Until) { d.LightningStorms.RemoveAt(i); continue; }
+                if (now < storm.NextStrike) continue;
+                int strikes = (int)Math.Floor((now - storm.NextStrike) / storm.Interval) + 1;
+                d.LightningStorms[i] = storm with { NextStrike = storm.NextStrike + strikes * storm.Interval };
+                (due ??= []).Add((storm, strikes));
+            }
+        }
+        if (due is null) return;
+        foreach (var (storm, strikes) in due)
+        {
+            var targets = living.Select(enemy => (Enemy: enemy, Distance: Dist(storm.X, storm.Y, enemy.Pos.X, enemy.Pos.Y)))
+                .Where(target => target.Distance <= storm.Radius + storm.ImpactRadius)
+                .OrderBy(target => target.Distance).ThenBy(target => target.Enemy.Id).ToArray();
+            var centres = new List<(int X, int Y)>(storm.TargetCount);
+            for (int strike = 0; strike < strikes; strike++)
+            {
+                centres.Clear();
+                foreach (var (enemy, distance) in targets)
+                {
+                    if (centres.Count == storm.TargetCount || distance > storm.Radius) break;
+                    if (enemy.M.Dead || enemy.M.Life == 0) continue;
+                    centres.Add(enemy.Pos);
+                }
+                foreach (var centre in centres)
+                {
+                    if (storm.ImpactSkill != 0)
+                        await update(player, storm.Tower,
+                            () => InstanceProtocol.InstantAction(storm.Tower, storm.ImpactSkill, centre.X, centre.Y, triggered: true),
+                            $"Blight Lightning Storm strike at ({centre.X}, {centre.Y})");
+                    foreach (var (enemy, _) in targets)
+                    {
+                        if (enemy.M.Dead || enemy.M.Life == 0 || Dist(centre.X, centre.Y, enemy.Pos.X, enemy.Pos.Y) > storm.ImpactRadius) continue;
+                        bool immune = !storm.BypassesImmunity && IsImmune(d, enemy.Lane, enemy.M, TowerFamily.Lightning);
+                        if (!immune) ApplyTowerAilment(enemy.M, MonsterElementalAilments.Kind.Shock, 3.0, storm.Shock, now);
+                        int damage = immune ? Math.Max(1, storm.Damage / 100) : storm.Damage;
+                        await HitBlightMonster(player, d, enemy.Id, enemy.M, damage, DamageType.Lightning, now, "Lightning Storm Tower");
+                    }
+                }
+            }
+        }
     }
 
     static async Task StepBurningGrounds(Player player, Defence d,
