@@ -446,12 +446,13 @@ static class AtlasBosses
             ? MonsterStates.DefaultVisibleStates(variety, variety.StateMachine)
             : null;
 
-    internal static LifePhaseGate? Phases(MonsterCatalog.Variety variety, int level = 84) =>
+    internal static LifePhaseGate? Phases(MonsterCatalog.Variety variety, int level = 84, string? areaId = null) =>
         // The Incarnation of Fear fights without a shielded phase (poewiki's moves; two live videos): a 75/50/25 gate kept
         // it standing at the arena centre for most of a fast kill.
         // Dread: its rose phases at 75/50/25% life, the uber's at 90/60/30% (poewiki); DreadFight runs them.
         IsFear(variety) ? null
         : variety.Id == Shaper && level < 85 ? new([50, 25])
+        : ElderFight.UsesShaperEscort(areaId, variety) ? new([25])
         : IsDread(variety) ? new(IsDreadUber(variety) ? [90, 60, 30] : [75, 50, 25])
         : IsInfiniteHunger(variety) || IsBlackStar(variety) ? new([66, 33])
         : IsMavenBrain(variety) || IsFragmentOfNeglect(variety) || IsFragmentOfFear(variety) || IsFragmentOfDread(variety) ? new([50])

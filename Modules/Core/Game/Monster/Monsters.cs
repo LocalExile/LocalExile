@@ -1321,7 +1321,7 @@ public static partial class Game
                 KingGrace = !friendly && KingInMists.IsBoss(variety),
                 FetishGrace = !friendly && KingInMists.IsFetish(variety),
                 // The thresholds the Atlas bosses change phase at (by boss family, AtlasBosses.Phases).
-                LifePhases = modulePlan?.LifeThresholds is { Count: > 0 } ? new(modulePlan.LifeThresholds) : !friendly && brine ? new([75, 50, 25]) : !friendly && atlas ? AtlasBosses.Phases(variety, level) : !friendly && DepravedTrinity.IsBoss(variety) ? new([66, 33]) : !friendly ? (Yugul.Phases(player, variety) ?? Arakaali.Phases(player, variety) ?? (player.Layout.Id == Sirus.Area ? Sirus.Phases(variety) : null) ?? KitavaActFive.Phases(variety) ?? KitavaActTen.Phases(variety)) : null,
+                LifePhases = modulePlan?.LifeThresholds is { Count: > 0 } ? new(modulePlan.LifeThresholds) : !friendly && brine ? new([75, 50, 25]) : !friendly && atlas ? AtlasBosses.Phases(variety, level, player.Layout.Id) : !friendly && DepravedTrinity.IsBoss(variety) ? new([66, 33]) : !friendly ? (Yugul.Phases(player, variety) ?? Arakaali.Phases(player, variety) ?? (player.Layout.Id == Sirus.Area ? Sirus.Phases(variety) : null) ?? KitavaActFive.Phases(variety) ?? KitavaActTen.Phases(variety)) : null,
                 EntranceGrace = waitingForBanditChoice || !friendly && (brine && player.Layout.Id == "2_6_15" || player.Layout.Id == Sirus.Area && Sirus.IsActor(variety) || KitavaActFive.IsActor(variety) || KitavaActTen.IsActor(variety) || DepravedTrinity.IsBoss(variety) || VaalOversoul.IsBoss(variety) || DoedreSewers.IsBoss(variety)
                     || player.Layout.Id == SolarisLunaris.Area && (SolarisLunaris.IsBody(variety) || SolarisLunaris.IsCelestial(variety))),
             };
@@ -5102,7 +5102,9 @@ public static partial class Game
         // including blocked hits; mitigated by monster PDR/resistances; cannot crit, inflict ailments or re-reflect.
         if (attackHit && !a.Ranged && !projectile)
         {
-            ApplyMeleeThornsToMonsterLocked(player, id, m, stats, now);
+            int reflectPct = map?.Get(Stat.MapMeleePhysicalDamageTakenPctToDealToAttacker) ?? 0;
+            int reflected = ActorScale.Saturate((long)report.PhysicalBeforeResources * Math.Max(0, reflectPct) / 100);
+            ApplyMeleeThornsToMonsterLocked(player, id, m, stats, now, reflectedPhysical: reflected);
             if (physicalDamage > 0)
                 ApplyMeleePhysicalReflectToAttackerLocked(player, id, m, physicalDamage, stats, now);
         }

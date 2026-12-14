@@ -168,6 +168,11 @@ public sealed class RitualEncounter
 
     public State? Of(Player player) => player.Instance is { } instance && _states.TryGetValue(instance, out var state) ? state : null;
 
+    const string AllAltarsCompleteKey = "Ritual/AllAltarsComplete";
+    public bool AllAltarsCompleted(Player player) =>
+        player.Instance?.ContentState.ContainsKey(AllAltarsCompleteKey) == true
+        || Of(player) is { Done: true, Altars.Count: > 0 };
+
     public bool IsOwner(Player player, State state) =>
         string.IsNullOrEmpty(state.Owner) || string.Equals(state.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
 
@@ -1287,6 +1292,8 @@ public sealed class RitualEncounter
         if (allDone)
         {
             state.Done = true;
+            if (state.Altars.Count > 0 && MapModsOf(player)?.Get(Stat.MapReliquaryMustCompleteRituals) > 0)
+                player.Instance.ContentState.TryAdd(AllAltarsCompleteKey, "1");
             if (state.VesselDropChancePct > 0 && run.Rng.Next(100) < state.VesselDropChancePct
                 && BuildBloodFilledVessel(player, state, altar) is { } vessel)
                 await DropMadeItem(player, vessel, altar.Cell, "Sacrificial Due final Ritual altar");

@@ -172,19 +172,6 @@ public sealed class DeliriumMirrorEncounter
             return Math.Max(12, 18 + completed * 8);
         }
 
-        public bool AddReward(Random rng)
-        {
-            if (SuppressRewardTypes) return false;
-            var pool = MirrorRewardPool.Where(p => !Rewards.Contains(p)).ToArray();
-            if (pool.Length == 0) return false;
-            Rewards = [.. Rewards, pool[rng.Next(pool.Length)]];
-            RewardPoints = [.. RewardPoints, 0];
-            RewardCounts = [.. RewardCounts, 0];
-            InitialRewards = Math.Max(1, InitialRewards) + 1;
-            TilesDirty = true;
-            return true;
-        }
-
         public void RecordKill(MonsterRarity rarity, int progressBonusPct, int counterBonusPct = 0) =>
             RecordKill(rarity, progressBonusPct, counterBonusPct, DepthPercent);
 
@@ -1202,6 +1189,7 @@ public sealed class DeliriumMirrorEncounter
                 state.EnsureRewardArrays();
                 prevCounts = [.. state.RewardCounts];
             }
+            int existingRewardTypes = state.Rewards.Length;
             state.RecordKill(kill.Monster.Rarity, bonusPct, stats.GetValueOrDefault(Stat.MapAfflictionRewardKillsPlusPct), kill.At);
             if (stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0
                 || stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmareHardMode) > 0
@@ -1222,7 +1210,10 @@ public sealed class DeliriumMirrorEncounter
             }
             if (boss is not null && !state.SuppressRewardTypes
                 && RandomRolls.Chance(stats.GetValueOrDefault(Stat.MapAfflictionPctChanceAdditionalRewardOnAfflictionUniqueMonsterKilled), 100, AreaRng(kill.Player)))
-                state.AddReward(AreaRng(kill.Player));
+            {
+                for (int i = 0; i < existingRewardTypes; i++)
+                    state.RewardCounts[i]++;
+            }
             if (deliriousMap && prevCounts is not null)
             {
                 List<int>? dropTypes = null;

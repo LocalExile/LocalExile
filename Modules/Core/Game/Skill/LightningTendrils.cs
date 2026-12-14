@@ -60,15 +60,15 @@ public static partial class Game
         }
 
         var own = SupportedSkill(player, channel.Skill).Stats;
-        var (radius, more, critical) = LightningTendrilsPulse(player, gem.Effect, own, elapsed, pulse);
+        var (radius, more, critical, focus) = LightningTendrilsPulse(player, gem.Effect, own, elapsed, pulse);
         return AreaSkillHitForUse(null, player, channel.Skill, gem, origin, origin, immediate: true,
             sequence: player.ChannelSkillSequence, actionToken: action, channelGeneration: channel.Generation,
-            hitAndAilmentMore: pact * more, radiusOverride: radius, nearbyOnly: true,
+            hitAndAilmentMore: pact * more, decayMore: focus, radiusOverride: radius, nearbyOnly: true,
             targetFilter: (_, at) => AimedPulseChannel.InFront(origin, direction, at),
             forceCritical: critical);
     }
 
-    static (int Radius, double More, bool Critical) LightningTendrilsPulse(Player player, int effect,
+    static (int Radius, double More, bool Critical, double Focus) LightningTendrilsPulse(Player player, int effect,
         IReadOnlyDictionary<uint, int> own, double elapsed, int pulse, IReadOnlyDictionary<uint, int>? caster = null)
     {
         int interval = own.GetValueOrDefault(Stat.LightningTendrilsChannelledLargerPulseInterval);
@@ -91,7 +91,7 @@ public static partial class Game
         double focus = FocusedChannelMore(elapsed, own.GetValueOrDefault(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct));
         bool critical = strong && own.GetValueOrDefault(Stat.LightningTendrilsChannelledLargerPulseAlwaysCrit) != 0;
 
-        return (radius, focus * Math.Max(0, strongMore), critical);
+        return (radius, focus * Math.Max(0, strongMore), critical, focus);
     }
 
     static void TickLightningTendrilsTotem(Player player, TotemState.Totem totem, double range, double now,
@@ -114,7 +114,7 @@ public static partial class Game
         var aim = NonZeroTotemAim(origin, target.Pos);
         if (!AdvanceAimedTotemChannel(player, totem, bytes, now, interval, aim, out var channel)) return;
 
-        var (radius, more, critical) = LightningTendrilsPulse(player, spell.Effect, spell.Stats,
+        var (radius, more, critical, _) = LightningTendrilsPulse(player, spell.Effect, spell.Stats,
             now - channel.StartedAt, ++channel.Pulses, caster);
         var direction = ((long)aim.X - origin.X, (long)aim.Y - origin.Y);
         ushort sequence = channel.Sequence;

@@ -88,7 +88,11 @@ static class DivinationEquipmentRewards
             var original = items.Mods.ById("MagicUtilityFlasksAlwaysApplyUnique__1");
             var replacement = items.Mods.ById("MutatedUniqueBelt43MagicUtilityFlasksAlwaysApplyRightmost");
             if (original is null || replacement is null || !item.Mods.Any(m => m.Hash == original.Hash)) return null;
-            item = item with { Mods = [.. item.Mods.Select(m => m.Hash == original.Hash ? replacement.Roll(m.Section, random) : m)] };
+            item = item with
+            {
+                Foulborn = true,
+                Mods = [.. item.Mods.Select(m => m.Hash == original.Hash ? replacement.Roll(m.Section, random) : m)],
+            };
         }
         if (rule.Special == "corrupted_blood")
         {

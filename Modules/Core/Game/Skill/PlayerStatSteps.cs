@@ -127,6 +127,11 @@ public static partial class Game
                 AddTo(stats, Stat.AreaDamagePlusPct, twoHandArea);
             if (MapModsOf(player) is { } map)
             {
+                if (MapSkillCostPerUse(player) is int costPerUse and not 0)
+                    AddTo(stats, Stat.BaseCostPlusPct, (long)ActorScale.Saturate(player.RecentEvents.Amount(StatConditions.UsedSkill, now)) * costPerUse);
+                if (map.Get(Stat.MapPlayersDamagePlusPctFinalPerEquippedItem) is int damagePerItem and not 0)
+                    AddTo(stats, Stat.DamagePlusPctFinalPerEquippedItemFromSupporterMap,
+                        (long)damagePerItem * ItemsOf(player).EquipmentSnapshot().Count);
                 AddTo(stats, Stat.MapPlayersNoRegenerationIncludingEs, map.Get(Stat.MapPlayersNoRegenerationIncludingEs));
                 AddTo(stats, Stat.CannotInflictExposure, map.Get(Stat.MapPlayerCannotExpose));
                 AddTo(stats, Stat.MapPlayerCannotRechargeEnergyShield, map.Get(Stat.MapPlayerCannotRechargeEnergyShield));

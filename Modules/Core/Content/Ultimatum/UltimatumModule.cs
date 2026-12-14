@@ -157,6 +157,8 @@ public sealed partial class UltimatumModule : IModule
         GameEvents.ObjectUse.Add(id, TakeBossCurrency);
         GameEvents.MonsterKilled.Add(id, Killed);
         GameEvents.HitReceived.Add(id, ReceiveRuin);
+        GameEvents.MapRewardRequirement.Add(id, (player, stat) =>
+            stat == Stat.MapReliquaryMustCompleteUltimatum && Of(player) is { Run.Completed: >= 10 });
         GameEvents.Packet(InstanceUltimatum.ChoiceId).Add(id, Choose);
         GameEvents.Packet(InstanceUltimatum.WithdrawId).Add(id, Withdraw);
         GameEvents.Drops.Add(id, TrialDrops);

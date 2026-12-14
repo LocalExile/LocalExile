@@ -54,6 +54,8 @@ public sealed class IncursionModule : IModule
             npc.Id.StartsWith("Metadata/NPC/League/Incursion/", StringComparison.Ordinal)));
         GameEvents.ExtraTownNpcs.Add(id, ExtraTownNpcs);
         GameEvents.MapOpening.Add(id, Opening);
+        GameEvents.MapRewardRequirement.Add(id, (player, stat) =>
+            stat == Stat.MapReliquaryMustCompleteIncursions && encounter.AllCompleted(player));
         InstanceEvents.TerrainPluginStates.Add(id, PlanTerrain);
         module.Lifetime.Own(new Cleanup(encounter.Clear));
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));

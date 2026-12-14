@@ -176,6 +176,11 @@ public static partial class Game
         }
         if (now < m.BusyUntil || now < m.FlinchUntil) return;
         if (RepeatMinionActionLocked(player, g, now)) return;
+        if (g.Definition.Kind == LivingLightningFamily && LivingLightningAttackBudgetSpent(g))
+        {
+            RemoveSummonLocked(player, g, now);
+            return;
+        }
         double walkSpeed = GolemWalkSpeed(g, now, actionRate);
         m.Walk.SetSpeed(walkSpeed, now);
         var here = m.Walk.Position(now); var owner = player.Walk.Position(now);
@@ -863,24 +868,8 @@ public static partial class Game
             if (!m.Hostile || m.Dead || m.Life == 0) continue;
             if (area ? Dist(m.Walk.Position(now), centre) > a.Radius + LivingCollision.Size(m)
                 : id != action.Target || Dist(m.Walk.Position(now), at) > a.Attack.Range + LivingCollision.Size(m) + 2) continue;
-            bool landed = GolemHitLocked(player, g, a, id, m, now);
-            if (!landed || area || !MinionMelee(player, a)) continue;
-            int? animatedSplash = AnimatedMinionSplashPenalty(g);
-            int SplashStat(uint n) => g.Monster.Mods.Effects[n] + GolemStat(a.Stats, n);
-            var regularSplash = animatedSplash is not null || MinionSupportMatches(a.Effect, "SupportMeleeSplash")
-                ? MeleeSplash.Settings(SplashStat, animatedSplash) : null;
-            bool fireOnly = regularSplash is null && g.Definition.Kind == "RagingSpirit"
-                && GolemStat(g.Player, Stat.SummonRagingSpiritMeleeSplashFireDamageOnly) != 0;
-            if ((regularSplash ?? (fireOnly ? MeleeSplash.Settings(SplashStat, inherentDamagePct: 0) : null)) is { } splash)
-            {
-                var splashAt = m.Walk.Position(now);
-                var spread = MinionDamageScale(a, splash.More, splash.More);
-                foreach (var (otherId, other) in player.Area.Monsters.ToArray())
-                    if (otherId != id && other.Hostile && !other.Dead && other.Life > 0
-                        && Dist(other.Walk.Position(now), splashAt) <= splash.Radius + LivingCollision.Size(other))
-                        ResolveGolemHitLocked(player, g, spread, otherId, other, now, 1, false, fireOnly);
-            }
-
+            if (GolemHitLocked(player, g, a, id, m, now) && !area)
+                GolemMeleeSplashLocked(player, g, a, id, m, now);
         }
         if (a.Effect == 5268)
         {
@@ -899,6 +888,26 @@ public static partial class Game
         if (a.Effect == 10800) g.CorpseEmpowered = false;
         if (a.Effect == 10802) g.Combo = (g.Combo + 1) % 6;
         if (a.Effect == 7133 && g.Definition.Id == "RaiseZombieAltY") GolemDieLocked(player, g, now);
+    }
+
+    static void GolemMeleeSplashLocked(Player player, GolemState.Golem fighter,
+        GolemState.Ability ability, uint targetId, SpawnedMonster target, double now)
+    {
+        if (!MinionMelee(player, ability)) return;
+        int? animatedSplash = AnimatedMinionSplashPenalty(fighter);
+        int SplashStat(uint n) => fighter.Monster.Mods.Effects[n] + GolemStat(ability.Stats, n);
+        var regularSplash = animatedSplash is not null || MinionSupportMatches(ability.Effect, "SupportMeleeSplash")
+            ? MeleeSplash.Settings(SplashStat, animatedSplash) : null;
+        bool fireOnly = regularSplash is null && fighter.Definition.Kind == "RagingSpirit"
+            && GolemStat(fighter.Player, Stat.SummonRagingSpiritMeleeSplashFireDamageOnly) != 0;
+        if ((regularSplash ?? (fireOnly ? MeleeSplash.Settings(SplashStat, inherentDamagePct: 0) : null)) is not { } splash)
+            return;
+        var splashAt = target.Walk.Position(now);
+        var spread = MinionDamageScale(ability, splash.More, splash.More);
+        foreach (var (id, other) in player.Area.Monsters.ToArray())
+            if (id != targetId && other.Hostile && !other.Dead && other.Life > 0
+                && Dist(other.Walk.Position(now), splashAt) <= splash.Radius + LivingCollision.Size(other))
+                ResolveGolemHitLocked(player, fighter, spread, id, other, now, 1, false, fireOnly);
     }
 
     static (double DamagePerSecond, double UnitDamagePerSecond, int NormalDamageIncrease) GolemHazardDamage(

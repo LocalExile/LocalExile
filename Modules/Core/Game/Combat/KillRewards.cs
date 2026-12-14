@@ -279,6 +279,7 @@ public static partial class Game
             bool sirusClaimed = Sirus.ClaimRewards(player, m);
             if (m.Rarity == MonsterRarity.Unique && m.Variety is { } boss)
             {
+                int bossDropStart = drops.Count;
                 // The Incarnations' encounter-only uniques drop through AtlasBosses.Drops alone.
                 if (!AtlasBosses.IsFear(boss) && !AtlasBosses.IsDread(boss))
                     drops.AddRange(DropsFor(player).EncounterJewels(boss.Id, m.Level, rng, DropDataProvider.Default.Current));
@@ -304,6 +305,11 @@ public static partial class Game
                         snapshot: data, fragmentQuantityFactor: bossFragIiq))
                         if (modded?.AllowsBossReward(reward.Type.Id) != false) drops.Add(reward);
                 }
+                if (ElderFight.UsesShaperEscort(player.Layout.Id, boss) && !ElderFight.ShaperSurvived(m))
+                    for (int i = drops.Count - 1; i >= bossDropStart; i--)
+                        if (drops[i].Type.Id == "Metadata/Items/Jewels/JewelPrismatic"
+                            && UniquesFor(player).NameOf(drops[i].Item) == "Watcher's Eye")
+                            drops.RemoveAt(i);
                 if (IsTwilightStrandHillock(player.Layout.Id, boss.Id))
                 {
                     drops.AddRange(DropsFor(player).RollHillockStarterDrop(player.Character.ClassRow, rng));
@@ -347,10 +353,11 @@ public static partial class Game
             {
                 if (award && mapDrop.Type.Id == "Metadata/Items/Maps/MapKeyNightmareBoss" && player.Instance is not null)
                     Interlocked.Increment(ref LootStateOf(player.Instance).NightmareMapsDropped);
-                drops.Add(mapDrop);
+                var convertedMap = ConvertValdoMapDrop(player, mapDrop, mapMods, m.Level, rng, modded?.Weights, killContext);
+                drops.Add(convertedMap);
                 if (mapDrop.Type.Class != ItemDrops.GoldClass && mapMods is not null && mapMods.Get(Stat.MapDroppedMapsAreDuplicatedChancePermillage) is int dupPerm and > 0
                     && rng.Next(1000) < dupPerm)
-                    drops.Add(mapDrop with { Item = mapDrop.Item });
+                    drops.Add(convertedMap with { Item = convertedMap.Item });
             }
             // Gold scales with Player+Area+Monster(normalized excess)+League IIQ/IIR, Party Currency (+100%/player),
             // map quality (+2%/quality per GameConstants.GoldPlusPercentPerQuality), and native gold stats.
@@ -421,7 +428,9 @@ public static partial class Game
                 if (drops[i].Item is { Rarity: ItemRarity.Magic, Identified: false } magic)
                     drops[i] = drops[i] with { Item = magic with { Identified = true } };
         ApplyMapDropTransforms(mapMods, player, drops, rng);
-        var stacked = ItemDrops.Stacked(drops);
+        var stacked = ItemDrops.Stacked(mapMods?.Get(Stat.MapNonUniqueEquipmentDropsAsSellPrice) > 0
+            ? EquipmentSellPriceDrops(player, drops)
+            : drops);
         if (!award || modded is null) return stacked;
         if (modded.HasPlacing)
         {
@@ -431,6 +440,25 @@ public static partial class Game
         }
         modded.Award();
         return stacked;
+    }
+
+    static IEnumerable<ItemDrops.Drop> EquipmentSellPriceDrops(Player player, List<ItemDrops.Drop> drops)
+    {
+        var catalog = ItemsFor(player);
+        foreach (var drop in drops)
+        {
+            // Each rolled item has its own sale price. Quoting the entire kill as a sale would trigger set recipes.
+            if (drop.Item.Rarity == ItemRarity.Unique || !ItemDrops.EquipmentClasses.Contains(drop.Type.Class)
+                || GameEvents.QuoteVendor(player, [new InventoryItem(1, 0, 0, drop.Item)]) is not { Error: null } quote)
+            {
+                yield return drop;
+                continue;
+            }
+
+            foreach (var reward in quote.Rewards)
+                if (catalog.ByHash(reward.TypeHash) is { Supported: true, Class: "StackableCurrency" } currency)
+                    yield return new ItemDrops.Drop(reward, currency);
+        }
     }
 
     static void FullyLinkDrops(List<ItemDrops.Drop> drops)

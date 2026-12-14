@@ -9,6 +9,9 @@ using GameServer.Core.World;
 /// </summary>
 public sealed class MonsterIgnites
 {
+    public sealed record ControlledBlazeProfile(ushort SkillId, int Effect,
+        int IgnitePer, int IgniteCap, int DamagePer, int DamageFloor);
+
     public readonly record struct DamageRanges(double Min, double Max, double CriticalMin, double CriticalMax)
     {
         public DamageRanges Scale(double factor) => new(Min * factor, Max * factor, CriticalMin * factor, CriticalMax * factor);
@@ -58,6 +61,7 @@ public sealed class MonsterIgnites
         public bool PreventsWitherExpiry { get; init; }
         public bool CriticalNeedsIgniteChance { get; init; }
         public DamageRanges? ChilledTarget { get; init; }
+        public ControlledBlazeProfile? ControlledBlaze { get; init; }
         public KillLootSupport Loot { get; init; }
         public int DoubleDamageChance { get; init; }
         public DamageRanges Ranges => new(Min, Max, CriticalMin, CriticalMax);

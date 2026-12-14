@@ -302,6 +302,9 @@ public sealed class ExpeditionEncounter : IDisposable
             ? Restore(player, text) : new State());
     }
 
+    public bool MeetsMapRewardRequirement(Player player) =>
+        StateOf(player) is { Stage: Stage.Over, Broken.Count: >= 3 };
+
     public bool IsActivePause(Player player) =>
         player.Instance is { } instance && _states.TryGetValue(instance, out var state) && state.Stage is Stage.Chain or Stage.Fight;
 
@@ -1599,6 +1602,13 @@ public sealed class ExpeditionEncounter : IDisposable
             effects[Stat.DamagePlusPct] = effects.GetValueOrDefault(Stat.DamagePlusPct) + astrolabe * 20;
             effects[Stat.BaseItemFoundQuantityPlusPct] = effects.GetValueOrDefault(Stat.BaseItemFoundQuantityPlusPct) + astrolabe * 25;
             effects[Stat.BaseItemFoundRarityPlusPct] = effects.GetValueOrDefault(Stat.BaseItemFoundRarityPlusPct) + astrolabe * 25;
+        }
+        if (elite && mapMods is not null)
+        {
+            int life = mapMods.Get(Stat.MapRunicMonsterLifePlusPctFinal);
+            int damage = mapMods.Get(Stat.MapRunicMonsterDamagePlusPctFinal);
+            if (life != 0) effects[Stat.MapRunicMonsterLifePlusPctFinal] = life;
+            if (damage != 0) effects[Stat.MapRunicMonsterDamagePlusPctFinal] = damage;
         }
         var extraMods = effects.Count == 0 ? null : new MonsterModSet([], [], new MonsterModEffects(effects));
         double magic = ExpeditionTables.MagicChance * (100.0 + StatOf(sums, Stat.MapNumberOfMagicPacksPlusPct)) / 100.0;

@@ -130,7 +130,7 @@ public static partial class Game
                 var task = AreaSkillHitForUse(null, player, gem.Id, gem, from, at, immediate: true, sequence: sequence,
                     repeat: repeat, radiusOverride: 1, damageMore: damageMore, criticalRoll: critical, sacrifice: sacrifice,
                     triggeredCurrent: Current, scheduledSession: session, targetFilter: (id, _) => id == victim,
-                    hitAndAilmentMore: hitAndAilmentMore * chainMore, decayMore: chainMore, brandedTarget: brandedTarget);
+                    hitAndAilmentMore: hitAndAilmentMore * chainMore, brandedTarget: brandedTarget);
                 if (!task.IsCompleted) throw new InvalidOperationException("Scheduled Arc hit must not yield.");
                 task.GetAwaiter().GetResult();
             }
@@ -146,13 +146,19 @@ public static partial class Game
             var session = ProjectilesFor(player);
             var source = SupportedSkill(player, gem.Id);
             var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem);
-            double contact = acceptedAt + castMs / 1000d
+            double castSeconds = castMs / 1000d;
+            double contact = acceptedAt + castSeconds
                 * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
-            ScheduleArcContact(player, session, gem, aim, null, () => current() && PlayerStateAllowsAction(player)
+            int repeats = SpellRepeats(player, gem.Id, gem.Effect);
+            bool Current() => current() && PlayerStateAllowsAction(player)
                 && player.ActionInterruptionGeneration == paid.RecoveryGeneration
-                && SameTriggerSource(source, SupportedSkill(player, gem.Id)), target,
-                Math.Max(session.Runtime.Now, ProjectileRuntime.Time(contact)), sequence, paid.CriticalRoll, sacrifice,
-                beamChains: 0, hitAndAilmentMore: paid.PactDamageMore);
+                && SameTriggerSource(source, SupportedSkill(player, gem.Id));
+            for (int repeat = 0; repeat <= repeats; repeat++)
+            {
+                long due = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(contact + castSeconds * repeat));
+                ScheduleArcContact(player, session, gem, aim, null, Current, target, due, sequence,
+                    paid.CriticalRoll, sacrifice, hitAndAilmentMore: paid.PactDamageMore, repeat: repeat);
+            }
         }
     }
 

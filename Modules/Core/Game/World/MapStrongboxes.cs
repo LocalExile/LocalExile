@@ -403,6 +403,20 @@ public static partial class MapStrongboxes
         finally { area.Gate.Release(); }
     }
 
+    public static bool AllOpened(Player player)
+    {
+        if (player.Instance is not { } instance) return false;
+        List<Box>? boxes = null;
+        if (Areas.TryGetValue(instance, out var area)) boxes = area.Boxes;
+        else if (instance.ContentState.TryGetValue(SaveKey, out var saved))
+        {
+            try { boxes = JsonSerializer.Deserialize<List<Box>>(saved); }
+            catch (JsonException) { boxes = null; }
+        }
+        // A box may close again after releasing loot. Its prior completed cycle still counts.
+        return boxes is { Count: > 0 } && boxes.All(box => box.Phase == 2 || box.Cycle > 0);
+    }
+
     public static async Task Enter(Player player)
     {
         if (player.Instance is null || IsNonCombatHub(player) || player.Layout.Walkable is null) return;
