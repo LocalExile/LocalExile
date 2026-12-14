@@ -663,7 +663,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Standard and Royale Summon Phantasm Support use their own trigger chances and gem levels.
 - Phantasmal Might follows active Phantasms ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
 - Equipped summons use active sources ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
-- Link skills affect allied players in the same instance.
+- Link skills affect allies in the same instance.
+  Linking back replaces the original link between the two players.
   Their ongoing costs and death penalty stop at the duration or range deadline.
   Live-tested in predictive and lockstep.
   Docs: [11](../docs/protocol/11-skills.md) §13, [Paladin](../docs/game/paladin.md#link-skills).

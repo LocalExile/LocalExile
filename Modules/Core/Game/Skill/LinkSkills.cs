@@ -99,7 +99,7 @@ public static partial class Game
             if (Player(Stat.NoManaCost) == 0) player.Links.ManaCarry += LinkManaDue(player, old, player.Links.PaidAt, now);
             EndLinkLocked(player, old, bytes);
         }
-        if (recipient.Peer?.Links.Incoming is { } oldIncoming)
+        void ReplacePeerLink((Player Source, LinkSkills.Link Link) oldIncoming)
         {
             EndLinkLocked(oldIncoming.Source, oldIncoming.Link, bytes);
             if (!oldIncoming.Source.Closed && !oldIncoming.Source.LeavingArea)
@@ -108,6 +108,9 @@ public static partial class Game
                 PublishByFrame(oldIncoming.Source, PlayerStatChange.Sources);
             }
         }
+        if (recipient.Peer?.Links.Incoming is { } oldIncoming) ReplacePeerLink(oldIncoming);
+        if (player.Links.Incoming is { } reverse && ReferenceEquals(reverse.Source, recipient.Peer))
+            ReplacePeerLink(reverse);
         bool paysLife = Lifetap.ConvertsCostToLife(gem.Stats, playerStats);
         int costPerMinute = EffectiveLinkCostPerMinute(Own(Stat.ManaCostPerMinute), Player, Own, paysLife);
         link = new(target, skillId, effectId)
