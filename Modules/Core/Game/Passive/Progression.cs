@@ -622,7 +622,7 @@ public static partial class Game
             : previous.Key.Difference(sourcesKey);
         // A timeless jewel replaces (or augments) the stats of allocated ordinary nodes in its radius. The item is a
         // normal jewel in an ordinary tree socket; its local alternate-tree stats are read by TimelessJewelCatalog.
-        var pathJewels = JewelPathEffects.Apply(player, tree, catalog, family, sourcesKey.Nodes,
+        var pathJewels = treeJewels.Count == 0 ? treeJewels : JewelPathEffects.Apply(player, tree, catalog, family, sourcesKey.Nodes,
             sourcesKey.ClusterPassives, socketedJewels, treeJewels);
         if (!ReferenceEquals(pathJewels, treeJewels))
         {
@@ -1067,7 +1067,9 @@ public static partial class Game
         if (forbiddenGranted is ushort fg)
             PassiveBuffAuras.WithSelfBuffs(passives, [fg], LeagueFor(player).HardMode);
         // Only attributes need a wide source view. Keep each raw key until overrides have replaced its entire total.
-        var passiveAttributes = new Dictionary<uint, long>();
+        var passiveAttributes = standingAttrs is null
+            ? new Dictionary<uint, long>()
+            : new Dictionary<uint, long>(standingAttrs);
         foreach (var (name, value) in clusterAttributes)
             passiveAttributes[name] = passiveAttributes.GetValueOrDefault(name) + value;
         foreach (ushort node in nodes)
@@ -1200,8 +1202,6 @@ public static partial class Game
             AnointPassives.AddAttributes(items, catalog.Mods, tree, allocated, tattoos, raw, extraGranted);
             if (grantedAttrs is not null)
                 foreach (var (name, value) in grantedAttrs) raw[name] = raw.GetValueOrDefault(name) + value;
-            if (standingAttrs is not null)
-                foreach (var (name, value) in standingAttrs) raw[name] = raw.GetValueOrDefault(name) + value;
             // Independent equipment-count modifiers settle before comparisons that read those final attributes.
             // Keep wide attribute inputs and use the same conditional view for qualification and final pools.
             for (int pass = 0; pass < 4; pass++)
@@ -1211,8 +1211,6 @@ public static partial class Game
                 AnointPassives.AddAttributes(items, catalog.Mods, tree, allocated, tattoos, next, extraGranted);
                 if (grantedAttrs is not null)
                     foreach (var (name, value) in grantedAttrs) next[name] = next.GetValueOrDefault(name) + value;
-                if (standingAttrs is not null)
-                    foreach (var (name, value) in standingAttrs) next[name] = next.GetValueOrDefault(name) + value;
                 bool same = raw.Count == next.Count && raw.All(p => next.TryGetValue(p.Key, out long value) && p.Value == value);
                 raw = next;
                 if (same) break;
