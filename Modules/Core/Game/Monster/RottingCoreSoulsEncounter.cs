@@ -63,10 +63,15 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
     static readonly int[] ShavronneEffects =
         [ShavTeleport, ShavMinions, ShavBrutusSlam, ShavStormBurst, ShavBallLightning];
 
-    // Verified BuffDefinitions rows in client.db:
-    const ushort VulnBuff = 79;              // curse_vulnerability
-    const ushort TempChainsBuff = 69;        // curse_temporal_chains
-    const ushort EnfeebleBuff = 76;          // curse_enfeeble
+    static readonly (ushort Row, uint StatId, int PerStack)[] PillarDebuffs =
+    [
+        (908, Stat.BaseDamageTakenPlusPct, 6),
+        (910, Stat.ActionSpeedMinusPct, 5),
+        (909, Stat.DoedreAuraDamagePlusPctFinal, -5),
+    ];
+    const ushort PillarStackLimit = 5;
+    // shortcut: the 7877 pillar action's 4s cooldown sets the cadence pending a live timing trace.
+    const double PillarStackSeconds = 4;
 
     // Verified .ao visual paths in game-files.zip:
     const string DoedreScreechArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/doedre/epic_screech/full_screech.ao";
@@ -84,21 +89,6 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
     const string ShavStormBurstArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/shavronne/storm_burst/projectile_explode.ao";
     const string ShavBallChargeArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/shavronne/ultimate_ball_lightning/chargeup.ao";
     const string ShavLightningBoltArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/shavronne/ultimate_ball_lightning/lightning_bolt.ao";
-
-    static readonly IReadOnlyDictionary<uint, int> VulnStats = new Dictionary<uint, int>
-    {
-        [Stat.BaseDamageTakenPlusPct] = 22,
-    };
-
-    static readonly IReadOnlyDictionary<uint, int> TempChainsStats = new Dictionary<uint, int>
-    {
-        [Stat.ActionSpeedMinusPct] = 22,
-    };
-
-    static readonly IReadOnlyDictionary<uint, int> EnfeebleStats = new Dictionary<uint, int>
-    {
-        [Stat.DoedreAuraDamagePlusPctFinal] = -18,
-    };
 
     // Per-instance state: the host owns one encounter object for the area instance.
     readonly EncounterContext context;
@@ -154,7 +144,7 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
         readonly HashSet<uint> boundBosses = [];
         readonly HashSet<uint> doedreAdds = [];
         readonly HashSet<uint> maligaroClones = [];
-        readonly HashSet<Player> cursedPlayers = [];
+        readonly Dictionary<Player, (ushort Stacks, double Next)> cursedPlayers = [];
         readonly object curseHolder = new();
 
         // Cached organ room placements (loaded ONCE per instance).
@@ -194,7 +184,7 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
         public void StopAndClear()
         {
             stopped = true;
-            foreach (var p in cursedPlayers.ToArray())
+            foreach (var p in cursedPlayers.Keys.ToArray())
                 _ = Combat.ReleasePlayerDebuff(p, curseHolder);
             cursedPlayers.Clear();
         }
@@ -232,11 +222,34 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
                     activePillar = -1;
                     await RetireMonsters(runner, doedreAdds);
                     doedreAdds.Clear();
-                    foreach (var p in cursedPlayers.ToArray())
+                    foreach (var p in cursedPlayers.Keys.ToArray())
                         await Combat.ReleasePlayerDebuff(p, curseHolder);
                     cursedPlayers.Clear();
                 }
                 return;
+            }
+
+            if (pillarId != 0 && now >= nextCurseCheck)
+            {
+                nextCurseCheck = now + 0.35;
+                var (row, stat, perStack) = PillarDebuffs[activePillar];
+                foreach (var p in ActivePlayers(runner))
+                {
+                    bool inAura = p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)
+                        && Distance(p.Walk.Position(now), activePillarPos) <= 42;
+                    if (!inAura)
+                    {
+                        if (cursedPlayers.Remove(p)) await Combat.ReleasePlayerDebuff(p, curseHolder);
+                        continue;
+                    }
+                    var (stacks, next) = cursedPlayers.GetValueOrDefault(p);
+                    if (stacks >= PillarStackLimit || now < next) continue;
+                    stacks++;
+                    System.Diagnostics.Debug.Assert(stacks is >= 1 and <= PillarStackLimit);
+                    cursedPlayers[p] = (stacks, now + PillarStackSeconds);
+                    await Game.HoldStackedPlayerDebuff(p, curseHolder, row, pillarId,
+                        new Dictionary<uint, int> { [stat] = stacks * perStack }, stacks);
+                }
             }
 
             await EnsureNativeSkills(runner, bossId, boss, DoedreEffects, boundBosses);
@@ -256,28 +269,6 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
                 nextScreech = now + 7.5;
                 nextZombies = now + 6.0;
                 nextDoedreWarp = now + 10.0;
-            }
-
-            // Apply active stone pillar curse aura to players inside Doedre's arena.
-            if (activePillar >= 0 && now >= nextCurseCheck)
-            {
-                nextCurseCheck = now + 0.35;
-                ushort buffRow = activePillar == 0 ? VulnBuff : activePillar == 1 ? TempChainsBuff : EnfeebleBuff;
-                var stats = activePillar == 0 ? VulnStats : activePillar == 1 ? TempChainsStats : EnfeebleStats;
-                foreach (var p in ActivePlayers(runner))
-                {
-                    bool inAura = p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)
-                        && Distance(p.Walk.Position(now), activePillarPos) <= 42;
-                    if (inAura)
-                    {
-                        cursedPlayers.Add(p);
-                        await Combat.HoldPlayerDebuff(p, curseHolder, buffRow, bossId, stats);
-                    }
-                    else if (cursedPlayers.Remove(p))
-                    {
-                        await Combat.ReleasePlayerDebuff(p, curseHolder);
-                    }
-                }
             }
 
             if (now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
