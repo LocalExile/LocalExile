@@ -275,17 +275,18 @@ static class HeistBarriers
     {
         // An opening door starts its animation first and frees its doorway (closing its leaves) at the animation's
         // remove_blocking event, as retail does; a closing door (lockdown) blocks at once (no event for it in the data).
-        // A plain door's leaves stay passable until its open clip ends (the rig's length): on retail they are
-        // "transparent until they finish their animation" (the user's observation; no event for it in the data).
-        bool blasted = p.Instance.HasState(site.Key + Blasted);
-        int delay = closed || !site.Blocks ? 0 : OpenEventMs(site, blasted);
-        int settle = closed || site.LeavesId == 0 || site.Shape.Components != Basic ? delay
-            : Math.Max(delay, HeistAnimations.ClipMs(site.Tile.Model, "open") ?? delay);
+        // A plain door is "transparent until it finishes its animation" on retail (the user's observation; no event
+        // for it in the data): its doorway frees at the click and its leaves block once the open clip ends (the rig's
+        // length; its remove_blocking time without the rig).
+        bool blasted = p.Instance.HasState(site.Key + Blasted), plain = site.Shape.Components == Basic;
+        int delay = closed || !site.Blocks || plain ? 0 : OpenEventMs(site, blasted);
+        int settle = closed || site.LeavesId == 0 || !plain ? delay
+            : HeistAnimations.ClipMs(site.Tile.Model, "open") ?? OpenEventMs(site, blasted);
         if (delay == 0) await Blockage(p, site, closed, leaves: settle == 0);
         await UpdateSeal(p, site, closed ? 0 : 2);
         byte index = (byte)Array.IndexOf(site.Shape.Components, "StateMachine");
         await SendWorldRecord(p, site.Id, InstanceEntities.StateMachineUpdate(site.Id, index, Machine(site.Shape, alarm, closed, blasted)),
-            $"Heist door {site.Id} {(closed ? "closed" : "opened")}{(delay > 0 ? $", doorway frees in {delay} ms" : "")}"
+            $"Heist door {site.Id} {(closed ? "closed" : "opened")}{(delay > 0 ? $", doorway frees in {delay} ms" : closed ? "" : ", doorway free")}"
             + (settle > delay ? $", leaves block at {settle} ms" : ""));
         if (delay > 0) FreeLater(p, p.Instance, site, delay, leaves: settle == delay);
         if (settle > delay) FreeLater(p, p.Instance, site, settle, leaves: true);
