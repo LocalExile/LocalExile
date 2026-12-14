@@ -5039,6 +5039,7 @@ public static partial class Game
                 if (GameServer.Core.World.RandomRolls.Chance(m.Effects[Stat.RemoveFlaskEffectsOnHitPct], 100, player.IncomingHitRandom))
                     EndFlaskEffectsOnMonsterHitLocked(player, now);
                 QueueMonsterFlaskChargeLossLocked(player, m);
+                ApplyMonsterFlaskDrainLocked(player, m, now);
             }
         }
         if (spellHit && StatOf(Stat.SpellHitsAgainstYouInflictPoisonPct) is int spellPoison and not 0)

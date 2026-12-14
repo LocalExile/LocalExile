@@ -1641,6 +1641,7 @@ public static partial class Game
         EveryFrameAsPlayer(player, () => PlayerUpdatesCurrent(player, updates), async player =>
         {
             AdvanceUtilityFlasks(player, updates);
+            await AdvanceMonsterFlaskDrain(player, updates.Schedule.Now(player));
             await PublishFlaskChanges(player);
             if (!PlayerUpdatesCurrent(player, updates)) return;
             if (ConsumePendingFlaskVaalSouls(player))
