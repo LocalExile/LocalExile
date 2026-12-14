@@ -32,6 +32,28 @@ static partial class HeistAnimations
             && ClipMs(rogue, clips.Start) is int start && ClipMs(rogue, clips.End) is int end
             ? (start / 1000.0, end / 1000.0) : null;
 
+    /// <summary>The clip and event where a rogue's single-clip job skill lands (when the object gives way). Keyed by
+    /// the rogue's .ao file name and the skill's GrantedEffects Id. The skill-to-clip link is in the .act, which is
+    /// not in the game pack. Tibbs (HeistHeavyLifter1.act): HeavyStrike is groundslam_01 and Frenzy is attack_02.</summary>
+    static readonly Dictionary<string, (string Clip, string Event)> Impacts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // A punch: attack_02 is the only Tibbs attack whose hit bone is his right wrist (R_wrist_jntBnd). The
+        // others hit with R_Weapon. Its hit is its melee trail, since the clip has no contact event.
+        ["HeistHeavyLifter1.ao|HeistTibbsMelee2"] = ("attack_02", "melee_trail"),
+        // The weapon slammed down: groundslam_01's contact.
+        ["HeistHeavyLifter1.ao|EAAHeistTibbsSmash"] = ("groundslam_01", "contact"),
+    };
+
+    /// <summary>When the rogue's single-clip <paramref name="skill"/> lands and how long it plays (s), with its
+    /// clip stretched to the skill's <paramref name="castMs"/>. Null when the rogue, the skill or the clip is unknown.</summary>
+    public static (double Impact, double Length)? ImpactSeconds(string? rogue, string skill, int castMs)
+    {
+        if (rogue is null || !Impacts.TryGetValue($"{Path.GetFileName(rogue.Replace('\\', '/'))}|{skill}", out var hit)
+            || ClipMs(rogue, hit.Clip) is not int clip || clip <= 0 || EventMs(rogue, hit.Clip, hit.Event) is not int at) return null;
+        double scale = castMs > 0 ? castMs / (double)clip : 1;
+        return (at * scale / 1000.0, clip * scale / 1000.0);
+    }
+
     static readonly ConcurrentDictionary<string, Dictionary<string, int>> Clips = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The length (ms) of the model's <paramref name="animation"/> clip in its rig (the .amd its
@@ -81,7 +103,8 @@ static partial class HeistAnimations
     [GeneratedRegex(@"""name""\s*:\s*""(?<name>[^""]+)""\s*,\s*""events""\s*:\s*\[(?<events>[^\]]*)\]")]
     private static partial Regex Animation();
 
-    [GeneratedRegex(@"""time""\s*:\s*(?<t>[0-9.eE+-]+)\s*,\s*""name""\s*:\s*""(?<name>[^""]+)""")]
+    // A melee trail event has an end_time between its time and its name.
+    [GeneratedRegex(@"""time""\s*:\s*(?<t>[0-9.eE+-]+)\s*,\s*(?:""end_time""\s*:\s*[0-9.eE+-]+\s*,\s*)?""name""\s*:\s*""(?<name>[^""]+)""")]
     private static partial Regex Event();
 
     [GeneratedRegex(@"\bmetadata\s*=\s*""(?<amd>[^""]+\.amd)""")]

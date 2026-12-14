@@ -48,6 +48,14 @@ static class HeistJobs
             if (Started && at < Ends && (avoid <= 0 || random.Next(100) >= avoid)) hits.Enqueue(attacker);
         }
 
+        // A single-clip skill that opens the object on its hit, swung at now and again every length (s): the job
+        // ends on the hit nearest its own time (at least the first), so the object gives way under the rogue's blow.
+        public void EndOnHit(double now, double impact, double length)
+        {
+            double left = Ends - now - impact;
+            Ends = now + impact + (left <= 0 ? 0 : Math.Round(left / length, MidpointRounding.AwayFromZero) * length);
+        }
+
         public bool Next(out uint attacker) => hits.TryDequeue(out attacker);
 
         public void Lose(double now) => Ends = Math.Min(Ends + Setback, now + duration);
@@ -79,6 +87,10 @@ static class HeistJobs
         // On a chest, the rogue's channel start and end clip lengths (s): the
         // channel ends early so its end clip finishes with the job.
         public (double Start, double End)? Clips;
+        // A single-clip skill with a known hit (HeistAnimations.ImpactSeconds): its clip length, and when the
+        // rogue swings it next while the job lasts.
+        public double? Swing;
+        public double NextSwing = double.PositiveInfinity;
         public double Retry = double.PositiveInfinity;
     }
 
@@ -108,6 +120,10 @@ static class HeistJobs
     internal static bool IsJobSkill(int effect) =>
         Channel(effect) || ClientTables.TableOrNull("GrantedEffects")?.Row(effect)?.Text("Id") is { } id && OneShot.Contains(id);
 
+    // Combat skills that a job plays as a single clip. The rogue already owns them in its combat kit
+    // (HeistWingGuards.CombatKit), so they are not job skills to grant a second time.
+    static readonly string[] KitArt = ["HeistTibbsMelee2"];
+
     // The rogue's skills for each job, by exact GrantedEffects Id (Estimated:
     // HeistJobs has no skill column; the Art variants are the same job on
     // another rogue's rig). A rogue owning none of them plays any of its
@@ -125,7 +141,7 @@ static class HeistJobs
     // JobArt alone.
     // Estimated: no client column links a lock type to a skill. BruteForceSmash
     // (Strength_SmashMarker) takes Tibbs' ground slam, read from the name.
-    // BruteForceCharge (Door_NPCStrength) takes the same slam: its door is not
+    // BruteForceCharge (Door_NPCStrength) takes Tibbs' punch: its door is not
     // pickable (Door_NPCStrength.ot extends Door_NPCBase, not
     // Door_NPCPickableBase, so it has no heist_pick_time or pickable), and the
     // client's HeistLockPick action plays nothing on it. The door plays smash
@@ -153,7 +169,10 @@ static class HeistJobs
             2 => ["HeistEngineerLaser", "HeistEngineerLaserArt5"],
             _ => ["HeistEngineerBlowtorch"],
         },
-        1 or 11 => ["EAAHeistTibbsSmash"],
+        // Brute force on a strength door: retail's Tibbs punches the door, which then explodes (the user's
+        // retail check). The punch is his HeistTibbsMelee2 (KitArt). Huck has no punch, so he keeps the slam.
+        1 => ["HeistTibbsMelee2", "EAAHeistTibbsSmash"],
+        11 => ["EAAHeistTibbsSmash"],
         12 => ["HeistLockPickSlideDoor", "HeistLockPickSlideDoorArt3"],
         13 => ["MMSHeistEngineerBridgeMortar"],
         _ => null,
@@ -175,7 +194,7 @@ static class HeistJobs
         foreach (string[]? art in (string[]?[])[LockArt(type, drill, wallVent, laser, door), JobArt[job]])
             foreach (string name in art ?? [])
                 foreach (var (effect, id) in ally.SkillIds)
-                    if (skills.EffectId(effect) == name && IsJobSkill(effect)) return (id, Channel(effect), effect);
+                    if (skills.EffectId(effect) == name && (IsJobSkill(effect) || KitArt.Contains(name))) return (id, Channel(effect), effect);
         foreach (var (effect, id) in ally.SkillIds)
             if (Channel(effect)) return (id, true, effect);
         return (0, false, -1);
@@ -486,6 +505,13 @@ static class HeistJobs
                 // in the same tick and the follow cannot take it off the job.
                 if (ally.BusyUntil == order.BusyUntil && order.BusyUntil != order.Progress.Ends)
                     ally.BusyUntil = order.BusyUntil = order.Progress.Ends;
+                // A job longer than one swing gets the swing again, back to back. The last swing lands as the
+                // job ends (Work.EndOnHit).
+                if (order.Swing is double length && now >= order.NextSwing && order.NextSwing < order.Progress.Ends)
+                {
+                    order.NextSwing += length;
+                    await Act(runner, id, ally, order, now);
+                }
                 // The client loops the channel's middle clip until the action
                 // ends and then plays its end clip at its own speed (the
                 // HeistLockPick action's end phase, 0x141af4f40, at speed 1):
@@ -526,7 +552,9 @@ static class HeistJobs
     // True when the rogue plays a HeistLockPick skill. A single-clip skill
     // (Tibbs' smash, the bridge mortar) plays once at the start;
     // the rogue then stands until the job's time is over, as the job keeps
-    // its own length (the object's pick time, not the clip's).
+    // its own length (the object's pick time, not the clip's). The exception is one
+    // whose hit HeistAnimations knows (Tibbs' punch and slam): it swings again until
+    // a hit lands at the job's end.
     static async Task<bool> Act(Player runner, uint id, SpawnedMonster ally, Order order, double now)
     {
         var (skill, channel, effect) = JobSkill(order.Leader, ally, order.Job, order.States);
@@ -540,9 +568,19 @@ static class HeistJobs
             await SendWorldRecord(runner, id, InstanceEntities.SkillStatsUpdate(id, skill, 0,
                 [(Stat.SkillArtVariation, art)]), $"Heist rogue 0x{id:x} skill 0x{skill:x} art {art}");
         var pos = ally.Walk.Position(now);
-        return await SendWorldRecord(runner, id, () => InstanceProtocol.ActionStarted(id, pos.X, pos.Y,
+        bool sent = await SendWorldRecord(runner, id, () => InstanceProtocol.ActionStarted(id, pos.X, pos.Y,
             order.X, order.Y, skill, ally.NextSequence(), 0x0800, order.Target),
-            $"Heist rogue 0x{id:x} works job {order.Job} with skill 0x{skill:x}") && channel;
+            $"Heist rogue 0x{id:x} works job {order.Job} with skill 0x{skill:x}");
+        // The first swing of a single-clip skill with a known hit moves the job's end onto a hit.
+        if (sent && !channel && order.Swing is null
+            && HeistAnimations.ImpactSeconds(ally.Variety?.AnimatedObject, SkillsFor(order.Leader).EffectId(effect) ?? "",
+                SkillsFor(order.Leader).CastTimeMs(effect)) is { } hit)
+        {
+            order.Swing = hit.Length;
+            order.NextSwing = now + hit.Length;
+            order.Progress.EndOnHit(now, hit.Impact, hit.Length);
+        }
+        return sent && channel;
     }
 
     // A hot reload discards completion delegates. Release the job animation
