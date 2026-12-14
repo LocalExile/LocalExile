@@ -68,6 +68,7 @@ public sealed class BlightModule : IModule
         module.Lifetime.Own(GameEvents.Packet(InstanceItems.UseItemOnId).Add(id, BlightAnointing.HandleOilExtractorPacket));
         module.Lifetime.Own(GameEvents.InventoryPlacementRefusal.Add(id, BlightAnointing.ValidateCraftingPlacement));
         module.Lifetime.Own(GameEvents.InventoryChanged.Add(id, BlightChests.GiveDeviceMapsALayout));
+        module.Lifetime.Own(GameEvents.MapDeviceOpened.Add(id, player => BlightChests.GiveDeviceMapsALayout(player, PlayerInventories.MapDevice)));
         module.Lifetime.Own(GameEvents.Kill.Add(id, kill =>
         {
             BlightSpores.OnKill(kill);
