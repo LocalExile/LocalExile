@@ -318,8 +318,9 @@ static partial class KitavaActTen
                     heart.EntranceGrace = true; await RetireGuards(c); CancelCombat();
                     if (Round == 2)
                     {
-                        await Basic(c, id, 59397, now, 5); stage = 8; deadline = now + 5;
+                        stage = 8; deadline = now + 5;
                         SyncInvulnerability(c);
+                        await Basic(c, id, 59397, now, 5);
                         Console.WriteLine("[Kitava A10] final heart defeated; releasing allies"); return;
                     }
                     // The stage first: the life phase is already begun, so a send that fails below must not leave the fight in stage 4.
@@ -346,8 +347,9 @@ static partial class KitavaActTen
                 body.LifePhases!.Finish();
                 if (Round == 2 && !c.Instance.HasState(Flag("Grabbed")))
                 {
-                    await Basic(c, id, 38927, now, 5, sinId); stage = 6; deadline = now + 5;
+                    stage = 6; deadline = now + 5;
                     SyncInvulnerability(c);
+                    await Basic(c, id, 38927, now, 5, sinId);
                     return;
                 }
                 stage = 2; body.EntranceGrace = false; ready = now + 1;
