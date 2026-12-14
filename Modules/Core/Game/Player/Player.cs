@@ -337,6 +337,7 @@ public static partial class Game
         if (player.Closed || player.LeavingArea || player.PlayerLife != 0
             || expectedEpoch is int expected && expected != player.IncomingHitEpoch
             || player.DeathNotificationEpoch == player.IncomingHitEpoch) return;
+        DetonateMonsterFusesOnPlayerDeath(player);
         RecordHardcoreDeath(player);
         player.InvalidateIncomingHits();
         ClearIncomingHitTriggers(player);
@@ -2570,6 +2571,9 @@ public static partial class Game
             || HideoutCatalog.ByArea(player.Layout.Hash) is not null
             || PvpAreaIds.Contains(player.Layout.Id) || AreaPreventsExperienceLoss(player)
             || WaivesLinkTargetDeathXpPenalty(player)) return 0;
+        if (player.Layout.Id is "DeepwaterEncounter" or "DeepwaterEncounterVoyage"
+            && MapRunOf(player) is { Area.Level: > 0 } deepwater)
+            return deepwater.Area.Level switch { >= 68 => 10, >= 45 => 5, _ => 0 };
         if (player.Instance?.Map is not null || MapDevices.IsMapArea(player.Layout.Hash)) return 10;
         if (LabyrinthDay.DifficultyOf(player.Layout.Id) is int labyrinth) return labyrinth switch { 1 => 0, 4 => 10, _ => 5 };
         if (CampaignCombatAreas.TryGetValue(player.Layout.Id, out int act)) return act <= 5 ? 0 : 5;
