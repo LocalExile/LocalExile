@@ -179,6 +179,8 @@ public static class MemoryTears
         public bool Initialized;
         /// <summary>The Incarnation's portal phase these roses belong to (1 on): each phase brings a new pair.</summary>
         public int Phase;
+        /// <summary>When the delayed rose is due (area time; runtime only: a reload asks again).</summary>
+        public double BlueGrowAt, RedGrowAt;
     }
 
     /// <summary>The instance states the Incarnation of Dread's fight (Game module) and the roses share: set when its
@@ -1023,6 +1025,7 @@ public static class MemoryTears
         await ClearRoseObjects(player);
         state.BlueRoseId = state.RedRoseId = 0;
         state.BlueCollected = state.BlueReturned = state.RedCollected = state.RedReturned = false;
+        state.BlueGrowAt = state.RedGrowAt = 0;
         state.Initialized = true;
         state.Phase = phase;
 
@@ -1042,9 +1045,8 @@ public static class MemoryTears
         // The uber's roses grow where its lesser Incarnations fall (TickColourfulRoses).
         if (UberPhase(player, phase)) { SaveRoses(player, state); return state; }
         // One rose at a time: the blue first, the red once the blue is back with the boss (TryReturnHeldRose); each
-        // grows RoseDelay later, so the phase's dodging lasts (live 2026-12-10).
+        // grows RoseDelay later (TickColourfulRosesLocked), so the phase's dodging lasts (live 2026-12-10).
         SaveRoses(player, state);
-        GrowRoseLater(player, state, phase, blue: true);
         return state;
     }
 
@@ -1097,8 +1099,9 @@ public static class MemoryTears
         (260, 308), (210, 247), (190, 223), (282, 328), (188, 269), (242, 320), (238, 233),
     ];
 
-    /// <summary>Each rose grows a moment after the phase starts or the last one is returned, so the phase's dodging
-    /// lasts; the boss takes a returned rose's colour a moment (chosen, live 2026-12-10).</summary>
+    /// <summary>Each rose grows RoseDelay after the phase starts or the last one is returned, so the phase's dodging
+    /// lasts (kept by TickColourfulRosesLocked); the boss takes a returned rose's colour a moment (chosen, live
+    /// 2026-12-10).</summary>
     const double RoseDelay = 5, RoseTintSeconds = 3;
 
     static async Task<uint> SpawnRoseEntity(Player player, string path, int x, int y, string label)
@@ -1129,47 +1132,18 @@ public static class MemoryTears
     /// (live 2026-12-05: a returned rose beside the next one).</summary>
     const double RoseRemoveAfter = 1.5;
 
-    /// <summary>A phase's rose grows <see cref="RoseDelay"/> from now, unless the phase is over or it is there already.</summary>
-    static void GrowRoseLater(Player player, ColourfulRosesState state, int phase, bool blue)
-    {
-        if (player.Instance is not { } instance) return;
-        global::Game.SendAfter(player, RoseDelay, async () =>
-        {
-            if (global::Game.LiveAreaPlayer(player, instance) is not { } live) return;
-            if (!state.Initialized || state.Phase != phase || instance.HasState(DreadRosesEnded(phase))) return;
-            if (blue ? state.BlueRoseId != 0 || state.BlueReturned : state.RedRoseId != 0 || state.RedReturned) return;
-            var (x, y) = RoseSpot(live, state);
-            if (blue)
-            {
-                state.BlueX = x; state.BlueY = y;
-                state.BlueRoseId = await SpawnRoseEntity(live, CollectableBlueRosePath, x, y, "Blue Rose");
-            }
-            else
-            {
-                state.RedX = x; state.RedY = y;
-                state.RedRoseId = await SpawnRoseEntity(live, CollectableRedRosePath, x, y, "Red Rose");
-            }
-            SaveRoses(live, state);
-        });
-    }
-
     /// <summary>The boss takes the returned rose's colour a moment: the rose debuff's visual (BuffVisuals
     /// benevolenceboss_collectable1/2_debuff: collect_skin_01/02_boss.epk) on it for <see cref="RoseTintSeconds"/>.</summary>
     static void TintDread(Player player, bool blue)
     {
-        double seconds = RoseTintSeconds;
-        if (player.Instance is not { } instance) return;
+        if (player.Instance is null) return;
         var boss = player.Area.Monsters.FirstOrDefault(m => !m.Value.Dead && m.Value.Variety?.Id is { } v
             && v.StartsWith("Metadata/Monsters/AtlasMemory/BenevolenceBoss", StringComparison.Ordinal)
             && !v.Contains("ChaosBall", StringComparison.Ordinal) && !v.Contains("EmberTendril", StringComparison.Ordinal)).Key;
         if (boss == 0) return;
         ushort row = blue ? BlueRoseDebuff : RedRoseDebuff;
-        player.Area.Buffs.Set(boss, BuffRows.Spec(row, boss, new Dictionary<uint, int>()));
-        global::Game.SendAfter(player, seconds, () =>
-        {
-            if (global::Game.LiveAreaPlayer(player, instance) is { } live) live.Area.Buffs.Clear(boss, row, boss);
-            return Task.CompletedTask;
-        });
+        // A timed buff: the area's buffs expire it on the server too, across a reload.
+        player.Area.Buffs.Set(boss, BuffRows.Spec(row, boss, new Dictionary<uint, int>(), RoseTintSeconds));
     }
 
     static void RemoveRoseAfter(Player player, uint id)
@@ -1333,6 +1307,32 @@ public static class MemoryTears
         if (state.BlueReturned && state.RedReturned) return;
         if (instance.HasState(DreadRosesEnded(phase))) { await EndRosePhase(player, instance, state); return; }
         if (UberPhase(player, phase)) await GrowDroppedRoses(player, state);
+        else if (!state.BlueReturned && state.BlueRoseId == 0)
+        {
+            double now = AreaTime(player);
+            if (state.BlueGrowAt <= 0) state.BlueGrowAt = now + RoseDelay;
+            else if (now >= state.BlueGrowAt)
+            {
+                state.BlueGrowAt = 0;
+                var (rx, ry) = RoseSpot(player, state);
+                state.BlueX = rx; state.BlueY = ry;
+                state.BlueRoseId = await SpawnRoseEntity(player, CollectableBlueRosePath, rx, ry, "Blue Rose");
+                SaveRoses(player, state);
+            }
+        }
+        else if (state.BlueReturned && !state.RedReturned && state.RedRoseId == 0)
+        {
+            double now = AreaTime(player);
+            if (state.RedGrowAt <= 0) state.RedGrowAt = now + RoseDelay;
+            else if (now >= state.RedGrowAt)
+            {
+                state.RedGrowAt = 0;
+                var (rx, ry) = RoseSpot(player, state);
+                state.RedX = rx; state.RedY = ry;
+                state.RedRoseId = await SpawnRoseEntity(player, CollectableRedRosePath, rx, ry, "Red Rose");
+                SaveRoses(player, state);
+            }
+        }
         if (holdingStray) return;
 
         // Picked up standing on it, given back at the boss: with the roses RoseDistance from the middle, 12 and 24 let a
@@ -1471,8 +1471,6 @@ public static class MemoryTears
             await SetQuestFlags(player, [QfBlueRoseHeld], on: false);
             await SetQuestFlags(player, [QfBlueRoseReturned]);
             // The red grows only now: never two roses in the hall at once (the uber's lies where its bearer fell).
-            if (state.RedRoseId == 0 && !UberPhase(player, state.Phase))
-                GrowRoseLater(player, state, state.Phase, blue: false);
             TintDread(player, blue: true);
         }
         else if (holdingRed && !state.RedReturned)

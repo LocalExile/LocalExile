@@ -713,16 +713,16 @@ static class AtlasBosses
         else if (damage.MaxTotal <= 0 && effect is not (CelestialBeamEffect or SiphonEffect or SuperSiphonEffect or FearGigaBeamEffect))
             damage = DamagePacket.Of(DamageType.Physical, min, max);
         // Dread's spells interpolate their base damage at the monster's level (StatInterpolations 3), and a skill with
-        // one gem-level row hands its level-1 values through HitDamage (Double Front Slam hit for 2, the orbs for 8, live
+        // one gem-level row hands its level-1 values through HitDamage (Ember Tendril 1, Eyebeam 8-12, live
         // 2026-12-10). GolemData computes them at the actor's level from the row's own effectiveness.
         if (IsDread(variety) && !melee && InterpolatedSpellDamage(catalog, effect, level) is { } spell) damage = spell;
         double seconds = melee ? Math.Max(0.3, variety.AttackMs / 1000.0) : Math.Max(0.3, catalog.CastTimeMs(effect) / 1000.0);
         double reach = melee ? variety.AttackRange : 45;
         if (melee && swing is not null) return swing with { SkillId = Skill(variety, effect), Scripted = true };
         var projectile = ProjectileFor(player, effect);
-        // The skill's own stats: its physical-to-fire conversion (GAZAngerBurningGroundSlam 60%), its ailments
-        // (chance_to_scorch_%, always_ignite) and Crush (GAZAngerStomp's chance_to_crush_on_hit_% 100), as BossKits.AttackFor
-        // hands a kit skill's to the incoming-hit path.
+        // The skill's own stats: its conversions, its ailments (chance_to_scorch_%, always_ignite) and Crush
+        // (GAZAngerStomp's chance_to_crush_on_hit_% 100), as BossKits.AttackFor hands a kit skill's to the incoming-hit
+        // path.
         var stats = catalog.EffectStats(effect, rank);
         int Get(uint name)
         {
@@ -740,8 +740,14 @@ static class AtlasBosses
             && SkillCatalog.EffectAnimationName(effect) is { Length: > 0 } animation
             && catalog.MonsterContactPool(variety.Id, animation) is { Length: > 0 } pool)
             seconds = pool.Max(clip => clip.LengthMs) / 1000.0;
+        var conversion = new DamageConversion();
         if (Get(Stat.BasePhysicalDamagePctToConvertToFire) is > 0 and var toFire)
-            damage = damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, toFire));
+            conversion.AddSkill(DamageType.Physical, DamageType.Fire, toFire);
+        if (Get(Stat.BasePhysicalDamagePctToConvertToCold) is > 0 and var toCold)
+            conversion.AddSkill(DamageType.Physical, DamageType.Cold, toCold);
+        if (Get(Stat.SkillFireDamagePctToConvertToChaos) is > 0 and var toChaos)
+            conversion.AddSkill(DamageType.Fire, DamageType.Chaos, toChaos);
+        if (!conversion.IsEmpty) damage = damage.Convert(conversion);
         if (effect is AcceleratingProjectilesEffect or FragmentProjectilesEffect && projectile is not null)
             projectile = projectile with { Count = 1 + Get(Stat.NumberOfAdditionalProjectiles) };
         if (effect is BulletHellEffect or >= UberBulletHellFirst and <= UberBulletHellLast)

@@ -1225,16 +1225,17 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     int introStep;
     double introAt, cineAt, nextVoice;
 
-    // Cooldowns (GrantedEffectsPerLevel): Alt Melee 5 s, Teleport Slam 15 s, Eyebeam 26 s, Centipede Barrage 26 s,
-    // Harness Memory 33 s, Double Front Slam 40 s. The volleys' MPS rows have none: VolleyGap is chosen.
-    const double AltMeleeCooldown = 5, TeleSlamCooldown = 15, EyebeamCooldown = 26, BarrageCooldown = 26,
+    // Cooldowns (GrantedEffectsPerLevel): Teleport Slam 15 s, Eyebeam 26 s, Centipede Barrage 26 s, Harness Memory 33 s,
+    // Double Front Slam 40 s. The volleys' MPS rows have none: VolleyGap is chosen.
+    const double TeleSlamCooldown = 15, EyebeamCooldown = 26, BarrageCooldown = 26,
         HarnessCooldown = 33, DoubleSlamCooldown = 40, VolleyGap = 12;
     // Tuned live (2026-12-10/11, solo, 21 kills); each value replaces a chosen one or one the client does not give.
     /// <summary>Teleport Slam: the landing's radius (cells; its art is about this wide), and when the body sinks out of
     /// sight in teleport_slam_01 (it is back at 1.95 s).</summary>
     const double TeleSlamRadius = 67, TeleSlamHideAt = 1.59;
     /// <summary>Its rhythm: after each big skill a short rest (it walks or swings) and up to two basic attacks if the
-    /// player stays close; it barely ever swung before (live). The headbutt and the paw's own cooldowns.</summary>
+    /// player stays close; it barely ever swung before (live). The headbutt's and the paw's cooldowns (2 s: Alt Melee's
+    /// 5 s data cooldown left no room for both in a rest).</summary>
     const double SkillRest = 5, HeadbuttCooldown = 2, CascadeCooldown = 2;
     const int BasicsBetweenSkills = 2;
     /// <summary>Volatile Orbs: born in its neck, a little faster at once and gaining speed in flight, they stop to charge
@@ -1270,8 +1271,8 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     const double ChaosShotHitScale = 2, ChaosShotDelay = 1, ChaosShotSpeedPct = 1500, ChaosShotReach = 200;
     const double TeleSlamMinRange = 22, DoubleSlamRange = 18, AltMeleeRange = MeleeRange + 8;
     /// <summary>The circle round the boss the shrinking nova spares (shrink.ao's end size is unread: chosen, and widened
-    /// from 16 live, 2026-12-10, to match the ring the art closes to); the eruption's reach covers the whole hall.</summary>
-    const double HarnessSafeRadius = 30, HarnessEruptionReach = 200;
+    /// from 16 live, 2026-12-10, to match the ring the art closes to).</summary>
+    const double HarnessSafeRadius = 30;
     /// <summary>tentacle_wing_beat_02's erupt event, and shrink.ao's own blast (aoe_blast.pet) from its start.</summary>
     const double HarnessErupt = 5.55, ShrinkBlastAt = 4.30;
     const double ColdBeamLength = 60, ColdBeamWidth = 6, EyebeamLength = 70, EyebeamWidth = 7;
@@ -1284,7 +1285,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     /// <summary>The orbs' acceleration: +40% movement speed a second of flight, to +200% (chosen: the data has no rate).</summary>
     const int OrbAccelPctPerSecond = 40, OrbMaxAccelPct = 200;
     const string OrbAccelKey = "dread-orb-acceleration";
-    const double OrbSpawnAhead = 8, OrbSteerEvery = 0.4, OrbFuse = 9, OrbBurstAt = 5, OrbBurstRadius = 9,
+    const double OrbSteerEvery = 0.4, OrbFuse = 9, OrbBurstAt = 5, OrbBurstRadius = 9,
         OrbGroundSeconds = 20;
     const int OrbGroundArt = 22;
     const double OrbGroundSizeFactor = 2;
@@ -1426,12 +1427,10 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     /// distance and turn are chosen. Out towards the hall's edge, as live: the edge is 73-82 cells from the middle there
     /// (the fire rows, FirePortalLocation1-4); at 24 cells they stood packed round the boss (live 2026-12-10).</summary>
     const double TriangleRadius = 50, TriangleMaxRadius = 120, TriangleEdgeGap = 6, TriangleTurn = Math.PI / 4;
-    /// <summary>The portal orbs' reach (the flight is 1.5 times it plus 5 cells): from a portal at one edge to the far
-    /// one (about 90 + 82 cells).</summary>
-    const double OrbRange = 115;
+
     /// <summary>portal_open_epic_start_01 (1333 ms, hideboss at 1.17 s), portal_open_epic_loop_01 (2400 ms, summon_check
     /// at its start), portal_open_epic_end_01 (1366 ms) in the boss's rig.amd; four marker sets (*PortalLocation1-4).</summary>
-    const double PortalStartClip = 1.333, PortalHideAt = 1.17, PortalLoop = 2.4, PortalEndClip = 1.366;
+    const double PortalStartClip = 1.333, PortalHideAt = 1.17, PortalEndClip = 1.366;
     const int PortalWaves = 4;
     // GrantedEffect 3903's stat set 3915: ground_ice_art_variation 9, base_skill_effect_duration 4000; chill 10% base
     // with chill_effect_+% 200.
@@ -1676,8 +1675,8 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         // Live the orb swells, then bursts: it plays its own BenevolenceBossChaosBallSpawnSuicideExplosion (ChaosBallVolatile
         // .act) where it stops, and the burst lands at the clip's end; it burst on contact before (live 2026-12-10).
         // Live it stops, charges (ChaosBallVolatile.act ChangeToStance2 = charge: its colour deepens, the warning) for
-        // orb.stopSeconds, then explodes (its own BenevolenceBossChaosBallSpawnSuicideExplosion, the explode clip) and the
-        // ground is there at once (live 2026-12-10). Its hit and ground land with the explode order.
+        // OrbChargeSeconds, then explodes (its own BenevolenceBossChaosBallSpawnSuicideExplosion, the explode clip) and
+        // the ground is there at once (live 2026-12-10). Its hit and ground land with the explode order.
         var m = orb.Monster;
         if (!boss.Dead && m.SkillIds.FirstOrDefault(s => s.Effect == AtlasBosses.DreadChaosOrbExplosionEffect) is { Id: > 0 } own)
         {
@@ -1686,6 +1685,8 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             await PlayBasic(player, orb.Id, at, "ChangeToStance2");
             At(now + OrbChargeSeconds, async (player, t) =>
             {
+                // A phase change or the cleanup can take the charging orb away first.
+                if (!bursting.Contains(orb.Id)) return;
                 if (boss.Dead) { await RemoveChaosOrb(player, orb.Id); return; }
                 var aim = NearestPlayerAt(t) ?? at;
                 int generation = ++m.ActionGeneration;
@@ -1718,8 +1719,10 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
 
     async Task RemoveChaosOrb(Player player, uint id)
     {
-        bursting.Remove(id);
-        if (player.Area.Monsters.Remove(id, out var orb)) orb.Dead = true;
+        bool tracked = bursting.Remove(id);
+        bool present = player.Area.Monsters.Remove(id, out var orb);
+        if (present) orb.Dead = true;
+        if (!tracked && !present) return;
         await SendWorldRemoval(player, id, $"0x02bd Dread volatile orb 0x{id:x} removed");
     }
 
@@ -1799,10 +1802,10 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         if (Settling(now)) return;
 
         // Its basic attacks come between its skills: with a skill nearly always ready they came last and never played
-        // (no melee in a whole fight, live 2026-12-10, 17:33). After a skill it owes melee.between of them while the
-        // player stays within its reach (AltMeleeRange); one who keeps away frees it.
+        // (no melee in a whole fight, live 2026-12-10, 17:33). After a skill it owes BasicsBetweenSkills of them while
+        // the player stays within its reach (AltMeleeRange); one who keeps away frees it.
         if (basicsOwed > 0 && distance > AltMeleeRange + 4) basicsOwed = 0;
-        // A rest after each big skill (skill.rest, from the moment its clip is over): with none they ran back to back,
+        // A rest after each big skill (SkillRest, from the moment its clip is over): with none they ran back to back,
         // a Teleport Slam 0.2 s after a Double Slam's end with no dive seen (live 2026-12-10, 18:27: 12 of 14 such
         // pairs under 0.6 s apart). The first free moment after a big skill starts the rest.
         if (restOwed) { restOwed = false; restUntil = now + SkillRest; }
@@ -1893,12 +1896,12 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             {
                 var from = boss.Walk.Position(t);
                 // At the crack's end, a fixed reach ahead of it: it is there for those who keep away. Aimed at the
-                // player's own cell (ice.ahead from the boss, whoever stood there) it fell on a melee player (live
+                // player's own cell (IceSpikeAhead from the boss, whoever stood there) it fell on a melee player (live
                 // 2026-12-10, 16:00 and 16:02); a faced point too close gives no way, so the boss's own facing stands.
                 if (Distance(from, faced) < 1) faced = Beyond(from, (from.X + 1, from.Y), 1);
                 var end = Beyond(from, faced, IceSpikeAhead);
                 spikeAt = player.Layout.Walkable?.Invoke(end.X, end.Y) == true ? end : player.Layout.Near(end);
-                // The crack's art runs along its local −Y, as the fire tendril's (ice.turn lines it up with the slam).
+                // The crack's art runs along its local −Y, as the fire tendril's (IceCrackTurnDegrees lines it up with the slam).
                 await Effect(player, from, IceCascadeArt, 1.5, 1, (float)(Math.Atan2(faced.Y - from.Y, faced.X - from.X) + IceCrackTurnDegrees * Math.PI / 180));
                 if (MemoryArena.Points(player, ArenaDoorType).FirstOrDefault() is { } template)
                     spike = await MemoryArena.Spawn(player, template with { X = spikeAt.X, Y = spikeAt.Y, Type = IceSpikeType, Model = "", Rotation = 0 });
@@ -1907,12 +1910,14 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             clip.At(4.46, async (player, t) =>
             {
                 await LineBlast(player, boss.Walk.Position(t), faced, ColdBeamLength, ColdBeamWidth, beam);
-                if (spike == 0) return;
+                // Cleared by a rose phase or the cleanup before the beam met it.
+                if (spike == 0 || !iceSpikes.Contains(spike)) return;
                 await MemoryArena.SetState(player, spike, IceSpikeType, "explode", 1);
                 await Effect(player, spikeAt, IceNovaArt, 1.5, (float)(IceSpikeBlastRadius / IceNovaArtCells));
                 await Blast(player, spikeAt, IceSpikeBlastRadius, beam, draw: false);
                 uint gone = spike;
-                At(t + 1.2, (player, _) => { iceSpikes.Remove(gone); return SendWorldRemoval(player, gone, $"0x02bd Dread ice spike 0x{gone:x}"); });
+                At(t + 1.2, (player, _) => iceSpikes.Remove(gone)
+                    ? SendWorldRemoval(player, gone, $"0x02bd Dread ice spike 0x{gone:x}") : Task.CompletedTask);
             });
             return;
         }
@@ -2070,9 +2075,6 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         {
             Damage = novaArt.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, 100)),
             CannotBeBlockedDodgedOrSuppressed = true,
-            // Everyone outside the safe circle burns, across the hall: at the attack's default reach it missed the
-            // players more than 47 cells away (live 2026-12-10).
-            Range = HarnessEruptionReach,
         };
         var end = Beyond(pos, playerAt, 50);
         clip.At(1.25, async (player, t) =>
@@ -2127,7 +2129,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         var plainSlam = Attack(player, AtlasBosses.DreadTeleSlamEffect);
         var slam = plainSlam with { Spell = true, CannotBeBlockedDodgedOrSuppressed = true };
         // Its zone as drawn: GABenevolenceTeleSlam's own radius (12) is far smaller than its art, and at the art's edge
-        // nothing landed (live 2026-12-10). Set on the arenalab page (40 by default).
+        // nothing landed (live 2026-12-10); TeleSlamRadius covers the art.
         double radius = TeleSlamRadius;
         clip.At(1.09, async (player, t) =>
         {
@@ -2400,7 +2402,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         if (Distance(boss.Walk.Position(now), Stage(player)) > 1) await FramedTeleport(player, Stage(player), now);
         resyncOwed = walkResyncOwed = false;
         player.Area.Buffs.Set(id, new(ImmunityRow, id));
-        // Its channel starts turned the page's way (phase.facing): the start clip's order aims there, as the orbs' own
+        // Its channel starts turned PhaseFacingDegrees: the start clip's order aims there, as the orbs' own
         // explode order is aimed. A swing aimed at the player turned it toward them (live 2026-12-10).
         if (!await FacedStart(player, phase.StartEffect, now)) NoContact(player, phase.StartEffect);
         var clip = Clip(player, phase.StartEffect, now);
@@ -2538,12 +2540,12 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         var turn = from.Select((_, i) => double.IsNaN(angles[i]) ? rowTurn : angles[i]).ToArray();
         // The boss's own tendril (ember_tendrils.ao, the neuron rig's "reach"): it grows from the portal along its local
         // −Y and its 24 "spawn" events are where GSBenevolenceBossEmberTendrilTrigger lands, EmberReach. A generic burning
-        // ground stood in for it (live 2026-12-10: "pas le bon effet"). ember.turn lines the art up with the beam.
+        // ground stood in for it (live 2026-12-10: "pas le bon effet"). EmberTurnDegrees lines the art up with the beam.
         for (int i = 0; i < from.Length; i++)
             await Effect(player, from[i], EmberTendrilArt, EmberReach[^1].At + Math.Max(0, FireHold), 1,
                 (float)(turn[i] + EmberTurnDegrees * Math.PI / 180));
-        // The beam burns along all it has grown, and on while it stands (fire.hold): whoever is in it is hit every
-        // fire.hitEvery seconds (GSBenevolenceBossEmberTendrilTrigger: always_ignite). It hit only at its growing tip,
+        // The beam burns along all it has grown, and on while it stands (FireHold): whoever is in it is hit every
+        // FireHitEvery seconds (GSBenevolenceBossEmberTendrilTrigger: always_ignite). It hit only at its growing tip,
         // so one standing in a grown beam took nothing (live 2026-12-10, 17:36).
         var ember = Attack(player, AtlasBosses.DreadEmberTendrilEffect);
         var lastHit = new Dictionary<Player, double>();
@@ -2585,19 +2587,19 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     {
         var shot = Attack(player, AtlasBosses.DreadChaosShotEffect);
         if (shot.Projectile is not { } projectile) return;
-        // The fight's own pattern (chaos.shots each way along the portal's axis through the middle, ChaosShotGap apart);
-        // the arenalab page tunes the small shot: count, moment, pace, reach (the user's call, 2026-12-10).
+        // The fight's pattern: ChaosShotCount each way along the portal's axis through the middle, ChaosShotGap apart,
+        // ChaosShotDelay after the pulse; the other values are the constants above.
         double reach = ChaosShotReach;
         shot = shot with { Range = reach, HitDebuffs = [.. shot.HitDebuffs, AtlasBosses.HinderOnHit],
             Projectile = projectile with { Speed = Math.Max(1, (int)Math.Round(projectile.Speed * ChaosShotSpeedPct / 100)),
-                // chaos.hitSize: its hitbox matched to the portal's big orb it rides with (the user's call, 2026-12-10).
+                // ChaosShotHitScale: its hitbox matched to the portal's big orb it rides with.
                 CollisionRadius = projectile.CollisionRadius * ChaosShotHitScale } };
         projectile = shot.Projectile!;
         bool hidden = ChaosShotHidden;
         var middle = Stage(player);
         foreach (var (portal, placedTurn) in from)
         {
-            // A portal placed on the arenalab page shoots along its arrow.
+            // A placed portal (HallPlacements) shoots along its placed angle.
             double dx = double.IsNaN(placedTurn) ? portal.X - middle.X : Math.Cos(placedTurn),
                 dy = double.IsNaN(placedTurn) ? portal.Y - middle.Y : Math.Sin(placedTurn), length = Math.Sqrt(dx * dx + dy * dy);
             if (length < 1e-6) continue;
@@ -2659,8 +2661,8 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     {
         var middle = Stage(player);
         double turn = TriangleTurn - Math.PI / 2;
-        // Each goes out along its angle to TriangleEdgeGap cells short of the hall's edge (a wall, or a barrier of the
-        // arenalab page): live they stand at the edge, nearly on the ropes (live 2026-12-10).
+        // Each goes out along its angle to TriangleEdgeGap cells short of the hall's edge (a wall, or one of the hall's
+        // barriers): live they stand at the edge, nearly on the ropes (live 2026-12-10).
         var walkable = player.Layout.Walkable;
         var closed = hallPieces.SelectMany(p => p.Cells).ToHashSet();
         bool Open(double x, double y)
@@ -2882,20 +2884,18 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
 
     /// <summary>A sub-skill landing at <paramref name="at"/>: the client draws it (<see cref="Draw"/>), then every watcher
     /// within the radius is hit.</summary>
-    async Task<int> Blast(Player player, (int X, int Y) at, double radius, MonsterAttack attack, bool draw = true)
+    async Task Blast(Player player, (int X, int Y) at, double radius, MonsterAttack attack, bool draw = true)
     {
         if (draw) await Draw(attack, at);
         double now = AreaTime(player);
-        int hits = 0;
         // A slam stronger at its centre (DamageMoreAtAreaCentre, as Monsters' AreaHitLocked reads it): the inner third.
         var centre = attack.DamageMoreAtAreaCentre != 0
             ? attack with { Damage = attack.Damage.Scale(Math.Max(0, 1 + attack.DamageMoreAtAreaCentre / 100d)) } : attack;
         foreach (var peer in Watchers())
         {
             double distance = Distance(peer.Walk.Position(now), at);
-            if (distance <= radius && await Hit(peer, distance <= radius / 3 ? centre : attack, at)) hits++;
+            if (distance <= radius) await Hit(peer, distance <= radius / 3 ? centre : attack, at);
         }
-        return hits;
     }
 
     /// <summary>A rose phase's gate is crossed (<see cref="AtlasBosses.Phases"/>; the gate keeps its life there and it
@@ -2925,7 +2925,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         approachFrom = now;
         player.Area.Buffs.Set(id, new(ImmunityRow, id));
         Console.WriteLine($"[gateway] {player.Connection.Remote} {Name} 0x{id:x} rose phase gate at {boss.Life}/{boss.MaxLife} life");
-        // Far from the middle (phase.slamFrom) it goes there by Teleport Slam, its whole clip, as before; else it walks.
+        // Far from the middle (PhaseSlamFrom) it goes there by Teleport Slam, its whole clip, as before; else it walks.
         if (Distance(boss.Walk.Position(now), Stage(player)) > PhaseSlamFrom)
         {
             approachLeg = 3;
@@ -2940,9 +2940,9 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     }
 
     /// <summary>Into a rose phase it walks, immune, to the middle (live: no Teleport Slam, and nothing cut short; live
-    /// 2026-12-10): first to a cell <see cref="ApproachRun"/> short of it, then the last stretch along phase.facing, so
+    /// 2026-12-10): first to a cell <see cref="ApproachRun"/> short of it, then the last stretch along PhaseFacingDegrees, so
     /// it arrives already turned the way it channels (the phase's stance rebuilds its actor, which then faces its own
-    /// way; arriving turned otherwise it snapped round). Past phase.walkMax seconds it is put there.</summary>
+    /// way; arriving turned otherwise it snapped round). Past PhaseWalkMax seconds it is put there.</summary>
     async Task WalkToPhase(Player player, double now)
     {
         var stage = Stage(player);
@@ -2972,7 +2972,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     }
 
     /// <summary>A spread volley sent one shot at a time, each one's reach cut at the first wall on its way: the client
-    /// knows none of the arena's barriers (the arenalab walls) and drew a whole volley flying on past them (live
+    /// knows none of the arena's barriers and drew a whole volley flying on past them (live
     /// 2026-12-10, twelve shots round each super portal).</summary>
     void SpreadToWalls(Player peer, MonsterAttack shot, SkillCatalog.MonsterProjectileInfo info, (int X, int Y) from, Func<bool> still)
     {
@@ -2982,10 +2982,16 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         double step = count > 1 ? (info.SpreadRadians >= Math.Tau - 1e-3 ? Math.Tau / count : info.SpreadRadians / (count - 1)) : 0;
         double start = count > 1 && info.SpreadRadians < Math.Tau - 1e-3 ? first - info.SpreadRadians / 2 : first;
         var single = info with { Count = 1, SpreadRadians = 0 };
+        // MonsterProjectileUse flies a straight shot 1.5 times its Range plus 5 cells: cut the flight at the wall and
+        // convert that distance back to the Range that ends there.
+        var grid = ProjectileGrid.Of(peer.Layout.Id, peer.Seed);
+        var sight = peer.SightBarrier;
+        var walls = peer.ProjectileWalls;
+        double flight = shot.Range * 1.5 + 5;
         for (int k = 0; k < count; k++)
         {
             double angle = start + k * step;
-            double reach = WallReach(peer, from, angle, shot.Range);
+            double reach = Math.Max(1, (WallFlight(sight, walls, grid, from, angle, flight) - 5) / 1.5);
             if (reach < 2) continue;
             var aim = ((int)Math.Round(from.X + Math.Cos(angle) * reach), (int)Math.Round(from.Y + Math.Sin(angle) * reach));
             LaunchDetachedMonsterProjectile(peer, id, boss, shot with { Range = reach, Projectile = single }, single, from,
@@ -2993,15 +2999,14 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         }
     }
 
-    static double WallReach(Player player, (int X, int Y) from, double angle, double max)
+    static double WallFlight(IReadOnlySet<(int X, int Y)> sight, HashSet<(int X, int Y)> walls, ProjectileGrid.Area? grid,
+        (int X, int Y) from, double angle, double max)
     {
-        var grid = ProjectileGrid.Of(player.Layout.Id, player.Seed);
         double cos = Math.Cos(angle), sin = Math.Sin(angle);
         for (double d = 2; d < max; d += 1)
         {
             int x = (int)Math.Round(from.X + cos * d), y = (int)Math.Round(from.Y + sin * d);
-            if (player.SightBarrier.Contains((x, y)) || player.ProjectileWalls.Contains((x, y)) || grid?.Blocks(x, y, 1) == true)
-                return d;
+            if (sight.Contains((x, y)) || walls.Contains((x, y)) || grid?.Blocks(x, y, 1) == true) return d;
         }
         return max;
     }

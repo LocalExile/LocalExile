@@ -329,8 +329,7 @@ abstract class AtlasBossFight
 
     /// <summary>A single hit from one of the boss's skills, such as a delayed slam. The contact of a swing goes
     /// through MonsterSwing.</summary>
-    /// <returns>Whether the hit landed (false when evaded, dodged, blocked or refused).</returns>
-    protected async Task<bool> Hit(Player player, MonsterAttack attack, (int X, int Y) from)
+    protected async Task Hit(Player player, MonsterAttack attack, (int X, int Y) from)
     {
         Game.MonsterHitOutcome? outcome = null;
         await Send(player, [], null, atGate: () =>
@@ -343,7 +342,6 @@ abstract class AtlasBossFight
             return outcome?.HitPacket;
         });
         if (outcome is not null) await PresentMonsterHit(player, id, outcome);
-        return outcome is not null;
     }
 
     protected Task DamageOverTime(Player player, ArenaHazards.Exposure exposure, DamagePacket damagePerSecond,

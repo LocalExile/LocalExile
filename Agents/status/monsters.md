@@ -364,7 +364,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   pool (guaranteed unique by its poewiki shares, Bound By Destiny, Greater Devour, Orb of Intention, guaranteed
   Astrolabe, and Uber Traumatic Reliquary Key).
   Code: `MemoryBossFights.cs`, `MemoryBossFight.cs`, `MemoryArena.cs`, `AtlasBosses.Drops`.
-- Incarnation of Dread (played live in full, solo; known problems below): the Moment of Reverence memory (Valdo's speech, the crowd and
+- Incarnation of Dread (live solo; known problems below): the Moment of Reverence memory (Valdo's speech, the crowd and
   railings dissolving at the boss clip's `dissolve` event) and its poewiki kit on the `SpectacularDemonBoss.act` clips;
   rose phases at 75/50/25% (uber 90/60/30%) with portal volleys, both roses ending each phase, and Harness Memory after
   the first; the uber's 8 eyebeams, rose-carrying Neglect and Fear, stacking hazards, random roses with their burst and
