@@ -279,6 +279,7 @@ public sealed partial class HeistModule : IModule
             HeistTables.IsMissionArea(start.Layout.Id, start.Layout.Hash) ? _missions.OnTick : null);
 
         GameEvents.InventoryRefusal.Add(id, HeistPlanning.Refusal);
+        GameEvents.InventoryPlacementRefusal.Add(id, HeistPlanning.PlacementRefusal);
         GameEvents.InventoryPlace.Add(id, (player, place) => Task.FromResult(HeistLocker.RefusedPlace(module, player, place)));
         GameEvents.LockerAffinityStore.Add(id, HeistLocker.StoreFromAffinityAsync);
 

@@ -19,6 +19,13 @@ public static class HeistPlanning
         "HeistEquipmentWeapon", "HeistEquipmentTool", "HeistEquipmentUtility", "HeistEquipmentReward",
     };
 
+    /// <summary>The column of each gear kind in a rogue's 7 × 2 equipment row (rows 45..53): the slot cells the row's
+    /// panel shows and the Ctrl + click quick-move (<c>ItemMoves.MoveHeistNpcEquipment</c>) places into.</summary>
+    static readonly Dictionary<string, byte> EquipmentColumns = new(StringComparer.Ordinal)
+    {
+        ["HeistEquipmentTool"] = 0, ["HeistEquipmentWeapon"] = 2, ["HeistEquipmentUtility"] = 4, ["HeistEquipmentReward"] = 6,
+    };
+
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
 
     /// <summary>Inventory placement guards for rows 44 (Contract), 45..53 (Rogue Ally Equipment), 54 (Trinket), 55 (Blueprint), and 56 (Heist Locker).</summary>
@@ -56,6 +63,17 @@ public static class HeistPlanning
             return null;
         }
         return null;
+    }
+
+    /// <summary><c>GameEvents.InventoryPlacementRefusal</c> for rows 45..53: each kind of Rogue Equipment goes only into its
+    /// own slot, so a placement at another cell (a brooch on the tool slot, or an item across two slots) is refused.
+    /// <see cref="Refusal"/> has already checked the class and the rogue's job level.</summary>
+    public static string? PlacementRefusal(InventoryPlacement place)
+    {
+        if (place.Row is < HeistTables.FirstNpcEquipmentRow or > HeistTables.LastNpcEquipmentRow) return null;
+        var baseType = ItemsFor(place.Player).ByHash(place.Item.TypeHash);
+        if (baseType is null || !EquipmentColumns.TryGetValue(baseType.Class, out byte column)) return null;
+        return place.X == column && place.Y == 0 ? null : "That item does not go in this slot.";
     }
 
     // ---- C→S 0x00fa: Ctrl + click with Adiyah's contract screen open ------------------------------------------------
