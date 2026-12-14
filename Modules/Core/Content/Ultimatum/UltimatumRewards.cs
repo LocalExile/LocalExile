@@ -49,13 +49,7 @@ public sealed partial class UltimatumModule
         var p = drop.Player;
         var live = Of(p);
         bool member = live?.Members.ContainsKey(drop.Monster.ObjectId) == true;
-        if (drop.Monster.VarietyId != UltimatumTables.Boss)
-        {
-            if (!member) return;
-            drop.Cancel = true;
-            drop.Gold = 0;
-            return;
-        }
+        if (drop.Monster.VarietyId != UltimatumTables.Boss) return;
         if (!member && p.Layout.Id != StandaloneTrialmasterArea) return;
 
         // The Tower uses the same variety, without any of the trial's map bonuses.
