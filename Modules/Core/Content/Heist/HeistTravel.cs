@@ -164,7 +164,7 @@ sealed partial class HeistTravel(HeistMissionController missions)
             // before the wing's entry callback spawns crew or sends the mission timer.
             if (!EnteredClosedWing(p)) return;
             await FadeTeleportPlayer(p, p.Layout.Anchor, "Heist lockdown");
-            await PlayerOf(p).Tell("That Heist wing is in lockdown.");
+            await SendLockdownRefusal(p);
         });
     }
 
@@ -295,7 +295,15 @@ sealed partial class HeistTravel(HeistMissionController missions)
         // member has sealed that wing, send the escapee back to the common entrance.
         if (!HeistTrip.AtEntrance(p, run) && await WorldOf(p).WalkUpTo(gate.GridX, gate.GridY, 10, at))
             await FadeTeleportPlayer(p, p.Layout.Anchor, "Heist escape corridor");
-        await PlayerOf(p).Tell("That Heist wing is in lockdown.");
+        await SendLockdownRefusal(p);
         return true;
     }
+
+    // BackendErrors HeistAlarmError (0-based row 545, 1-based id 546): "Error: cannot join a Heist area that is in
+    // Lockdown". Estimated: no retail capture of a refused wing entry; this is the client's only lockdown refusal text.
+    const ushort HeistAlarmError = 546;
+
+    static Task SendLockdownRefusal(Player p) =>
+        PlayerOf(p).Send(InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError, HeistAlarmError),
+            "0x0018 HeistAlarmError (wing in lockdown)");
 }
