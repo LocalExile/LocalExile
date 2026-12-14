@@ -16,15 +16,32 @@ public sealed class HeistContractDrops
     public HeistContractDrops(Player player, int level)
         : this(Game.ItemsFor(player), level, player.Instance?.KeptAreaStats ?? Game.AreaLeagueStats(player)) { }
 
-    public HeistContractDrops(ItemCatalog catalog, int level, IReadOnlyDictionary<uint, int>? atlas)
+    /// <param name="belowFloor">Below the lowest contract's drop level (48), offer the contracts of that lowest level
+    /// instead of none. The contract still takes <paramref name="level"/> as its own.</param>
+    public HeistContractDrops(ItemCatalog catalog, int level, IReadOnlyDictionary<uint, int>? atlas, bool belowFloor = false)
     {
         this.level = Math.Clamp(level, 1, 100);
         this.atlas = atlas;
-        contracts = atlas?.GetValueOrDefault(Stat.MapDisableHeistCoinContractBlueprintDrops) > 0
-            ? [] : Eligible(catalog, this.level);
+        if (atlas?.GetValueOrDefault(Stat.MapDisableHeistCoinContractBlueprintDrops) > 0) { contracts = []; return; }
+        contracts = Eligible(catalog, this.level, this.level);
+        if (contracts.Length == 0 && belowFloor && Floor(catalog) is int floor && floor > this.level)
+            contracts = Eligible(catalog, this.level, floor);
     }
 
-    static Contract[] Eligible(ItemCatalog catalog, int level)
+    /// <summary>The lowest drop level of a regular contract base (48: Bunker and Underbelly).</summary>
+    static int? Floor(ItemCatalog catalog)
+    {
+        var areas = ClientTables.TableOrEmpty("HeistAreas");
+        int? floor = null;
+        foreach (var row in ClientTables.TableOrEmpty("HeistContracts"))
+            if (areas.Row(row.Int("HeistAreasKey"))?.IntOrNull("Contract_BaseItemTypesKey") == row.Int("BaseItemTypesKey")
+                && catalog.Row(row.Int("BaseItemTypesKey")) is { Class: "HeistContract" } type
+                && (floor is null || type.DropLevel < floor)) floor = type.DropLevel;
+        return floor;
+    }
+
+    /// <summary>The bases that drop at <paramref name="dropLevel"/>, with the jobs that have a tier at <paramref name="level"/>.</summary>
+    static Contract[] Eligible(ItemCatalog catalog, int level, int dropLevel)
     {
         if (!ClientTables.Has("HeistObjectives") || !ClientTables.Has("HeistObjectiveValueDescriptions")) return [];
         var areas = ClientTables.TableOrEmpty("HeistAreas");
@@ -38,11 +55,11 @@ public sealed class HeistContractDrops
             if (areas.Row(row.Int("HeistAreasKey")) is not { } area
                 || area.IntOrNull("Contract_BaseItemTypesKey") != item
                 || catalog.Row(item) is not { Class: "HeistContract" } type
-                || type.DropLevel > level || !Item.CanSerializeContract(type.Components)) continue;
+                || type.DropLevel > dropLevel || !Item.CanSerializeContract(type.Components)) continue;
             // The client sets the hard level floor. Older or partial snapshots
             // keep the published default for missing entries, including new areas.
             var entry = weights?.FirstOrDefault(r => r.EntryId == type.Id);
-            if (entry is { Enabled: false } || entry?.MinLevel > level) continue;
+            if (entry is { Enabled: false } || entry?.MinLevel > dropLevel) continue;
             double weight = entry?.Weight ?? 20;
             if (weight <= 0 || !double.IsFinite(weight)) continue;
             var allowed = area.Ints("HeistJobsKeys").Where(j => j >= 0 && j < jobs.Count && j <= byte.MaxValue
