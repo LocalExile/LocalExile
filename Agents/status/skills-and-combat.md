@@ -409,7 +409,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Leap Slam: landing hits and full-life stuns; recovery cadence awaits a client check. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
   A lockstep Leap Slam aimed beyond its range is echoed with its in-range point, so the client plays the leap.
   Another attack may start at a Leap Slam's landing; a held Leap Slam still repeats at its attack time.
-  Leap Slam and its variants (including Groundbreaking) force landing knockback through leap_slam_always_knockback_within_range.
+  Leap Slam and its variants (including Groundbreaking) force landing knockback through
+  leap_slam_always_knockback_within_range.
 
 - Contagion and Contagion of Subsiding spread on death. Contagion of Transference spreads on hit even while another
   application deals more damage. Each spread keeps its remaining duration. Affected monsters show the debuff.
