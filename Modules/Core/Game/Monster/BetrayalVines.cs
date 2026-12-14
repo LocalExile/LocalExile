@@ -30,14 +30,14 @@ public static partial class Game
     {
         if (!ReferenceEquals(player.Area, area) || HasPlayerDebuff(player, BetrayalVines.Buff)) return;
         var holder = new object();
-        double appliedAt = AreaTime(player);
+        double startMoving = player.Walk.ObserveTravel(AreaTime(player)).Moving;
         try
         {
             int shown = 0;
             while (CurrentGameWork && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
                 && ReferenceEquals(player.Area, area))
             {
-                double moving = player.Walk.MovingSeconds(appliedAt, AreaTime(player));
+                double moving = Math.Max(0, player.Walk.ObserveTravel(AreaTime(player)).Moving - startMoving);
                 int stacks = Math.Max(0, BetrayalVines.Stacks - (int)(moving / GraspingVineBreakSeconds));
                 if (stacks == 0) break;
                 if (stacks != shown)
