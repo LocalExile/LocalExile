@@ -4,7 +4,9 @@ namespace GameServer.Modules.Ritual;
 // do not count paths which leave the ring and re-enter it on the other side.
 internal sealed class RitualArena((int X, int Y) centre, int radius)
 {
-    bool[]? connected;
+    int[]? components;
+    int startComponent;
+    readonly HashSet<int> liveComponents = [];
     readonly HashSet<uint> suspects = [];
     double nextCheck;
     double? emptySince;
@@ -22,32 +24,76 @@ internal sealed class RitualArena((int X, int Y) centre, int radius)
         // Fall back to the radius alone for unknown terrain or oversized custom arenas.
         if (radius is < 1 or > 256 || layout.Walkable is null || !Inside(start) || !Open(start)) return;
         int width = 2 * radius + 1;
-        connected = new bool[width * width];
+        var found = new int[width * width];
         Queue<(int X, int Y)> queue = new();
-        connected[Index(start)] = true;
-        queue.Enqueue(start);
-        while (queue.TryDequeue(out var p))
-        {
-            for (int y = p.Y - 1; y <= p.Y + 1; y++)
-                for (int x = p.X - 1; x <= p.X + 1; x++)
+        int next = 0;
+        for (int y = centre.Y - radius; y <= centre.Y + radius; y++)
+            for (int x = centre.X - radius; x <= centre.X + radius; x++)
+            {
+                var p = (X: x, Y: y);
+                if (!Inside(p)) continue;
+                int i = Index(p);
+                if (found[i] != 0 || !Open(p)) continue;
+                next++;
+                found[i] = next;
+                queue.Enqueue(p);
+                while (queue.TryDequeue(out var q))
                 {
-                    if (!Inside((x, y))) continue;
-                    int i = Index((x, y));
-                    if (connected[i] || !Open((x, y))) continue;
-                    connected[i] = true;
-                    queue.Enqueue((x, y));
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
+                        {
+                            var n = (X: q.X + dx, Y: q.Y + dy);
+                            if (!Inside(n)) continue;
+                            int j = Index(n);
+                            if (found[j] != 0 || !Open(n)) continue;
+                            found[j] = next;
+                            queue.Enqueue(n);
+                        }
                 }
-        }
+            }
+        if (found[Index(start)] == 0) return;
+        components = found;
+        startComponent = found[Index(start)];
 
         bool Open((int X, int Y) p) => (uint)p.X < layout.GridW && (uint)p.Y < layout.GridH
             && layout.WalkableFor(p.X, p.Y, 0);
     }
 
-    internal bool Allows((int X, int Y) at) => Inside(at) && (connected is null || connected[Index(at)]);
-
-    // Give knockback and rounding at a wall or the edge of the ring some slack.
-    internal bool Near((int X, int Y) at)
+    int ComponentAt((int X, int Y) at)
     {
+        if (components is null || !Inside(at)) return 0;
+        return components[Index(at)];
+    }
+
+    internal bool Allows((int X, int Y) at) => Inside(at) && (components is null || ComponentAt(at) == startComponent);
+
+    internal void BeginTick() => liveComponents.Clear();
+
+    // The living participants' pockets are the reachable ones; a round or knockback can leave a body on an
+    // unwalkable neighbour of its pocket, so that still counts.
+    internal void AddParticipant((int X, int Y) at)
+    {
+        if (components is null) return;
+        int own = ComponentAt(at);
+        if (own > 0) { liveComponents.Add(own); return; }
+        for (int y = -2; y <= 2; y++)
+            for (int x = -2; x <= 2; x++)
+                if (ComponentAt((at.X + x, at.Y + y)) is > 0 and var near) liveComponents.Add(near);
+    }
+
+    // A walkable cell in another pocket is unreachable, unlike a cell merely round a wall or the ring's edge:
+    // give unwalkable and outside cells the same two-cell knockback and rounding slack as before.
+    internal bool Reachable((int X, int Y) at)
+    {
+        if (components is not null)
+        {
+            int own = ComponentAt(at);
+            if (own > 0) return liveComponents.Contains(own);
+            for (int y = -2; y <= 2; y++)
+                for (int x = -2; x <= 2; x++)
+                    if (ComponentAt((at.X + x, at.Y + y)) is > 0 and var near && liveComponents.Contains(near)) return true;
+            return false;
+        }
         for (int y = -2; y <= 2; y++)
             for (int x = -2; x <= 2; x++)
                 if (Allows((at.X + x, at.Y + y))) return true;
@@ -75,7 +121,7 @@ internal sealed class RitualArena((int X, int Y) centre, int radius)
 
     internal bool Stranded(uint id, (int X, int Y) at)
     {
-        if (!Near(at)) return !suspects.Add(id);
+        if (!Reachable(at)) return !suspects.Add(id);
         suspects.Remove(id);
         return false;
     }

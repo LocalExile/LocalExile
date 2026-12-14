@@ -1083,14 +1083,17 @@ public sealed class RitualEncounter
         // Re-check on resumed ticks too, before spawning another wave after a death or portal.
         var clients = run.WispClientsScratch;
         FillInstanceClients(player, clients);
-        bool occupied = false, separate = false;
+        run.Arena.BeginTick();
+        bool occupied = false;
         foreach (var peer in clients)
         {
             if (peer.PlayerLife == 0) continue;
             var at = peer.Walk.Position(AreaTime(peer));
-            if (!run.Arena.Inside(at, 6)) continue;
+            // The ring barrier blocks players at the edge; a player outside it (a late joiner, or one
+            // back through a portal) must not hold a dead arena open or pause the survivor recovery.
+            if (!run.Arena.Inside(at)) continue;
             occupied = true;
-            if (!run.Arena.Near(at)) separate = true;
+            run.Arena.AddParticipant(at);
         }
         if (run.Arena.Abandoned(state.Now, occupied))
         {
@@ -1209,7 +1212,7 @@ public sealed class RitualEncounter
 
         // A survivor can leave the ring after spawning. Do not time out a reachable fight.
         bool progress = previousNext != run.Next || previousAlive != run.Alive.Count || died is not null;
-        if (run.Arena.CheckSurvivors(state.Now, progress || separate) && run.Alive.Count > 0)
+        if (run.Arena.CheckSurvivors(state.Now, progress) && run.Alive.Count > 0)
         {
             List<uint>? stranded = null;
             foreach (uint id in run.Alive.Keys)
@@ -1283,6 +1286,7 @@ public sealed class RitualEncounter
     // Tribute or add these monsters to the next altar's revival pool.
     static async Task Retire(Player player, Run run, IEnumerable<uint> ids)
     {
+        bool removed = false;
         foreach (uint id in ids)
         {
             run.Alive.Remove(id);
@@ -1296,12 +1300,15 @@ public sealed class RitualEncounter
                 m.Life = 0;
                 m.Aggro = false;
                 m.ActionGeneration++;
-                player.Area.Monsters.Remove(id);
-                player.Area.DormantMonsters.Remove(id);
+                ClearMonsterAuraCarrier(player.Area, m);
+                if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
+                removed |= player.Area.Monsters.Remove(id);
+                removed |= player.Area.DormantMonsters.Remove(id);
                 player.Instance.World.MonsterOrigins.TryRemove(id, out _);
             }
             await SendWorldRemoval(player, id, $"Ritual survivor 0x{id:x} retired");
         }
+        if (removed) await SendRemainingMonsters(player);
     }
 
     async Task Finish(Player player, State state, Run run)
