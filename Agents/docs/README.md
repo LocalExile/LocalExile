@@ -115,6 +115,7 @@ Its citations of `Agents/docs/re/client-*.md` at fixed commits, and 11-skills' `
 | [game/slayer.md](game/slayer.md) | Slayer node checklist |
 | [game/hierophant.md](game/hierophant.md) | Hierophant node checklist |
 | [game/harbinger.md](game/harbinger.md) | the Phrecia Harbinger opt-in on the Occultist graph |
+| [game/phrecia-remaining-classes.md](game/phrecia-remaining-classes.md) | the last nine Phrecia classes: what each added and what is assumed |
 | [game/labyrinth-trials.md](game/labyrinth-trials.md) | Trials of Ascendancy and the Labyrinth: the objects, room links, traps, the Lord's Labyrinth quest, Izaro's arenas |
 | [game/phrecia-modules.md](game/phrecia-modules.md) | optional Phrecia class sources, league composition and reload ownership |
 | [game/antiquarian.md](game/antiquarian.md) | all nine node consumers, verified-graph admission, legal builds and native acceptance |

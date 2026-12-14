@@ -1384,6 +1384,17 @@ public static partial class Game
         auraEffects = StatConditions.AuraSet(AffectingAuras(player).Where(a => a.EffectId != "Vulnerability").Select(a => a.EffectId)
             .Concat(cursedByVulnerability ? ["Vulnerability"] : []));
         bool lowLife = CriticalOnLowLife(player, curseInputs);
+        bool convertsForFlag = omniAmulet is not null && active.Contains(omniAmulet);
+        var freshAttributes = (convertsForFlag ? default : AttributeInputs(rawAttributes)).Apply(
+            c.Strength + (player.God ? 1000 : 0),
+            c.Dexterity + (player.God ? 1000 : 0),
+            c.Intelligence + (player.God ? 1000 : 0));
+        int topAttr = Math.Max(freshAttributes.Strength, Math.Max(freshAttributes.Dexterity, freshAttributes.Intelligence));
+        int secondAttr = freshAttributes.Strength == topAttr
+            ? Math.Max(freshAttributes.Dexterity, freshAttributes.Intelligence)
+            : freshAttributes.Dexterity == topAttr
+                ? Math.Max(freshAttributes.Strength, freshAttributes.Intelligence)
+                : Math.Max(freshAttributes.Strength, freshAttributes.Dexterity);
         conditionFlags = new Dictionary<string, bool>(conditionFlags)
         {
             ["_while_on_low_life"] = lowLife,
@@ -1395,6 +1406,7 @@ public static partial class Game
             ["_while_not_cursed"] = player.PlayerLife > 0 && !cursed,
             ["_while_blinded"] = conditionFlags.GetValueOrDefault("_while_blinded")
                 && !(Stat.CannotBeBlinded is var blindImmunity && curseInputs.GetValueOrDefault(blindImmunity) != 0),
+            ["_while_two_highest_attributes_equal"] = topAttr > 0 && topAttr == secondAttr,
         };
         var phaseInputs = curseInputs;
         conditionFlags = RequalifyAvatarOfFire(player, RequalifyElusive(player,

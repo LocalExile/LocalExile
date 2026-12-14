@@ -75,6 +75,7 @@ public static partial class Game
         ClearWildSavagery(player);
         ClearInnervation(player);
         ClearShadeForm(player);
+        ClearElementalAdaptation(player);
         ClearElementalWarding(player);
         ClearThirstForBlood(player);
         DissolutionOfTheFlesh.Reset(player);
@@ -111,6 +112,7 @@ public static partial class Game
             foreach (var (player, _) in WildSavagery) ClearWildSavagery(player);
             foreach (var (player, _) in InnervationBuffs) ClearInnervation(player);
             foreach (var (player, _) in ShadeFormStates) ClearShadeForm(player);
+            foreach (var (player, _) in ElementalAdaptation) ClearElementalAdaptation(player);
             ClearAllElementalWarding();
             ClearAllThirstForBlood();
             DissolutionOfTheFlesh.ResetAll();

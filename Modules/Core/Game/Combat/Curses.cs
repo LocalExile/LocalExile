@@ -1003,15 +1003,16 @@ public static partial class Game
         return changed;
     }
 
+    const ushort MaledictionBuffRow = 1091;
+
     // One monster's curses: a mark ends with its monster or caster, a curse aura's with its zone (inAura), and what
     // changed is shown.
     static void PresentMaledictionLocked(Player player, uint id, SpawnedMonster monster, double now)
     {
-        const ushort row = 1091;
         if (!monster.Dead && monster.Life > 0 && MaledictionPct(monster, now) != 0)
-            player.Area.Buffs.Keep(id, new(row, id));
-        else if (player.Area.Buffs.Has(id, row, id))
-            player.Area.Buffs.Clear(id, row, id);
+            player.Area.Buffs.Keep(id, new(MaledictionBuffRow, id));
+        else if (player.Area.Buffs.Has(id, MaledictionBuffRow, id))
+            player.Area.Buffs.Clear(id, MaledictionBuffRow, id);
     }
 
     static string CanonicalCurseEffect(string effect) =>
