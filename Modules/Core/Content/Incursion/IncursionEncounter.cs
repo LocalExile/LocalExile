@@ -853,8 +853,8 @@ public sealed class IncursionEncounter
     // Interact holds the room gate. Recheck after walking since the timer may have expired in transit.
     async Task Exit(Player player, Live live, uint portal)
     {
-        if (portal != live.ExitPortal || !InRunningRoom(player, live) || live.Owner is null || !Current(live.Owner)) return;
-        if (InsideClients(player, live).Count == 1)
+        if (portal != live.ExitPortal || !live.Started || !InRunningRoom(player, live) || live.Owner is null || !Current(live.Owner)) return;
+        if (InsideClients(player, live).Count <= 1)
         {
             await Finish(player, live);
             return;

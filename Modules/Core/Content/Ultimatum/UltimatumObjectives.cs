@@ -125,11 +125,12 @@ public sealed partial class UltimatumModule
             {
                 Program.ViewOf.Value = peer;
                 views.TryGetValue(peer, out var view);
+                bool tracked = peer.Connection.LockstepClient || (peer.Area.Owned && peer.Connection.WorldOutput.Started);
                 foreach (uint id in live.Runes)
                 {
-                    view?.Objects.Remove(id);
+                    bool had = view?.Objects.Remove(id) == true;
                     view?.Animations.Remove(id);
-                    if (peer.Connection.WorldOutput.Has(id))
+                    if (peer.Connection.WorldOutput.Has(id) || (!tracked && had))
                         await SendWorldRemoval(peer, id, "Ultimatum capture rune removed");
                 }
             }
@@ -145,7 +146,8 @@ public sealed partial class UltimatumModule
 
     async Task ShowObjectives(Player p, Live live)
     {
-        if (live.Runes.Length > 0 && live.Run.Current is UltimatumRun.Stage.Claimed or UltimatumRun.Stage.Failed)
+        if (live.Runes.Length > 0
+            && live.Run.Current is UltimatumRun.Stage.Complete or UltimatumRun.Stage.Claimed or UltimatumRun.Stage.Failed)
         {
             await RemoveRunes(p, live);
             Keep(p, live);
@@ -208,7 +210,7 @@ public sealed partial class UltimatumModule
         if (view.AltarLife != life) await SendWorldRecord(p, live.Altar, InstanceProtocol.LifeUpdate(live.Altar, life), null);
         view.AltarState = state; view.AltarMaximum = maximum; view.AltarLife = life;
 
-        if (terminal || objective?.State.Kind != UltimatumObjective.Kind.Conquer) return;
+        if (terminal || live.Run.Current == UltimatumRun.Stage.Complete || objective?.State.Kind != UltimatumObjective.Kind.Conquer) return;
         var runeType = RuneData;
         if (runeType.States is null) return;
         if (live.Runes.Length != objective.State.Circles.Length)
@@ -228,7 +230,7 @@ public sealed partial class UltimatumModule
                     { Awake = true, StateMachine = sm, Scale = (float)(objective.State.CircleRadius / 8) };
                 await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(RuneType), body.Blob()), "Ultimatum capture rune", awaitBirth: false);
             }
-            float progress = (float)(circle.Seconds / objective.State.Target);
+            float progress = objective.State.Target > 0 ? (float)(circle.Seconds / objective.State.Target) : 1f;
             bool changed = !view.Animations.TryGetValue(id, out var prior) || prior.Animation != animation;
             if (changed)
             {
