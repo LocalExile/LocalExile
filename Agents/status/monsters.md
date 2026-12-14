@@ -309,6 +309,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Mercenary ally-target buffs (Bastion Prismplate, Impenetrable Bastion, Steelskin Ally's guard) reach the owner and
   allies, and hostile duel Mercenaries get their gear defences (not checked live; `MercenaryCompanion.cs`).
 - Ritual: maps and Act 2 campaign altars, waves, Tribute, Favour window, Vessels, Scarabs, Atlas, and Omens.
+  Empty arenas and stranded survivors no longer hold the next altar locked (offline checks, live retest pending).
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Forbidden Sanctum: Foyer (Relic Altar and Locker, slot unlocks by league flag), 4 floors with airlocks and the
   Sanctum Map, Lycia (two halves, transformation) and Beyond, the final reward room (Gilded Font), Resolve/Inspiration/
