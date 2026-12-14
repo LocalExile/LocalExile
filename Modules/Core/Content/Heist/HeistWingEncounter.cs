@@ -455,7 +455,8 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 if (taken is { } claim)
                 {
                     await claim.Present(p, plan);
-                    if (plan.Quest is not null) await HeistQuest.Acquired(p, plan);
+                    // A target on the ground is acquired at its pickup (HeistQuest's area tick).
+                    if (plan.Quest is not null && claim.Dropped is null) await HeistQuest.Acquired(p, plan);
                 }
                 await UpdateCase(p, plan, box, alarm, true);
                 if (box.Target is null && Stays(box.Display))

@@ -10,7 +10,8 @@ namespace GameServer.Modules.Heist;
 static class HeistExtraction
 {
     const byte Bag = PlayerInventories.MainInventory;
-    // A target picked up from the ground lands in whichever bag has room.
+    // A target picked up from the ground lands in whichever bag has room. Quest items too: the 3.29 client has no
+    // quest inventory (Inventories.dat), so a picked-up Quest-component item goes to the main inventory like any other.
     static readonly byte[] Bags = [Bag, PlayerInventories.ExpandedInventory, PlayerInventories.Cursor];
     static string Choice(HeistContractPlan plan) => $"Heist.choice.{plan.WingIndex}";
     static string Lost(HeistContractPlan plan) => $"Heist.lost.{plan.WingIndex}";
@@ -54,8 +55,8 @@ static class HeistExtraction
     }
 
     /// <summary>With <paramref name="drop"/>, a display's target falls on the ground there as contraband for the
-    /// owner to pick up, so a full inventory never stops the take. Quest items still go straight into the bag,
-    /// since picking one up would move it to the quest inventory.</summary>
+    /// owner to pick up, so a full inventory never stops the take. A quest item falls private to the owner, and its
+    /// pickup sets its grant flag. Without <paramref name="drop"/> it goes straight into the bag.</summary>
     public static async Task<Acquisition?> Take(Player p, HeistContractPlan plan, int index, bool again = false, (int X, int Y)? drop = null)
     {
         if (!HeistTrip.IsOwner(p) || p.Closed || p.LeavingArea || p.PlayerLife == 0 || Taken(p, plan)) return null;
@@ -67,7 +68,6 @@ static class HeistExtraction
         {
             target = Reward(p, plan, index);
             if (target is null || ShapeOf(target) is not { } shape) return null;
-            if (QuestFlagsOf(p, target) is not null) drop = null;
             cell = drop is null ? items.FreeCell(Bag, shape.Width, shape.Height, ShapeOf) : null;
             if (cell is null && drop is null)
             {
@@ -120,6 +120,9 @@ static class HeistExtraction
             if (plan.Quest != null) HeistQuest.Clear(p.Instance);
         }
     }
+
+    /// <summary>The owner has the wing's target in hand: taken and, when it is an item, picked up.</summary>
+    public static bool Holding(Player p, HeistContractPlan plan) => Taken(p, plan) && CanCollect(p, plan) && Carrying(p, plan);
 
     static Item? Reward(Player p, HeistContractPlan plan, int index) =>
         index < 0 ? HeistRewards.ContractTarget(p, plan) : HeistWingEncounter.Target(p, plan, index);

@@ -71,7 +71,7 @@ static class HeistContraband
             foreach (var (_, it) in changed)
             {
                 // A target not yet secured falls with the rest and keeps its claim, so picking it up again
-                // still counts for extraction. Quest items would land in the quest inventory instead.
+                // still counts for extraction. A quest target is its owner's alone, so it is not dropped for the area.
                 if (it.Item.Reservation is { } claim
                     && (HeistExtraction.RestoreSecuredChoice(p, claim) || QuestFlagsOf(p, it.Item) is not null)) continue;
                 var ground = new WorldItemObject(x, y, it.Item) { PlayerDropped = true };
