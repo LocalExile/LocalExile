@@ -169,7 +169,7 @@ public static partial class Game
         HitRollsFor(stats) with { AreaHit = true, EnfeebleDamageMorePct = 0 };
 
     sealed record SkillCorpseExplosionContact(int Effect, IReadOnlyDictionary<uint, int> Caster,
-        IReadOnlyDictionary<uint, int> Skill, bool PlayerOwned);
+        IReadOnlyDictionary<uint, int> Skill, bool PlayerOwned, ushort? SkillId = null);
 
     static bool CanPoisonWithSecondaryExplosion(Func<uint, int> get) =>
         get(Stat.BaseChanceToPoisonOnHitPct) > 0 || get(Stat.ChaosDamageChanceToPoisonPct) > 0
@@ -239,6 +239,8 @@ public static partial class Game
                 continue;
             if (source is not null && damage > 0)
             {
+                if (source.PlayerOwned && source.SkillId is { } skillId)
+                    CrueltyOnHitLocked(player, skillId, damage, lifeBefore, enemy.MaxLife, source.Skill, now);
                 var targetAt = enemy.Walk.Position(now);
                 ushort stunMs = 0;
                 if (hit.Life > 0)
