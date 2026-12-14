@@ -68,11 +68,22 @@ public static partial class Game
         AdvanceFlaskRecovery(player, from, to, false, out _, PlayerStatValues(player).GetValueOrDefault);
 
     static (double Life, double Mana, List<Flasks.Effect> Ended) AdvanceFlaskRecovery(Player player, double from, double to,
-        bool trackManaWaiver, out double waivedSeconds, Func<uint, int> get, UtilityFlasks.Effects? manaRestrictions = null)
+        bool trackManaWaiver, out double waivedSeconds, Func<uint, int> get, UtilityFlasks.Effects? manaRestrictions = null, int flaskChaosPerMinute = 0)
     {
         var owner = ResourceEffectsOf(player);
         double copy = 0;
         var waiver = trackManaWaiver || player.Links.Count > 0 ? ActiveRecoveryManaWaivers(player, to) : null;
+        Action<double, double>? cover = null;
+        if (flaskChaosPerMinute > 0 && player.PlayerLife > 0)
+        {
+            var damage = player.UtilityFlaskEffects.SelfDamage;
+            var items = ItemsFor(player);
+            if (MagebloodBelt(player) is { } belt && MagebloodFlaskCount(belt, items).Count > 0
+                && ItemsOf(player).Items(PlayerInventories.Flask).Any(flask => IsMagicUtilityFlask(flask.Item, items)))
+                damage.CoverFlaskInterval(from, to);
+            else if (player.FlaskEffects.Any)
+                cover = damage.CoverFlaskInterval;
+        }
         // A synchronous observer; the queue retains no rule delegate. Only continuous earned Mana is eligible.
         var result = player.FlaskEffects.Advance(from, to, (effect, seconds) =>
         {
@@ -82,7 +93,7 @@ public static partial class Game
             if (waiver?.ContainsKey(effect) != true) return;
             waiver[effect] = at;
             RememberLinkedManaWaiverEnd(player, effect, at);
-        }, manaRestrictions);
+        }, manaRestrictions, cover);
         waivedSeconds = trackManaWaiver ? ManaWaiverSeconds(waiver, from, to) : 0;
         double continuousLife = result.Life + copy;
         if (continuousLife > 0)
