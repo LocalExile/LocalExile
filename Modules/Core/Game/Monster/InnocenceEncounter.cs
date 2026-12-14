@@ -6,7 +6,7 @@ using static Program;
 
 /// <summary>Act 5, the Chamber of Innocence. Act5's SecondForm rule owns the transformation.
 /// Both forms hold the centre for timed summons. Killing a Prayer Guard does not end a phase.</summary>
-public static class InnocenceEncounter
+public static partial class InnocenceEncounter
 {
     public const string Area = "1_5_5";
     public const string Avarius = "Metadata/Monsters/AvariusCasticus/AvariusCasticus";
@@ -25,9 +25,38 @@ public static class InnocenceEncounter
     const ushort CannotBeDamagedBuff = 350;  // cannot_be_damaged
     const ushort DivineBeamDebuff = 840;     // avarius_divine_beam_debuff
 
-    const string ActivateStatuesArt = "Metadata/Effects/Spells/monsters_effects/act5/avarius_casticus/avariuscasticusdivine/activate_statues/activate_statues.ao";
-    const string BeamChargeArt = "Metadata/Effects/Spells/monsters_effects/act5/avarius_casticus/avariuscasticusdivine/beam_charge/rig.ao";
-    const string DashEndSlamArt = "Metadata/Effects/Spells/monsters_effects/act5/avarius_casticus/avariuscasticusdivine/dash_endslam/dash_endslam.ao";
+    const ushort BeamDamage = 839;
+    const string Art = "Metadata/Effects/Spells/monsters_effects/act5/Avarius_Casticus/";
+    static readonly int[] FirstSkills = [406, 22, 6284, 6314, 6318, 6326, 6287, 6289, SummonTemplars];
+    static readonly int[] SecondSkills = [406, 6286, 6287, 6289, 6293, 2728, 1466, DivineBeam, 6568, 6569, 910,
+        6326, 6328, 6329, SummonTemplars2, SummonTemplars3];
+
+    static int[] Effects(bool divine) => divine ? SecondSkills : FirstSkills;
+
+    static ushort Skill(SpawnedMonster boss, int effect) =>
+        (ushort)(0x4000 + Array.IndexOf(Effects(boss.Variety!.Id == Innocence), effect));
+
+    internal static IReadOnlyList<GrantedSkill>? Granted(Player player, MonsterCatalog.Variety variety, byte level)
+    {
+        if (variety.Id is not (Avarius or Innocence)) return null;
+        var catalog = SkillsFor(player);
+        var effects = Effects(variety.Id == Innocence);
+        List<GrantedSkill> skills = [];
+        for (int i = 0; i < effects.Length; i++)
+        {
+            int effect = effects[i], rank = catalog.MonsterEffectLevel(effect, level);
+            ushort id = (ushort)(0x4000 + i);
+            var attack = BossKits.AttackFor(player, variety, level, effect, id);
+            var stats = MonsterActionSkillStats(player, effect, rank, attack).ToList();
+            var seen = stats.Select(pair => pair.Item1).ToHashSet();
+            foreach (var pair in catalog.EffectStats(effect, rank))
+                if (seen.Add(pair.Item1)) stats.Add(pair);
+            if (seen.Add(Stat.SkillEffectDuration) && stats.FirstOrDefault(x => x.Item1 == Stat.BaseSkillEffectDuration).Item2 is > 0 and var ms)
+                stats.Add((Stat.SkillEffectDuration, ms));
+            if (catalog.FindByRow(id, effect, rank, stats) is { } granted) skills.Add(granted);
+        }
+        return skills;
+    }
 
     static readonly RuleTable<InstanceState, Fight> Fights = new();
 
@@ -65,7 +94,9 @@ public static class InnocenceEncounter
 
     static async Task ClearBeamDebuffs(Player player)
     {
-        if (player.Closed || !HasPlayerDebuff(player, DivineBeamDebuff)) return;
+        if (player.Closed) return;
+        if (HasPlayerDebuff(player, BeamDamage)) await RemoveTimedPlayerDebuff(player, BeamDamage);
+        if (!HasPlayerDebuff(player, DivineBeamDebuff)) return;
         foreach (var debuff in ActivePlayerDebuffs(player, AreaTime(player)))
             if (debuff.Row == DivineBeamDebuff && debuff.Holder is null)
                 await RemoveTimedPlayerDebuff(player, DivineBeamDebuff);
@@ -80,32 +111,21 @@ public static class InnocenceEncounter
         }
     }
 
-    sealed class SweepingBeam(uint sourceId, SpawnedMonster source, (int X, int Y) origin, double startAngle, double sweepRad, double started, double ends)
+    sealed class DivineRay(int generation, double start, double duration, double angle,
+        Player target, int firePerMinute, double linger, DamagePacket minionDamage)
     {
-        public readonly uint SourceId = sourceId;
-        public readonly SpawnedMonster Source = source;
-        public readonly (int X, int Y) Origin = origin;
-        public readonly double StartAngle = startAngle;
-        public readonly double SweepRad = sweepRad;
-        public readonly double Started = started;
-        public readonly double Ends = ends;
-        public double NextPulse = started;
-        public uint VisualId;
-        public int Generation;
+        public readonly int Generation = generation;
+        public readonly double Start = start, End = start + duration, Linger = linger;
+        public readonly Player Target = target;
+        public readonly DamagePacket MinionDamage = minionDamage;
+        public readonly Dictionary<Player, ArenaHazards.Exposure> Exposures = [];
+        public readonly IReadOnlyDictionary<uint, int> Damage = new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = firePerMinute };
+        public double Last = start, NextPulse = start, Angle = angle, TerrainLength, Length;
+        public uint VisualId, SourceId, ImpactId;
+        public (int X, int Y) EndCell;
     }
 
-    sealed class BulletHellNova(uint sourceId, SpawnedMonster source, (int X, int Y) origin, double started, double ends)
-    {
-        public readonly uint SourceId = sourceId;
-        public readonly SpawnedMonster Source = source;
-        public readonly (int X, int Y) Origin = origin;
-        public readonly double Started = started;
-        public readonly double Ends = ends;
-        public int WaveIndex;
-        public double NextWaveAt = started;
-    }
-
-    sealed class Fight
+    sealed partial class Fight
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         readonly GameArea area;
@@ -122,9 +142,8 @@ public static class InnocenceEncounter
         uint currentId;
         bool statuesPlaced, cleaned, stopped;
         double summonsEnd, nextWave;
-        double nextBeamAt, nextBulletHellAt;
-        SweepingBeam? activeBeam;
-        BulletHellNova? activeNova;
+        DivineRay? activeBeam;
+        readonly double[] statueEnds = new double[4];
 
         public Fight(GameArea area, uint seed)
         {
@@ -140,6 +159,8 @@ public static class InnocenceEncounter
         public void StopAndClear(InstanceState instance)
         {
             stopped = true;
+            if (currentBoss is { Dead: false }) ClearBossBarProtection(area, currentId);
+            CancelAttacks();
             if (currentBoss is { LifePhases.Active: true } boss)
             {
                 boss.LifePhases.Cancel();
@@ -213,6 +234,12 @@ public static class InnocenceEncounter
                 entry = area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == Avarius);
             if (entry.Value is not { } boss || !Alive(boss))
             {
+                if (currentBoss is not null && !cleaned)
+                {
+                    CancelAttacks();
+                    await EndBeam(runner);
+                    await ClearAllEffects(runner, effects);
+                }
                 if (divine || currentBoss?.Variety?.Id == Innocence)
                     await Cleanup(runner);
                 return;
@@ -223,16 +250,16 @@ public static class InnocenceEncounter
             if (!ReferenceEquals(currentBoss, boss))
             {
                 await EndBeam(runner);
-                activeNova = null;
+                CancelAttacks();
                 currentBoss = boss;
                 currentId = bossId;
                 summonsEnd = 0;
                 if (!divine) boss.NoRewards = true;
                 SyncSavedPhases(runner.Instance, boss, phaseKey, divine ? InnocencePhases : AvariusPhases);
+                PublishBossBarProtection(area, bossId, boss, boss.LifePhases!.Active);
                 if (!statuesPlaced)
                     arenaMiddle = cachedArenaMiddle ?? boss.Walk.Position(now);
-                nextBeamAt = now + 7;
-                nextBulletHellAt = now + 13;
+                ResetRotation();
             }
 
             // SecondForm owns immunity and the action slot until the transformation has finished.
@@ -244,31 +271,16 @@ public static class InnocenceEncounter
                 return;
             }
 
-            await StepBeam(runner, now);
-            await StepBulletHell(runner, now);
+            await StepBeam(runner, boss, now);
+            await StepAttacks(runner, boss, now);
             var pos = boss.Walk.Position(now);
             var target = NearestLivingTarget(runner, pos, now, maxRange: divine ? 135 : 120, awakeId: bossId);
             if (target is null) return;
             if (!statuesPlaced) await EnsureDormantStatues(runner, bossId, boss.Level);
-            if (!divine || activeBeam is not null || activeNova is not null || !Act6To8Driver.CanAct(boss, now)) return;
-
-            if (now >= nextBeamAt)
-            {
-                var aim = target.Walk.Position(now);
-                double angle = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X) - Math.PI / 4.0;
-                await Act6To8Driver.BindEffects(runner, bossId, boss, [SummonTemplars2, SummonTemplars3, DivineBeam]);
-                if (await Act6To8Driver.CastAction(runner, bossId, boss, DivineBeam, aim, 3.6, now,
-                    $"Innocence 0x{bossId:x} casts AvariusDivineBeam", useMonsterOrder: true) is not int generation) return;
-                nextBeamAt = now + 14;
-                activeBeam = new(bossId, boss, pos, angle, Math.PI / 2.0, now + 1.1, now + 3.6) { Generation = generation };
-                await SpawnTimedEffect(runner, effects, pos, BeamChargeArt, now + 1.1, scale: 1.1f);
-            }
-            else if (now >= nextBulletHellAt)
-            {
-                nextBulletHellAt = now + 18;
-                await SpawnTimedEffect(runner, effects, pos, DashEndSlamArt, now + 3.2, scale: 1.3f);
-                activeNova = new(bossId, boss, pos, now + 0.8, now + 3.8);
-            }
+            boss.Aggro = true;
+            boss.Target = target;
+            if (activeBeam is null && Act6To8Driver.CanAct(boss, now))
+                await ChooseAttack(runner, boss, target, divine, now);
         }
 
         async Task StepSummons(Player runner, uint bossId, SpawnedMonster boss, LifePhaseGate phases,
@@ -290,31 +302,34 @@ public static class InnocenceEncounter
                 // ChangeTarget clears infinite waits when a different player takes aggro.
                 boss.BusyUntil = summonsEnd;
                 SetInvulnerable(runner, bossId, boss, true, CannotBeDamagedBuff);
+                PublishBossBarProtection(area, bossId, boss, true);
                 await EndBeam(runner);
-                activeNova = null;
+                CancelAttacks();
                 await ClearAllEffects(runner, effects);
                 await RetireMonsters(runner, dormantStatueIds.Where(id => id != 0));
                 Array.Clear(dormantStatueIds);
+                Array.Clear(statueEnds);
                 statuesPlaced = false;
+                await SpawnTimedEffect(runner, effects, boss.Walk.Position(now), Art + "golden_templar/teleport_out.ao", now + .4);
                 boss.Walk.Teleport(arenaMiddle.X, arenaMiddle.Y, now);
                 await SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, arenaMiddle.X, arenaMiddle.Y,
                     worldZ: InstanceProtocol.FollowTerrainZ), $"{boss.Label} {phases.NextPercent}% summons at {arenaMiddle} for {SummonSeconds}s");
-                await Act6To8Driver.BindEffects(runner, bossId, boss,
-                    divine ? [SummonTemplars2, SummonTemplars3, DivineBeam] : [SummonTemplars]);
-                await SpawnTimedEffect(runner, effects, arenaMiddle, ActivateStatuesArt, now + 2.2, scale: 1.2f);
+                await SpawnTimedEffect(runner, effects, arenaMiddle, Art + "golden_templar/teleport_in.ao", now + 1);
+                await ShowShield(runner, divine);
             }
 
             if (now >= summonsEnd)
             {
+                await ClearAllEffects(runner, effects);
                 MarkPhaseCompleted(runner.Instance, phaseKey, phases.Completed);
                 phases.Finish();
                 summonsEnd = 0;
                 boss.ScriptHeld = false;
                 boss.BusyUntil = now;
                 SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
+                PublishBossBarProtection(area, bossId, boss, false);
                 Console.WriteLine($"[gateway] {boss.Label} summons ended, vulnerable after phase {phases.Completed}");
-                nextBeamAt = now + 7;
-                nextBulletHellAt = now + 13;
+                ResetRotation();
                 await EnsureDormantStatues(runner, bossId, boss.Level);
                 return;
             }
@@ -325,12 +340,12 @@ public static class InnocenceEncounter
             var rng = AreaRng(runner);
             double angle = rng.NextDouble() * Math.Tau;
             var aim = RingSpot(runner, arenaMiddle, angle, 24);
-            await Act6To8Driver.CastAction(runner, bossId, boss, skill, aim, WaveSeconds, now,
-                $"{boss.Label} summons Templars (effect {skill})", useMonsterOrder: true);
+            await Cast(runner, boss, skill, aim, WaveSeconds, now, $"{boss.Label} summons Templars (effect {skill})");
             boss.BusyUntil = summonsEnd;
             for (int i = 0; i < 3; i++)
             {
                 var spot = i == 0 ? aim : RingSpot(runner, arenaMiddle, angle + i * Math.Tau / 3, 24);
+                await SpawnTimedEffect(runner, effects, spot, Art + "p2_golden_templar/summon_in/summon_in.ao", now + 1.5);
                 bool guard = divine && i == 0;
                 await SpawnAdd(runner, guard ? PrayerGuard : LightborneApostle, boss.Level, spot, bossId, adds,
                     rarity: guard ? MonsterRarity.Unique : MonsterRarity.Normal,
@@ -351,6 +366,10 @@ public static class InnocenceEncounter
                 dormantStatueIds[i] = sid;
                 if (sid != 0 && area.Monsters.TryGetValue(sid, out var sm))
                 {
+                    // Guardian of Eternity has guaranteed Maim. The shared attack handler reads a chance.
+                    var effects = sm.Mods.Effects;
+                    if (effects[Stat.GlobalMaimOnHit] != 0 && effects[Stat.MaimOnHitPct] < 100)
+                        sm.Mods = sm.Mods with { Effects = effects.Plus(Stat.MaimOnHitPct, 100 - effects[Stat.MaimOnHitPct]) };
                     sm.ScriptHeld = true;
                     sm.BusyUntil = double.PositiveInfinity;
                     SetInvulnerable(runner, sid, sm, true, CannotBeDamagedBuff);
@@ -359,85 +378,126 @@ public static class InnocenceEncounter
             }
         }
 
-        async Task EndBeam(Player runner)
+        const string BeamHand = "jnt_R_finger01";
+
+        async Task<uint> BeamSource(Player runner, (int X, int Y) pos, DivineRay beam)
         {
-            if (activeBeam is { VisualId: > 0 } beam)
-                await SendWorldRemoval(runner, beam.VisualId, null);
-            activeBeam = null;
+            // MiscAnimated 1206 has its own one-second charge, sustained loop and half-second release.
+            var source = new EffectObject(pos.X, pos.Y, Art + "beam/beam_start.ao")
+            {
+                Parent = currentId, Bone = BeamHand, AnimatedFlags = 9, AnimationId = 2, Scale = .72f,
+            };
+            uint id = runner.TakeObjectId();
+            if (!await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id,
+                InstanceEntities.ObjectTypeHash(EffectObject.TypePath), source.Blob()), null,
+                () => !stopped && activeBeam == beam, wake: true, awaitBirth: false)) return 0;
+            effects.Add(new(id, pos, beam.End + .5, source.AnimatedObject));
+            return id;
         }
 
-        async Task StepBeam(Player runner, double now)
+        async Task EndBeam(Player runner)
         {
             if (activeBeam is not { } beam) return;
-            bool Current() => !stopped && activeBeam == beam && Alive(beam.Source)
-                && beam.Generation == beam.Source.ActionGeneration;
-            if (now >= beam.Ends || !Current())
+            activeBeam = null;
+            if (beam.SourceId != 0 && effects.Any(e => e.Id == beam.SourceId))
+                await SendWorldRecord(runner, beam.SourceId, InstanceProtocol.AnimationUpdate(beam.SourceId, 0, 1), null);
+            if (beam.VisualId != 0)
+                await SendWorldRemoval(runner, beam.VisualId, null);
+            if (beam.ImpactId != 0 && effects.RemoveAll(e => e.Id == beam.ImpactId) > 0)
+                await SendWorldRemoval(runner, beam.ImpactId, null);
+        }
+
+        async Task ShowShield(Player runner, bool divine)
+        {
+            // Both golden templar rigs put the sustained channel at animation index zero.
+            string path = Art + (divine ? "p2_golden_templar/channelling/channelling.ao" : "golden_templar/golden_templar.ao");
+            uint id = runner.TakeObjectId();
+            var obj = new EffectObject(arenaMiddle.X, arenaMiddle.Y, path) { AnimatedFlags = 9, AnimationId = 0 };
+            if (await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id,
+                InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob()), null,
+                () => !stopped && summonsEnd > 0, wake: true, awaitBirth: false))
+                effects.Add(new(id, arenaMiddle, summonsEnd, path));
+        }
+
+        async Task StepBeam(Player runner, SpawnedMonster boss, double now)
+        {
+            if (activeBeam is not { } beam) return;
+            bool Current() => !stopped && activeBeam == beam && Alive(boss) && beam.Generation == boss.ActionGeneration;
+            if (now >= beam.End || !Current())
             {
                 await EndBeam(runner);
                 return;
             }
-            if (now < beam.Started) return;
-            double t = Math.Clamp((now - beam.Started) / (beam.Ends - beam.Started), 0, 1);
-            double angle = beam.StartAngle + beam.SweepRad * t;
-            double cos = Math.Cos(angle), sin = Math.Sin(angle);
-            var end = (beam.Origin.X + (int)Math.Round(70 * cos), beam.Origin.Y + (int)Math.Round(70 * sin));
-            beam.VisualId = await UpdateBeam(runner, beam.VisualId, beam.SourceId, beam.Origin, 0, end, DivineBeamRow, Current);
+            if (now < beam.Start) return;
+            var origin = boss.Walk.Position(now);
+            double previous = beam.Angle;
+            if (beam.Target.Instance == runner.Instance && !beam.Target.LeavingArea && beam.Target.PlayerLife > 0)
+            {
+                var aim = beam.Target.Walk.Position(now);
+                double turn = (now - beam.Last) * Math.PI / 5;
+                double delta = Math.Atan2(aim.Y - origin.Y, aim.X - origin.X) - beam.Angle;
+                beam.Angle += Math.Clamp(Math.IEEERemainder(delta, Math.Tau), -turn, turn);
+            }
+            beam.Last = now;
+            double cos = Math.Cos(beam.Angle), sin = Math.Sin(beam.Angle);
+            bool turned = beam.VisualId == 0 || previous != beam.Angle;
+            if (turned)
+            {
+                if (beam.VisualId == 0 && beam.SourceId != 0)
+                    await SendWorldRecord(runner, beam.SourceId, InstanceProtocol.AnimationUpdate(beam.SourceId, 0, 0), null, still: Current);
+                await SendWorldRecord(runner, currentId, InstanceProtocol.Orientation(currentId,
+                    (float)(beam.Angle + Math.PI / 2)), null, still: Current);
+                var wall = ProjectilesFor(runner).TraceTerrain(new(origin.X, origin.Y),
+                    new(origin.X + 100 * cos, origin.Y + 100 * sin));
+                beam.TerrainLength = 100 * (wall?.Fraction ?? 1);
+            }
+            // A Guardian can turn to stone mid-channel, even when the target stands still.
+            // The ray, impact and damage pulses all stop at the same near face.
+            double length = RangeToDormantStatue(origin, cos, sin, now, beam.TerrainLength);
+            if (turned || length != beam.Length)
+            {
+                beam.Length = length;
+                double x = origin.X + beam.Length * cos, y = origin.Y + beam.Length * sin;
+                var ray = new BeamEffectObject(origin.X, origin.Y, currentId, (float)(x * WorldUnits.PerCell),
+                    (float)(y * WorldUnits.PerCell), 0, DivineBeamRow, StartBone: BeamHand);
+                beam.VisualId = await UpdateBeam(runner, beam.VisualId, ray, Current);
+                var end = ((int)Math.Round(x), (int)Math.Round(y));
+                if (beam.ImpactId == 0)
+                    beam.ImpactId = await SpawnTimedEffect(runner, effects, end, Art + "beam/beam_hit.ao", beam.End, still: Current);
+                else if (beam.EndCell != end)
+                    await SendWorldRecord(runner, beam.ImpactId, InstanceProtocol.MoveTo(beam.ImpactId, end.Item1,
+                        end.Item2, .033f, InstanceProtocol.FollowTerrain), null, still: Current);
+                beam.EndCell = end;
+            }
             if (beam.VisualId == 0 || now < beam.NextPulse || !Current()) return;
-            beam.NextPulse = now + 0.35;
-            var atk = ElementalSpellAttack(beam.Source, DamageType.Fire, 0.85, radius: 70);
-            var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
-
-            foreach (var p in players)
+            beam.NextPulse = now + .35;
+            bool InRay((int X, int Y) at)
             {
-                bool HitLine((int X, int Y) at)
+                double dx = at.X - origin.X, dy = at.Y - origin.Y;
+                double along = dx * cos + dy * sin;
+                return along >= 0 && along <= beam.Length && Math.Abs(-dx * sin + dy * cos) <= 6.5;
+            }
+            foreach (var p in ActivePlayers(runner))
+            {
+                if (p.Paused || InGracePeriod(p)) continue;
+                // Players receive the two native timed debuffs. Only companions use the ground damage path.
+                if (p.Companion is not null || p.Golems.All.Count + p.Reservations.Fighters.Count + p.Summons.Fighters.Count > 0)
                 {
-                    double dx = at.X - beam.Origin.X, dy = at.Y - beam.Origin.Y;
-                    double along = dx * cos + dy * sin;
-                    if (along < 4 || along > 70) return false;
-                    double perp = Math.Abs(-dx * sin + dy * cos);
-                    return perp <= 6.5;
+                    if (!beam.Exposures.TryGetValue(p, out var exposure)) beam.Exposures[p] = exposure = new();
+                    await ArenaHazards.Ground(p, exposure, now,
+                        (at, minion) => minion && InRay(at) ? beam.MinionDamage : DamagePacket.Empty, Current);
                 }
-                if (HitLine(p.Walk.Position(now)))
-                    await AddPlayerDebuff(p, DivineBeamDebuff, beam.SourceId, BeamStats, 2);
-                await ArenaHazards.Hit(p, beam.SourceId, beam.Source, atk, HitLine, Current);
+                if (!Current() || p.PlayerLife == 0 || !InRay(p.Walk.Position(now))) continue;
+                await AddPlayerDebuff(p, DivineBeamDebuff, currentId, BeamStats, beam.Linger);
+                await AddPlayerDebuff(p, BeamDamage, currentId, beam.Damage, beam.Linger);
             }
-        }
-
-        async Task StepBulletHell(Player runner, double now)
-        {
-            if (activeNova is not { } nova) return;
-            if (now >= nova.Ends || !Alive(nova.Source))
-            {
-                activeNova = null;
-                return;
-            }
-            if (now < nova.NextWaveAt) return;
-            nova.NextWaveAt = now + 0.9;
-            int wave = nova.WaveIndex++;
-
-            double ringRadius = 14 + wave * 16;
-            double angleOffset = wave * (Math.PI / 10.0);
-            var orbPositions = new (int X, int Y)[10];
-            for (int i = 0; i < 10; i++)
-            {
-                double a = angleOffset + i * (Math.Tau / 10.0);
-                orbPositions[i] = (
-                    (int)Math.Round(nova.Origin.X + Math.Cos(a) * ringRadius),
-                    (int)Math.Round(nova.Origin.Y + Math.Sin(a) * ringRadius));
-            }
-            var atk = ElementalSpellAttack(nova.Source, DamageType.Lightning, 1.1, radius: 8);
-            var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
-            foreach (var p in players)
-                await ArenaHazards.Hit(p, nova.SourceId, nova.Source, atk,
-                    at => orbPositions.Any(o => Distance(at, o) <= 6.5),
-                    () => !stopped && Alive(nova.Source));
         }
 
         async Task Cleanup(Player runner)
         {
             cleaned = true;
             await EndBeam(runner);
-            activeNova = null;
+            CancelAttacks();
             if (currentBoss is { LifePhases.Active: true } boss)
             {
                 boss.LifePhases.Cancel();
