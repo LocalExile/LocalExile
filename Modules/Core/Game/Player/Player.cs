@@ -947,6 +947,8 @@ public static partial class Game
         float Final(uint name) => Factor(get(name));
         bool totem = get(Stat.IsTotem) != 0, handCast = get(Stat.CastingSpell) != 0 && get(Stat.IsNotHandCast) == 0;
         float modules = 1;
+        if (player is not null && get(Stat.CastSpeedPlusPctFinalWhileHoldingFishingRod) != 0)
+            modules *= Factor(PhreciaNodeStats.CastSpeedWithFishingRodUnlessMod(player, get));
         if (player is not null && GameEvents.CastSpeedMore.Any)
             foreach (var run in GameEvents.CastSpeedMore.For(player)) modules *= Factor(run(player, get));
         float final = Final(Stat.ActiveSkillCastSpeedPlusPctFinal) * 100 * Final(Stat.RighteousFireCastSpeedPlusPctFinal)
@@ -2626,6 +2628,19 @@ public static partial class Game
     public static int Resistance(Player player, DamageType type)
     {
         if (player.Pools.ZeroElementalResistance && DamageTypes.IsElemental(type)) return 0;
+        if (player.StatSourcesCache?.Sources is { } zeroSources)
+        {
+            if (DamageTypes.IsElemental(type) && zeroSources.GetValueOrDefault(Stat.ZeroElementalResistance) != 0) return 0;
+            uint zeroStat = type switch
+            {
+                DamageType.Fire => Stat.ZeroFireResistance,
+                DamageType.Cold => Stat.ZeroColdResistance,
+                DamageType.Lightning => Stat.ZeroLightningResistance,
+                DamageType.Chaos => Stat.ZeroChaosResistance,
+                _ => 0,
+            };
+            if (zeroStat != 0 && zeroSources.GetValueOrDefault(zeroStat) != 0) return 0;
+        }
         var fixedResistances = player.Pools.FixedElementalResistances;
         int? fixedValue = type switch
         {
