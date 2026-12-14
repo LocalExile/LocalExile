@@ -347,7 +347,7 @@ public static partial class Game
             {
                 if (award && mapDrop.Type.Id == "Metadata/Items/Maps/MapKeyNightmareBoss" && player.Instance is not null)
                     Interlocked.Increment(ref LootStateOf(player.Instance).NightmareMapsDropped);
-                drops.Add(mapDrop);
+                drops.Add(ConvertValdoMapDrop(player, mapDrop, mapMods, m.Level, rng, modded?.Weights, killContext));
                 if (mapDrop.Type.Class != ItemDrops.GoldClass && mapMods is not null && mapMods.Get(Stat.MapDroppedMapsAreDuplicatedChancePermillage) is int dupPerm and > 0
                     && rng.Next(1000) < dupPerm)
                     drops.Add(mapDrop with { Item = mapDrop.Item });

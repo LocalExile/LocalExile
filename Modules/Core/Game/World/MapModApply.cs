@@ -1,3 +1,4 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
@@ -352,6 +353,77 @@ public static partial class Game
         double chance = MemoryMapChance * (100L + area.Get(Stat.MapZanaInfluenceMapItemChancePlusPct)) / 100;
         if (chance <= 0 || rng.NextDouble() >= chance) return item;
         return item with { Mods = [.. item.Mods, influence.Roll(ModSection.Implicit, rng)] };
+    }
+
+    static readonly uint[] ValdoMapConversions =
+    [
+        Stat.MapSupporterMapToShaperMapPermyriad, Stat.MapSupporterMapToElderMapPermyriad,
+        Stat.MapSupporterMapToConquerorMapPermyriad, Stat.MapSupporterMapToUniqueMapPermyriad, Stat.MapSupporterMapToScarab,
+    ];
+    static readonly string[] ValdoElderGuardianMods =
+        ["MapElderContainsBoss1", "MapElderContainsBoss2", "MapElderContainsBoss3", "MapElderContainsBoss4_"];
+    static readonly string[] ValdoConquerorMods =
+        ["MapConquerorContainsBoss1_", "MapConquerorContainsBoss2", "MapConquerorContainsBoss3_", "MapConquerorContainsBoss4"];
+
+    static ItemDrops.Drop ConvertValdoMapDrop(Player player, ItemDrops.Drop original, MapMods? mods,
+        int level, Random rng, DropWeights? weights, DropContext context)
+    {
+        if (mods is null || !original.Type.Id.StartsWith("Metadata/Items/Maps/MapKeyTier", StringComparison.Ordinal)) return original;
+        // Give each destination its share of the same 10,000 outcomes, since one drop can have one replacement.
+        int roll = -1;
+        foreach (uint stat in ValdoMapConversions)
+        {
+            int chance = Math.Clamp(mods.Get(stat), 0, 10_000);
+            if (chance == 0) continue;
+            if (roll < 0) roll = rng.Next(10_000);
+            if (roll >= chance)
+            {
+                roll -= chance;
+                continue;
+            }
+
+            var catalog = ItemsFor(player);
+            return (stat switch
+            {
+                Stat.MapSupporterMapToShaperMapPermyriad => ValdoGuardianMap(catalog, original, rng, "MapKeyShaperGuardian"),
+                Stat.MapSupporterMapToElderMapPermyriad => ValdoGuardianMap(catalog, original, rng, "MapKeyTier16", ValdoElderGuardianMods),
+                Stat.MapSupporterMapToConquerorMapPermyriad => ValdoGuardianMap(catalog, original, rng, "MapKeyTier16", ValdoConquerorMods),
+                Stat.MapSupporterMapToUniqueMapPermyriad => ValdoLegendaryMap(catalog, original.Item.ItemLevel, rng),
+                Stat.MapSupporterMapToScarab when (weights?.Scarabs ?? 1) > 0
+                    => MapScarab(DropsFor(player), rng, level, mods, weights, context),
+                _ => null,
+            }) ?? original;
+        }
+        return original;
+    }
+
+    static ItemDrops.Drop? ValdoGuardianMap(ItemCatalog catalog, ItemDrops.Drop original, Random rng,
+        string key, string[]? guardianMods = null)
+    {
+        if (catalog.ById("Metadata/Items/Maps/" + key) is not { Supported: true } type) return null;
+        var implicits = (type.Implicits ?? []).Select(mod => mod.Roll(ModSection.Implicit, rng)).ToList();
+        if (guardianMods is not null)
+        {
+            if (catalog.Mods.ById(guardianMods[rng.Next(guardianMods.Length)]) is not { } guardian) return null;
+            implicits.Add(guardian.Roll(ModSection.Implicit, rng));
+        }
+        return new(original.Item with
+        {
+            TypeHash = type.Hash, Components = type.Components, VisualIdentity = type.VisualIdentity,
+            Mods = [.. implicits, .. original.Item.Mods.Where(m => m.Section != ModSection.Implicit)],
+        }, type);
+    }
+
+    static ItemDrops.Drop? ValdoLegendaryMap(ItemCatalog catalog, byte itemLevel, Random rng)
+    {
+        var enabled = ClientTables.TableOrEmpty("UniqueMaps").Where(r => !r.Bool("IsDropDisabled"))
+            .Select(r => r.Text("Name")).ToHashSet(StringComparer.Ordinal);
+        var pool = catalog.MapStock.Where(entry => entry.Item.Rarity == ItemRarity.Unique && enabled.Contains(entry.Name)
+            && MapDevices.UniqueAreaOf(entry.Item.NameWords) is not null).ToArray();
+        if (pool.Length == 0) return null;
+        // The map conversion stat gives no weights for individual unique maps.
+        var chosen = pool[rng.Next(pool.Length)];
+        return new(chosen.Item with { ItemLevel = itemLevel, Identified = false }, chosen.Type);
     }
 
     public static ItemDrops.Drop? RollMapDropForKill(Player player, int level, MonsterRarity rarity, int tier,
