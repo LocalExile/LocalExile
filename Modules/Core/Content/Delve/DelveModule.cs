@@ -793,7 +793,15 @@ public sealed partial class DelveModule : IModule
             foreach (var (id, m) in targets)
             {
                 if (!m.Hostile || m.Dead || m.Life <= 0) continue;
-                int baseDamage = Math.Max(50, (int)Math.Round(m.MaxLife * 0.25 * (dmgPct / 100.0)));
+                // DelveDynamite columns 4..7, in MonsterRarity order.
+                int percent = m.Rarity switch
+                {
+                    MonsterRarity.Normal => 100,
+                    MonsterRarity.Magic => 30,
+                    MonsterRarity.Rare => 15,
+                    _ => 3
+                };
+                int baseDamage = (int)Math.Clamp(Math.Round(m.MaxLife * (percent / 100d) * (dmgPct / 100d)), 1, int.MaxValue);
                 await global::Game.HitMonster(player, id, m, baseDamage, "Delve Dynamite", log: false);
             }
         }
