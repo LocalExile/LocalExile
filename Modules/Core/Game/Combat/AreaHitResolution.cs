@@ -473,8 +473,8 @@ public static partial class Game
     {
         var context = state.Context;
         var overlay = state.Overlay;
-        if (state.TectonicSlamMore != 1)
-            overlay = overlay with { DecayMore = overlay.DecayMore * state.TectonicSlamMore };
+        if (state.TectonicSlamMore != 1 || overlay.Boneshatter is not null)
+            overlay = overlay with { DecayMore = overlay.DecayMore * state.TectonicSlamMore * (overlay.Boneshatter?.More ?? 1) };
         var player = state.Player;
         ushort skillId = state.SkillId;
         var gem = state.Gem;
