@@ -240,6 +240,8 @@ static partial class QuestobjectsRules
         return null;
     }
 
+    static readonly string[] LabUniques = ["Death's Door", "The Scales of Justice", "Steelworm", "Unyielding Flame", "Winds of Change", "Xirgil's Crank"];
+
     static async Task DropIzaroChestLoot(Player player, IzaroChest chest)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
@@ -265,6 +267,17 @@ static partial class QuestobjectsRules
         foreach (var peer in IzaroClients(live))
             bonus = Math.Max(bonus, CharacterPlayerStats(peer).GetValueOrDefault(Stat.LabyrinthDarkshrineIzaroDropsXAdditionalTreasureKeys));
         int count = 1 + bonus;
+        if (IzaroClients(live).Any(p => DarkshrineActive(p, Stat.LabyrinthDarkshrineIzaroDroppedUniqueItemsPlus)))
+        {
+            var rng = AreaRng(live);
+            if (Uniques.Create(LabUniques[rng.Next(LabUniques.Length)], rng) is { } unique)
+            {
+                var at = live.Walk.Position(AreaTime(live));
+                var ground = new WorldItemObject(at.X, at.Y, unique);
+                uint id = instance.Ground.Add(ground, live);
+                await SendGroundItem(live, id, ground, "Izaro drops an additional unique", justDropped: true);
+            }
+        }
         await DropTreasureKeysAt(live, live.Walk.Position(AreaTime(live)), count, "Izaro drops a Treasure Key");
     }
 

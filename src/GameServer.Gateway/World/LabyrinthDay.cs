@@ -90,6 +90,7 @@ public static class LabyrinthDay
         public readonly HashSet<int> Revealed = [];
         // Izaro's Aspirant's Trials won (their sections' numbers, 1 …): the map's Izaro icons go.
         public readonly HashSet<int> Izaro = [];
+        public readonly HashSet<uint> Darkshrines = [];
         public readonly HashSet<int> Trinkets = [];
         // What his trials' mechanics left on him for the later ones (LabyrinthSecretEffects Ids: a statue still on, a
         // gargoyle alive), with the trial that left it.
@@ -116,6 +117,18 @@ public static class LabyrinthDay
     /// WorldAreas level.</summary>
     public static int AreaLevel(string areaId, uint instanceSeed) =>
         LevelOf(areaId, instanceSeed) is > 0 and var level ? level : ServerLevels.AreaLevel(areaId);
+
+    public static bool HasDarkshrine(string? character, uint effect)
+    {
+        if (character is null || !Runs.TryGetValue(character, out var run)) return false;
+        lock (run) return run.Darkshrines.Contains(effect);
+    }
+
+    public static void GainDarkshrine(string? character, uint effect)
+    {
+        if (character is not null && Runs.TryGetValue(character, out var run))
+            lock (run) run.Darkshrines.Add(effect);
+    }
 
     public static int TrinketFor(string area, uint seed)
     {

@@ -1505,11 +1505,20 @@ static partial class QuestobjectsRules
 
     // Under conn.Monsters: a trap's hit of so much physical damage on the player, energy shield first, which may kill them.
     // A departing player may still have a live connection while the destination loads.
+    static double TrapFactor(Player player)
+    {
+        if (LabyrinthDay.DifficultyOf(player.Layout.Id) is null) return 1;
+        if ((DarkshrineActive(player, Stat.LabyrinthDarkshrineBossRoomTrapsAreDisabled)
+            || player.Instance.HasState(IzaroFights.Beaten))
+            && IzaroFights.For(player.Layout.Id, player.Seed) is { Last: true }) return 0;
+        return DarkshrineActive(player, Stat.LabyrinthDarkshrinePlayersDamageTakenFromLabyrinthTrapsPlusPct) ? 0.5 : 1;
+    }
+
     internal static uint? TrapHitLocked(Player player, int damage, double now)
     {
         if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0 || HardcoreProgressBlocked(player))
             return null;
-        damage = (int)Math.Round(damage * InfusedChannellingHitFactor(player, now));
+        damage = (int)Math.Round(damage * TrapFactor(player) * InfusedChannellingHitFactor(player, now));
         long before = player.PlayerLife, lifeDamage = DamagePlayerHitTyped(player, damage, 0, 0, now, CharacterPlayerStats(player),
             GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, damage, damage));
         player.PlayerLife = (uint)Math.Max(0, before - lifeDamage);
@@ -1743,8 +1752,49 @@ static partial class QuestobjectsRules
 
     // PlayerStatSources: a slowed player's final movement modifier (LabyrinthTrials.ArrowSlowStat), which the pools apply
     // to their whole movement speed.
+    static readonly (uint StatId, string Message)[] DarkshrineEffects =
+    [
+        (Stat.LabyrinthDarkshrineDivineFontGrantsOneAdditionalEnchantmentUseToPlayerX, "Be twice blessed."),
+        (Stat.LabyrinthDarkshrineIzaroDropsXAdditionalTreasureKeys, "Discover what lies within."),
+        (Stat.LabyrinthDarkshrineIzaroDroppedUniqueItemsPlus, "To the worthy go the spoils."),
+        (Stat.LabyrinthDarkshrinePlayersDamageTakenFromLabyrinthTrapsPlusPct, "The heart quickens, the blood thickens."),
+        (Stat.LabyrinthDarkshrinePlayersHaveShrineRowXEffectForThisLabyrinth, "Death doesn't wait."),
+        (Stat.LabyrinthDarkshrineBossRoomTrapsAreDisabled, "Movement ceases, tension mounts."),
+    ];
+
+    static bool DarkshrineActive(Player player, uint stat) =>
+        LabyrinthDay.DifficultyOf(player.Layout.Id) is not null && LabyrinthDay.HasDarkshrine(player.Character.Name, stat);
+
+    static async Task ActivateDarkshrine(Player player, int x, int y)
+    {
+        if (LabyrinthDay.NodeFor(player.Layout.Id, player.Seed) is not { } node) return;
+        var choices = DarkshrineEffects.Take(node.Difficulty > 1 ? 6 : 5)
+            .Where(e => e.StatId == DarkshrineEffects[0].StatId || !DarkshrineActive(player, e.StatId)).ToArray();
+        var effect = choices[new Random(unchecked((int)node.Seed ^ x * 397 ^ y)).Next(choices.Length)];
+        var peers = IzaroClients(player).ToArray();
+        foreach (var peer in peers) LabyrinthDay.GainDarkshrine(peer.Character.Name, effect.StatId);
+        foreach (var peer in peers)
+        {
+            peer.Pools = PoolsFor(peer, peer.Pools.Level);
+            peer.ApplyMovementSpeed();
+            await SendPlayerStatSnapshot(peer, () => PlayerStatsOffFrames(peer), "Labyrinth darkshrine");
+            await PlayerOf(peer).Tell(effect.Message);
+        }
+    }
+
     internal static Dictionary<uint, int> WithDartSlow(Player player, Dictionary<uint, int> sources)
     {
+        if (LabyrinthDay.DifficultyOf(player.Layout.Id) is not null)
+            foreach (var (stat, _) in DarkshrineEffects)
+            {
+                if (!LabyrinthDay.HasDarkshrine(player.Character.Name, stat)) continue;
+                if (stat == Stat.LabyrinthDarkshrinePlayersHaveShrineRowXEffectForThisLabyrinth)
+                {
+                    sources[Stat.ActionSpeedMinusPct] = sources.GetValueOrDefault(Stat.ActionSpeedMinusPct) - 50;
+                    sources[Stat.BaseProjectileSpeedPlusPct] = sources.GetValueOrDefault(Stat.BaseProjectileSpeedPlusPct) + 80;
+                }
+                else sources[stat] = stat == Stat.LabyrinthDarkshrinePlayersDamageTakenFromLabyrinthTrapsPlusPct ? -50 : 1;
+            }
         if (DartSlows.TryGetValue(player, out var slow) && slow.Active && LabyrinthTrials.ArrowSlowStat is var key)
             sources[key] = sources.GetValueOrDefault(key) + LabyrinthTrials.ArrowSlowPercent;
         return sources;
@@ -2077,6 +2127,7 @@ static partial class QuestobjectsRules
             ushort instance = 0;
             was = mine > 0;
             if (player.PlayerLife == 0) perSecond = 0;
+            if (perSecond > 0) perSecond *= TrapFactor(player);
             player.Degens.Set(this, type, perSecond);
             mine = perSecond;
             degen = mine > 0;
