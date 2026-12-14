@@ -355,7 +355,7 @@ static class HeistTrip
             id = player.Instance.World.TakeObjectId();
             await ListStandingPortal(player, id, hub, "Heist extraction", variation: ExitVariation);
             if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, ExitTypeHash,
-                new MapPortalObject(x, y, -1, MapPortalType, Open: 1, Rotation: player.PortalRotationRadians, Model: ExitModel).Blob()),
+                new MapPortalObject(x, y, -1, MapPortalType, Open: 1, Rotation: player.PortalRotationRadians) { Model = ExitModel }.Blob()),
                 $"0x02bb Heist extraction portal 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false)) return false;
             contents[Portal] = id.ToString();
         }

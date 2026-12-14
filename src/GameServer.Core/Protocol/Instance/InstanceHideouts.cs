@@ -284,10 +284,13 @@ public static class InstanceMapDevice
 /// open (21-hideouts.md §5).
 /// </summary>
 public sealed record MapPortalObject(int GridX, int GridY, int DeviceIndex, byte PortalType = MapPortalObject.MapDevicePortal,
-    byte Open = 0, float Rotation = 0, string? Model = null)
+    byte Open = 0, float Rotation = 0)
 {
     public const string MetadataPath = "Metadata/MiscellaneousObjects/MultiplexPortal";
     public const byte PlayerPortal = 1, TownPortal = 2, MapDevicePortal = 3, MapReturnPortal = 4;
+
+    /// <summary>An .ao drawn instead of the type's own; a property so the constructor published mods call stays.</summary>
+    public string? Model { get; init; }
 
     /// <summary>Transitionable in the object's component order (Positioned, BaseEvents, StateMachine, Animated, Portal,
     /// Transitionable …; Frida check-components).</summary>
