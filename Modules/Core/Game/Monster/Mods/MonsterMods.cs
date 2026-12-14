@@ -255,26 +255,20 @@ public static partial class Game
                 Maximum = m.Effects.MaximumResistance(type),
                 Penetration = pen.Of(type) + ColdVsChilledPen(),
             };
-        // Doryani's Prototype and equal_to_source resistance overrides ("Nearby Enemies have <Type> Resistance equal to
-        // yours"): while a wearer keeps his own resistance on the monster (EnemyDebuffsTick's zone), the whole composed
-        // value is replaced with it — negative and zero included — and only the cap and penetration still apply.
-        // Zero-alloc when no source values are set; multiple wearers deterministically take the lowest resistance.
-        string? equalKey = type switch
-        {
-            DamageType.Fire => FireResistEqualsYours,
-            DamageType.Cold => ColdResistEqualsYours,
-            DamageType.Lightning => LightningResistEqualsYours,
-            DamageType.Chaos => ChaosResistEqualsYours,
-            _ => null,
-        };
-        if (equalKey is not null && m.HasSourceValues)
+        // Multiple sources (including Doryani's Prototype) use the lowest active resistance.
+        if ((type == DamageType.Lightning && m.HasSourceValues) || m.Effects[SharedResistanceMarker] != 0)
         {
             int? lowest = null;
-            foreach (var (_, encoded) in m.SourceValues(equalKey))
-            {
-                int v = encoded - DoryaniResistOffset;
-                if (lowest is null || v < lowest.Value) lowest = v;
-            }
+            if (type == DamageType.Lightning && m.HasSourceValues)
+                foreach (var (_, encoded) in m.SourceValues(LightningResistEqualsYours))
+                {
+                    int v = encoded - DoryaniResistOffset;
+                    if (lowest is null || v < lowest.Value) lowest = v;
+                }
+            if (m.Effects[SharedResistanceMarker] != 0)
+                foreach (var grant in m.TemporaryStats.Values)
+                    if (grant is SharedResistance shared && shared.For(type) is int value
+                        && (lowest is null || value < lowest.Value)) lowest = value;
             if (lowest is int ownResist)
                 return resistance with
                 {
@@ -386,7 +380,7 @@ public static partial class Game
         if (m.Effects[Stat.BaseCannotBeDamaged] > 0) return 0;
         var e = m.Effects;
         double physical = e.IsImmuneTo(DamageType.Physical) ? 0 : mitigated[DamageType.Physical].Min;
-        bool ignorePdr = ignorePhysicalReduction || e[Stat.HitsIgnoreEnemyMonsterPhysicalDamageReduction] != 0;
+        bool ignorePdr = ignorePhysicalReduction || e[Stat.NoPhysicalDamageReduction] != 0;
         double physicalTaken = (physicalAfterReduction ?? PhysicalAfterReduction(physical, MonsterPhysicalReduction(m, physical, now),
             ignorePdr, overwhelmPhysicalReduction))
             * (1 + MaimedPhysicalTaken(m, now) / 100.0);
@@ -438,7 +432,7 @@ public static partial class Game
         double physical = e.IsImmuneTo(DamageType.Physical) ? 0 : mitigated[DamageType.Physical].Min;
         double physReduction = HitMitigation.PhysicalReduction(Monsters, m, physical,
             e.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
-        if (rules.IgnorePhysicalReduction || e[Stat.HitsIgnoreEnemyMonsterPhysicalDamageReduction] != 0)
+        if (rules.IgnorePhysicalReduction || e[Stat.NoPhysicalDamageReduction] != 0)
         {
             if (physReduction > 0) physReduction = 0;
         }

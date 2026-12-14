@@ -1126,7 +1126,9 @@ public static class FxRules
                     break;
                 case "override_resistance":
                     effect["kind"] = "override_resistance";
-                    effect["to"] = target is "self" or "enemies_near" or "enemies_area" ? target : "enemies_near";
+                    if (target is not ("self" or "enemies_near" or "enemies_area"))
+                        throw new FormatException("override_resistance targets self, enemies_near or enemies_area");
+                    effect["to"] = target;
                     effect["damage_type"] = with["damage_type"]?.DeepClone() ?? "chaos";
                     effect["mode"] = with["mode"]?.DeepClone() ?? "zero";
                     if (targs["radius"] is { } resRad) effect["radius"] = Value(resRad) ?? 60;

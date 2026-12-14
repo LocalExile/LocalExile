@@ -523,25 +523,20 @@ public static partial class Game
         {
             Defaults = new Dictionary<string, double> { ["radius"] = 60 },
             NameDefaults = new Dictionary<string, string> { ["damage_type"] = "chaos", ["mode"] = "zero", ["to"] = "enemies_near" },
+            Prepare = effect =>
+            {
+                if (effect.TryGetProperty("mode", out var mode) && mode.GetString() == "equal_to_source"
+                    && ((effect.TryGetProperty("to", out var to) && to.GetString() == "self")
+                        || (effect.TryGetProperty("damage_type", out var type) && type.GetString() == "physical")))
+                    throw new FormatException("equal_to_source needs an enemy target and elemental or chaos resistance");
+                return null;
+            },
             Stand = standing =>
             {
                 string dt = standing.Word("damage_type") ?? "chaos";
                 string mode = standing.Word("mode") ?? "zero";
                 string to = standing.Word("to") ?? "enemies_near";
-                double radius = standing.Values[0] > 0 ? standing.Values[0] : 60;
-                if (mode == "equal_to_source")
-                {
-                    uint eqStat = dt switch
-                    {
-                        "fire" => DamageStats.NearbyEnemiesEqualFireResist,
-                        "cold" => DamageStats.NearbyEnemiesEqualColdResist,
-                        "lightning" => DamageStats.NearbyEnemiesEqualLightningResist,
-                        "chaos" => DamageStats.NearbyEnemiesEqualChaosResist,
-                        _ => 0,
-                    };
-                    if (eqStat != 0) GainStandingStats(standing.Conn, [(eqStat, 1)], standing.On);
-                    return;
-                }
+                double radius = to == "enemies_area" ? 0 : standing.Values[0] > 0 ? standing.Values[0] : 60;
                 uint zeroStat = dt switch
                 {
                     "fire" => Stat.ZeroFireResistance,
@@ -549,7 +544,7 @@ public static partial class Game
                     "lightning" => Stat.ZeroLightningResistance,
                     "chaos" => Stat.ZeroChaosResistance,
                     "elemental" => Stat.ZeroElementalResistance,
-                    "physical" => Stat.HitsIgnoreEnemyMonsterPhysicalDamageReduction,
+                    "physical" => Stat.NoPhysicalDamageReduction,
                     _ => 0,
                 };
                 if (zeroStat == 0) return;
@@ -558,13 +553,14 @@ public static partial class Game
                     GainStandingStats(standing.Conn, [(zeroStat, 1)], standing.On);
                     return;
                 }
-                var dict = new Dictionary<uint, int> { [zeroStat] = 1 };
+                Dictionary<uint, int> dict = mode == "equal_to_source"
+                    ? new SharedResistance(dt) : new Dictionary<uint, int> { [zeroStat] = 1 };
                 var set = GrantSets.GetOrCreateValue(standing.Conn);
                 string key;
                 lock (set)
                 {
-                    key = $"fx:{standing.Conn.Id}:{++set.Serial}:zero_res:{dt}";
-                    set.Standing = [.. set.Standing, new(key, $"Zero {dt} Resistance", to, dict, radius, standing.On) { MonsterStats = dict }];
+                    key = $"fx:{standing.Conn.Id}:{++set.Serial}:{mode}:{dt}";
+                    set.Standing = [.. set.Standing, new(key, $"{mode} {dt} Resistance", to, dict, radius, standing.On)];
                 }
                 StartGrantSteps(standing.Conn, set);
             },

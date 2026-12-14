@@ -11,7 +11,7 @@ public static class DamageStats
 {
     public const uint SpellDamageIncreasesApplyToAttacks150 = ArcaneMight.Fixed150;
 
-    // Synthetic standing stat keys used by data-driven EffectRules actions ("convert_all" and "override_resistance").
+    // Synthetic standing stat keys used by data-driven EffectRules actions ("convert_all").
     public const uint ConvertAllElementalToFire = 0xF000_0001u;
     public const uint ConvertAllElementalToCold = 0xF000_0002u;
     public const uint ConvertAllElementalToLightning = 0xF000_0003u;
@@ -23,10 +23,6 @@ public static class DamageStats
     public const uint ConvertAllChaosToCold = 0xF000_0009u;
     public const uint ConvertAllChaosToLightning = 0xF000_000Au;
     public const uint ConvertAllChaosToPhysical = 0xF000_000Bu;
-    public const uint NearbyEnemiesEqualFireResist = 0xF000_0011u;
-    public const uint NearbyEnemiesEqualColdResist = 0xF000_0012u;
-    public const uint NearbyEnemiesEqualLightningResist = 0xF000_0013u;
-    public const uint NearbyEnemiesEqualChaosResist = 0xF000_0014u;
 
     static readonly string[] EleMoreInputs = ["percent"];
     static readonly string[] EssenceLowLifeInputs = ["bonus_pct", "on_low_life"];
