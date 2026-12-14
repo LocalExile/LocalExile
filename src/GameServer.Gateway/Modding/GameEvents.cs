@@ -1232,6 +1232,19 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, uint, WorldItemObject, InstanceTransfer.UseSkillOnObject, double, Task<bool>>> GroundItemUse = new();
     /// <summary>An NPC option was picked, before its action; false stops it.</summary>
     public static readonly GameEvent<Func<Player, NpcCatalog.Talk, Task<bool>>> NpcOptionPicked = new();
+    public static readonly GameEvent<Func<Player, SpawnedMonster, bool>> LethalTrinket = new();
+
+    public static bool ConsumeLethalTrinket(Player player, SpawnedMonster monster)
+    {
+        foreach (var (owner, run) in LethalTrinket.Subscribers(player))
+        {
+            bool lethal = false;
+            GameEventOwners.Guard(owner, nameof(LethalTrinket), () => lethal = run(player, monster));
+            if (lethal) return true;
+        }
+        return false;
+    }
+
     /// <summary>Whether an NPC opts into NPCTalk league quest flag filtering, automatic conversation matching, and
     /// league-flag updates (<c>__col15/__col16/__col17/__col18</c>); false leaves other NPCs untouched.</summary>
     public static readonly GameEvent<Func<Player, NpcCatalog.Npc, bool>> NpcUsesLeagueFlags = new();

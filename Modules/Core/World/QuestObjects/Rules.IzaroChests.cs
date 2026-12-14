@@ -11,6 +11,7 @@ static partial class QuestobjectsRules
     // opening consumes. Izaro drops the keys as his last trial ends: one, plus labyrinth_darkshrine_izaro_drops_x_additional_
     // treasure_keys. Chest-specific reward modifiers come from Chests.ModsKeys.
     const string IzaroChestMarker = "Metadata/Terrain/Labyrinth/Objects/IzaroChestMarker";
+    const string Reliquary = "Metadata/Chests/Labyrinth/LabyrinthTrinketChest";
     const string SilverKeyType = "Metadata/Items/Labyrinth/SilverKey";
     const string SilverReward = "Metadata/Terrain/Labyrinth/Objects/Rewards/RewardSilver";
     const string SilverPrefix = "Metadata/Chests/Labyrinth/LabyrinthRewardSilver";
@@ -95,6 +96,9 @@ static partial class QuestobjectsRules
             if (IzaroChests.TryGetValue(instance, out _) || instance.ContentState.ContainsKey(IzaroChestsStateKey)) return;
             var markers = player.Layout.Level?.RoomObjects.Where(o => o.Type == IzaroChestMarker).ToList() ?? [];
             var vaults = player.Layout.Level?.RoomObjects.Where(o => o.Type == SilverReward).ToList() ?? [];
+            var reliquaries = player.Layout.Level?.RoomObjects.Where(o => o.Type == Reliquary).ToList() ?? [];
+            if (reliquaries.Count != 0 && LabyrinthDay.TrinketFor(player.Layout.Id, player.Seed) < 0) reliquaries.Clear();
+            if (markers.Count == 0 && vaults.Count == 0 && reliquaries.Count == 0) return;
             int chestTier = IzaroChestTier(player, tier);
             bool hardMode = LeagueFor(player).HardMode;
             var types = RollIzaroChestTypes(chestTier, hardMode, markers.Count, AreaRng(player));
@@ -106,6 +110,8 @@ static partial class QuestobjectsRules
             {
                 Id = player.TakeObjectId(), Type = type, X = m.X, Y = m.Y, Rotation = m.Rotation,
             })];
+            foreach (var box in reliquaries)
+                placed.Add(new IzaroChest { Id = player.TakeObjectId(), Type = Reliquary, X = box.X, Y = box.Y, Rotation = box.Rotation });
             string[] silverTypes = ["SkillGems", "CorruptedVaal", "Unique1"];
             foreach (var vault in vaults)
                 placed.Add(new IzaroChest
@@ -143,7 +149,15 @@ static partial class QuestobjectsRules
         IzaroChest? chest;
         lock (IzaroChests) chest = chests.FirstOrDefault(c => c.Id == use.TargetId);
         if (chest is null) return false;
-        if (chest.Opened || !instance.HasState(IzaroFights.Beaten)) return true;
+        bool trinket = chest.Type == Reliquary;
+        bool silver = chest.Type.StartsWith(SilverPrefix, StringComparison.Ordinal);
+        if (chest.Opened) return true;
+        if (silver)
+        {
+            if (NearestTrialObject(player, LabyrinthTrials.SilverDoor, (chest.X, chest.Y), closed: false) is not { } door
+                || !instance.Transitioned(door.Object.Type, door.Object.X, door.Object.Y)) return true;
+        }
+        else if (!trinket && !instance.HasState(IzaroFights.Beaten)) return true;
         if (!TryBeginObjectWalk(player, requestedAt, chest.X, chest.Y, IzaroChestReach, out var walk)) return true;
         var (action, now, here, _, arrive) = walk;
         if (!use.Started)
@@ -167,7 +181,12 @@ static partial class QuestobjectsRules
             uint oldId = 0;
             try
             {
-                keyUsed = TakeTreasureKey(player);
+                if (trinket)
+                {
+                    if (!LabyrinthDay.ChangeTrinket(player.Character.Name, LabyrinthDay.TrinketFor(player.Layout.Id, player.Seed), true)) return true;
+                    keyUsed = [];
+                }
+                else if (!silver) keyUsed = TakeLabyrinthKey(player, TreasureKeyType);
             }
             finally
             {
@@ -196,7 +215,7 @@ static partial class QuestobjectsRules
             if (LiveAreaPlayer(carrier, instance) is not { } live) return true;
             await SendWorldRemoval(live, oldId, null);
             await SendIzaroChest(live, chest, "opened");
-            await DropIzaroChestLoot(live, chest);
+            if (!trinket) await DropIzaroChestLoot(live, chest);
             return true;
         }
         finally

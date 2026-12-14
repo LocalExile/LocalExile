@@ -90,6 +90,7 @@ public static class LabyrinthDay
         public readonly HashSet<int> Revealed = [];
         // Izaro's Aspirant's Trials won (their sections' numbers, 1 …): the map's Izaro icons go.
         public readonly HashSet<int> Izaro = [];
+        public readonly HashSet<int> Trinkets = [];
         // What his trials' mechanics left on him for the later ones (LabyrinthSecretEffects Ids: a statue still on, a
         // gargoyle alive), with the trial that left it.
         public readonly Dictionary<string, int> Carried = new(StringComparer.Ordinal);
@@ -115,6 +116,28 @@ public static class LabyrinthDay
     /// WorldAreas level.</summary>
     public static int AreaLevel(string areaId, uint instanceSeed) =>
         LevelOf(areaId, instanceSeed) is > 0 and var level ? level : ServerLevels.AreaLevel(areaId);
+
+    public static int TrinketFor(string area, uint seed)
+    {
+        if (NodeFor(area, seed) is not { Difficulty: 1 or 2 } node) return -1;
+        var day = For(node.Seed, node.Difficulty);
+        int index = IndexOf(day, node.Row);
+        if (index < 0) return -1;
+        foreach (var room in IzaroRooms(day))
+            if (room.Node >= index)
+                return day.Layout.Nodes[room.Node].Secret1 switch
+                {
+                    8 => 0, 10 or 12 or 14 or 16 => 1, 20 or 22 or 24 or 26 => 2,
+                    44 => 5, 42 => 7, _ => -1,
+                };
+        return -1;
+    }
+
+    public static bool ChangeTrinket(string? character, int row, bool grant)
+    {
+        if (row < 0 || character is null || !Runs.TryGetValue(character, out var run)) return false;
+        lock (run) return grant ? run.Trinkets.Add(row) : run.Trinkets.Remove(row);
+    }
 
     static int IndexOf(Day day, int row) => day.Layout.Nodes.ToList().FindIndex(n => n.Row == row);
 
