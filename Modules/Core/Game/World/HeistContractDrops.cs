@@ -154,7 +154,7 @@ public sealed class HeistContractDrops
         // The unsigned item carries one job and no assigned rogue.
         uint seed = (uint)rng.NextInt64(1, 1L << 32);
         var bytes = new BlobWriter().U32(seed).U8(areaLevel).U8((byte)target).U8(1).U8(0).U8((byte)job).U8((byte)required);
-        var item = ItemCatalog.Create(contract.Type, random: rng) with
+        var item = ItemCatalog.CreateWithoutContract(contract.Type, random: rng) with
         {
             ItemLevel = (byte)level,
             ContentData = new Dictionary<string, string> { [Item.HeistContractContentKey] = Convert.ToHexString(bytes.ToArray()) },
