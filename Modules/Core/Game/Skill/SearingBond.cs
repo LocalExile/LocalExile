@@ -155,6 +155,12 @@ public static partial class Game
         SearingBondTargets.GetOrCreateValue(player.Area).Add(id);
     }
 
+    static void RetimeSearingBondBurns(SpawnedMonster monster, double now, double rate)
+    {
+        if (SearingBondBurns.TryGetValue(monster, out var burns))
+            burns.SetExpiryRate(now, rate);
+    }
+
     static void StopSearingBond(TotemState.Totem totem, WorldRecordBuilder bytes)
     {
         if (!SearingBondSources.TryGetValue(totem, out var source)) return;
