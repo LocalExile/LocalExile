@@ -1911,7 +1911,8 @@ public static partial class Game
                         manaRecovery += (ManaPerSecond(true) - ManaPerSecond(false)) * extraManaMoving;
                     double takenFactor = RecoveryStat(Stat.BaseCannotBeDamaged) > 0 ? 0
                         : PlayerFinalOverTimeTakenFactor(player, RecoveryStat, lifeFlaskActive)
-                            * Math.Max(0, 1 + RecoveryStat(Stat.DegenEffectPlusPct) / 100.0);
+                            * Math.Max(0, 1 + (RecoveryStat(Stat.BaseDamageTakenPlusPct)
+                                + RecoveryStat(Stat.DegenEffectPlusPct)) / 100.0);
                     bool movingNow = player.Walk.Moving(now);
                     double lifeRecovery = lifeRate * seconds, shieldRecovery = esFromLifeRate * seconds;
                     bool lifeDependsOnMoving = RecoveryStat(Stat.LifeRegenerationPerMinuteWhileMoving) != 0
