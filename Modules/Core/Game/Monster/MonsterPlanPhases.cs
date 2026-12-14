@@ -387,6 +387,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
         var (player, id, m, plan, cadence, now, at, _) = step;
         var (mx, my) = at;
         var (px, py) = step.PlayerAt;
+        if (m.ContentFollows) return null;
         // Bodies take distinct surround slots. A negative footprint does not collide with living actors, but still
         // chases: retain its direct approach without reserving space in the surround.
         if (LivingCollision.Size(m) < 0)

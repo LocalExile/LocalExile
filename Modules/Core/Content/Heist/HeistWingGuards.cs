@@ -535,6 +535,8 @@ static partial class HeistWingGuards
         double now = AreaTime(player);
         if (recover) await HeistJobs.Recover(player, id, ally);
         MatchPace(player, leader, id, ally);
+        // This follow walks the rogue; the AI's surround of the player would walk it elsewhere.
+        ally.ContentFollows = true;
         if (now < ally.BusyUntil || player.Minions.Attacks.ContainsKey(id)) return;
         ally.Aggro = true;
         var from = ally.Walk.Position(now);
