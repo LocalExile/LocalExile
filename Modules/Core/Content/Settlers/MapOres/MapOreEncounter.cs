@@ -51,6 +51,7 @@ public sealed class MapOreEncounter
         public required int Y;
         public required float Rotation;
         public required uint PrimaryId;
+        public uint MiningIntroId, MiningPortalId, MinerId, MinerCrateId;
         public uint AltarId;              // copper_altar / hourglass_altar
         public uint EntranceId;           // VerisiumBossSubAreaEntrance
         public uint TransitionId;         // VerisiumBossSubAreaTransition
@@ -454,15 +455,7 @@ public sealed class MapOreEncounter
             }
             case MapOreSlotKind.Orichalcum:
             {
-                var sm = node.Stage switch
-                {
-                    NodeStage.Active => MapOreTables.MakeStates(MapOreTables.DemonCopperStates,
-                        ("activated", 2), ("in_progress", 1), ("ore_empty", 0), ("encounter", 1), ("type", node.Variant), ("lights", 1)),
-                    NodeStage.Claimed or NodeStage.Failed => MapOreTables.MakeStates(MapOreTables.DemonCopperStates,
-                        ("activated", 1), ("in_progress", 0), ("ore_empty", 0), ("encounter", 2), ("type", node.Variant), ("lights", 2)),
-                    _ => MapOreTables.MakeStates(MapOreTables.DemonCopperStates,
-                        ("activated", 0), ("in_progress", 0), ("ore_empty", 0), ("encounter", 0), ("type", node.Variant), ("lights", 0)),
-                };
+                var sm = OrichalcumState(node);
                 var q = new QuestObject(node.X, node.Y, MapOreTables.DemonCopperComponents, node.Rotation, height) { StateMachine = sm };
                 await CreateSharedObject(player, node.PrimaryId, MapOreTables.DemonCopperObject, q.Blob(), $"Settlers Orichalcum #{node.Index + 1}");
 
@@ -473,8 +466,17 @@ public sealed class MapOreEncounter
                     NodeStage.Claimed or NodeStage.Failed => MapOreTables.MakeStates(MapOreTables.AltarStates, ("encounter", 1), ("type", node.Variant), ("claimed", 1)),
                     _ => MapOreTables.MakeStates(MapOreTables.AltarStates, ("encounter", 0), ("type", node.Variant), ("claimed", 0)),
                 };
-                var aq = new QuestObject(altarCell.X, altarCell.Y, MapOreTables.CopperAltarComponents, node.Rotation, layout.GroundHeight(altarCell.X, altarCell.Y)) { StateMachine = asm };
+                var aq = new QuestObject(altarCell.X, altarCell.Y, MapOreTables.CopperAltarComponents, node.Rotation, layout.GroundHeight(altarCell.X, altarCell.Y))
+                {
+                    StateMachine = asm,
+                    InteractionFlags = node.Stage == NodeStage.Ready ? (byte)1 : (byte)0,
+                };
                 await CreateSharedObject(player, node.AltarId, MapOreTables.CopperAltarObject, aq.Blob(), $"Settlers Orichalcum Altar #{node.Index + 1}");
+                if (node.Stage == NodeStage.Claimed && node.MiningIntroId != 0)
+                {
+                    await CreateMiningIntro(player, node);
+                    await CreateMiningCrew(player, node, replay: true);
+                }
                 break;
             }
             case MapOreSlotKind.PetrifiedAmber:
@@ -727,6 +729,53 @@ public sealed class MapOreEncounter
 
     // ---- 2. Orichalcum (Demon Copper) ----
 
+    internal static StateMachineData OrichalcumState(OreNodeState node)
+    {
+        bool claimed = node.Stage is NodeStage.Claimed or NodeStage.Failed;
+        return MapOreTables.MakeStates(MapOreTables.DemonCopperStates,
+            ("activated", claimed ? 1 : 2), ("in_progress", claimed ? 0 : 1), ("ore_empty", claimed ? 1 : 0),
+            ("encounter", node.Stage == NodeStage.Ready ? 0 : 1), ("type", node.Variant), ("lights", claimed ? 2 : 1));
+    }
+
+    static Task ClearCopperInteraction(Player player, uint id) =>
+        Shared(player, member => SendWorldRecord(member, id,
+            InstanceEntities.ComponentUpdate(id, MapOreTables.CopperInteractionIndex, [0]), null));
+
+    static Task CreateMiningIntro(Player player, OreNodeState node)
+    {
+        var intro = new QuestObject(node.X, node.Y, MapOreTables.MiningIntroComponents, node.Rotation,
+            player.Layout.GroundHeight(node.X, node.Y)) { StateMachine = new([0], 0) };
+        return CreateSharedObject(player, node.MiningIntroId, MapOreTables.MiningIntro, intro.Blob(), "Settlers MiningIntro");
+    }
+
+    static async Task CreateMiningCrew(Player player, OreNodeState node, bool replay)
+    {
+        // The miner and crate scripts start at this.portal and refer to this.parent on creation.
+        // On re-entry create their working poses directly, without replaying the portal exits.
+        var portal = node.Markers.FirstOrDefault();
+        var entrance = (X: portal?.X ?? node.X, Y: portal?.Y ?? node.Y);
+        var working = new StateMachineData([1], 0);
+        async Task Create(uint id, string suffix, (int X, int Y) at)
+        {
+            var links = new Dictionary<uint, uint> { [QuestObject.VariableHash("parent")] = node.MiningIntroId };
+            if (id != node.MiningPortalId) links[QuestObject.VariableHash("portal")] = node.MiningPortalId;
+            var actor = new QuestObject(at.X, at.Y, MapOreTables.MiningIntroActorComponents, node.Rotation,
+                player.Layout.GroundHeight(at.X, at.Y))
+            {
+                EntityVariables = links,
+                StateMachine = replay ? working : new([0], 0),
+            };
+            await CreateSharedObject(player, id, MapOreTables.MiningIntro + suffix, actor.Blob(), null);
+        }
+
+        await Create(node.MiningPortalId, "Portal", entrance);
+        await Create(node.MinerId, "Miner", (node.X, node.Y));
+        await Create(node.MinerCrateId, "MinerCrate", player.Layout.Near(((node.X + entrance.X) / 2, (node.Y + entrance.Y) / 2)));
+        if (!replay)
+            foreach (uint id in new[] { node.MiningPortalId, node.MinerId, node.MinerCrateId })
+                await UpdateStateMachine(player, id, MapOreTables.MiningIntroActorSmIndex, working);
+    }
+
     async Task StartOrichalcum(Player player, InstanceOres state, OreNodeState node)
     {
         node.Stage = NodeStage.Active;
@@ -734,13 +783,13 @@ public sealed class MapOreEncounter
         node.WavesSpawned = 1;
         node.NextWaveAt = state.Now + 5.5;
 
-        var nsm = MapOreTables.MakeStates(MapOreTables.DemonCopperStates,
-            ("activated", 2), ("in_progress", 1), ("ore_empty", 0), ("encounter", 1), ("type", node.Variant), ("lights", 1));
-        await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, nsm);
+        await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, OrichalcumState(node));
 
         var asm = MapOreTables.MakeStates(MapOreTables.AltarStates,
             ("encounter", 1), ("type", node.Variant), ("claimed", 0));
         await UpdateStateMachine(player, node.AltarId, MapOreTables.AltarSmIndex, asm);
+
+        await ClearCopperInteraction(player, node.AltarId);
 
         // Grant Orichalcum elemental buff (K'Tash's Anger / Beidat's Wrath) scaled by Orichalcum Infusion.
         double duration = BaseOrichalcumBuffSeconds * Math.Max(0.25, (100.0 + state.Stats.OrichalcumBuffDurationPlusPct) / 100.0);
@@ -1324,11 +1373,17 @@ public sealed class MapOreEncounter
                         ("activated", 1), ("in_progress", 0), ("ore_empty", 0), ("interactable", 0), ("growths_alive", 0)));
                 break;
             case MapOreSlotKind.Orichalcum:
-                await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex,
-                    MapOreTables.MakeStates(MapOreTables.DemonCopperStates,
-                        ("activated", 1), ("in_progress", 0), ("ore_empty", 0), ("encounter", 2), ("type", node.Variant), ("lights", 2)));
+                await GrantOreRewards(player, state, node, encounterMultiplier);
+                node.MiningIntroId = player.Instance.World.TakeObjectId();
+                node.MiningPortalId = player.Instance.World.TakeObjectId();
+                node.MinerId = player.Instance.World.TakeObjectId();
+                node.MinerCrateId = player.Instance.World.TakeObjectId();
+                await CreateMiningIntro(player, node);
+                await ClearCopperInteraction(player, node.PrimaryId);
+                await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, OrichalcumState(node));
                 await UpdateStateMachine(player, node.AltarId, MapOreTables.AltarSmIndex,
                     MapOreTables.MakeStates(MapOreTables.AltarStates, ("encounter", 1), ("type", node.Variant), ("claimed", 1)));
+                await CreateMiningCrew(player, node, replay: false);
                 break;
             case MapOreSlotKind.PetrifiedAmber:
                 await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex,
@@ -1366,6 +1421,12 @@ public sealed class MapOreEncounter
         }
         node.LightUpMarkersAt = state.Now + 0.9;
 
+        if (node.Kind != MapOreSlotKind.Orichalcum)
+            await GrantOreRewards(player, state, node, encounterMultiplier);
+    }
+
+    static async Task GrantOreRewards(Player player, InstanceOres state, OreNodeState node, double encounterMultiplier)
+    {
         // Calculate and grant Ore / Bars / Thaumaturgic Dust.
         int completedBefore = state.CompletedOres;
         state.CompletedOres++;
@@ -1380,6 +1441,8 @@ public sealed class MapOreEncounter
 
         foreach (var member in InstanceMembers(player))
         {
+            if (node.Kind == MapOreSlotKind.Orichalcum && amount > 0 && MapOreTables.OrePickupSound is ushort cue)
+                await Send(member, InstanceProtocol.PlaySoundEffect(0, cue), "0x01c9 Settlers ore pickup");
             VillageResourceHooks.GrantResource(member, resource, amount, $"map-ore:{node.Kind}");
             await PlayerOf(member).Tell(refined
                 ? $"Refined {amount:N0} {label} directly for Kingsmarch!"
