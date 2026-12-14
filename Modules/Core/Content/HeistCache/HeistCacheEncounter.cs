@@ -332,7 +332,8 @@ public sealed class HeistCacheEncounter
         // they drop the level-48 bases (Bunker, Underbelly) at the area's own level, with the jobs open at that level.
         double leagueScale = Math.Max(0, LeagueFor(player).Rules.ItemDropMultiplier);
         var contracts = new HeistContractDrops(catalog, level, isCampaign ? null : stats, belowFloor: true);
-        if (contracts.Count > 0)
+        // A league without item drops (multiplier 0) gets none here either, despite the floor of one below.
+        if (contracts.Count > 0 && leagueScale > 0)
         {
             double contractScale = Math.Max(0, 100 + stats.GetValueOrDefault(Stat.MapHeistContractItemDropChancePlusPct)) / 100.0 * leagueScale;
             double expected = (rng.Next(100) < ContractDoubleChance.Value ? 2.0 : 1.0) * contractScale;
