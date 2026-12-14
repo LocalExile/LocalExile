@@ -1397,14 +1397,18 @@ public static partial class Game
 
     // Close Combat: a supported melee hit grants Combat Rush, which speeds up travel skills the support does not
     // support. A paid travel use consumes it, retaining the speed only for that use's action.
-    public static void CombatRushOnHit(Player player, IReadOnlyDictionary<uint, int>? skill, double now)
+    public static void CombatRushOnHit(Player player, IReadOnlyDictionary<uint, int>? skill, double now,
+        IReadOnlyDictionary<uint, int>? playerStats = null)
     {
         int Get(uint name) => skill is not null && name is var k ? skill.GetValueOrDefault(k) : 0;
         if (Get(Stat.SupportedBySlashing) == 0) return;
         int milliseconds = Get(Stat.SupportSlashingBuffBaseDurationMs);
         int speed = Get(Stat.SupportSlashingBuffAttackSpeedPlusPctFinalToGrant);
         if (milliseconds <= 0 || speed <= 0) return;
-        player.CombatRushUntil = Math.Max(player.CombatRushUntil, now + milliseconds / 1000.0);
+        double duration = SkillDurationModifiers.Seconds(milliseconds,
+            name => playerStats?.GetValueOrDefault(name) ?? 0, Get, SkillDurationModifiers.Kinds.Buff);
+        if (duration <= 0) return;
+        player.CombatRushUntil = Math.Max(player.CombatRushUntil, now + duration);
         player.CombatRushAttackSpeed = Math.Max(player.CombatRushAttackSpeed, speed);
     }
 

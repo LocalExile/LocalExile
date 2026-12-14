@@ -600,7 +600,7 @@ public static partial class Game
                 if (!rageGranted)
                     rageGranted = RageOnHitWithWeaponLocked(player, attack: true, melee: true, critical,
                         weapon.ItemClass, skillStats, playerStats: playerStats, target: m);
-                CombatRushOnHit(player, skillStats, now);
+                CombatRushOnHit(player, skillStats, now, playerStats);
                 HallowOnMeleeHit(player, m, skillStats, now, playerStats);
                 ExcommunicateOnMeleeHit(player, m, skillStats, now, playerStats);
                 if (isStrikeTarget)
