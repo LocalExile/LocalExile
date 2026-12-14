@@ -41,6 +41,8 @@ public static partial class Game
             int Get(uint id) => gem.Stats.GetValueOrDefault(id) + sources.GetValueOrDefault(id);
             if (reserveLife && (Get(Stat.BaseSkillNoLifeReservation) != 0 || Get(Stat.SkillNoLifeReservation) != 0)) continue;
             var factor = gem.Supports.Aggregate(1m, static (cost, modifier) => cost * modifier.CostMultiplier / 100m);
+            if (!reserveLife)
+                factor *= Math.Max(0m, 1m + Get(Stat.SpellslingerManaReservationPlusPct) / 100m);
             long efficiency = (reserveLife ? player.Pools.LifeReservationEfficiencyPct : player.Pools.ManaReservationEfficiencyPct)
                 + (long)context.Efficiency;
             int percent = (int)Math.Clamp(decimal.Round(decimal.Floor(price.ManaPercent * factor) * 100m

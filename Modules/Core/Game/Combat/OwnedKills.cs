@@ -109,8 +109,10 @@ public static partial class Game
         return computed;
     }
 
-    /// <summary>Whether the player wears an active item granting Gravebind's nearby-kill attribution.</summary>
-    public static bool HasGravebind(Player player) => ReadEquippedLocalKillFlags(player).HasGravebind;
+    /// <summary>Whether the player wears an active item or has an allocated passive (e.g. Boon of the First Ones) granting Gravebind's nearby-kill attribution.</summary>
+    public static bool HasGravebind(Player player) =>
+        ReadEquippedLocalKillFlags(player).HasGravebind
+        || StatSourceValues(player).GetValueOrDefault(Stat.LocalDisplayEnemiesKilledNearbyCountAsBeingKilledByYou) != 0;
 
     /// <summary>Gravebind credits owned (minion/totem/trap/mine) kills within 60 cells to a living owner.</summary>
     public static bool GravebindCreditsKill(Player owner, (int X, int Y) deathAt, double now) =>

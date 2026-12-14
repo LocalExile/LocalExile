@@ -39,7 +39,7 @@ public static partial class Game
         Stat.SupportCrabTotemDamagePlusPctFinal,
     ];
 
-    static double FireSpellGroundDps(IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster,
+    static double FireSpellGroundDps(Player player, IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster,
         IReadOnlyDictionary<uint, int> stats, double seconds, int basePerMin)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
@@ -49,7 +49,8 @@ public static partial class Game
             + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct) + Get(Stat.AreaDamagePlusPct);
         if (own.GetValueOrDefault(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
             increased += DamageStats.SpellIncrease(Get);
-        double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal));
+        double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
+            * InspirationElementalDamageFactor(player, own);
         foreach (uint stat in FireGroundMore) more *= Math.Max(0, 1 + own.GetValueOrDefault(stat) / 100d);
         double dotMultiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d);
         double dps = basePerMin / 60d * Math.Max(0, 1 + increased / 100d) * more * dotMultiplier
@@ -67,7 +68,7 @@ public static partial class Game
         var stats = SkillAreaStats(player, own, effect, caster);
         double seconds = FlameDashGroundSeconds(player, skillId, effect, own, caster);
         int radius = SkillArea.Radius(7, key => stats.GetValueOrDefault(key), spell: true);
-        double dps = FireSpellGroundDps(own, caster, stats, seconds, own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute));
+        double dps = FireSpellGroundDps(player, own, caster, stats, seconds, own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute));
         if (dps <= 0 || seconds <= 0 || radius <= 0) return;
         var loot = KillLootSupport.Read(own);
 

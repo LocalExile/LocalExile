@@ -141,7 +141,7 @@ public sealed class AreaLife(GameArea area)
         foreach (var id in monsters.Keys)
         {
             if (monsters.TryRemove(id, out byte reason) && area.Monsters.TryGetValue(id, out var m))
-                Write(id, LifePool, m.Life, 0, 0, reason, false);
+                Write(id, LifePool, m.Life, 0, (ushort)(Math.Clamp(m.LifeReservedPct, 0, 100) * 100), reason, false);
         }
         foreach (var key in set.Keys)
             if (set.TryRemove(key, out var value))

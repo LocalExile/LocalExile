@@ -104,7 +104,11 @@ public static partial class Game
                 + $" phase={contact.Phase} form={contact.Projectile.Form} at={contact.Position}"
                 + $" target=0x{id:x} damage={damage} life={hit.Life}/{target.MaxLife}");
         if (critical && shot.ActualCaster is null) CommitProjectileCritFlasks(session, now, random);
-        if (hit.Life == 0 && shot.FromTotem) TotemKillLocked(target, 0);
+        if (hit.Life == 0 && shot.FromTotem)
+        {
+            TotemKillLocked(target, 0);
+            TotemDevourOnKillLocked(target, shot.SkillStats);
+        }
         else if (hit.Life == 1 && shot.ActualCaster is not null) { if (shot.FromTotem) TotemKillLocked(target, 1); else OwnedKillLocked(target, 1); }   // marks a Final Gasp ghost's lethal source only
         if (hit.Life == 0) CommitProjectileKill(session, id, target, contact.At, contact.Projectile.RewardRandomSource, playerKill: shot.ActualCaster is null, skillStats: shot.SkillStats, meleeKill: false, killerId: contact.Projectile.Use.Emitter.Id);
         if (hit.StageStarts) CommitProjectileBossStage(session, id, target, contact.At);
@@ -237,7 +241,8 @@ public static partial class Game
                 await SendWorldRemoval(player, id, $"0x02bd corpse 0x{id:x} ({monster.Label}) destroyed on hit kill");
             });
         // Devour consumes the killing blow's corpse: its object leaves before the kill's loot and quest work.
-        bool devoured = !corpseDestroyed && ConsumeDevouredCorpseLocked(player, id, monster, now);
+        bool devoured = !corpseDestroyed
+            && ConsumeDevouredCorpseLocked(player, id, monster, now, playerConsumes: !IsTotemKill(monster));
         if (devoured)
             session.Enqueue(() => SendWorldRemoval(player, id,
                 $"0x02bd corpse 0x{id:x} ({monster.Label}) devoured by the supported skill"));

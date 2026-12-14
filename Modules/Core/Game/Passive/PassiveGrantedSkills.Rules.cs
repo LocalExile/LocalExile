@@ -54,7 +54,8 @@ public static partial class Game
         stats = WithTriggerbotsStats(player, stats);
         stats = WithBarkskinStats(player, stats);
         stats = WithUnboundAvatarStats(player, stats);
-        return WithRavenousStats(player, stats);
+        stats = WithElementalAdaptationStats(player, stats);
+        return WithShadeFormStats(player, WithRavenousStats(player, stats));
     }
 
     static bool NeedsPassiveGrantedSkillLockTick(Player player) =>
@@ -233,6 +234,7 @@ public static partial class Game
         List<PassiveGrantedSkills.Grant> grants = [.. catalog.For(nodes)
             .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId) || IsPassiveSpectralCompanion(g.EffectId)
                 || IsPassiveGrantedActiveSkill(g.EffectId) || g.EffectId is "SummonHarbingerOfDirectionsUber" or TriggeredMoltenStrikeEffect
+                    or ShadeFormWhenHitEffect
                 || CurseCatalog.All.ContainsKey(g.EffectId)
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))),
             .. catalog.For(player.Character.DescendancyNodes)

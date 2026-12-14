@@ -9,9 +9,9 @@ public static class SkillDurationModifiers
 
     /// <summary>What a duration belongs to, for the increases scoped to it (<see cref="Seconds(int, Func{string, int},
     /// Func{string, int}, Kinds)"/>): a CreatesMinion skill's, a warcry's, a Vaal skill's, a Buff skill's, or a skill's
-    /// secondary duration (base_secondary_skill_effect_duration) instead of its primary one, or a bow skill's.</summary>
+    /// secondary or tertiary duration instead of its primary one, or a bow skill's.</summary>
     [Flags]
-    public enum Kinds { None = 0, Minion = 1, Warcry = 2, Vaal = 4, Buff = 8, Secondary = 16, Brand = 32, Banner = 64, Bow = 128 }
+    public enum Kinds { None = 0, Minion = 1, Warcry = 2, Vaal = 4, Buff = 8, Secondary = 16, Brand = 32, Banner = 64, Bow = 128, Tertiary = 256 }
 
     // The increases scoped to a kind, from the player and the skill alike. base_minion_duration_+% is the player's only
     // (PoB SkillStatMap: Duration INC for SkillType.CreatesMinion).
@@ -55,7 +55,7 @@ public static class SkillDurationModifiers
         foreach (uint name in SupportMore) { double f = Math.Max(0, 1 + own(name) / 100d); value *= f; moreProduct *= f; }
         foreach (uint name in PlayerMore) { double f = Math.Max(0, 1 + player(name) / 100d); value *= f; moreProduct *= f; }
         // Swiftbrand: less duration of a brand's primary or secondary duration, each its own stat.
-        double brand = Math.Max(0, 1 + own(kinds.HasFlag(Kinds.Secondary)
+        double brand = kinds.HasFlag(Kinds.Tertiary) ? 1 : Math.Max(0, 1 + own(kinds.HasFlag(Kinds.Secondary)
             ? Stat.SupportRapidActivationBrandSkillOnlySecondaryDurationPlusPctFinal
             : Stat.SupportRapidActivationBrandSkillOnlyPrimaryDurationPlusPctFinal) / 100d);
         value *= brand;
@@ -76,7 +76,7 @@ public static partial class Game
             | (skills.IsVaal(effect) ? SkillDurationModifiers.Kinds.Vaal : 0)
             | (skills.HasType(effect, "Buff") ? SkillDurationModifiers.Kinds.Buff : 0)
             | (skills.IsBrand(effect) ? SkillDurationModifiers.Kinds.Brand : 0)
-            | (skills.HasType(effect, "Bow") ? SkillDurationModifiers.Kinds.Bow : 0)
+            | (ArrowsForSkill(effect) ? SkillDurationModifiers.Kinds.Bow : 0)
             | (skills.HasType(effect, "CreatesMinion") ? SkillDurationModifiers.Kinds.Minion : 0);
     }
 }

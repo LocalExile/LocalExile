@@ -132,8 +132,9 @@ public static class ItemModStats
         }
         var effect = Effect(item, mods, out var taggedEffect);
         var rule = game?.ItemModifierValues(item, mods);
+        bool skipImplicits = game?.IgnoreItemImplicits(item, mods) == true;
         foreach (var mod in AllMods(item))
-            if (mods.ByHash(mod.Hash) is { } row)
+            if ((!skipImplicits || mod.Section != ModSection.Implicit) && mods.ByHash(mod.Hash) is { } row)
             {
                 // A mod that displays an aura for other creatures ("Nearby Enemies have 50% increased Fire and Cold
                 // Resistances") carries that aura's stats in the same row; they belong to the nearby enemies or allies,

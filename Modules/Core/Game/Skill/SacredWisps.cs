@@ -105,7 +105,20 @@ public static partial class Game
             }
         }
 
-        void SacredWispsOnRelease(ProjectileUse use)
+        internal static ProjectileOffense SacredWispOffense(ProjectileOffense payload,
+            IReadOnlyDictionary<uint, int> caster, double damageFactor)
+        {
+            var own = new Dictionary<uint, int>(payload.SkillStats) { [Stat.SkillUsedBySacredWisp] = 1 };
+            own.Remove(Stat.SummonLivingLightningOnLightningHit);
+            return payload.ScaleDamage(damageFactor) with
+            {
+                ActualCaster = caster, ClientPredicted = false, CriticalTrigger = null, MirageSource = null,
+                FirstHit = null, ActionSequence = null, SkillStats = own, TinctureKill = null, VoidstormDriver = null,
+                Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),
+            };
+        }
+
+        internal void SacredWispsOnRelease(ProjectileUse use, Action<ProjectileUse>? releaseGroundVolley = null)
         {
             if (sacredWisps is not { } wisps || Runtime.Now >= wisps.Expires || use.Emitter.Id != Player.Id
                 || use.Payload is not ProjectileOffense { ActualCaster: null, Spell: false, FromTotem: false, FromTrapOrMine: false } shot
@@ -121,20 +134,14 @@ public static partial class Game
             Dictionary<uint, int>? caster = null;
             ProjectileOffense Copy(ProjectileOffense payload)
             {
-                var own = new Dictionary<uint, int>(payload.SkillStats) { [Stat.SkillUsedBySacredWisp] = 1 };
-                own.Remove(Stat.SummonLivingLightningOnLightningHit);
                 if (caster is null)
                 {
                     caster = new(PlayerStatValues(Player));
                     caster.Remove(Stat.KeystoneAncestralBond);
                     caster.Remove(Stat.DealNoDamageYourself);
                 }
-                return payload.ScaleDamage(Math.Max(0, 1 + own.GetValueOrDefault(Stat.SkillUsedBySacredWispDamagePlusPctFinal) / 100d)) with
-                {
-                    ActualCaster = caster, ClientPredicted = false, CriticalTrigger = null, MirageSource = null,
-                    FirstHit = null, ActionSequence = null, SkillStats = own, TinctureKill = null,
-                    Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),
-                };
+                double factor = Math.Max(0, 1 + payload.SkillStats.GetValueOrDefault(Stat.SkillUsedBySacredWispDamagePlusPctFinal) / 100d);
+                return SacredWispOffense(payload, caster, factor);
             }
             foreach (var (id, body) in wisps.Actors)
             {
@@ -153,7 +160,8 @@ public static partial class Game
                     ProjectilePayloads = perProjectile ??= use.ProjectilePayloads?.Select(payload => payload is ProjectileOffense offense
                         ? Copy(offense) : payload).ToArray(),
                 };
-                if (wispUse.Payload is ProjectileOffense { Fusillade: { } cast } fusillade)
+                if (releaseGroundVolley is not null) releaseGroundVolley(wispUse with { Seed = ++seed });
+                else if (wispUse.Payload is ProjectileOffense { Fusillade: { } cast } fusillade)
                     QueueFusillade(wispUse, fusillade, cast);
                 else Runtime.Release(wispUse with { Seed = ++seed });
             }

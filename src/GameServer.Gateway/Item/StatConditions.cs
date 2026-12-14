@@ -630,6 +630,12 @@ public static class StatConditions
             return [.. new[] { "attack_speed_+%", "base_cast_speed_+%", "base_movement_velocity_+%" }.Where(exists)];
         if (plainName == "spell_and_attack_block_chance_is_lucky")
             return [.. new[] { "base_block_luck" }.Where(exists)];
+        if (plainName == "gain_scorching_sapping_brittle_confluxes")
+            return [.. new[]
+            {
+                "virtual_always_inflict_scorch", "virtual_always_inflict_frostburn", "virtual_always_inflict_sapped",
+                "all_damage_can_scorch", "all_damage_can_inflict_brittle", "all_damage_can_sap",
+            }.Where(exists)];
         return FoldFromPlain(statId, exists, plainName) is { } plain ? [plain] : [];
     }
 

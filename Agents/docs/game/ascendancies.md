@@ -25,6 +25,7 @@ Ancestral Commander has it behind `Game_VERIFIED_ANCESTRAL_COMMANDER=1`; see [it
 Paladin has it behind `Game_VERIFIED_PALADIN=1`; [its checklist](paladin.md) lists what the engine does not apply yet.
 Polytheist has it behind `Game_VERIFIED_POLYTHEIST=1`; see [its checklist](polytheist.md).
 Surfcaster has it behind `Game_VERIFIED_SURFCASTER=1`; see [its checklist](surfcaster.md).
+The other nine have it behind their own opt-ins; see [their notes](phrecia-remaining-classes.md).
 Each opt-in is limited to its identity and the exact pinned graph bytes.
 The shipped alternate graph contains older ordinary-tree topology.
 A separately agreed client-compatible graph is required before Phrecia can be enabled in an actual game connection.

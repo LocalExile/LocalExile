@@ -643,9 +643,11 @@ public static partial class Game
     static SingleUseCooldown? WithMapCooldown(Player player, SingleUseCooldown? plan)
     {
         if (plan is not { } cooldown) return plan;
-        int more = MapModsOf(player)?.Get(Stat.MapPlayerCooldownSpeedPlusPctFinal) ?? 0;
-        if (more == 0) return cooldown;
-        double rate = cooldown.RecoveryRate * Math.Max(0, 1 + more / 100.0);
-        return cooldown with { RecoveryPercent = (int)Math.Round((rate - 1) * 100) };
+        double factor = MapCooldownRateFactor(player);
+        if (factor == 1) return cooldown;
+        return cooldown with { RecoveryPercent = (int)Math.Round((cooldown.RecoveryRate * factor - 1) * 100) };
     }
+
+    static double MapCooldownRateFactor(Player player) =>
+        DamageFactor(MapModsOf(player)?.Get(Stat.MapPlayerCooldownSpeedPlusPctFinal) ?? 0);
 }

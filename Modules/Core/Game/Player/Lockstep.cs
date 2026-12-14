@@ -781,7 +781,6 @@ public static partial class Game
                 {
                     SetChannelSkill(player, skill, decided.Start);
                     player.ChannelSkillSequence = sequence;
-                    NotePlayerAttack(player);
                     using var celestialAttack = BeginCelestialAttack(player, SkillCatalog.FirstSkillId);
                     var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
                         still: () => OrdinaryRangedReleaseCurrent(player, action, epoch), attack: true);

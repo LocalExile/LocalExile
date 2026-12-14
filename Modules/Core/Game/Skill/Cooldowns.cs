@@ -289,10 +289,11 @@ public static partial class Game
         return effect;
     }
 
-    internal static bool TriggerCooldownReadyLocked(Player player, int effect, int level, double now)
+    internal static bool TriggerCooldownReadyLocked(Player player, int effect, int level, double now,
+        bool sharedLinkedReady = true)
     {
         int triggerKey = CanonicalTriggerCooldownKey(player, effect, level);
-        if (now < LinkedTriggersOf(player).ReadyAt.DirectGetValueOrDefault(triggerKey) - 1e-9) return false;
+        if (sharedLinkedReady && now < LinkedTriggersOf(player).ReadyAt.DirectGetValueOrDefault(triggerKey) - 1e-9) return false;
         int cdKey = CooldownKey(player, effect, level);
         if (player.SingleUseCooldowns.TryGetValue(cdKey, out var state))
         {

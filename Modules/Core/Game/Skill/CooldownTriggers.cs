@@ -476,21 +476,14 @@ public static partial class Game
                 && now < mine.Until && MineCanDetonateFrom(mine, aim, now))) return;
             release = () => DetonateMinesLocked(player, now);
         }
-        else if (IsBrandRecall(player, gem.Effect))
-        {
-            if (!BrandStates.TryGetValue(player, out var brands) || !brands.Brands.Any(b => !b.CannotBeRecalled)) return;
-            release = () => session.Enqueue(async () =>
-            {
-                if (Current() && GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId) is { Name: not null } skill)
-                    await CastBrandRecall(player, skillId, skill, Current);
-            });
-        }
+        else if (IsBrandRecall(player, gem.Effect)
+            && (!BrandStates.TryGetValue(player, out var brands) || !brands.Brands.Any(b => !b.CannotBeRecalled))) return;
         else if (BannerAuraRow(effect) != 0)
         {
-            if (!CanAutomateBanner(player, skillId)) return;
+            if (!CanUseBanner(player, skillId)) return;
             release = () => session.Enqueue(async () =>
             {
-                if (Current()) await ToggleBanner(player, skillId, Current, allowRemove: false);
+                if (Current()) await ToggleBanner(player, skillId, Current);
             });
         }
         else if (bladefall) release = null; // Activated synchronously after ticket admission.

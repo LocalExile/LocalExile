@@ -47,9 +47,11 @@ public static class PlayerAccuracyModifiers
             pools.AccuracyAreaMorePct, pools.AccuracyWeaponMorePct, pools.AccuracyChargeMorePct, pools.AccuracyGlobalMorePct);
 
     public static int Selected(CharacterStats.Pools pools, WeaponProfile weapon, Func<uint, long> own,
-        int morePct, long localDifference = 0, int blindLess = 0)
+        int morePct, long localDifference = 0, int blindLess = 0,
+        long weaponFlatDifference = 0, long weaponIncreaseDifference = 0)
     {
-        long flat = AccuracyRating.Flat(weapon, own, includeLocal: false), increased = AccuracyRating.Increased(weapon, own);
+        long flat = AccuracyRating.Flat(weapon, own, includeLocal: false) + weaponFlatDifference;
+        long increased = AccuracyRating.Increased(weapon, own) + weaponIncreaseDifference;
         return localDifference == 0 && flat == 0 && increased == 0 && blindLess == 0 ? pools.Accuracy
             : Calculate(pools.AccuracyBase + localDifference + flat, pools.AccuracyPct + increased, morePct, blindLess,
                 pools.AccuracyAreaMorePct, pools.AccuracyWeaponMorePct, pools.AccuracyChargeMorePct, pools.AccuracyGlobalMorePct);
@@ -85,12 +87,18 @@ public static partial class Game
             localDifference = (local?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0L)
                 - (MainHandLocalSources(player)?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0);
         // Sword Mastery: "Off Hand Accuracy is equal to Main Hand Accuracy while wielding a Sword".
-        if (local is not null && weapons.DualWield && weapons.Sword
-            && playerStats.GetValueOrDefault(Stat.OffHandAccuracyEqualToMainHandAccuracyWhileWieldingSword) != 0)
+        bool offHandMatchesMain = local is not null && weapons.DualWield && weapons.Sword
+            && playerStats.GetValueOrDefault(Stat.OffHandAccuracyEqualToMainHandAccuracyWhileWieldingSword) != 0;
+        if (offHandMatchesMain)
             localDifference = 0;
-        return PlayerAccuracyModifiers.Selected(player.Pools, weapons, Own,
+        var selected = UsesShieldAccuracy(SkillsFor(player), effect) ? weapons
+            : AttackWeaponProfile(weapons, offHandMatchesMain ? WeaponFor(player) : weapon ?? WeaponFor(player));
+        long Raw(uint key) => playerStats.GetValueOrDefault(key);
+        long flat = selected == weapons ? 0 : AccuracyRating.Flat(selected, Raw, includeLocal: false) - AccuracyRating.Flat(weapons, Raw, includeLocal: false);
+        long increased = selected == weapons ? 0 : AccuracyRating.Increased(selected, Raw) - AccuracyRating.Increased(weapons, Raw);
+        return PlayerAccuracyModifiers.Selected(player.Pools, selected, Own,
             GolemStat(playerStats, Stat.BootsImplicitAccuracyRatingPlusPctFinal), localDifference,
-            blind ? PlayerBlindPenalty(player, playerStats) : 0);
+            blind ? PlayerBlindPenalty(player, playerStats) : 0, flat, increased);
     }
 
     /// <summary>Undeniable's "{0}% increased Attack Speed per 150 Accuracy Rating" (attack_speed_+%_per_200_accuracy_rating)
