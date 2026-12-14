@@ -23,6 +23,7 @@ public static class BlightTowers
         return Math.Clamp(value, 0, int.MaxValue);
     }
 
+    const string SentinelLeechStatsKey = "blight_sentinel_leech";
     public const string SmotheringStatsKey = "blight_smothering";
     public const string TemporalStatsKey = "blight_temporal";
     public const string PetrifiedStatsKey = "blight_petrified";
@@ -1144,13 +1145,19 @@ public static class BlightTowers
     {
         bool isScout = tower.Id == "FlyingMinionTower";
         bool isSentinel = tower.Id == "TankyMinionTower";
+        int sentinelLeech = isSentinel ? ringStats.GetValueOrDefault(Stat.BlightSentinelTowerMinionsLifeLeechPct) : 0;
+        IReadOnlyDictionary<uint, int>? sentinelLeechStats = null;
+        IReadOnlyDictionary<uint, int> LeechStats() => sentinelLeechStats ??= new Dictionary<uint, int>
+        {
+            [Stat.LifeLeechFromAnyDamagePermyriad] = sentinelLeech,
+        };
+        bool grantsMalediction = isScout && ringStats.GetValueOrDefault(Stat.BlightScoutTowerMinionsInflictMalediction) > 0;
         int extraCount = isScout ? ringStats.GetValueOrDefault(Stat.BlightScoutTowerAdditionalMinionsPlus)
             : isSentinel ? 0
             : empower + ringStats.GetValueOrDefault(Stat.BlightSummoningTowerMinionsSummonedPlus);
         int count = Math.Max(1, baseCount + extraCount);
 
         bool needSpawn = false;
-        List<uint> aliveMinions = [];
         lock (d)
         {
             for (int i = spot.Minions.Count - 1; i >= 0; i--)
@@ -1158,7 +1165,24 @@ public static class BlightTowers
                 uint mid = spot.Minions[i];
                 if (!player.Area.Monsters.TryGetValue(mid, out var mm) || mm.Dead || mm.Life == 0)
                     spot.Minions.RemoveAt(i);
-                else aliveMinions.Add(mid);
+                else
+                {
+                    if (isScout && grantsMalediction != mm.TemporaryStats.ContainsKey(ScoutMaledictionStatsKey))
+                    {
+                        if (grantsMalediction) mm.SetTemporaryStats(ScoutMaledictionStatsKey, ScoutMaledictionStats);
+                        else mm.RemoveTemporaryStats(ScoutMaledictionStatsKey);
+                    }
+                    if (isSentinel)
+                    {
+                        int currentLeech = mm.TemporaryStats.GetValueOrDefault(SentinelLeechStatsKey)
+                            ?.GetValueOrDefault(Stat.LifeLeechFromAnyDamagePermyriad) ?? 0;
+                        if (sentinelLeech != currentLeech)
+                        {
+                            if (sentinelLeech > 0) mm.SetTemporaryStats(SentinelLeechStatsKey, LeechStats());
+                            else mm.RemoveTemporaryStats(SentinelLeechStatsKey);
+                        }
+                    }
+                }
             }
             // "Can only summon Minions when previous Minions are dead."
             if (spot.Minions.Count == 0 && now >= spot.NextFire)
