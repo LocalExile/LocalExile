@@ -622,6 +622,10 @@ public static class GameEvents
     /// <summary>Whether a subscriber of the connection's league fills the row's sub-area (<see cref="FeatureFilled"/>).</summary>
     public static bool FillsFeature(Player player, string row) => FeatureFilled.For(player).Any(run => run(player, row));
 
+    public static readonly GameEvent<Func<Player, uint, bool>> MapRewardRequirement = new();
+    public static bool SatisfiesMapRewardRequirement(Player player, uint stat) =>
+        MapRewardRequirement.For(player).Any(check => check(player, stat));
+
     /// <summary>What a chest or strongbox drops, after the server rolled it and before it lies on the ground: a
     /// subscriber may add, change or remove drops. The kind is "chest", "strongbox" or "corrupted strongbox", the id the
     /// chest's or the box type's own.</summary>
