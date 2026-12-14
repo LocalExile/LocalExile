@@ -292,11 +292,14 @@ public static class UniqueMapFloors
 
     static readonly string TrialBossSpawned = Quests.InstanceFlag("cowards-trial:boss-spawned");
 
+    static byte FloorLevel(Player player, Floor floor) =>
+        (byte)Math.Clamp((MapRunOf(player)?.Area.Level ?? 68) + Math.Max(0, floor.Index - 1), 1, 100);
+
     static async Task SpawnTrialBoss(Player player, Floor floor, PlacedTileObject spot)
     {
         var instance = player.Instance;
         if (Monsters.Find(TrialBoss) is not { Supported: true } boss) return;
-        byte level = (byte)(MapRunOf(player)?.Area.Level ?? 68);
+        byte level = FloorLevel(player, floor);
         await SpawnMonster(player, boss, level, MonsterRarity.Unique, spot.X, spot.Y, rotation: spot.Rotation,
             ownedCurrent: () => ReferenceEquals(player.Instance, instance) && !player.Closed && !player.LeavingArea,
             owned: (id, _) =>
@@ -320,7 +323,7 @@ public static class UniqueMapFloors
         if (pool.Length == 0 || spots.Length == 0) return;
         await Tell(player, CowardsNextWave);
         var rng = Random.Shared;
-        byte level = (byte)Math.Clamp((MapRunOf(player)?.Area.Level ?? 68) + Math.Max(0, floor.Index - 1), 1, 100);
+        byte level = FloorLevel(player, floor);
         // Our sizes (no retail count is known): 5 monsters and one more each wave, a few magic and rare ones, and the floor's
         // rare Necromancer with its last wave. Eight to 24 a wave and a Necromancer each felt far too many (live 2026-12-06).
         int count = 5 + w;
