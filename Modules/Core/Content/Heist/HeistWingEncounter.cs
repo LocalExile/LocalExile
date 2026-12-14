@@ -529,7 +529,14 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         var placed = HeistRewards.PlaceChest(p, plan, box.Reward, box.X, box.Y, rewardRoom: box.Display.Kind == 1 ? box.Room : null);
         await PresentDrops(p, placed, DropDelay(box.Display), async () =>
         {
-            try { await ShowOpened(); }
+            try
+            {
+                await ShowOpened();
+                // HeistPickUpSideObject (9), at its row's chance: any chest
+                // but the target's display. Estimated: reward-room chests
+                // count as side objects as well as the path's.
+                await HeistJobs.SayCrew(p, plan, HeistJobs.SideObjectLine);
+            }
             finally
             {
                 if (alert > 0) await missions.RaiseAlert(p, plan, alert);
