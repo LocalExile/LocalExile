@@ -119,7 +119,8 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   Betrayal board calibration,
   and retail calibration of Essence enhancement scaling (#505);
   Bestiary follow-up: the recipes' two unlock groups (BestiaryRecipes `Achievements`), exact red-beast weights and
-  party capture rules, Craiceann's path order, phase timing, minion selection and water barrier trigger.
+  party capture rules, Craiceann's path order, phase timing and minion selection. Check the burrow seal
+  and death unlock against a retail capture of the pool and both cave exits.
   Check the boss's SpellAreaOfEffectFire animation and pair the croaker's leap with its landing damage.
   Torment spirits' and Grips' skills (#1129);
   Harbinger follow-up: The Beachhead unique map (`HarbingerPortal` boss encounter, Harbinger unique piece drops,
