@@ -228,9 +228,9 @@ static class HeistJobs
         if (id == 0 || !p.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead) return;
         var orders = Orders.GetOrCreateValue(instance);
         int tier = HeistTables.TryFindRogueJobSlot(hired, (byte)job, out _, out byte level) ? level : plan.Wing.Jobs[slot].Level;
-        int bonus = HeistCrew.Bonus(p, plan, Stat.HeistJobLevelPlus, hired)
-            + HeistCrew.Bonus(p, plan, HeistProgress.JobLevelStatFor((byte)job), hired);
-        tier = Math.Clamp(tier + Math.Clamp(bonus, 0, 2), 1, 6);
+        // The client's job level (0x141eb11f0): each stat counts from 0 up, and the sum has no cap.
+        tier += Math.Max(0, HeistCrew.Bonus(p, plan, Stat.HeistJobLevelPlus, hired))
+            + Math.Max(0, HeistCrew.Bonus(p, plan, HeistProgress.JobLevelStatFor((byte)job), hired));
         double seconds = Seconds(job, tier, timeMs, key => HeistCrew.Bonus(p, plan, key, hired));
         int avoid = HeistCrew.Bonus(p, plan, Stat.HeistInterruptionResistancePct, hired);
         var order = new Order(p, plan, hired, job, tier, target, states, x, y, new Work(seconds, avoid, AreaRng(p)), complete);

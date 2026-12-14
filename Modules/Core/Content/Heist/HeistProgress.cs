@@ -106,11 +106,12 @@ public static class HeistProgress
         && row < HeistTables.Rogues.Length ? row : null;
 
     /// <summary>The native 3.29 contract picker allows Karst to take Lockpicking 5 immediately,
-    /// even below the XP threshold for tier 2. XP remains part of the saved state and 0x27c.</summary>
+    /// even below the XP threshold for tier 2. XP remains part of the saved state and 0x27c.
+    /// The client's job level (0x141eb11f0) adds the gear bonus with no upper cap.</summary>
     public static int EffectiveJobLevel(Player player, ProgressData progress, byte rogueRow, byte jobRow)
     {
         if (!HeistTables.TryFindRogueJobSlot(rogueRow, jobRow, out _, out byte skill)) return 0;
-        return Math.Clamp(skill + EquippedJobLevelBonus(player, rogueRow, jobRow), 1, 6);
+        return skill + EquippedJobLevelBonus(player, rogueRow, jobRow);
     }
 
     /// <summary>Stat id for the job-specific +job-level bonus (<c>HeistJobs</c> rows 0..8).</summary>
@@ -128,7 +129,8 @@ public static class HeistProgress
         _ => 0,
     };
 
-    /// <summary>Inspects the rogue's Ally Equipment inventory (<c>HeistNpcEquipment1..9</c>, rows 45..53) for +job-level mods.</summary>
+    /// <summary>Inspects the rogue's Ally Equipment inventory (<c>HeistNpcEquipment1..9</c>, rows 45..53) for +job-level mods.
+    /// As in the client (0x141eb11f0), each of the two stat totals counts from 0 up, with no cap.</summary>
     public static int EquippedJobLevelBonus(Player player, byte rogueRow, byte jobRow)
     {
         if (rogueRow >= InstanceHeist.RogueCount) return 0;
@@ -137,7 +139,7 @@ public static class HeistProgress
         if (items.Count == 0) return 0;
         uint specificStat = JobLevelStatFor(jobRow);
         var mods = ItemsFor(player).Mods;
-        int bonus = 0;
+        int general = 0, specific = 0;
         foreach (var entry in items)
             foreach (var mod in entry.Item.Mods)
             {
@@ -145,11 +147,11 @@ public static class HeistProgress
                 for (int i = 0; i < def.Stats.Count && i < mod.Values.Count; i++)
                 {
                     uint statId = def.Stats[i].Id;
-                    if (statId == Stat.HeistJobLevelPlus || (specificStat != 0 && statId == specificStat))
-                        bonus += Math.Max(0, mod.Values[i]);
+                    if (statId == Stat.HeistJobLevelPlus) general += mod.Values[i];
+                    else if (specificStat != 0 && statId == specificStat) specific += mod.Values[i];
                 }
             }
-        return Math.Min(bonus, 2);
+        return Math.Max(0, general) + Math.Max(0, specific);
     }
 
     /// <summary>Whether the character currently has a runnable contract in <c>HeistContractMission</c> or MainInventory.</summary>
