@@ -294,6 +294,11 @@ public static partial class Game
 
     static string? ResolveSummonCosmeticVariety(Player player, ushort source, SummonCatalog.Definition definition, int spellcasterVariant = 1)
     {
+        // A triggered phantasm inherits its source skill's Id (e.g. SummonSkeletons) while its Family is
+        // "Phantasm". Without this guard the cosmetic lookup below reads the source gem's skin slot and looks the
+        // phantasm up as if it were the summon itself, dressing a skeleton-triggered phantasm in the gold statue.
+        // Phantasms use their own fixed SummonedPhantasm body and must never inherit the source skill's skin.
+        if (definition.Family == "Phantasm") return null;
         uint gemHash = GemSkillEffects(player).FirstOrDefault(g => g.Id == source).Gem;
         if (gemHash == 0) return null;
         int variation = SkillArtVariation(player, gemHash);

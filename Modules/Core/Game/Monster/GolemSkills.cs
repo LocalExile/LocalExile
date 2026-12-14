@@ -914,6 +914,11 @@ public static partial class Game
 
     static SkillCatalog.MonsterProjectileInfo? GolemProjectile(int effect, SkillCatalog skills) => effect switch
     {
+        // GuardianFire spectres use MonsterMultiFireball/SplitFireball/LesserMultiFireball, whose
+        // ActiveSkill is the plain 'fireball' -- not a monster_projectile_spell -- so the table-driven
+        // resolver above finds no projectile and the spectre only plays the cast animation with no shot.
+        // Give these effects the Flame Sentinel's own fireball so the spectre actually fires it.
+        35 or 36 or 37 or 38 or 39 or 40 => NamedProjectile(skills, "Metadata/Projectiles/FlameSentinelFireball"),
         2378 => new("Metadata/Projectiles/FireElementalSpray", 750, false, 2),
         5025 or 5026 => new("Metadata/Projectiles/IceElementalProjectile", 750, false, 2),
         529 => NamedProjectile(skills, "Metadata/Projectiles/AtlasEyrieArcherArrow"),

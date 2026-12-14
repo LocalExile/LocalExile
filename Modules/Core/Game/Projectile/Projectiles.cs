@@ -2317,20 +2317,21 @@ public static partial class Game
 
     // Advance and replace actor motion/life in one step of the area's frame: the runtime is advanced to now before the
     // change, so the pump cannot read the replacement as past movement.
-    public static IDisposable ProjectileMutation(Player player, bool advance = true, string? phase = null) => new ProjectileMutationScope(player, advance, phase);
+    public static IDisposable ProjectileMutation(Player player, bool advance = true, string? phase = null, bool assertOwner = true) => new ProjectileMutationScope(player, advance, phase, assertOwner);
     public static double ProjectileWorldTime(Player player) => player.ProjectileRuntime is { Active: true } session
         ? session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond : AreaTime(player);
 
     public sealed class ProjectileMutationScope : IDisposable
     {
         readonly System.Threading.Lock experience;
-        public ProjectileMutationScope(Player player, bool advance, string? phase)
+        public ProjectileMutationScope(Player player, bool advance, string? phase, bool assertOwner = true)
         {
             experience = LevelUpdatesFor(player).Gate;
             experience.Enter();
             try
             {
-                player.Area.AssertOwner();
+                // PausedTick runs outside the frame by design; callers that only settle pause state pass false.
+                if (assertOwner) player.Area.AssertOwner();
                 if (advance && !player.Paused && player.ProjectileRuntime is { Active: true } session)
                     session.AdvanceTo(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player))));
                 if (ChargeSessions.TryGetValue(player, out var charges)) charges.SettleDegeneration(ResourceEffectsTime(player));

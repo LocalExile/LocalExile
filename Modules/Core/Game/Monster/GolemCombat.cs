@@ -1450,6 +1450,13 @@ public static partial class Game
             arrows: arrows,
             skillPierce: Math.Max(GolemStat(a.Stats, Stat.ProjectileNumberOfTargetsToPierce),
                 GolemStat(a.Stats, Stat.ProjectileBaseNumberOfTargetsToPierce)));
+        // GuardianFire spectres' MonsterMultiFireball/SplitFireball/LesserMultiFireball use a plain 'fireball'
+        // active skill: the client fans its multiple bolts around the target via the native volley. The fallback
+        // profile instead uses SpreadRadians scaled by AimSpreadDistance=40, collapsing to near-parallel bolts at
+        // range. Match by projectile metadata (the effect id here is the GrantedEffectsPerLevel key, not the mapped
+        // row), so the spectre's three fireballs converge on the aim like the live monster.
+        if (p.Metadata.EndsWith("FlameSentinelFireball", StringComparison.Ordinal))
+            profile = profile with { AimSpreadDistance = 0, NativeVolley = new() };
         if (!nova && !p.Lobbed && mods[Stat.SupportParallelProjectileNumberOfPointsPerSide] is > 0 and var points)
         {
             int x = Math.Max(mods[Stat.VirtualAdditionalProjectilesFireParallelXDist],

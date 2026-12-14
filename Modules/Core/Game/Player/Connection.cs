@@ -142,7 +142,9 @@ public static partial class Game
             if (state.EscapePaused || player.PauseHeld || world.HasModulePause
                 || !ReferenceEquals(world.PausedBy, player) || world.Clock.IsRunning)
                 return;
-            using (ProjectileMutation(player))
+            // PausedTick runs outside the area frame; skip the DEBUG owner assertion so the
+            // resume (Clock.Start / PausedBy = null) is not swallowed by the event guard.
+            using (ProjectileMutation(player, assertOwner: false))
             {
                 foreach (var changed in GameEvents.PauseChanged.For(player)) changed(player, false);
                 world.Clock.Start();
@@ -160,7 +162,9 @@ public static partial class Game
         if (stalledFor < ClientStallPauseThreshold) return;
 
         state.StallPaused = true;
-        using (ProjectileMutation(player))
+        // PausedTick runs outside the area frame; skip the DEBUG owner assertion so the
+        // pause (Clock.Stop / PausedBy = player) is not swallowed by the event guard.
+        using (ProjectileMutation(player, assertOwner: false))
         {
             foreach (var changed in GameEvents.PauseChanged.For(player)) changed(player, true);
             instance.World.Clock.Stop();
