@@ -7,6 +7,12 @@ static class DivinationEquipmentRewards
         int Links, int Implicits, bool Unidentified, int Modifiers, string Special);
     internal sealed record Member(string Kind, string Id, string Base, int Weight);
 
+    static readonly string[] CircleOfFearHeraldMods =
+    [
+        "HeraldBonusIceReservationEfficiency__", "HeraldBonusIceColdDamage", "HeraldBonusIceEffect_",
+        "HeraldBonusMaxColdResist__", "HeraldBonusColdResist",
+    ];
+
     internal static Dictionary<string, Rule> LoadRules() => GameData.Store!.LoadRows("divination_reward_rules", "card_id")
         .ToDictionary(r => (string)r["card_id"]!, r =>
         {
@@ -120,6 +126,19 @@ static class DivinationEquipmentRewards
             }
             item = item with { Synthesised = true, Mods = [.. chosen.Select(m => m.Roll(ModSection.Implicit, random)),
                 .. item.Mods.Where(m => m.Section != ModSection.Implicit)] };
+            if (reward.Card == "Metadata/Items/DivinationCards/DivinationCardWintersEmbrace")
+            {
+                var heraldMods = CircleOfFearHeraldMods.Select(items.Mods.ById).OfType<ModCatalog.Mod>().ToArray();
+                if (heraldMods.Length != CircleOfFearHeraldMods.Length) return null;
+
+                int first = random.Next(heraldMods.Length);
+                int second = random.Next(heraldMods.Length - 1);
+                if (second >= first) second++;
+
+                item = item with { Mods = [.. item.Mods.Where(mod => mod.Section != ModSection.Explicit
+                    || !heraldMods.Any(herald => herald.Hash == mod.Hash)),
+                    heraldMods[first].Roll(ModSection.Explicit, random), heraldMods[second].Roll(ModSection.Explicit, random)] };
+            }
         }
         if (rule.Special == "elder_guardian")
         {

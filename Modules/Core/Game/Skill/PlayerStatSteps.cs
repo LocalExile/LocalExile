@@ -395,6 +395,9 @@ public static partial class Game
                 AddTo(stats, Stat.ElementalDamagePlusPct, heraldElementalDamage);
                 AddTo(stats, Stat.ChanceToFreezeShockIgnitePct, heraldAilmentChance);
             }
+            int heraldColdDamage = GetIn(stats, Stat.ColdDamagePlusPctWhileAffectedByHeraldOfIce);
+            if (heraldColdDamage != 0 && AffectedByHeraldOfIce(auras))
+                AddTo(stats, Stat.ColdDamagePlusPct, heraldColdDamage);
             if (damagePerHerald != 0 && heralds != 0) AddTo(stats, Stat.DamagePlusPct, (long)damagePerHerald * heralds);
             if (stunAvoidancePerHerald != 0 && heralds != 0)
                 AddTo(stats, Stat.AvoidStunPct, 35L * heralds);

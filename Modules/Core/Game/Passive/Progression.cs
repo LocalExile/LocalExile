@@ -2393,6 +2393,11 @@ public static partial class Game
             auraPerHerald == 0 ? 0 : ActiveHeraldCount(auras));
         var aura = AuraCatalog.Bonus(ownAuraProjection.Where(a => a.AffectsSelf), bonus.AuraEffectPct, SkillsFor(player), Stats);
         aura = WithTemporaryAuraBonus(auras, bonus.AuraEffectPct, aura);
+        int heraldColdResistance = sources.GetValueOrDefault(Stat.ColdDamageResistancePctWhileAffectedByHeraldOfIce);
+        int heraldColdMaximum = sources.GetValueOrDefault(Stat.MaximumColdDamageResistancePctWhileAffectedByHeraldOfIce);
+        if ((heraldColdResistance != 0 || heraldColdMaximum != 0) && AffectedByHeraldOfIce(auras))
+            aura = aura with { ColdResistance = aura.ColdResistance + heraldColdResistance,
+                ColdMaxResistance = aura.ColdMaxResistance + heraldColdMaximum };
         // Commander of Darkness ("You and nearby Allies have +30% to Elemental Resistances"): applies to the caster
         // even with zero active auras, deduplicated against any Commander resistance already counted by AuraCatalog.
         int ownCommanderRes = Math.Max(0, sources.GetValueOrDefault(Stat.ElementalResistancesPlusPctForYouAndAlliesAffectedByYourAuras));
