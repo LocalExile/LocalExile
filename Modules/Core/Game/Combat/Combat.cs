@@ -1237,15 +1237,9 @@ public static partial class Game
         NoteIgniteArt(player, skillId);
         var settings = IgniteWithTargetCondition(SupportedAilmentRowsFrom(inputs, hand, additionalIncreased),
             inputs, hand, get, additionalIncreased, player);
-        int per = get(Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinal);
-        if (per > 0)
-        {
-            int cap = get(Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinalMaximum);
-            int recent = RecentlyIgnitedCount(player, ProjectileWorldTime(player));
-            settings = settings.ScaleDamage(ControlledBlazeIgniteFactor(per, cap, recent));
-        }
         return WithOverheat(player, skillId,
-            WithIgniteSpread(settings, playerStats, SupportedSkill(player, skillId).Stats, spell: false, hand));
+            WithIgniteSpread(WithControlledBlazeIgnite(player, settings, get), playerStats,
+                SupportedSkill(player, skillId).Stats, spell: false, hand));
     }
 
     static MonsterIgnites.Settings SupportedHandBleed(Player player, ushort skillId, bool spell, string hand,

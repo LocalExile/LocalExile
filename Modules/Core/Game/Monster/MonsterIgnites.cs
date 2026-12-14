@@ -168,17 +168,22 @@ public static partial class Game
         var settings = inputs is null ? IgniteSettingsFrom([], hand, get, player)
             : IgniteWithTargetCondition(SupportedAilmentRowsFrom(inputs, hand, additionalIncreased), inputs, hand, get,
                 additionalIncreased, player);
-        // Controlled Blaze: "(10-18)% more Damage with Ignite per Enemy Ignited Recently", capped by the support.
-        int per = get(Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinal);
-        if (per > 0)
-        {
-            int cap = get(Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinalMaximum);
-            int recent = RecentlyIgnitedCount(player, ProjectileWorldTime(player));
-            double more = ControlledBlazeIgniteFactor(per, cap, recent);
-            settings = settings.ScaleDamage(more);
-        }
         return WithOverheat(player, skillId,
-            WithIgniteSpread(settings, playerStats, SupportedSkill(player, skillId).Stats, spell, hand));
+            WithIgniteSpread(WithControlledBlazeIgnite(player, settings, get), playerStats,
+                SupportedSkill(player, skillId).Stats, spell, hand));
+    }
+
+    static MonsterIgnites.Settings WithControlledBlazeIgnite(Player player, MonsterIgnites.Settings settings,
+        Func<uint, int> get)
+    {
+        int per = get(Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinal);
+        int damagePer = get(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal);
+        if (per <= 0 && damagePer == 0) return settings;
+        int recent = RecentlyIgnitedCount(player, ProjectileWorldTime(player));
+        int cap = get(Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinalMaximum);
+        int floor = get(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinalMinimum);
+        return settings.ScaleDamage(ControlledBlazeIgniteFactor(per, cap, recent)
+            * ControlledBlazeDamageFactor(damagePer, floor, recent));
     }
 
     static MonsterIgnites.Settings IgniteWithTargetCondition(List<(uint Stat, int Value)> rows, SupportedHitInputs inputs,

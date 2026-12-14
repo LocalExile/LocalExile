@@ -36,11 +36,13 @@ public static partial class Game
 
     static double ControlledBlazeDamageFactor(IReadOnlyDictionary<uint, int>? skill, int recentIgnites)
     {
-        if (recentIgnites == 0 || skill is null) return 1;
-        int per = skill.GetValueOrDefault(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal);
-        int floor = skill.GetValueOrDefault(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinalMinimum);
-        return Math.Max(0, 1 + Math.Max(floor, (long)per * recentIgnites) / 100d);
+        return skill is null ? 1 : ControlledBlazeDamageFactor(
+            skill.GetValueOrDefault(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal),
+            skill.GetValueOrDefault(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinalMinimum), recentIgnites);
     }
+
+    static double ControlledBlazeDamageFactor(int per, int floor, int recentIgnites) =>
+        recentIgnites == 0 ? 1 : Math.Max(0, 1 + Math.Max(floor, (long)per * recentIgnites) / 100d);
 
     static double ControlledBlazeIgniteFactor(int per, int cap, int recentIgnites) =>
         per <= 0 ? 1 : 1 + Math.Min((long)per * recentIgnites, cap > 0 ? cap : long.MaxValue) / 100d;
