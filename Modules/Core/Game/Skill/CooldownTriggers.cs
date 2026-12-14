@@ -453,9 +453,7 @@ public static partial class Game
         bool warcry = resolution.Kind == TriggerPayloadKind.Warcry;
         bool bladefall = resolution.Kind == TriggerPayloadKind.Bladefall;
         bool frostblink = resolution.Kind == TriggerPayloadKind.Frostblink;
-        bool flameDash = resolution.Kind == TriggerPayloadKind.FlameDash;
         bool guard = resolution.Kind == TriggerPayloadKind.Guard;
-        var actionToken = flameDash ? new TriggeredActionToken() : null;
         CooldownUseTicket? committedTicket = null;
         Action? release;
         if (effect == "SignalPrey")
@@ -499,8 +497,7 @@ public static partial class Game
                 });
             };
         }
-        else release = PrepareTriggeredPayload(player, session, skillId, aim, Current, family: family,
-            options: actionToken is null ? null : new() { ActionToken = actionToken });
+        else release = PrepareTriggeredPayload(player, session, skillId, aim, Current, family: family);
         if ((!bladefall && release is null) || !TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { },
                 out var ticket, null, true, null, skillId, Current, triggered: true)
             || ticket?.TryExecute(player, gem.Effect) != true) return;
@@ -517,20 +514,8 @@ public static partial class Game
         }
         ticket.CommitNativeUse(player, skillId);
         if (frostblink) FinishFrostblinkCooldown(player, skillId, ticket, aim, instantAim);
-        if (flameDash && !guard)
-        {
-            // Emit the action before the release so its 0x02c8 ground segment carries this exact sequence and
-            // arrives after the client's current action exists.
-            ushort sequence = TriggeredActionSequence(player);
-            actionToken!.Bind(sequence);
-            var instant = InstanceProtocol.InstantAction(player.Id, skillId, instantAim.X, instantAim.Y,
-                targetObjectId: instantTarget == 0 ? null : instantTarget,
-                sequence: sequence, flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-            session.Enqueue(() => SendWorldRecord(player, player.Id, instant,
-                warcry ? $"0x01ce Autoexertion triggers {effect}" : $"0x01ce Automation triggers {effect}"));
-        }
         release?.Invoke();
-        if (!guard && !flameDash)
+        if (!guard)
         {
             var instant = InstanceProtocol.InstantAction(player.Id, skillId, instantAim.X, instantAim.Y,
                 targetObjectId: instantTarget == 0 ? null : instantTarget,

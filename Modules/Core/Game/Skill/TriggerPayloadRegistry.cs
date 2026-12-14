@@ -290,6 +290,7 @@ public static partial class Game
         || IsFlameDashEffect(effect) || effect == AmbushEffect
         || effect is CorpseBodyswapEffect or BodyswapTriggeredEffect or BodyswapSacrificeEffect
         || effect is BlinkArrowTriggeredEffect or MirrorArrowTriggeredEffect
+        || SummonData?.Find(effect) is { Family: "Clone" }
         || effect is "PhaseRun" or "PhaseRunRoyale" or WitheringStepEffect;
 
     static TriggerPayloadSources SourceFlag(TriggerSourceFamily family) => family switch
@@ -458,6 +459,8 @@ public static partial class Game
                 if (PlacedKind(gem) is not (false, false) || GolemStat(gem.Stats, Stat.IsTotem) != 0)
                     return "placed or totem attacks cannot be triggered by Snipe";
                 if (skills.VaalBudget(gem.Effect, gem.Level) is not null) return "Vaal skills cannot be triggered";
+                if (SummonData?.Find(effect) is { Family: "Clone" })
+                    return "Channelled Snipe cannot trigger clone-arrow attacks (no immediate release executor)";
                 return null;
             case TriggerSourceFamily.WarcryItem:
                 if (GolemStat(gem.Stats, Stat.UniqueSocketedWarcryTriggered) == 0)

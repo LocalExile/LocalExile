@@ -86,7 +86,7 @@ public static partial class Game
 
         ticket.CommitNativeUse(player, grant.Id, synchronizeProgress: true);
         player.Walk.TeleportForSkill(to.X, to.Y, now);
-        RecordFlameDashTravelUse(player, dash, grant.Id, to, now);
+        RecordFlameDashTravelUse(player, dash, grant.Id, to, AreaTime(player));
         RegisterFlameDashGround(player, grant.Id, dash, from, to, now);
         ushort sequence = TriggeredActionSequence(player);
         session.World(player.Id, InstanceProtocol.InstantAction(player.Id, grant.Id, to.X, to.Y, sequence: sequence,

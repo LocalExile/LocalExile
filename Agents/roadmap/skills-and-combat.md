@@ -17,7 +17,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 - Verify passive summon retirement on refund and competing spectral companion sources at the family limit.
 - **Skill synergy follow-ups:** live-verify trigger release paths (Hextouch, Mark on Hit, Vixen's Entrapment, Eternal
-  Apple, Snipe, triggered/socketed Flame Dash 0x02c8 and Frostblink recovery), Vaal/movement proxy packets and
+  Apple, Snipe, announced/socketed Flame Dash 0x02c8 and Frostblink recovery), Vaal/movement proxy packets and
   temporary-aura party propagation; add dedicated Vaal projectile special-shape proxy wrappers (Vaal Fireball,
   Spark, Lightning Arrow, Power Siphon), Withering Step spell-totem Elusive/Phasing proxy state, Earthbreaker Vaal
   slam recipes, and checks for proxy corpse/Cremation/Dark Bargain behavior; record Infernal Cry wave-delay policy.

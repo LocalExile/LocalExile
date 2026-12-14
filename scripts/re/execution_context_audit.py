@@ -28,8 +28,15 @@ Context representatives:
     that enables that context via the real `GemSupports.Resolve` compatibility model
     (is_totem stat / AddedActiveSkillTypes 32, 35, 36). Weapon-restricted supports resolve
     with a representative allowed weapon class (bow row 13 for Manaforged/Snipe/bow supports).
+  * Attack skill profiles are evaluated against representative players holding each weapon
+    family (unarmed, bow, wand, one-hand mace/sword/axe/dagger, two-hand mace/sword/axe,
+    staff, dual one-hand melee and shield) and the results are unioned; the unarmed profile
+    is also recorded separately, so weaponless refusals are not mistaken for capability gaps.
 Each context result is `executable`, `explicit_refusal` (with reason), `unexplained_gap`
-(data-compatible but neither executor nor reason), or `not_applicable`.
+(data-compatible but neither executor nor reason), `unexpected_executable` (an executor
+without data compatibility), or `not_applicable`. The audit verifies the profile contract
+that every data-compatible context either executes or has an explicit non-empty refusal,
+and fails on missing refusals or executors without data compatibility.
 
 Trigger-family coverage evaluates every standard Triggerable effect (both spells and attacks)
 against all ten trigger source families, and also exercises positive ItemGrant cases: a
@@ -94,6 +101,7 @@ using System.Text.Json;
 using System.Reflection;
 using GameServer.Core;
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Game;
 
@@ -125,14 +133,22 @@ class Audit
     sealed record EffectInfo(int Effect, string Id);
     sealed record Pool(List<EffectInfo> Effects, List<int> SupportEffects);
 
+    sealed class ProfileVariant
+    {
+        public string Name = "";
+        public SkillExecutionProfile Profile;
+        public bool ProfileOk;
+        public string? Error;
+    }
+
+    sealed record ProfilePlayer(string Name, Player Player);
+
     sealed class Rep
     {
         public int SupportRow = -1;
         public GemSupports.Applied? Applied;
         public SupportedGem Gem = null!;
-        public SkillExecutionProfile Profile;
-        public bool ProfileOk;
-        public string? Error;
+        public ProfileVariant[] Variants = [];
     }
 
     static IReadOnlyDictionary<uint,int> BaseStats(int effect, int level = 1, int quality = 0) =>
@@ -192,7 +208,53 @@ class Audit
 
         var league = new LeagueRuntime(new League(LeagueCatalog.Standard, LeagueCatalog.Standard, false, false),
             new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Game" });
-        var player = new Player(new(1, "Audit", 1000, 1000, 100, 100, null, []), 1, 1) { LeagueModule = league };
+
+        Player MakeAuditPlayer(string name, params (byte Row, string TypeId)[] equipment)
+        {
+            var p = new Player(new(1, name, 1000, 1000, 100, 100, null, []), 1, 1) { LeagueModule = league };
+            p.Character.Name = name;
+            PlayerInventories.SetClass(name, p.Character.ClassRow);
+            var catalog = ItemsFor(p);
+            var inventory = PlayerInventories.For(name, catalog);
+            foreach (var (row, typeId) in equipment)
+            {
+                var type = catalog.ById(typeId)
+                    ?? throw new InvalidOperationException($"audit representative weapon missing: {typeId}");
+                inventory.Add(row, 0, 0, ItemCatalog.Create(type));
+            }
+            return p;
+        }
+
+        const string BowType = "Metadata/Items/Weapons/TwoHandWeapons/Bows/Bow1";
+        const string WandType = "Metadata/Items/Weapons/OneHandWeapons/Wands/Wand1";
+        const string MaceType = "Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/OneHandMace1";
+        const string SwordType = "Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSwordC";
+        const string AxeType = "Metadata/Items/Weapons/OneHandWeapons/OneHandAxes/OneHandAxe1";
+        const string DaggerType = "Metadata/Items/Weapons/OneHandWeapons/Daggers/Dagger1";
+        const string TwoHandMaceType = "Metadata/Items/Weapons/TwoHandWeapons/TwoHandMaces/TwoHandMace1";
+        const string TwoHandSwordType = "Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/TwoHandSword1";
+        const string TwoHandAxeType = "Metadata/Items/Weapons/TwoHandWeapons/TwoHandAxes/TwoHandAxe1";
+        const string StaffType = "Metadata/Items/Weapons/TwoHandWeapons/Staves/Staff1";
+        const string ShieldType = "Metadata/Items/Armours/Shields/ShieldStr1";
+        var profilePlayers = new ProfilePlayer[]
+        {
+            new("unarmed", MakeAuditPlayer("AuditUnarmed")),
+            new("bow", MakeAuditPlayer("AuditBow", (PlayerInventories.Weapon1, BowType))),
+            new("wand", MakeAuditPlayer("AuditWand", (PlayerInventories.Weapon1, WandType))),
+            new("one_hand_mace", MakeAuditPlayer("AuditOneHandMace", (PlayerInventories.Weapon1, MaceType))),
+            new("one_hand_sword", MakeAuditPlayer("AuditOneHandSword", (PlayerInventories.Weapon1, SwordType))),
+            new("one_hand_axe", MakeAuditPlayer("AuditOneHandAxe", (PlayerInventories.Weapon1, AxeType))),
+            new("dagger", MakeAuditPlayer("AuditDagger", (PlayerInventories.Weapon1, DaggerType))),
+            new("staff", MakeAuditPlayer("AuditStaff", (PlayerInventories.Weapon1, StaffType))),
+            new("two_hand_mace", MakeAuditPlayer("AuditTwoHandMace", (PlayerInventories.Weapon1, TwoHandMaceType))),
+            new("two_hand_sword", MakeAuditPlayer("AuditTwoHandSword", (PlayerInventories.Weapon1, TwoHandSwordType))),
+            new("two_hand_axe", MakeAuditPlayer("AuditTwoHandAxe", (PlayerInventories.Weapon1, TwoHandAxeType))),
+            new("dual_one_hand_melee", MakeAuditPlayer("AuditDualMelee",
+                (PlayerInventories.Weapon1, MaceType), (PlayerInventories.Offhand1, MaceType))),
+            new("shield", MakeAuditPlayer("AuditShield",
+                (PlayerInventories.Weapon1, SwordType), (PlayerInventories.Offhand1, ShieldType))),
+        };
+        var player = profilePlayers[0].Player;
 
         var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
         var pool = JsonSerializer.Deserialize<Pool>(File.ReadAllText(input), opts)
@@ -237,16 +299,35 @@ class Audit
 
         void EnsureProfile(Rep rep)
         {
-            if (rep.ProfileOk || rep.Error is not null) return;
-            try
+            if (rep.Variants.Length > 0) return;
+            // Only attack profiles depend on the equipped weapon (weapon restrictions and attack-totem hand checks).
+            var players = Program.Skills.IsAttack(rep.Gem.Effect) ? profilePlayers : [profilePlayers[0]];
+            var variants = new List<ProfileVariant>(players.Length);
+            foreach (var pp in players)
             {
-                rep.Profile = SkillExecutionProfileOf(player, rep.Gem);
-                rep.ProfileOk = true;
+                var variant = new ProfileVariant { Name = pp.Name };
+                try
+                {
+                    variant.Profile = SkillExecutionProfileOf(pp.Player, rep.Gem);
+                    variant.ProfileOk = true;
+                }
+                catch (Exception ex)
+                {
+                    variant.Error = $"{ex.GetType().Name}: {ex.Message}";
+                }
+                variants.Add(variant);
             }
-            catch (Exception ex)
-            {
-                rep.Error = $"{ex.GetType().Name}: {ex.Message}";
-            }
+            rep.Variants = variants.ToArray();
+        }
+
+        static string ContextState(bool data, bool exec, SortedSet<string> reasons, out string? refusal)
+        {
+            refusal = null;
+            if (exec && !data) return "unexpected_executable";
+            if (exec) return "executable";
+            if (reasons.Count > 0) { refusal = string.Join("; ", reasons); return "explicit_refusal"; }
+            if (data) return "unexplained_gap";
+            return "not_applicable";
         }
 
         foreach (var ef in pool.Effects)
@@ -286,37 +367,48 @@ class Audit
             var ctxOut = new Dictionary<string, object>();
             foreach (var ctx in Contexts)
             {
-                bool data = false, exec = false;
+                bool data = false, exec = false, weaponlessData = false, weaponlessExec = false;
                 var reasons = new SortedSet<string>(StringComparer.Ordinal);
+                var weaponlessReasons = new SortedSet<string>(StringComparer.Ordinal);
                 foreach (var rep in contextReps[ctx])
                 {
-                    if (rep.Error is not null)
+                    foreach (var variant in rep.Variants)
                     {
-                        errors.Add($"{ef.Id} {ctx} support={rep.SupportRow}: {rep.Error}");
-                        continue;
+                        if (variant.Error is not null)
+                        {
+                            errors.Add($"{ef.Id} {ctx} support={rep.SupportRow} weapon={variant.Name}: {variant.Error}");
+                            continue;
+                        }
+                        if (!variant.ProfileOk) continue;
+                        var p = variant.Profile;
+                        var cap = CapOf(ctx);
+                        bool d = p.Has(p.Data, cap);
+                        bool x = p.Executes(ctx);
+                        var r = p.Refusal(ctx);
+                        data |= d;
+                        exec |= x;
+                        if (!string.IsNullOrEmpty(r)) reasons.Add(r);
+                        if (variant.Name == "unarmed")
+                        {
+                            weaponlessData |= d;
+                            weaponlessExec |= x;
+                            if (!string.IsNullOrEmpty(r)) weaponlessReasons.Add(r);
+                        }
                     }
-                    if (!rep.ProfileOk) continue;
-                    var p = rep.Profile;
-                    var cap = CapOf(ctx);
-                    bool d = p.Has(p.Data, cap);
-                    bool x = p.Executes(ctx);
-                    var r = p.Refusal(ctx);
-                    data |= d;
-                    exec |= x;
-                    if (!string.IsNullOrEmpty(r)) reasons.Add(r);
                 }
-                string state;
-                string? refusal = null;
-                if (exec) state = "executable";
-                else if (reasons.Count > 0) { state = "explicit_refusal"; refusal = string.Join("; ", reasons); }
-                else if (data) state = "unexplained_gap";
-                else state = "not_applicable";
+                string state = ContextState(data, exec, reasons, out string? refusal);
+                string weaponlessState = ContextState(weaponlessData, weaponlessExec, weaponlessReasons,
+                    out string? weaponlessRefusal);
                 ctxOut[ctx.ToString()] = new Dictionary<string, object?>
                 {
                     ["state"] = state,
                     ["data"] = data,
                     ["executable"] = exec,
                     ["refusal"] = refusal,
+                    ["weaponless_state"] = weaponlessState,
+                    ["weaponless_data"] = weaponlessData,
+                    ["weaponless_executable"] = weaponlessExec,
+                    ["weaponless_refusal"] = weaponlessRefusal,
                 };
             }
             effectResults.Add(new Dictionary<string, object?>
@@ -714,6 +806,10 @@ def build_report(pool, raw):
                 "data": bool(result["data"]),
                 "executable": bool(result["executable"]),
                 "refusal": result["refusal"],
+                "weaponless_state": result.get("weaponless_state", result["state"]),
+                "weaponless_data": bool(result.get("weaponless_data", result["data"])),
+                "weaponless_executable": bool(result.get("weaponless_executable", result["executable"])),
+                "weaponless_refusal": result.get("weaponless_refusal", result["refusal"]),
             }
         matrix.append({
             "id": ef["id"],
@@ -734,21 +830,31 @@ def build_report(pool, raw):
             if row["contexts"][ctx]["state"] == "explicit_refusal"
             and row["contexts"][ctx]["refusal"]
         )
+        weaponless_states = Counter(row["contexts"][ctx]["weaponless_state"] for row in matrix)
         per_context[ctx] = {
             "data_compatible": data_compatible,
             "executable": counts.get("executable", 0),
+            "weaponless_executable": weaponless_states.get("executable", 0),
+            "weaponless_explicit_refusal": weaponless_states.get("explicit_refusal", 0),
             "explicit_refusal": counts.get("explicit_refusal", 0),
             "unexplained_gap": counts.get("unexplained_gap", 0),
+            "unexpected_executable": counts.get("unexpected_executable", 0),
+            "weaponless_unexplained_gap": weaponless_states.get("unexplained_gap", 0),
             "not_applicable": counts.get("not_applicable", 0),
             "refusal_reasons": dict(sorted(refusal_reasons.items(), key=lambda kv: (-kv[1], kv[0]))),
         }
         for row in matrix:
-            if row["contexts"][ctx]["state"] == "unexplained_gap":
+            result = row["contexts"][ctx]
+            for state, weaponless in ((result["state"], False), (result["weaponless_state"], True)):
+                if state not in ("unexplained_gap", "unexpected_executable"):
+                    continue
                 unexplained_gaps.append({
                     "context": ctx,
                     "id": row["id"],
                     "effect": row["effect"],
-                    "data": row["contexts"][ctx]["data"],
+                    "data": result["data"] if not weaponless else result["weaponless_data"],
+                    "state": state,
+                    "weaponless": weaponless,
                 })
 
     trigger_raw = raw.get("trigger", {})
@@ -859,14 +965,16 @@ def print_summary(report):
         f"{pool['meta_support_effects']} meta support effects = "
         f"{pool['support_effects_evaluated']} evaluated)"
     )
-    header = f"{'Context':<10} {'Data':>5} {'Exec':>5} {'Refused':>8} {'Gap':>5} {'N/A':>5}"
+    header = (f"{'Context':<10} {'Data':>5} {'Exec':>5} {'Unarmed':>7} {'Refused':>8} {'Gap':>5} {'N/A':>5}")
     print(header)
     print("-" * len(header))
     for ctx in CONTEXTS:
         counts = report["per_context"][ctx]
+        gaps = counts["unexplained_gap"] + counts["unexpected_executable"] + counts["weaponless_unexplained_gap"]
         print(
             f"{ctx:<10} {counts['data_compatible']:>5} {counts['executable']:>5} "
-            f"{counts['explicit_refusal']:>8} {counts['unexplained_gap']:>5} "
+            f"{counts['weaponless_executable']:>7} "
+            f"{counts['explicit_refusal']:>8} {gaps:>5} "
             f"{counts['not_applicable']:>5}"
         )
 
@@ -880,10 +988,12 @@ def print_summary(report):
             print(f"    {count:>4}  {reason}")
 
     gaps = report["unexplained_gaps"]
-    print(f"\nUnexplained gaps: {len(gaps)}")
+    print(f"\nProfile contract gaps (unexplained gaps / unexpected executors): {len(gaps)}")
     by_context = {}
     for gap in gaps:
-        by_context.setdefault(gap["context"], []).append(gap["id"])
+        label = f"{gap['id']} [{gap.get('state', 'unexplained_gap')}" + \
+            (", weaponless" if gap.get("weaponless") else "") + "]"
+        by_context.setdefault(gap["context"], []).append(label)
     for ctx in CONTEXTS:
         if ctx in by_context:
             ids = sorted(by_context[ctx])

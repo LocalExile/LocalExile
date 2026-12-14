@@ -489,6 +489,8 @@ public static partial class Game
             if (!Current() || GemSkillInstanceDisabled(player, spell.Gem.Effect, spell.Skill, triggered: true) is not null
                 || CooldownForSkill(player, spell.Skill) is not { } cooldown) return false;
             CooldownUseTicket? ticket = null;
+            // announce is true for worn Consecrate/StormCascade triggers (0x01ce action record); other stored item
+            // triggers stay silent. The token binds that sequence for action-matched segment routes (Flame Dash 0x02c8).
             var actionToken = new TriggeredActionToken();
             var release = PrepareTriggeredPayload(player, session, spell.Skill, aim, Current, triggerTarget: targetId,
                 family: family,

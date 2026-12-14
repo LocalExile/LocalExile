@@ -611,7 +611,6 @@ public static partial class Game
             && RandomRolls.Chance(chance, 100, AreaRng(player));
         if (!hextouch && !markOnHit) return;
         var playerStats = CharacterPlayerStats(player);
-        var session = ProjectilesFor(player);
         foreach (var skill in GemSkillEffects(player))
         {
             string effect = SkillsFor(player).EffectId(skill.Effect) ?? "";
@@ -620,7 +619,8 @@ public static partial class Game
             if (!gem.RequirementsMet) continue;
             if (!curse.Mark && hextouch && source!.Host != 0 && gem.Host == source.Host && gem.Group == source.Group)
             {
-                var release = PrepareTriggeredPayload(player, session, skill.Id, target.Walk.Position(now),
+                if (!CurrentGameWork || !TriggerPayloadExecutable(player, skill.Id, gem, TriggerSourceFamily.Hextouch)) continue;
+                var release = PrepareTriggeredPayload(player, ProjectilesFor(player), skill.Id, target.Walk.Position(now),
                     () => true, triggerTarget: target.ObjectId,
                     options: new() { CurseTarget = target, CurseFromPlacement = !ownHit, At = now, WrapTriggerbots = false },
                     family: TriggerSourceFamily.Hextouch);
@@ -630,7 +630,8 @@ public static partial class Game
             {
                 int markKey = CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level);
                 if (now < player.SkillReadyAt.GetValueOrDefault(markKey) - 1e-9) continue;
-                var release = PrepareTriggeredPayload(player, session, skill.Id, target.Walk.Position(now),
+                if (!CurrentGameWork || !TriggerPayloadExecutable(player, skill.Id, gem, TriggerSourceFamily.MarkOnHit)) continue;
+                var release = PrepareTriggeredPayload(player, ProjectilesFor(player), skill.Id, target.Walk.Position(now),
                     () => true, triggerTarget: target.ObjectId,
                     options: new() { CurseTarget = target, At = now, WrapTriggerbots = false },
                     family: TriggerSourceFamily.MarkOnHit);

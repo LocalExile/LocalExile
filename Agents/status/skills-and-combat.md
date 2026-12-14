@@ -877,7 +877,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Frostblink/Wintry Blast, Lightning Warp, Blink Arrow and Mirror Arrow execute through movement proxy recipes.
 - Dark Bargain traps/mines use the one-point device life policy; placed Flame Surge applies its burning-hit and
   burning-ground mechanics; Brandsurge is refused in trap/mine/totem proxies. Execution-context audit
-  (`scripts/re/execution_context_audit.py`) covers 561 active effects across nine contexts with 0 unexplained gaps.
+  (`scripts/re/execution_context_audit.py`) covers 561 active effects across nine contexts with representative
+  weapon loadouts (weaponless results recorded separately) and 0 unexplained gaps.
 - Cremation variants place finite geysers and resolve their corpse and impact effects.
 - Unearth pierces along its flight and creates a usable Bone Archer corpse at the landing.
 - Corpse Walk creates ordinary or eligible Spectral Corpses with elapsed walking while its item grant is equipped.
@@ -888,7 +889,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Cold Snap, base Frostblink, Flame Dash, Phase Run, Withering Step, Ambush, Detonate Mines, Corrupting Fever,
   Berserk, Righteous Fire variants, Blood Rage, Exsanguinate of Transmission and Dark Bargain trigger through it.
   Hextouch, Mark on Hit, Vixen's Entrapment, Eternal Apple, Snipe and socketed Flame Dash share registry releases;
-  triggered/socketed Flame Dash emits the 0x02c8 ground segment and triggered Frostblink applies cooldown recovery.
+  socketed Flame Dash and action-announced triggers (Focus, linked/item announcements) emit the 0x02c8 ground
+  segment, while unannounced triggers skip the segment record when no matching 0x01ce action exists; triggered
+  Frostblink applies cooldown recovery. Base Blink Arrow and Mirror Arrow clone attacks execute through the summon
+  route when triggered by Manaforged Arrows/Maloney's Mechanism or an item support, while Channelled Snipe refuses
+  clone-arrow attacks explicitly.
 - Lightning Conduit protects Shock within the cast area until contact, scales its hit with the target's Shock, and
   consumes that Shock on hit. Conduit of the Heavens selects up to its own target limit.
 - Shock Nova releases a ring and a larger nova, including when cast by a totem, trap or mine. The ring applies the
