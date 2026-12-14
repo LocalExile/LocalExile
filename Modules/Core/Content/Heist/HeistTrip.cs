@@ -206,7 +206,7 @@ static class HeistTrip
             _ = AreaFrames.Start(async () =>
             {
                 await HeistTravel.Abandon(player, signing);
-                await HeistSignature.Refund(player, token, "That Heist layout is unavailable.");
+                await Unavailable(player, token);
             });
             return;
         }
@@ -226,7 +226,7 @@ static class HeistTrip
             if (built is not uint seed)
             {
                 await HeistTravel.Abandon(player, signing);
-                await HeistSignature.Refund(player, token, "That Heist layout is unavailable.");
+                await Unavailable(player, token);
                 return;
             }
             var destination = new MapDevice.MapArea(area, plan.Area, AreaTransitionCatalog.NameOf(area) ?? plan.Area, 0)
@@ -246,13 +246,14 @@ static class HeistTrip
             {
                 Map = run, Seed = seed, TransitionType = InstanceTransfer.TransitionMapPortal,
             };
-            if (!await HeistTravel.Sign(player, transfer, signing, token, opening))
-                await ChangeArea(player, transfer, "Heist contract");
-            else if (HubRules is byte rules && HeistTables.IsRogueHarbour(player.Layout.Id))
-                await Send(player, InstanceRulesets.Data(rules, [1, (byte)area, (byte)(area >> 8)]),
-                    $"0x02c9 HeistHubRules mission portal area {AreaTransitionCatalog.NameOf(area) ?? area.ToString()}");
+            await HeistTravel.Sign(player, transfer, signing, token, opening);
         });
     }
+
+    // A signer who is leaving the area or the game gets the contract back on their next harbour arrival instead, where
+    // Restore plans the kept signature again.
+    static Task Unavailable(Player player, string token) => player.Closed || player.LeavingArea ? Task.CompletedTask
+        : HeistSignature.Refund(player, token, "That Heist layout is unavailable.");
 
     // HeistHubRules (Rulesets row 106): the client's MissionEntryPortal reports itself to it (heist_portal_created) and
     // labels itself with the WorldAreas row the ruleset holds, else "Heist Location". 0x2c9 mode 1 (u16 WorldAreas hash)
@@ -260,6 +261,13 @@ static class HeistTrip
     static byte? hubRules;
     static byte? HubRules => hubRules ??= ClientTables.TableOrEmpty("Rulesets")
         .FirstOrDefault(r => r.Text("Id") == "HeistHubRules") is { Table: not null } row && row.Index <= byte.MaxValue ? (byte)row.Index : null;
+
+    internal static async Task LabelPortal(Player player, ushort area)
+    {
+        if (HubRules is byte rules && HeistTables.IsRogueHarbour(player.Layout.Id))
+            await Send(player, InstanceRulesets.Data(rules, [1, (byte)area, (byte)(area >> 8)]),
+                $"0x02c9 HeistHubRules mission portal area {AreaTransitionCatalog.NameOf(area) ?? area.ToString()}");
+    }
 
     public static void Register(IModuleContext module, HeistMissionController missions)
     {

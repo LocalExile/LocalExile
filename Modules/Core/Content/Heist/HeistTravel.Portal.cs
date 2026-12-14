@@ -9,6 +9,7 @@ sealed partial class HeistTravel
     const string OpenFlag = "HeistMissionPortalOpen";
     const double CloseSeconds = 1.433;
     sealed record Passage(uint Id, int X, int Y, PendingTransfer Visit, Route? Trip, string? Token);
+    static int signings;
 
     // One Adiyah per Harbour view. Only an admitted, paid instance is
     // available to guests. A pending signature still belongs to its signer.
@@ -59,7 +60,9 @@ sealed partial class HeistTravel
                 await Dismiss(p, view, replacing: true);
                 view.ClosedAt = Environment.TickCount64;
             }
-            return ++view.Signing;
+            // Numbered across views: a view is dropped when its player leaves the area, so a signing that finishes
+            // after the player left never matches the view of a later harbour visit.
+            return view.Signing = Interlocked.Increment(ref signings);
         }
         finally
         {
@@ -68,12 +71,12 @@ sealed partial class HeistTravel
         }
     }
 
-    /// <summary>Opens the portal of a prepared signature once the retired one has finished closing. False when the harbour
-    /// has no portal stand (the caller travels at once).</summary>
-    public static async Task<bool> Sign(Player p, PendingTransfer transfer, int signing, string token, bool opening)
+    /// <summary>Opens the portal of a prepared signature once the retired one has finished closing. Never travels: a
+    /// signer who left the harbour, or a newer signature, drops it, and the kept signature's portal stands on the next
+    /// harbour arrival (HeistTrip.Restore).</summary>
+    public static async Task Sign(Player p, PendingTransfer transfer, int signing, string token, bool opening)
     {
-        if (p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == MissionPortal) is not { } tile) return false;
-        var view = harbours.GetOrCreateValue(p);
+        if (!harbours.TryGetValue(p, out var view) || view.Signing != signing) return;
         var instance = p.Instance;
         double wait = CloseSeconds - (Environment.TickCount64 - Interlocked.Read(ref view.ClosedAt)) / 1000.0;
         if (wait > 0)
@@ -86,12 +89,12 @@ sealed partial class HeistTravel
         Program.ViewOf.Value = p;
         try
         {
-            if (view.Signing != signing) return true;
+            if (view.Signing != signing) return;
             view.Signed = signing;
             Signatures[CharacterName(p)] = (token, transfer);
-            if (instance == p.Instance && !p.LeavingArea && !p.Closed && p.PendingTransfer is null && view.Adiyah is null)
+            if (instance == p.Instance && !p.LeavingArea && !p.Closed && p.PendingTransfer is null && view.Adiyah is null
+                && p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == MissionPortal) is { } tile)
                 await Place(p, view, instance, tile, transfer, null, token, opening);
-            return true;
         }
         finally
         {
@@ -103,7 +106,7 @@ sealed partial class HeistTravel
     /// <summary>Ends a signature that will not open (its layout could not be built).</summary>
     public static async Task Abandon(Player p, int signing)
     {
-        var view = harbours.GetOrCreateValue(p);
+        if (!harbours.TryGetValue(p, out var view)) return;
         await view.Gate.WaitAsync();
         try
         {
@@ -154,6 +157,8 @@ sealed partial class HeistTravel
         await SendPlayerQuestFlags(p, "Heist mission portal enabled");
         if (opening || !created) await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id, 3, OpenState(1)),
             $"Heist Adiyah opens portal 0x{id:x}");
+        // Every arrival resets the harbour's ruleset, so each placement labels the portal with its Heist's area again.
+        await HeistTrip.LabelPortal(p, transfer.Area);
         return true;
     }
 
