@@ -47,7 +47,7 @@ public partial class Program
             foreach (string path in league.Modules)
                 if (!known.Contains(ModFolders.Id(path)))
                     Console.WriteLine($"[leagues] {league.Name} lists {path}: no such module in {ModulesFolder}/, and no such mod that is on");
-        Console.WriteLine($"[leagues] loaded: {string.Join(", ", leagues.Loaded.Select(l => l.Name + (l.Ended ? " (ended)" : "")))}");
+        Console.WriteLine($"[leagues] loaded: {string.Join(", ", leagues.Loaded.Select(l => l.Name + (l.Ended ? " (ended)" : "") + (l.Disabled ? " (turned off)" : "")))}");
         ModLoadContext.DeleteOldCopies();
         ServerLeagueCode.Changed += line => HotReload.Tell(line.Replace("[leagues] ", "Leagues: "));
         ServerLeagueCode.Start();
