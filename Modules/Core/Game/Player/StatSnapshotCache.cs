@@ -149,25 +149,40 @@ public static partial class Game
         if (stage == StatSnapshotStage.Panels)
         {
             bool projectileAttack = OrdinaryRangedAttack.ProjectileId(Profile()) is not null;
-            foreach (var (stat, value) in PanelStats.Compute(Get, n => mainLocal.GetValueOrDefault(n), n => offLocal.GetValueOrDefault(n),
+            // Calculate every row against the same snapshot before publishing any of them.
+            var panel = PanelStats.Compute(Get, n => mainLocal.GetValueOrDefault(n), n => offLocal.GetValueOrDefault(n),
                 playerLevel: pools.Level, mainArmed: WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand(), mainHand: true) is not null,
                 offArmed: OffhandWeaponFor() is not null, mainProjectileAttack: projectileAttack,
-                offProjectileAttack: projectileAttack && AttackOffHand() is { Type.Class: "Wand" })
-                .Concat(PanelStats.FromPools(Get, pools))
-                .Concat(PanelStats.Defence(Get, pools, pools.ArmourAt(inputs.Moving),
-                    Monsters.BaseDamage(pools.Level), Monsters.BaseAccuracy(pools.Level)))
-                .Concat(PanelStats.Recovery(PanelStats.WhileMoving(Get, inputs.Moving), pools.Life, pools.Mana,
-                    LifeRegenerationKeystoneFactor(Get), pools.EnergyShield))
-                // Leech limits and the client display use the full maximum pool. Petrified Blood caps only the
-                // recovery actually applied, not the instance's contribution or its displayed cap.
-                .Concat(LeechLimits.Compute(Get, pools.Life, pools.Mana, pools.EnergyShield, OnLowLife(stats), inputs.ReservedLife))
-                .Concat(FlaskCharges.GainStats(Get))
-                .Concat(new[] { (Stat.EnergyShieldRecoveryPerMinute, (int)Math.Round(EnergyShield.PredictionPerMinute(pools.EnergyShield, Get, inputs.EnergyShieldRecharging) + inputs.LifeRegenerationToEnergyShield)),
-                    (Stat.TotalEnergyShieldRecoveryPerMinuteFromRegeneration, (int)Math.Round(EnergyShield.RegenPerMinute(pools.EnergyShield, Get) + inputs.LifeRegenerationToEnergyShield)),
-                    (Stat.EnergyShieldRechargeRatePerMinute, (int)Math.Round(EnergyShield.ShieldRechargePerMinute(pools.EnergyShield, Get))),
-                    (Stat.EnergyShieldRechargeActive, 0) })
-                .Concat(ChargeMaxima.Compute(Get)))
-                if (stat is var key) stats[key] = value;
+                offProjectileAttack: projectileAttack && AttackOffHand() is { Type.Class: "Wand" });
+            var poolRows = PanelStats.FromPools(Get, pools);
+            var defenceRows = PanelStats.Defence(Get, pools, pools.ArmourAt(inputs.Moving),
+                Monsters.BaseDamage(pools.Level), Monsters.BaseAccuracy(pools.Level));
+            var recoveryRows = PanelStats.Recovery(PanelStats.WhileMoving(Get, inputs.Moving), pools.Life, pools.Mana,
+                LifeRegenerationKeystoneFactor(Get), pools.EnergyShield);
+            // Leech limits and the client display use the full maximum pool. Petrified Blood caps only the
+            // recovery actually applied, not the instance's contribution or its displayed cap.
+            var leechRows = LeechLimits.Compute(Get, pools.Life, pools.Mana, pools.EnergyShield, OnLowLife(stats), inputs.ReservedLife);
+            var flaskRows = FlaskCharges.GainStats(Get);
+            ReadOnlySpan<(uint, int)> shieldRows =
+            [
+                (Stat.EnergyShieldRecoveryPerMinute, (int)Math.Round(EnergyShield.PredictionPerMinute(pools.EnergyShield, Get, inputs.EnergyShieldRecharging) + inputs.LifeRegenerationToEnergyShield)),
+                (Stat.TotalEnergyShieldRecoveryPerMinuteFromRegeneration, (int)Math.Round(EnergyShield.RegenPerMinute(pools.EnergyShield, Get) + inputs.LifeRegenerationToEnergyShield)),
+                (Stat.EnergyShieldRechargeRatePerMinute, (int)Math.Round(EnergyShield.ShieldRechargePerMinute(pools.EnergyShield, Get))),
+                (Stat.EnergyShieldRechargeActive, 0)
+            ];
+            var maxima = ChargeMaxima.Compute(Get);
+            void PublishRows(List<(uint Stat, int Value)> rows)
+            {
+                foreach (var (stat, value) in rows) stats[stat] = value;
+            }
+            PublishRows(panel);
+            PublishRows(poolRows);
+            PublishRows(defenceRows);
+            PublishRows(recoveryRows);
+            PublishRows(leechRows);
+            PublishRows(flaskRows);
+            foreach (var (stat, value) in shieldRows) stats[stat] = value;
+            PublishRows(maxima);
             // Special maxima mirror completed standard maxima, including explicit final replacements.
             foreach (var (stat, value) in ChargePanelStats.MirroredMaximums(Get))
                 if (stat is var key) stats[key] = value;
