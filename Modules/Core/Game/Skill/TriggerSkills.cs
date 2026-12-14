@@ -391,7 +391,9 @@ public static partial class Game
             speedPct += (long)playerStats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct)
                 + gem.Stats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct);
         double rate = Math.Max(0, 1 + speedPct / 100d);
-        readyAt = now + SingleUseCooldown.EffectiveSeconds(milliseconds, rate, uses: 1);
+        bool reset = milliseconds > 0 && support?.Effect.Id == DamageTakenTriggerSupport
+            && CooldownResetTriggered(player, gem.Effect, skillId, AreaRng(player));
+        readyAt = reset ? now : now + SingleUseCooldown.EffectiveSeconds(milliseconds, rate, uses: 1);
         LinkedTriggersOf(player).ReadyAt[triggerKey] = readyAt;
         release();
         if (mana > 0 || life > 0) session.Enqueue(() => SendSkillCost(player, life, label + " cost"));
