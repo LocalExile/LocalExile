@@ -134,7 +134,7 @@ public static partial class Game
     // S-419 (FireBurstOnHit), S-421 (BoneNova), S-422 (IcicleBurst), S-423 (LightningBolt on crit),
     // S-424 (TriggeredShockedGroundOnHit).
     internal static int TriggerItemElementalOnHitLocked(Player player, SpawnedMonster target, bool attack,
-        bool critical, double now, bool melee = false, bool impaledBeforeBowHit = false)
+        bool critical, double now, bool targetFrozen, bool melee = false, bool impaledBeforeBowHit = false)
     {
         if (!target.Hostile || target.Invulnerable || !CurrentGameWork || player.Closed || player.LeavingArea
             || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player)
@@ -145,7 +145,6 @@ public static partial class Game
         int triggered = 0;
         var hitAt = target.Walk.Position(now);
         bool targetBleeding = target.Bleeds.Burning || target.Bleeds.IgnitedAt(now);
-        bool targetFrozen = target.Ailments.FrozenAtDeath(now);
         foreach (var source in GemSkillEffects(player))
         {
             if (skills.EffectId(source.Effect) is not { } effectId) continue;

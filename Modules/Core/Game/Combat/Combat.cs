@@ -979,6 +979,7 @@ public static partial class Game
                         }
                     };
                 }
+                bool targetFrozen = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, at) > 0;
                 uint lifeBefore = m.Life;
                 uint shieldBefore = CaptureMonsterShieldForHitLocked(player.Area, m);
                 int initialChaosDamage = chaosDamage;
@@ -1106,7 +1107,7 @@ public static partial class Game
                 }
                 if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, at, critical);
                 TriggerGloveEnchantsOnHitLocked(player, m, attack: true, critical, at);
-                TriggerItemElementalOnHitLocked(player, m, attack: true, critical, at, melee: weapon.Melee, impaledBeforeBowHit);
+                TriggerItemElementalOnHitLocked(player, m, attack: true, critical, at, targetFrozen, melee: weapon.Melee, impaledBeforeBowHit);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
                 if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
                 if (player.TinctureEffects.AnyEffective)

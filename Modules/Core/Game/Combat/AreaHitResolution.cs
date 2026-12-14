@@ -913,6 +913,7 @@ public static partial class Game
             var rampagePlayer = freshPlayer ? playerStats : null;
             var rampageSource = RampageOnMeleeHitLocked(player, m, state.OwnerContact && snap.IsMeleeSkill, rampagePlayer);
             bool pyreTarget = state.PyreSupport && m.Ignites.IgnitedAt(at);
+            bool targetFrozen = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, at) > 0;
             uint lifeBefore = m.Life;
             bool targetLowLifeBeforeHit = EnemyOnLowLife(m);
             uint shieldBefore = state.OwnerContact ? MonsterEnergyShieldOf(m).Current : 0;
@@ -1000,7 +1001,7 @@ public static partial class Game
                     }
                     if (snap.WeaponTriggers is not null) ReleaseWeaponHitTriggers(player, snap.WeaponTriggers, m, at, critical);
                     TriggerGloveEnchantsOnHitLocked(player, m, attack: !state.Spell, critical, at);
-                    TriggerItemElementalOnHitLocked(player, m, attack: !state.Spell, critical, at, melee: snap.IsMeleeSkill);
+                    TriggerItemElementalOnHitLocked(player, m, attack: !state.Spell, critical, at, targetFrozen, melee: snap.IsMeleeSkill);
                     if (snap.WeaponAttack && critical)
                     {
                         if (handCrits?.Main != false) ItemMinionsOnWeaponCriticalLocked(player, snap.WeaponContactSource, m, at);
