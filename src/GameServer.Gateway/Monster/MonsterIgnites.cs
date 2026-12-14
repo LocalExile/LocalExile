@@ -526,7 +526,10 @@ public sealed class MonsterIgnites
     }
 
     /// <summary>Renews a strongest-only damage effect while its source still reaches this actor.</summary>
-    public void Renew(double now, double perSecond, double seconds, ulong source)
+    public void Renew(double now, double perSecond, double seconds, ulong source) =>
+        Renew(now, perSecond, seconds, source, default);
+
+    public void Renew(double now, double perSecond, double seconds, ulong source, KillLootSupport loot)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return;
         double end = now + seconds / expiryRate;
@@ -534,7 +537,7 @@ public sealed class MonsterIgnites
         if (index >= 0)
         {
             var current = active[index];
-            if (current.DamagePerSecond == perSecond)
+            if (current.DamagePerSecond == perSecond && current.Loot == loot)
             {
                 active[index] = current with { Until = end };
                 return;
@@ -542,7 +545,7 @@ public sealed class MonsterIgnites
             active[index] = current with { Until = now };
         }
         if (active.Count == 0) { last = now; carry = 0; }
-        active.Add(new(now, end, perSecond, Source: source, Id: ++nextId));
+        active.Add(new(now, end, perSecond, Source: source, Id: ++nextId, Loot: loot));
     }
 
     /// <summary>The whole damage the strongest ignites deal (<see cref="Dealing"/>) from the last advance to
