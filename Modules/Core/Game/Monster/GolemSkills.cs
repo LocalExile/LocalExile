@@ -586,7 +586,8 @@ public static partial class Game
             if (spellEcho) speed *= Math.Max(.01, 1 + Own(Stat.SupportMulticastCastSpeedPlusPctFinal) / 100d);
             if (!spell && catalog.IsMelee(effect))
                 speed *= (multistrike ? Math.Max(.01, 1 + Own(Stat.SupportMultipleAttacksMeleeAttackSpeedPlusPctFinal) / 100d) : 1)
-                    * Math.Max(.01, 1 + Own(Stat.SupportMeleePhysicalDamageAttackSpeedPlusPctFinal) / 100d);
+                    * Math.Max(.01, 1 + Own(Stat.SupportMeleePhysicalDamageAttackSpeedPlusPctFinal) / 100d)
+                    * Math.Max(.01, 1 + Own(Stat.SupportPulveriseAttackSpeedPlusPctFinal) / 100d);
             if (!spell && projectileSkill)
                 speed *= Math.Max(.01, 1 + Own(Stat.SupportProjectileAttackSpeedPlusPctFinal) / 100d);
             if (!spell) speed *= Math.Max(.01, 1 + catalog.AttackSpeedMultiplier(effect, skillLevel) / 100.0);
