@@ -350,6 +350,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   the Labyrinth map (0x7b kind 0x0f) with the run's rooms (S→C 0x1cb),
   and a statue by an exit also shows the room behind it, the way there in green (checked live 2026-11-07);
   being anywhere else ends the run, and the plaza's door shuts again. Checked live 2026-11-03.
+  Hidden Coffers placed directly in a room open once. A Normal Labyrinth coffer stayed open after re-entry.
   In the last room's Ascendancy Chamber the font gives the tier's two ascendancy points and opens the class selector
   (0x7b kind 0x0a; the choice, C→S 0x39, is saved and reloads the same instance at the font), and its portal goes back to town.
   Checked live 2026-11-03: the class chosen there stays after a relog.
