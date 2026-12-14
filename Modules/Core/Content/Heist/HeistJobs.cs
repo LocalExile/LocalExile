@@ -87,8 +87,8 @@ static class HeistJobs
     // the client's bar and its hit setback.
     static bool Channel(int effect) => SkillCatalog.ActionTypeId(effect) == "HeistLockPick";
 
-    // Tibbs/Huck's charge and smash.
-    static readonly string[] OneShot = ["HeistDoorSmash", "EAAHeistTibbsSmash"];
+    // Tibbs/Huck's charge and smash, and Isla/Vinderi/Huck's bridge mortar.
+    static readonly string[] OneShot = ["HeistDoorSmash", "EAAHeistTibbsSmash", "MMSHeistEngineerBridgeMortar"];
 
     internal static bool IsJobSkill(int effect) =>
         Channel(effect) || ClientTables.TableOrNull("GrantedEffects")?.Row(effect)?.Text("Id") is { } id && OneShot.Contains(id);
@@ -105,17 +105,26 @@ static class HeistJobs
         ["HeistEngineerBlowtorch"],
     ];
 
-    // The skills an object's HeistLockType row plays before its job's JobArt;
-    // the lock types missing here use JobArt alone.
+    // The skills an object's HeistLockType row (and, for Blowtorch, its drill
+    // state) plays before its job's JobArt; the lock types missing here use
+    // JobArt alone.
     // Estimated: no client column links a lock type to a skill. BruteForceCharge
     // (Door_NPCStrength, whose .ot plays smash) takes the charge and
     // BruteForceSmash (Strength_SmashMarker) Tibbs' ground slam, read from the
-    // names.
+    // names. Blowtorch's drill state: 0 (engineer door) the blowtorch, 1 (vault
+    // dial) the drill, 2 (turret panel) the laser, the last one a guess.
     static string[]? LockArt(int type, int drill) => type switch
     {
         1 => ["HeistDoorSmash"],
+        8 => drill switch
+        {
+            1 => ["HeistEngineerDrill", "HeistEngineerDrillArt4"],
+            2 => ["HeistEngineerLaser", "HeistEngineerLaserArt5"],
+            _ => ["HeistEngineerBlowtorch"],
+        },
         11 => ["EAAHeistTibbsSmash"],
         12 => ["HeistLockPickSlideDoor", "HeistLockPickSlideDoorArt3"],
+        13 => ["MMSHeistEngineerBridgeMortar"],
         _ => null,
     };
 
@@ -319,7 +328,7 @@ static class HeistJobs
     }
 
     // True when the rogue plays a HeistLockPick skill. A single-clip skill
-    // (the charge, Tibbs' smash) plays once at the start;
+    // (the charge, Tibbs' smash, the bridge mortar) plays once at the start;
     // the rogue then stands until the job's time is over, as the job keeps
     // its own length (the object's pick time, not the clip's).
     static async Task<bool> Act(Player runner, uint id, SpawnedMonster ally, Order order, double now)
