@@ -234,12 +234,13 @@ public static partial class Game
         // target. Let it fight there up to the same distance at which we recall it to its owner.
         double ownerRange = defensive ? Math.Min(DefensiveMinionMaximumRange, aggroRange)
             : g.Definition.Id == GuardianWeaponEffect ? recallDistance : 100;
+        var targetOrigin = GolemStat(g.Own, Stat.MinionTargetingUseParentLocation) != 0 ? owner : here;
         var target = player.Area.Monsters.Where(p => ValidMinionCombatTarget(player, p.Value)
                 && (g.Definition.Kind != "HolyArmament" || IsHolyArmamentTarget(player, g, p.Key, p.Value)))
             .Select(p => (p.Key, M: p.Value, At: p.Value.Walk.Position(now)))
-            .Where(t => !whispers && IsPrey(player, g.Own, t.Key, t.M, now) || Dist(t.At, here) <= aggroRange
+            .Where(t => !whispers && IsPrey(player, g.Own, t.Key, t.M, now) || Dist(t.At, targetOrigin) <= aggroRange
                 && (!(follows || defensive) || Dist(t.At, owner) <= ownerRange))
-            .OrderByDescending(t => !whispers && IsPrey(player, g.Own, t.Key, t.M, now)).ThenBy(t => Dist(t.At, here)).FirstOrDefault();
+            .OrderByDescending(t => !whispers && IsPrey(player, g.Own, t.Key, t.M, now)).ThenBy(t => Dist(t.At, targetOrigin)).FirstOrDefault();
         if (target.M is null) { if (follows) GolemFollowLocked(player, g, owner, now); return; }
         g.Target = target.Key;
         double distance = Dist(target.At, here);

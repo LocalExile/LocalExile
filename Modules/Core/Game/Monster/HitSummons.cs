@@ -171,19 +171,25 @@ public static partial class Game
                     continue;
                 }
             }
-            uint id = await SummonFighterCore(player, request.Source, definition,
-                request.Monster.Walk.Position(now), current: Current, triggered: true,
-                playerConsumesCorpse: request.PlayerConsumesCorpse,
-                consumedCorpse: request.ConsumeCorpse ? request.Monster : null,
-                preparedEquipment: request.Weapon is { } weapon ? new(0, null, new() { [2] = weapon }) : null,
-                inheritedMods: definition.Family.StartsWith("Dominating", StringComparison.Ordinal) && request.ConsumeCorpse
-                    ? MonsterModRolls.Create(request.Monster.Mods.Affixes.ToArray(), request.Monster.Mods.NameWords,
-                        request.Monster.Rarity, Math.Clamp(SkillsFor(player).PlayerLevelReq(gem.Effect, gem.Level), 1, 100)) : null,
-                rarity: definition.Family.StartsWith("Dominating", StringComparison.Ordinal) && request.ConsumeCorpse
-                    ? request.Monster.Rarity : MonsterRarity.Normal);
-            // The raise removes a corpse that was not created as one (SummonFighterCore); it is removed here only otherwise.
-            if (id != 0 && request.ConsumeCorpse)
-                ConsumeHitSummonCorpseLocked(player, request, removedByRaise: !request.Monster.CreatedAsCorpse && request.Monster.ObjectId != 0);
+            int copies = livingLightning
+                ? Math.Max(1, GolemStat(LivingLightningGem(player, gem).Stats, Stat.LivingLightningNumberOfMinionsToSpawn))
+                : 1;
+            for (int copy = 0; copy < copies && Current(); copy++)
+            {
+                uint id = await SummonFighterCore(player, request.Source, definition,
+                    request.Monster.Walk.Position(now), current: Current, triggered: true,
+                    playerConsumesCorpse: request.PlayerConsumesCorpse,
+                    consumedCorpse: request.ConsumeCorpse ? request.Monster : null,
+                    preparedEquipment: request.Weapon is { } weapon ? new(0, null, new() { [2] = weapon }) : null,
+                    inheritedMods: definition.Family.StartsWith("Dominating", StringComparison.Ordinal) && request.ConsumeCorpse
+                        ? MonsterModRolls.Create(request.Monster.Mods.Affixes.ToArray(), request.Monster.Mods.NameWords,
+                            request.Monster.Rarity, Math.Clamp(SkillsFor(player).PlayerLevelReq(gem.Effect, gem.Level), 1, 100)) : null,
+                    rarity: definition.Family.StartsWith("Dominating", StringComparison.Ordinal) && request.ConsumeCorpse
+                        ? request.Monster.Rarity : MonsterRarity.Normal);
+                // The raise removes a corpse that was not created as one (SummonFighterCore); it is removed here only otherwise.
+                if (id != 0 && request.ConsumeCorpse)
+                    ConsumeHitSummonCorpseLocked(player, request, removedByRaise: !request.Monster.CreatedAsCorpse && request.Monster.ObjectId != 0);
+            }
         }
     }
 
