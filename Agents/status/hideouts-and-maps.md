@@ -176,7 +176,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Partly working
 
 - Strongbox quick-use can spend from a sent private Currency tab. Beyond reconciles portals on reload,
-  Ultimatum credits indirect kills and Blight removes built towers on win or loss. Live retests pending.
+  Ultimatum credits indirect kills and Blight preserves lane spacing while trimming shared opening delays.
+  Finished defences retire towers and remaining lane monsters. Party retests pending.
 
 - On entry, the map device drops expired runs before showing portals to owners or guests (live check pending).
 
