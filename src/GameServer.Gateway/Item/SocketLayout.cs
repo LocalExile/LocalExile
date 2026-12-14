@@ -70,10 +70,10 @@ public static class SocketLayout
     {
         int remaining = item.Sockets.Count;
         int unlinked = 0;
-        foreach (int group in item.Links ?? [])
+        if (item.Links is not { } links) return remaining;
+        for (int i = 0; i < links.Count && remaining > 0; i++)
         {
-            if (remaining == 0) break;
-            int count = Math.Min(remaining, group);
+            int count = Math.Min(remaining, links[i]);
             if (count == 1) unlinked++;
             remaining -= count;
         }
