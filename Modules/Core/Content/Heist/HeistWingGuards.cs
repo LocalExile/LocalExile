@@ -327,7 +327,7 @@ static partial class HeistWingGuards
         return [.. BossKits.KitFromEffects(p, type, level, type.GrantedEffects ?? [])
             .Where(k => !k.Attack.Damage.IsZero && skills.EffectId(k.Effect) is
                 "MPWHeistLockpickerDaggerToss" or "MPWHeistLockpickerDaggerTossFan"
-                or "MPSHeistNilesSpellProjectile" or "HeistHuckMelee"
+                or "MPSHeistNilesSpellProjectile" or "GSHeistNilesPulse" or "HeistHuckMelee"
                 or "HeistTibbsMelee1" or "HeistTibbsMelee2" or "HeistTibbsMelee3" or "HeistTibbsMelee4" or "GAHeistTibbsSlam"
                 or "HeistNenetMeleeArrow" or "HeistNenetMeleeArrowFan" or "HeistVinderiMelee"
                 or "HeistTullinaMelee" or "Melee2HeistTullina"
