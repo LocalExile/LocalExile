@@ -565,6 +565,8 @@ public static partial class Game
         uint final = definition.FinalLimitStat;
         long value = (long)GolemStat(skillStats, definition.LimitStat) + GolemStat(playerStats, definition.LimitStat)
             + GolemStat(playerStats, final) + ExtraDominatedLimit(definition, playerStats);
+        if (CanonicalMinionFamily(definition.Family) == "AnimatedWeapon" && GolemStat(playerStats, Stat.DoubleAnimateWeaponsLimit) != 0)
+            value *= 2;
         if (definition.Family == "Zombie")
         {
             int PerAttribute(uint attribute, uint threshold) => GolemStat(playerStats, threshold) is int step and > 0
