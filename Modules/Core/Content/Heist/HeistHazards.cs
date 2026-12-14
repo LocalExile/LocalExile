@@ -99,8 +99,10 @@ static partial class HeistHazards
     {
         var state = site.Shape.States.Set("heist_alert", alarm ? 2 : 0).Set("security", site.Group.Escape ? 1 : 0);
         if (site.Name == "HeistPressurePlate") state = state.Set("active", cleared ? 1 : 0);
+        // ventout_npccatburglar.ot plays its climb-out (wall) or emerge (floor) on vexit 0, the way the
+        // entrance plays on heist_locked 0.
         if (!active) state = state.Set("heist_locked", 0).Set("pickable", 0).Set("armed", 0)
-            .Set("blocked", 0).Set("disarmed", cleared ? 1 : 0);
+            .Set("blocked", 0).Set("disarmed", cleared ? 1 : 0).Set("vexit", 0);
         if (!active && site.Name != "HeistPressurePlate") state = state.Set("active", 0);
         // engineer_bridgemarker.ot plays construct.epk only on the change to add_epk 1: the finished job sends it, a
         // re-created marker of a built bridge just carries it.

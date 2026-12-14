@@ -87,8 +87,10 @@ static class HeistJobs
     // the client's bar and its hit setback.
     static bool Channel(int effect) => SkillCatalog.ActionTypeId(effect) == "HeistLockPick";
 
-    // Tibbs' smash and Isla/Vinderi/Huck's bridge mortar.
-    static readonly string[] OneShot = ["EAAHeistTibbsSmash", "MMSHeistEngineerBridgeMortar"];
+    // Tibbs' smash, Isla/Vinderi/Huck's bridge mortar and Tullina/Karst's
+    // climbs into a vent.
+    static readonly string[] OneShot = ["EAAHeistTibbsSmash", "MMSHeistEngineerBridgeMortar",
+        "EASHeistAgilityClimbUp", "EASHeistAgilityClimbInFloor"];
 
     internal static bool IsJobSkill(int effect) =>
         Channel(effect) || ClientTables.TableOrNull("GrantedEffects")?.Row(effect)?.Text("Id") is { } id && OneShot.Contains(id);
@@ -114,8 +116,13 @@ static class HeistJobs
     // the HeistDoorSmash charge has no bar and moves the rogue untracked.
     // Blowtorch's drill state: 0 (engineer door) the blowtorch, 1 (vault
     // dial) the drill, 2 (turret panel) the laser, the last one a guess.
-    static string[]? LockArt(int type, int drill) => type switch
+    // A vent entrance (Agility, ventin_npccatburglar.ot) animates by its
+    // wall_vent state; the rogue plays the matching climb from its .act:
+    // climb_in_vent_01 (Hide) into a wall vent, submerge_vent_ground_01
+    // (GlacialHammer) into a floor vent.
+    static string[]? LockArt(int type, int drill, int wallVent) => type switch
     {
+        6 when wallVent >= 0 => [wallVent == 0 ? "EASHeistAgilityClimbInFloor" : "EASHeistAgilityClimbUp"],
         8 => drill switch
         {
             1 => ["HeistEngineerDrill", "HeistEngineerDrillArt4"],
@@ -131,13 +138,14 @@ static class HeistJobs
     static (ushort Id, bool Channel) JobSkill(Player p, SpawnedMonster ally, int job, StateMachineData? target)
     {
         var skills = SkillsFor(p);
-        int type = -1, drill = -1;
+        int type = -1, drill = -1, wallVent = -1;
         if (target is { } states)
         {
             if (!states.TryGet("heist_lock_type", out type)) type = -1;
             if (!states.TryGet("drill", out drill)) drill = -1;
+            if (!states.TryGet("ventrance", out _) || !states.TryGet("wall_vent", out wallVent)) wallVent = -1;
         }
-        foreach (string[]? art in (string[]?[])[LockArt(type, drill), JobArt[job]])
+        foreach (string[]? art in (string[]?[])[LockArt(type, drill, wallVent), JobArt[job]])
             foreach (string name in art ?? [])
                 foreach (var (effect, id) in ally.SkillIds)
                     if (skills.EffectId(effect) == name && IsJobSkill(effect)) return (id, Channel(effect));
