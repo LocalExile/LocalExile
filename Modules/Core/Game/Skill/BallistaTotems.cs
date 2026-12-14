@@ -1,7 +1,8 @@
 public static partial class Game
 {
     public static bool BallistaEffect(Player player, int effect) => SkillsFor(player).IsAttack(effect)
-        && !SkillsFor(player).IsTravel(effect) && Supports.Of(effect)?.Types.Contains(47) != true
+        && !SkillsFor(player).IsTravel(effect)
+        && (IsChannelledScourgeArrow(effect) || Supports.Of(effect)?.Types.Contains(47) != true)
         && (BallistaRain(player, effect) || UsesProjectileRuntime(effect) && ResolveProjectileDefinition(effect) is not null);
 
     static bool BallistaRain(Player player, int effect) =>
@@ -28,6 +29,7 @@ public static partial class Game
     {
         long limit = (long)BaseTotemsAllowed + GolemStat(stats, Stat.NumberOfAdditionalTotemsAllowed)
             + Math.Max(0, GolemStat(own, Stat.BaseNumberOfTotemsAllowed));
+        if (IsSearingBond(player, effect)) limit += GolemStat(stats, Stat.NumberOfAdditionalSearingBondTotemsAllowed);
         if (GolemStat(stats, Stat.KeystoneAncestralBond) != 0) limit++;
         if (GolemStat(stats, Stat.KeystoneRunebinder) != 0) limit--;
         if (GolemStat(own, Stat.NumberOfAdditionalTotemsAllowedPerMaximumPowerCharge) is int perPower and not 0)

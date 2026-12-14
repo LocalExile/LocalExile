@@ -4771,9 +4771,11 @@ public static partial class Game
             * SigilEnemyDamageFactor(player, m, now)
             * PlaguebringerEnemyDamageFactorLocked(player, m, now)
             * (ActiveMinionTaunter(player, id, m, now) is not null ? .9 : CompanionTauntedHitAgainstOtherFactor(player, m, now))
-            * TauntedEnemyNonTauntTargetFactor(player, m, now)
-            * EnemyAuraHitDamageFactorLocked(player, m, here, now);
-        if (lessened != 1) (rolled, baseHit) = (rolled.Scale(lessened), baseHit.Scale(lessened));
+            * TauntedEnemyNonTauntTargetFactor(player, m, now);
+        if (lessened != 1) baseHit = baseHit.Scale(lessened);
+        // Frigid Wake is the exception: its nearby chilled enemy penalty explicitly applies to hits only.
+        double hitFactor = lessened * EnemyAuraHitDamageFactorLocked(player, m, here, now);
+        if (hitFactor != 1) rolled = rolled.Scale(hitFactor);
         double tauntedAreaFactor = LabBootEnchantMechanics.TauntedEnemyAreaDamageFactor(player, m, a, now, stats);
         if (tauntedAreaFactor != 1) (rolled, baseHit) = (rolled.Scale(tauntedAreaFactor), baseHit.Scale(tauntedAreaFactor));
         double eleAuraFactor = EnemyAuraElementalDamageFactorLocked(player, m, here, now);
@@ -4963,7 +4965,7 @@ public static partial class Game
         var recoup = ailmentTaken.Select((_, r) =>
             new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats)));
         // Ghost Dance: when Hit, lose 1 Ghost Shroud to recover ES equal to 3% of Evasion Rating before taking the hit.
-        ConsumeGhostShroudOnHitLocked(player, now, stats);
+        if (!blocked) ConsumeGhostShroudOnHitLocked(player, now, stats);
         // Retail PoE: having > 0 Energy Shield at the time of the hit grants 50% chance to avoid stun,
         // even if the hit depletes Energy Shield to 0.
         bool hadEnergyShield = player.EnergyShield.Current > 0

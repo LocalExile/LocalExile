@@ -564,7 +564,6 @@ public static partial class Game
                         {
                             var hand = DefaultAttackHand(player, use.Slot);
                             var weapon = HandWeapon(player, hand);
-                            NotePlayerAttack(player);
                             if (weapon.Melee) ConsumeAmbush(player, weapon, null);
                             player.NextAttackAt = AttackTiming.After(LockstepScheduledAt(player, at), player.NextAttackAt,
                                 Math.Max(TickSeconds, DefaultAttackSeconds(player, hand, CharacterPlayerStats(player)) / PlayerActionFactor(player)));

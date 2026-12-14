@@ -47,7 +47,9 @@ static partial class Game
         double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells)
             + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.EssenceDrainDamagePlusPct);
-        double more = EssenceDrainSupportMore.Aggregate(1.0, (m, name) => m * Math.Max(0, 1 + Own(name) / 100.0));
+        double leechMore = actualCaster is null && placedMine is null && !fromTotem ? EnergyLeechDotMore(player, Own) : 1;
+        double more = EssenceDrainSupportMore.Aggregate(leechMore,
+            (m, name) => m * DamageFactor(Own(name)));
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
             more *= PlayerHitDamage.SpellDamageMore(Player, DamageTypeHistory.Chaos);
         if (placedMine is { } mine)
@@ -71,6 +73,15 @@ static partial class Game
             CanSpread = id != "EssenceDrainAltY",
             LossPermyriad = id == "EssenceDrainAltX" ? Math.Max(0, Own(Stat.EssenceDrainLoseLifeFromDamagePermyriad)) : 0,
         };
+    }
+
+    static double EnergyLeechDotMore(Player player, Func<uint, int> own)
+    {
+        int full = own(Stat.SupportEnergyShieldLeechDamagePlusPctOnFullEnergyShieldFinal);
+        int leeching = own(Stat.SupportEnergyShieldLeechDamagePlusPctWhileLeechingEnergyShieldFinal);
+        if (full == 0 && leeching == 0) return 1;
+        var state = LeechContext(player);
+        return DamageFactor(state.FullEnergyShield ? full : 0) * DamageFactor(state.EnergyShield ? leeching : 0);
     }
 
     /// <summary>A projectile hit that the monster survived: puts the shot's Essence Drain debuff on it.</summary>

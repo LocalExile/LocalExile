@@ -1153,7 +1153,7 @@ public static partial class Game
                     if (snap.GoreShockwave is { } gore)
                         TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
                     GainValourFromMeleeLocked(player, m, applied.Value.Life == 0, at, playerStats);
-                    CombatRushOnHit(player, skillStats, at);
+                    CombatRushOnHit(player, skillStats, at, playerStats);
                     HallowOnMeleeHit(player, m, skillStats, at, playerStats);
                     ExcommunicateOnMeleeHit(player, m, skillStats, at, playerStats);
                 }

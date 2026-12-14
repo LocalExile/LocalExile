@@ -723,6 +723,10 @@ public static partial class Game
                     tattooEffect.Remove(node);
                 }
         }
+        TimelessJewelEngine.AlternateNode? AnointedAlternate(ushort node) =>
+            conquered.Contains(node) && timeless.Spec is { } spec && tree.Find(node) is { } passive
+                ? TimelessJewels.Alternate(passive, spec, node) : null;
+        Func<ushort, TimelessJewelEngine.AlternateNode?>? anointedAlternate = timeless.Spec is null ? null : AnointedAlternate;
         // A random tattoo's pick replaces its node's stats with the granted passive's. If that passive is also
         // allocated, its own node must not add the same stats a second time: the granted node keeps none. A granted
         // node a timeless jewel replaced has already lost its stats, and a node with its own tattoo was replaced by
@@ -778,8 +782,8 @@ public static partial class Game
         }
         // Radius jewels run in Path of Building's order: the first pass applies conversions, notable replacements,
         // passive additions and resistance additions; Might of the Meek's effect/suppression are collected here and
-        // applied after the pass; the second pass computes the per-node scaling from the resulting stats. A passive
-        // conquered by a timeless jewel is left alone, matching the client.
+        // applied after the pass; the second pass reads the resulting stats for copying and per-node scaling.
+        // The first pass leaves passives conquered by a Timeless Jewel intact.
 
         // The first pass matches Path of Building's "Other" radius jewels: conversions, notable replacements,
         // passive additions and resistance-scaled additions. Might of the Meek's effect and suppression are
@@ -900,7 +904,7 @@ public static partial class Game
             if (conversion.CopyUnallocatedSmalls)
                 foreach (ushort node in tree.NodesInRadius(socket, conversion.Radius))
                 {
-                    if (allocated.Contains(node) || conquered.Contains(node) || tree.Find(node) is not { } passive
+                    if (allocated.Contains(node) || tree.Find(node) is not { } passive
                         || passive.IsNotable || passive.IsKeystone || passive.IsAscendancy || passive.IsStart
                         || passive.IsJewelSocket || passive.IsMastery || passive.IsProxy || passive.IsExpansion)
                         continue;
@@ -928,12 +932,12 @@ public static partial class Game
                 var unallocatedCounts = new Dictionary<uint, int>();
                 foreach (ushort node in tree.NodesInRadius(socket, conversion.Radius))
                 {
-                    if (conquered.Contains(node) || tree.Find(node) is not { } passive
-                        || passive.IsAscendancy || passive.IsStart || passive.IsJewelSocket || passive.IsMastery
-                        || passive.IsProxy || passive.IsExpansion) continue;
+                    if (tree.Find(node) is not { } passive || passive.IsAscendancy || passive.IsStart
+                        || passive.IsJewelSocket || passive.IsMastery || passive.IsProxy || passive.IsExpansion)
+                        continue;
                     if (allocated.Contains(node) && nodeStats.TryGetValue(node, out var stats))
                         AddCounts(allocatedCounts, stats);
-                    else if (!allocated.Contains(node))
+                    else if (!allocated.Contains(node) && !conquered.Contains(node))
                         AddCounts(unallocatedCounts, UnallocatedStats(node, passive));
                 }
                 foreach (var stat in scaling)
@@ -949,12 +953,16 @@ public static partial class Game
         }
         IReadOnlyList<(uint Key, int Value)> UnallocatedStats(ushort node, PassiveTree.Node passive)
         {
-            if (suppressedNotables.Contains(node)) return [];
+            var alternate = conquered.Contains(node) && timeless.Spec is { } spec
+                ? TimelessJewels.Alternate(passive, spec, node) : null;
+            if (alternate is { Replaces: true }) return alternate.Stats;
+            if (suppressedNotables.Contains(node)) return alternate?.Stats ?? [];
             // Unnatural Instinct grants a tattoo on an unallocated small passive, not the original passive.
             var stats = tattoos.TryGetValue(node, out string? tattooName) && TattooStats.For(tattooName) is { } tattoo
                 ? tattoo : passive.Stats;
             int pct = effectPct.GetValueOrDefault(node) + tattooEffect.GetValueOrDefault(node);
-            return pct != 0 && !passive.IsKeystone ? ScaleStats(stats, pct) : stats;
+            if (pct != 0 && !passive.IsKeystone) stats = ScaleStats(stats, pct);
+            return alternate is null ? stats : [.. stats, .. alternate.Stats];
         }
         static IReadOnlyList<(uint Key, int Value)> ScaleStats(
             IReadOnlyList<(uint Key, int Value)> stats, int pct)
@@ -1024,10 +1032,9 @@ public static partial class Game
                 if (node == thresholdSocket || tree.Find(node) is not { IsAscendancy: false, IsStart: false,
                     IsJewelSocket: false, IsMastery: false, IsProxy: false, IsExpansion: false } passive)
                     continue;
-                IReadOnlyList<(uint Key, int Value)> stats =
-                    allocated.Contains(node) && nodeStats.TryGetValue(node, out var allocatedStats)
-                        ? allocatedStats : UnallocatedStats(node, passive);
-                AddCounts(thresholdAttributes, stats);
+                if (allocated.Contains(node) && nodeStats.TryGetValue(node, out var stats))
+                    AddCounts(thresholdAttributes, stats);
+                else AddCounts(thresholdAttributes, UnallocatedStats(node, passive));
             }
             foreach (var effect in thresholdEffects)
                 if (ThresholdJewels.Met(effect, thresholdAttributes))
@@ -1201,7 +1208,7 @@ public static partial class Game
             var grantedAttrs = GrantedPassiveAttributes(player, tree, allocated, forbidden, itemBonuses, extraGranted);
             var raw = ItemModStats.RawAttributes(itemBonuses, ItemsFor(player).Mods);
             foreach (var (name, value) in passiveAttributes) raw[name] = raw.GetValueOrDefault(name) + value;
-            AnointPassives.AddAttributes(items, catalog.Mods, tree, allocated, tattoos, raw, extraGranted);
+            AnointPassives.AddAttributes(items, catalog.Mods, tree, allocated, tattoos, raw, extraGranted, anointedAlternate);
             if (grantedAttrs is not null)
                 foreach (var (name, value) in grantedAttrs) raw[name] = raw.GetValueOrDefault(name) + value;
             // Independent equipment-count modifiers settle before comparisons that read those final attributes.
@@ -1210,7 +1217,7 @@ public static partial class Game
             {
                 var next = ItemModStats.RawAttributes(itemBonuses, ItemsFor(player).Mods, ConditionSubject(raw, items), Stats.Has);
                 foreach (var (name, value) in passiveAttributes) next[name] = next.GetValueOrDefault(name) + value;
-                AnointPassives.AddAttributes(items, catalog.Mods, tree, allocated, tattoos, next, extraGranted);
+                AnointPassives.AddAttributes(items, catalog.Mods, tree, allocated, tattoos, next, extraGranted, anointedAlternate);
                 if (grantedAttrs is not null)
                     foreach (var (name, value) in grantedAttrs) next[name] = next.GetValueOrDefault(name) + value;
                 bool same = raw.Count == next.Count && raw.All(p => next.TryGetValue(p.Key, out long value) && p.Value == value);
@@ -1315,13 +1322,14 @@ public static partial class Game
         if (invalidOffHand != 0) inactive.Add(invalidOffHand);
         if (invalidHelmet != 0) inactive.Add(invalidHelmet);
         if (incompatible is { Count: > 0 }) inactive.UnionWith(incompatible);
-        // Keep the actual active equipment set before Kalandra's Touch reflection or Necromantic Aegis filtering
-        // so influence thresholds (Bound By Destiny) count genuine equipped items without double-counting reflections.
         var equippedActive = active;
-        var anointedNodes = AnointPassives.Apply(equippedActive, catalog.Mods, tree, allocated, tattoos, passives, LeagueFor(player).HardMode);
-        // Kalandra's Touch: the opposite active ring's modifiers once more (RingReflections).
-        active = AbyssJewels.Sources(active.Concat(RingReflections(equipment, i => !inactive.Contains(i.Id), catalog.Mods)),
-            catalog).ToArray();
+        var anointedNodes = AnointPassives.Apply(equippedActive, catalog.Mods, tree, allocated, tattoos, passives,
+            LeagueFor(player).HardMode, excluded: null, alternateFor: anointedAlternate);
+        // Bound By Destiny counts the reflected ring's influence as well as the original's.
+        if (RingReflections(equipment, i => !inactive.Contains(i.Id), catalog.Mods).FirstOrDefault() is { } reflectedRing)
+            active = [.. active, reflectedRing];
+        var influencedEquipment = active;
+        active = AbyssJewels.Sources(active, catalog).ToArray();
         // The Bow Mastery's increased effect on the equipped quiver's own modifiers: scale the quiver in the copy
         // whose stats become the character's, before the raw attributes and the item sum read it.
         active = WithWornModifierEffects(active, catalog, passives);
@@ -1430,7 +1438,7 @@ public static partial class Game
         // from state the server already keeps: the weapon profile, the auras running right now, the events of the last
         // four seconds (RecentEvents), and the attributes an "if you have at least N X" id compares. A condition it
         // cannot answer stays unmodelled and keeps its previous behaviour rather than counting wrongly.
-        var conditionSubject = ConditionSubject(rawAttributes, active, equippedActive);
+        var conditionSubject = ConditionSubject(rawAttributes, active, influencedEquipment);
         var sources = ItemModStats.Plus(FoldPassiveConditions(passives, conditionSubject, out bool hasConditionalPassives),
             ItemModStats.Global(itemBonuses, ItemsFor(player).Mods, Stats, conditionSubject));
         // The tree's base_devotion and the item's ..._per_10_devotion stats meet here: replace the latter with their
@@ -1452,7 +1460,7 @@ public static partial class Game
                 : conditionFlags.TryGetValue(p.Key, out bool plain) && p.Value == plain)) break;
             // Keep the read set across the replacement: the new map is a requalification of the same build.
             conditionFlags = conditionFlags is ReadFlags recorded ? recorded.Rewrap(chargeFlags) : chargeFlags;
-            var passSubject = ConditionSubject(rawAttributes, active, equippedActive);
+            var passSubject = ConditionSubject(rawAttributes, active, influencedEquipment);
             sources = ItemModStats.Plus(FoldPassiveConditions(passives, passSubject, out hasConditionalPassives),
                 ItemModStats.Global(itemBonuses, ItemsFor(player).Mods, Stats, passSubject));
             DevotionStats.Apply(sources, Stats, conditionFlags);
@@ -2386,6 +2394,11 @@ public static partial class Game
             auraPerHerald == 0 ? 0 : ActiveHeraldCount(auras));
         var aura = AuraCatalog.Bonus(ownAuraProjection.Where(a => a.AffectsSelf), bonus.AuraEffectPct, SkillsFor(player), Stats);
         aura = WithTemporaryAuraBonus(auras, bonus.AuraEffectPct, aura);
+        int heraldColdResistance = sources.GetValueOrDefault(Stat.ColdDamageResistancePctWhileAffectedByHeraldOfIce);
+        int heraldColdMaximum = sources.GetValueOrDefault(Stat.MaximumColdDamageResistancePctWhileAffectedByHeraldOfIce);
+        if ((heraldColdResistance != 0 || heraldColdMaximum != 0) && AffectedByHeraldOfIce(auras))
+            aura = aura with { ColdResistance = aura.ColdResistance + heraldColdResistance,
+                ColdMaxResistance = aura.ColdMaxResistance + heraldColdMaximum };
         // Commander of Darkness ("You and nearby Allies have +30% to Elemental Resistances"): applies to the caster
         // even with zero active auras, deduplicated against any Commander resistance already counted by AuraCatalog.
         int ownCommanderRes = Math.Max(0, sources.GetValueOrDefault(Stat.ElementalResistancesPlusPctForYouAndAlliesAffectedByYourAuras));
@@ -3160,8 +3173,9 @@ public static partial class Game
             IronFortressStrengthBonus = Get(Stat.StrengthDamageBonusGrantsMeleePhysicalDamagePlus3PctPer10StrengthInstead) != 0,
             ConvertSuppressionToSpellDodge = Get(Stat.KeystoneAcrobatics) != 0,
             BaseSpellDodgeChance = Get(Stat.ChanceToDodgeSpellsPct),
+            NoArmour = Get(Stat.YouHaveNoArmourOrEnergyShield) != 0,
             NoEnergyShield = Get(Stat.KeystoneMiracleOfThaumaturgy) != 0 || Get(Stat.KeystoneVoranasAdaption) != 0
-                || Get(Stat.NoEnergyShield) != 0,
+                || Get(Stat.NoEnergyShield) != 0 || Get(Stat.YouHaveNoArmourOrEnergyShield) != 0,
             NoEnergyShieldFromIntelligence = Get(Stat.KeystoneSolipsism) != 0,
             GlobalDefencesPct = globalDefencesPct,
             EnergyShieldAdditiveModifiersInsteadApplyToWard = Get(Stat.EnergyShieldAdditiveModifiersInsteadApplyToWard) != 0,

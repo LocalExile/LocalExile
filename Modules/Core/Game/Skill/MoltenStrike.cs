@@ -28,13 +28,15 @@ public static class MoltenStrikeGeometry
     }
 
     public static (double MinDistance, double MaxDistance) DistanceBounds(int radiusPercent, int projectileSpeedPct,
+        int chainingRangePct) => DistanceBounds(radiusPercent, Math.Max(0, 100 + projectileSpeedPct) / 100.0, chainingRangePct);
+
+    internal static (double MinDistance, double MaxDistance) DistanceBounds(int radiusPercent, double projectileSpeedFactor,
         int chainingRangePct)
     {
         int aoePct = Math.Max(0, 100 + radiusPercent);
-        double speedFactor = Math.Max(0, 100 + projectileSpeedPct) / 100.0;
         double chainFactor = Math.Max(0, 100 + chainingRangePct) / 100.0;
-        int minScaled = (int)((int)(BaseMinDistance * aoePct / 100.0) * speedFactor * chainFactor);
-        int maxScaled = (int)((int)(BaseMaxDistance * aoePct / 100.0) * speedFactor * chainFactor);
+        int minScaled = (int)((int)(BaseMinDistance * aoePct / 100.0) * projectileSpeedFactor * chainFactor);
+        int maxScaled = (int)((int)(BaseMaxDistance * aoePct / 100.0) * projectileSpeedFactor * chainFactor);
         double min = Math.Max(BaseMinDistance, minScaled);
         double max = Math.Max(min, maxScaled);
         return (min, max);
@@ -599,7 +601,7 @@ public static partial class Game
                 if (!rageGranted)
                     rageGranted = RageOnHitWithWeaponLocked(player, attack: true, melee: true, critical,
                         weapon.ItemClass, skillStats, playerStats: playerStats, target: m);
-                CombatRushOnHit(player, skillStats, now);
+                CombatRushOnHit(player, skillStats, now, playerStats);
                 HallowOnMeleeHit(player, m, skillStats, now, playerStats);
                 ExcommunicateOnMeleeHit(player, m, skillStats, now, playerStats);
                 if (isStrikeTarget)
@@ -689,7 +691,8 @@ public static partial class Game
             return 0;
         }
         var own = SupportedSkill(player, skillId).Stats;
-        var merged = MergeSkillStats(CharacterPlayerStats(player), own);
+        var playerStats = CharacterPlayerStats(player);
+        var merged = MergeSkillStats(playerStats, own);
         int Merged(uint k) => merged.GetValueOrDefault(k);
 
         int totalCount = baseUse.Profile.Count;
@@ -712,7 +715,9 @@ public static partial class Game
             ? own.GetValueOrDefault(name) + areaStats.GetValueOrDefault(Stat.MoltenStrikeRadiusPlusPct)
             : areaStats.GetValueOrDefault(name);
         int radiusPercent = SkillArea.RadiusPercent(AreaGet, spell: false);
-        var (minDist, maxDist) = MoltenStrikeGeometry.DistanceBounds(radiusPercent, Merged(Stat.ProjectileSpeedPlusPct), Merged(Stat.ChainingRangePlusPct));
+        double projectileSpeedFactor = ProjectileSpeed.Scale(1, playerStats.GetValueOrDefault, own.GetValueOrDefault);
+        var (minDist, maxDist) = MoltenStrikeGeometry.DistanceBounds(radiusPercent, projectileSpeedFactor,
+            Merged(Stat.ChainingRangePlusPct));
         double clipSeconds = (SkillsFor(player).Clips(baseUse.Profile.Id)?.Flight?.Ms ?? 633) / 1000.0;
         // Client 0x141b6b3cf..0x141b6b411 adds 10 * base projectile count (before Zenith's 5th-attack +5) to molten_strike_projectile_animation_speed_+%.
         int animSpeedPct = MoltenStrikeGeometry.EffectiveAnimationSpeedPct(
@@ -737,7 +742,7 @@ public static partial class Game
             {
                 Origin = origin,
                 Aim = targets[0],
-                Payload = shot,
+                Payload = launched == 0 ? shot : shot with { OwnerAttackProjectile = false },
                 Profile = baseUse.Profile with { Count = count },
                 ProjectileTargets = targets,
                 ProjectileSpeeds = speeds

@@ -90,14 +90,16 @@ public static partial class Game
         }
 
         // Inspiration: "Supported Skills deal (3-7)% more Elemental Damage per Inspiration Charge".
-        int charges = player.SupportGems.InspirationCharges;
-        int perCharge = Get(Stat.ElementalDamagePlusPctFinalPerRighteousCharge);
-        if (charges > 0 && perCharge > 0)
-        {
-            double elemental = Math.Max(0, 1 + (double)perCharge * charges / 100.0);
+        double elemental = InspirationElementalDamageFactor(player, skill);
+        if (elemental != 1)
             packet = packet.Select((type, range) => type is DamageType.Fire or DamageType.Cold or DamageType.Lightning
                 ? range.Scale(elemental) : range);
-        }
         return packet;
+    }
+
+    static double InspirationElementalDamageFactor(Player player, IReadOnlyDictionary<uint, int>? skill)
+    {
+        int perCharge = skill?.GetValueOrDefault(InspirationElementalMore) ?? 0;
+        return perCharge > 0 ? 1 + (double)perCharge * player.SupportGems.InspirationCharges / 100d : 1;
     }
 }

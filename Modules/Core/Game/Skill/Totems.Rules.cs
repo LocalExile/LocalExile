@@ -307,6 +307,10 @@ public static partial class Game
         ActorScale.Saturate((long)GolemStat(stats, Stat.TotemElementalResistancePct)
             + GolemStat(stats, Stat.TotemElementalResistancesPct));
 
+    static int TotemUncappedResistance(MonsterCatalog.Variety? variety, int level, DamageType type, int elementalBonus) =>
+        ActorScale.Saturate((variety is null ? 0L : Monsters.BaseResistance(variety, level, type) ?? 0)
+            + (DamageTypes.IsElemental(type) ? elementalBonus : 0));
+
     /// <summary>Ancestral Guidance / Totem1 Mastery: enforces a 1.0 floor on a totem's action speed factor when
     /// <c>totems_action_speed_cannot_be_modified_below_base</c> is active.</summary>
     public static double TotemActionSpeedFactor(double factor, IReadOnlyDictionary<uint, int> stats) =>
@@ -556,7 +560,18 @@ public static partial class Game
         double moreLife = (moreLifePerTotem == 0 ? 1
             : Math.Max(0, 1 + moreLifePerTotem * (double)TotemAllowance(player, effect, own, stats) / 100))
             * Math.Max(0, 1 + Get(Stat.TotemLifePlusPctFinal) / 100d);
-        uint life = (uint)Math.Clamp(baseLife * (100L + Get(Stat.TotemLifePlusPct)) / 100d * moreLife, 1, int.MaxValue);
+        (int X, int Y) requested = (Math.Clamp(at.X, 0, Math.Max(0, player.Layout.GridW - 1)),
+            Math.Clamp(at.Y, 0, Math.Max(0, player.Layout.GridH - 1)));
+        int elementalResistance = TotemElementalResistanceBonus(stats);
+        long increasedLife = Get(Stat.TotemLifePlusPct);
+        if (Get(Stat.TotemLifeIncreasedByOvercappedFireResistance) != 0)
+        {
+            var defences = HasAnyDefensiveSharedAura(player) ? TotemDefensiveAuras(player, requested, AreaTime(player)) : default;
+            long uncappedFire = (long)TotemUncappedResistance(variety, level, DamageType.Fire, elementalResistance) + defences.FireResistance;
+            int maxFire = Math.Min(DamageModel.MaxResistCap, DamageModel.DefaultMaxResistance + defences.FireMaxResistance);
+            increasedLife += Math.Max(0L, uncappedFire - maxFire);
+        }
+        uint life = (uint)Math.Clamp(baseLife * (100d + increasedLife) / 100d * moreLife, 1, int.MaxValue);
         double seconds = Get(Stat.BaseTotemDuration) / 1000d * TotemDurationFactor(Get(Stat.TotemDurationPlusPct));
         TotemState.Aura? aura = null;
         if (SkillsFor(player).EffectId(effect) is { } id && TotemAuras.TryGetValue(id, out var source))
@@ -572,8 +587,6 @@ public static partial class Game
             };
         }
         int bodySize = Math.Clamp(variety.ObjectSize - 1, -1, 127);
-        (int X, int Y) requested = (Math.Clamp(at.X, 0, Math.Max(0, player.Layout.GridW - 1)),
-            Math.Clamp(at.Y, 0, Math.Max(0, player.Layout.GridH - 1)));
         bool searingBond = IsSearingBond(player, effect);
         int placementGroup = searingBond ? SearingBondPlacementGroup : 0;
         var place = requested;
@@ -768,8 +781,8 @@ public static partial class Game
             if (life != baseLife) objectStats.Add((Stat.MaximumLife, (int)life));
             if (spellTotem && Stat.UsesNoMana is var noMana) objectStats.Add((noMana, 1));
             if (movementPct != 0) objectStats.Add((Stat.MovementVelocityPlusPct, movementPct));
-            if (TotemElementalResistanceBonus(stats) is int eleRes and not 0)
-                objectStats.Add((Stat.BaseResistAllElementsPct, eleRes));
+            if (elementalResistance != 0)
+                objectStats.Add((Stat.BaseResistAllElementsPct, elementalResistance));
             if (GolemStat(stats, Stat.TotemsActionSpeedCannotBeModifiedBelowBase) != 0)
                 objectStats.Add((Stat.ActionSpeedCannotBeReducedBelowBase, 1));
             if (TotemCannotBeStunned(stats))
@@ -1308,6 +1321,7 @@ public static partial class Game
         var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: !attack,
             elementalSkill: IsElementalSkill(player, skill.Effect), area: SkillsFor(player).IsArea(skill.Effect))
             .ForWeapon(weaponLocal);
+        int inversionChance = skill.Stats.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance);
         bool hexblast = hexblastTarget != 0;
         string? effect = SkillsFor(player).EffectId(skill.Effect);
         bool shockConduit = ConsumesConduitShock(effect);
@@ -1354,6 +1368,10 @@ public static partial class Game
             if (blockedPct == 0) return;
             var addedPhysical = PoachersAddedPhysical(m, now);
             var hitInputs = ResolveRandomElementInputs(inputs, AreaRng(player));
+            var immolateFire = ImmolateAddedFire(player, skill.Stats, m, now);
+            if (!immolateFire.IsZero)
+                hitInputs = hitInputs with { Raw = hitInputs.Raw.Add(DamageType.Fire,
+                    immolateFire.Scale(hitInputs.AddedDamageEffectiveness)) };
             var contactHit = hit;
             if (!addedPhysical.IsZero || !ReferenceEquals(hitInputs, inputs))
             {
@@ -1361,7 +1379,8 @@ public static partial class Game
                 if (damageMore != 1) contactHit = contactHit.Scale(damageMore);
             }
             var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, attack, m,
-                GameEvents.WithOutgoingDamage(player, caster, m, hitRolls.RollWithExtraRolls(contactHit, AreaRng(player), 0)), now);
+                GameEvents.WithOutgoingDamage(player, caster, m, hitRolls.RollWithExtraRolls(contactHit, AreaRng(player), 0)), now,
+                immolateResolved: true);
             if (shockConduit) rolled = rolled.Scale(ConduitHitMore(conduitShock, conduitHitPct));
             if (flameSurgeBurningMore != 0 && BurningTarget(player, m, now))
                 rolled = rolled.Scale(Math.Max(0, 1 + flameSurgeBurningMore / 100d));
@@ -1381,7 +1400,7 @@ public static partial class Game
             rolled = HitRollModifiers.ApplyStrikeDamage(rolled, crit, caster);
             var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, attack, now, resistance,
                 PenetrationAgainst(player, id, now, penetration),
-                hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player));
+                hitRolls.InvertsResistance(AreaRng(player), inversionChance), AreaRng(player));
             int sourceMultiplier = crit ? SupportedCriticalMultiplier(player, totem.SkillId) : 100;
             int criticalMultiplier = crit ? CriticalMultiplierOn(m, sourceMultiplier, now, caster, skill.Stats) : 100;
             if (crit) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(criticalMultiplier, twiceCritical));
@@ -1477,6 +1496,13 @@ public static partial class Game
                 spell: true, crit, caster, skill.Stats, lifeBefore) with { Owner = null } : null;
             CommitAcceptedHitLocked(player, id, m, accepted, damage, now, "totem", playerKill: false,
                 stun: stun, skill: skill.Stats);
+            if (accepted.Life == 0)
+            {
+                TotemDevourOnKillLocked(m, skill.Stats);
+                if (ConsumeDevouredCorpseLocked(player, id, m, now, playerConsumes: false))
+                    session.Enqueue(() => SendWorldRemoval(player, id,
+                        $"0x02bd corpse 0x{id:x} ({m.Label}) devoured by the supported skill"));
+            }
         }
 
         long release = session.Runtime.Now;

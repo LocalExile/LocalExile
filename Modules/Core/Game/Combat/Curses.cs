@@ -1132,9 +1132,11 @@ public static partial class Game
             }
             if (m.HasCurses)
             {
+                if (m.Curses.All.Count > 0) m.Curses.Expire(now, rewardSouls: !dead && m.Hostile);
+                // A curse change can be the last wake before expiry. Read its new rate on this frame.
+                if (m.StatsDirty && m.Curses.Version != m.Curses.PresentedVersion) m.RebuildStats();
                 if (m.Curses.All.Count > 0)
                 {
-                    m.Curses.Expire(now, rewardSouls: !dead && m.Hostile);
                     var effects = m.Effects;
                     int Get(uint key) => effects[key];
                     m.Curses.Retime(now, RecipientEffectTime.Rate(5, Get), RecipientEffectTime.Rate(5, Get, temporalChains: true));
@@ -1193,6 +1195,11 @@ public static partial class Game
                 m.SpiderWebs.SetExpiryRate(now, rate);
                 m.TauntedUntil = RecipientEffectTime.RetimedDeadline(m.TauntedUntil, now, oldRate, rate);
                 m.CoveredInFrostUntil = RecipientEffectTime.RetimedDeadline(m.CoveredInFrostUntil, now, oldRate, rate);
+                if (m.CoveredInAshUntil > now)
+                {
+                    m.CoveredInAshUntil = RecipientEffectTime.RetimedDeadline(m.CoveredInAshUntil, now, oldRate, rate);
+                    PresentCoveredInAshLocked(player.Area, id, m, now);
+                }
                 m.RecipientDebuffRate = rate;
                 RetimePestilentStrike(player, id, m, now, oldRate, rate);
                 RetimeSoulrendDamage(player.Area, id, m, now, oldRate, rate);
@@ -1201,6 +1208,8 @@ public static partial class Game
                 RetimeScorchingRay(m, now, oldRate, rate);
                 RetimeVoidGaze(m, now, oldRate, rate);
                 RetimeFleshrendDamage(m, now, oldRate, rate);
+                TrackAttachedBrandExpiryRate(m, now, rate);
+                RetimeWintertideEnd(player.Area, id, m, now, oldRate, rate);
                 RetimeBloodSpells(player.Area, id, m, now, oldRate, rate);
                 m.Ruptures.SetExpiryRate(now, rate);
                 SetBleedingExpiryRate(m, now);

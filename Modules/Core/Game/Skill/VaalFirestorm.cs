@@ -36,7 +36,7 @@ public static partial class Game
                 int spread = SkillRadius(Player, FirestormSpreadRadius, source.Stats, spell: true, gem.Effect, caster);
                 double duration = SkillDurationModifiers.Seconds(Own(Stat.FirestormDropBurningGroundDurationMs),
                     Caster, Own, SkillDurationModifiers.Kinds.Vaal);
-                double dps = FireSpellGroundDps(source.Stats, caster, areaStats, duration, Own(Stat.BaseFireDamageToDealPerMinute))
+                double dps = FireSpellGroundDps(Player, source.Stats, caster, areaStats, duration, Own(Stat.BaseFireDamageToDealPerMinute))
                     * paid.PactDamageMore;
                 var loot = KillLootSupport.Read(source.Stats);
                 long spacing = Math.Max(1, ProjectileRuntime.Time(interval));

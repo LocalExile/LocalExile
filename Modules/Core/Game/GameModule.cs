@@ -645,6 +645,8 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
     }
     public ItemModStats.ModifierValueRule? ItemModifierValues(Item item, ModCatalog mods) =>
         HeistModifierMagnitudes.For(item, mods);
+    public bool IgnoreItemImplicits(Item item, ModCatalog mods) =>
+        Rules.IgnoresOwnImplicits(item);
     public ItemModStats.DerivedValue[]? ItemDerivedValues(Item item, ModCatalog mods) =>
         QualityReplacement.For(item, mods);
     static readonly uint CaptainCutlassType = InstanceEntities.ObjectTypeHash("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSwordD1");

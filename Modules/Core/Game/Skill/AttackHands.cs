@@ -221,7 +221,8 @@ public static partial class Game
                 local?.GetValueOrDefault(Stat.LocalCriticalStrikeChance) ?? 0,
                 local?.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct) ?? 0,
                 (local?.GetValueOrDefault(Stat.LocalWeaponCritChanceIs100) ?? 0) != 0)
-            + playerStats.GetValueOrDefault(Stat.AdditionalOffHandCriticalStrikeChanceWhileDualWielding));
+            + playerStats.GetValueOrDefault(Stat.AdditionalOffHandCriticalStrikeChanceWhileDualWielding)
+            + playerStats.GetValueOrDefault(Stat.AdditionalOffHandCriticalStrikeChancePermyriad));
 
     /// <summary>The off-hand swing's weapon base critical chance for the target-conditional chances (null: the main
     /// hand's, also for both hands at once).</summary>

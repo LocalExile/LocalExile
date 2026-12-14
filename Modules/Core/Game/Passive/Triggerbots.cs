@@ -92,9 +92,8 @@ public static partial class Game
     }
 
     /// <summary>
-    /// Triggered-spell hook (called in <c>TriggeredPayloads.cs</c> <c>PrepareTriggeredPayload</c> when
-    /// <c>brandOrigin is null</c>): if the player has active Triggerbots and the skill is an eligible triggered
-    /// spell, prepares the payload from each Triggerbot's position. The caller pays for the first cast and
+    /// Prepares the payload of an eligible triggered spell from each active Triggerbot when the trigger
+    /// can replace the spell's default origin. The caller pays for the first cast and
     /// commits the shared cooldown. The second cast pays its own skill cost without using another cooldown.
     /// </summary>
     public static bool TryWrapTriggerbotsPayload(Player player, ProjectileSession session, ushort id,

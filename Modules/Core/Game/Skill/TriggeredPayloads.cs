@@ -36,7 +36,7 @@ public static partial class Game
             || IsRegularLightningWarp(payload) || TriggerChaosDebuff(payload) || TriggeredArrowRain(payload)) return true;
         if (SpatialSpellEffect(payload)) return SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality).CanHit;
         if (TriggerGuardSpell(player, gem) || TriggerSummonSpell(player, gem)
-            || TriggerBrandSpell(player, gem.Effect) || MinionUtility(SkillsFor(player).EffectId(gem.Effect))) return true;
+            || TriggerBrandSpell(player, gem.Effect) || IsBrandRecall(player, gem.Effect) || MinionUtility(payload)) return true;
         string? effect = SkillsFor(player).EffectId(gem.Effect);
         if (TimedAreaSpellEffect(effect) && effect is not ("VaalDetonateDead" or VaalBladeVortexEffect) || PlacedArcPayload(effect)) return true;
         if (effect == "Portal") return true;
@@ -50,7 +50,7 @@ public static partial class Game
     // Prepare without payment or a player action. The caller commits the primary cast's cost before release.
     internal static Action? PrepareTriggeredPayload(Player player, ProjectileSession session, ushort id,
         (int X, int Y) aim, Func<bool> current, (int X, int Y)? brandOrigin = null, SpawnedMonster? brandedTarget = null,
-        uint triggerTarget = 0, bool allowDead = false, bool damageTaken = false)
+        uint triggerTarget = 0, bool allowDead = false, bool damageTaken = false, bool triggerbotsMayReplaceOrigin = false)
     {
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
@@ -94,8 +94,14 @@ public static partial class Game
                 if (current()) ReleaseArrowRain(session, id, skill, aim, critical, 0);
             };
         }
-        if (brandOrigin is null && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget, out var botRelease, allowDead))
+        if ((brandOrigin is null || triggerbotsMayReplaceOrigin)
+            && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget, out var botRelease, allowDead))
             return botRelease;
+        if (IsBrandRecall(player, gem.Effect))
+            return () => session.Enqueue(async () =>
+            {
+                if (current()) await CastBrandRecallFrom(player, id, current, brandOrigin);
+            });
         if (SkillsFor(player).EffectId(gem.Effect) == "Portal")
         {
             var portalOrigin = brandOrigin ?? player.Walk.Position(AreaTime(player));

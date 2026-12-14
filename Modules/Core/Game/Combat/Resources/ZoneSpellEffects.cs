@@ -263,8 +263,10 @@ public static partial class Game
             if (delta > 0 && zone.DrainPerSecond > 0)
             {
                 var energyShield = zone.Owner.EnergyShield;
-                double drainedFor = Math.Min(delta, energyShield.Current / zone.DrainPerSecond);
+                uint before = energyShield.Current;
+                double drainedFor = Math.Min(delta, before / zone.DrainPerSecond);
                 energyShield.Lose(drainedFor * zone.DrainPerSecond, ref zone.DrainCarry);
+                if (energyShield.Current < before) energyShield.Interrupt(now);
                 zone.Owner.Frames.Area?.Life.Changed(zone.Owner);
                 zone.DrainSeconds += drainedFor;
                 if (zone.StageInterval > 0)
@@ -399,7 +401,7 @@ public static partial class Game
         UpdateZoneRecipients(sigil, now, changedStage: true);
     }
 
-    static double SigilEnemyDamageFactor(Player player, SpawnedMonster attacker, double now)
+    internal static double SigilEnemyDamageFactor(Player player, SpawnedMonster attacker, double now)
     {
         if (!attacker.Hostile || !TryZoneSpellArea(player, out var area) || area.Sigils.Count == 0) return 1;
         int modifier = 0;

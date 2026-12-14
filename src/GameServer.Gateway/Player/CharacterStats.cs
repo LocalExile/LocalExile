@@ -178,6 +178,7 @@ public static class CharacterStats
     {
         public bool ConvertSuppressionToSpellDodge { get; init; }
         public int BaseSpellDodgeChance { get; init; }
+        public bool NoArmour { get; init; }
         public int MeleeDamageBonusAttributesFromJewels { get; init; }
         public bool IronFortressStrengthBonus { get; init; }
         public bool NoEnergyShield { get; init; }
@@ -481,7 +482,8 @@ public static class CharacterStats
             evasionValue = 0;
         }
         int armour = convertedManaArmour ?? Rating(armourValue), evasion = Rating(evasionValue);
-        if (convertedManaArmour.HasValue) armourWhileMoving = null;
+        if (b.NoArmour) armour = 0;
+        if (convertedManaArmour.HasValue || b.NoArmour) armourWhileMoving = null;
         // Native ClientStrings IntelligenceDescription: 10 Intelligence grants 1% increased ES.
         // Pinned PoB CalcPerform applies complete groups after resolving final attributes.
         long esIntPct = b.NoIntelligenceBonuses || b.NoEnergyShieldFromIntelligence ? 0L : intel / 10L;
