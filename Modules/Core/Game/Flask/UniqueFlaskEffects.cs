@@ -7,9 +7,6 @@ public static partial class Game
     const int FlaskNearbyRadius = 30;
     const uint FlaskShockHolder = 0x4653_484B; // 'FSHK'
     const uint FlaskPetrifyHolder = 0x4650_4554; // 'FPET'
-    // BuffDefinitions 614 = flask_petrification ("Replica Rumi's Concoction", Stats is_petrified and
-    // base_additional_physical_damage_reduction_%), verified in data/client.db.
-    const ushort FlaskPetrificationBuffRow = 614;
 
     sealed class DivinationBuffState
     {
@@ -284,22 +281,6 @@ public static partial class Game
         double previousAction = player.ElementalAilments.ActionFactor(now);
         player.ElementalAilments.HoldActionStop(FlaskPetrifyHolder, until, now);
         PlayerAilmentsChangedLocked(player, previousAction, now);
-    }
-
-    /// <summary>The Petrified icon (BuffDefinitions flask_petrification, named after the flask) for an effect that
-    /// petrifies, beside the flask's own buff and with its time. It grants no physical damage reduction: the icon no
-    /// longer states it (poewiki version history).</summary>
-    internal static void ShowFlaskPetrification(UtilityFlasks.Active effect, Player player)
-    {
-        if (effect.LocalStats?.GetValueOrDefault(Stat.LocalFlaskIsPetrified) is not > 0) return;
-        double seconds = (effect.Ends - effect.Started) * effect.ExpiryRate;
-        player.Area.Buffs.Set(player.Id, new(FlaskPetrificationBuffRow, player.Id, U68: Buff.Seconds(seconds), Tag: effect.Buff));
-    }
-
-    internal static void EndFlaskPetrification(UtilityFlasks.Active effect, Player player)
-    {
-        if (effect.LocalStats?.GetValueOrDefault(Stat.LocalFlaskIsPetrified) is > 0)
-            player.Area.Buffs.Clear(player.Id, FlaskPetrificationBuffRow, player.Id, tag: effect.Buff);
     }
 
     internal static IEnumerable<UtilityFlasks.Source> DynamicUniqueFlaskSources(Player player, double now)

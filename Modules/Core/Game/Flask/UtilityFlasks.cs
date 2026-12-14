@@ -597,7 +597,6 @@ public static partial class Game
     static void QueueUtilityFlaskEnd(Player player, FlaskAutomationState state, UtilityFlasks.Active effect, string why)
     {
         UtilityFlasks.EndBuffs(effect, player);
-        EndFlaskPetrification(effect, player);
         Note($"player buff: {effect.Name} (flask {effect.Slot}) effect ends ({why})");
     }
 
@@ -633,11 +632,7 @@ public static partial class Game
                         bool live = player.PlayerLife > 0 && effect.Ends > now
                             && player.UtilityFlaskEffects.IsLatest(effect.ItemId, effect.Activation)
                             && ReferenceEquals(player.UtilityFlaskEffects.Of(effect.ItemId), effect);
-                        if (live)
-                        {
-                            UtilityFlasks.ShowBuffs(effect with { Started = now }, player, FlaskEffectVisual(player, effect.Slot));
-                            ShowFlaskPetrification(effect with { Started = now }, player);
-                        }
+                        if (live) UtilityFlasks.ShowBuffs(effect with { Started = now }, player, FlaskEffectVisual(player, effect.Slot));
                         packet = [prefix];
                     }
                     state.Packets.RemoveAt(0); sent = true; return packet;
