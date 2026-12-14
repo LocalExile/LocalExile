@@ -147,7 +147,7 @@ public sealed class AtlasModule : IModule
                 }
                 // The catch-up is saved after the run's own node is sent (Apply's doc), and also when a send above failed.
                 finally { await StandardCatchUp.Announce(peer, data, caughtUp, mapRun?.Area.Tier); }
-                await MemoryTears.OnMapCompleted(peer, node);
+                await MemoryTears.OnMapCompleted(peer, node, monster);
                 await AstrolabesAndVaults.OnMapCompleted(peer, node);
                 await GameEvents.RunMapCompleted(peer);
                 if (AtlasFeature.IsKiracMissionRun(mapRun))
@@ -262,10 +262,13 @@ public sealed class AtlasModule : IModule
         GameEvents.ItemUse.Add(module.Manifest.Id, AtlasFeature.UseAtlasSkillBook);
         GameEvents.MapDeviceOpened.Add(module.Manifest.Id, AtlasFeature.AttachCarriedMapDeviceAlterations);
         GameEvents.MapDeviceOpened.Add(module.Manifest.Id, MavenWitnessing.SyncWritAccess);
-        GameEvents.Packet(InstanceMapDevice.SelectEldritchAltarId).Add(module.Manifest.Id, (player, bytes) =>
-            bytes.Length >= InstanceMapDevice.SelectEldritchAltarLength
-                ? EldritchAltars.HandleSelectAltar(player, InstanceMapDevice.ReadSelectEldritchAltar(bytes))
-                : Task.FromResult(false));
+        GameEvents.Packet(InstanceMapDevice.SelectEldritchAltarId).Add(module.Manifest.Id, async (player, bytes) =>
+        {
+            if (bytes.Length < InstanceMapDevice.SelectEldritchAltarLength) return false;
+            var choice = InstanceMapDevice.ReadSelectEldritchAltar(bytes);
+            return await MemoryTears.SelectMemoryAltar(player, choice)
+                || await EldritchAltars.HandleSelectAltar(player, choice);
+        });
         GameEvents.RulesetEvent.Add(module.Manifest.Id, MavenWitnessing.OnRulesetEvent);
         GameEvents.Command(module.Manifest.Id, "atlas_unlock", "/atlas_unlock (dev: grant Atlas beacons, invitations and primordial keys)", async (player, args) =>
         {
