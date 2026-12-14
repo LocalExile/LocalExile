@@ -385,7 +385,7 @@ public static class HeistPlanning
             await PlayerOf(player).Tell($"This Heist requires {cost} Rogue's Markers.");
             return true;
         }
-        if (!await HeistTrip.Start(module, player, plan, entry, cost, stats))
+        if (!await HeistTrip.Start(module, player, plan, entry, cost, stats, rogues))
             await PlayerOf(player).Tell("That Heist layout is unavailable. Your items were kept.");
         return true;
     }

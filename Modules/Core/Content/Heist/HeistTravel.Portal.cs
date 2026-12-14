@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Modules.Heist;
@@ -18,6 +19,23 @@ sealed partial class HeistTravel
     static string PortalKey(Player p) => $"Heist.portal.{p.VitalsSessionId}";
     // Set while the viewer's stand is open, so a module reload closes only an open one.
     static string OpenKey(Player p) => PortalKey(p) + ".open";
+
+    // The owner's prepared, not yet entered signature by character: its portal stands on every harbour arrival until a
+    // newer signature or the first arrival (HeistSignature) ends it. Lost with the module or server; the kept signature
+    // is then planned again (HeistTrip.Restore).
+    static readonly ConcurrentDictionary<string, (string Token, PendingTransfer Visit)> Signatures = new(StringComparer.OrdinalIgnoreCase);
+
+    public static bool Keeps(Player p, string token) =>
+        Signatures.TryGetValue(CharacterName(p), out var kept) && kept.Token == token;
+
+    // The owner's kept signature, if any; it retires their earlier paid routes (a new Heist closes the old one).
+    static bool Signed(Player p, out (string Token, PendingTransfer Visit) signed)
+    {
+        if (!Signatures.TryGetValue(CharacterName(p), out signed)) return false;
+        if (HeistSignature.Pending(p, signed.Token)) return true;
+        Signatures.TryRemove(new(CharacterName(p), signed));
+        return false;
+    }
 
     // An unentered signature's portal stands while its contract is kept (HeistSignature).
     bool Valid(Player p, Passage passage) => passage.Trip is { } route ? Available(p, route) : HeistSignature.Pending(p, passage.Token);
@@ -52,7 +70,7 @@ sealed partial class HeistTravel
 
     /// <summary>Opens the portal of a prepared signature once the retired one has finished closing. False when the harbour
     /// has no portal stand (the caller travels at once).</summary>
-    public static async Task<bool> Sign(Player p, PendingTransfer transfer, int signing, string token)
+    public static async Task<bool> Sign(Player p, PendingTransfer transfer, int signing, string token, bool opening)
     {
         if (p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == MissionPortal) is not { } tile) return false;
         var view = harbours.GetOrCreateValue(p);
@@ -70,8 +88,9 @@ sealed partial class HeistTravel
         {
             if (view.Signing != signing) return true;
             view.Signed = signing;
-            if (instance == p.Instance && !p.LeavingArea && !p.Closed && p.PendingTransfer is null)
-                await Place(p, view, instance, tile, transfer, null, token);
+            Signatures[CharacterName(p)] = (token, transfer);
+            if (instance == p.Instance && !p.LeavingArea && !p.Closed && p.PendingTransfer is null && view.Adiyah is null)
+                await Place(p, view, instance, tile, transfer, null, token, opening);
             return true;
         }
         finally
@@ -93,8 +112,8 @@ sealed partial class HeistTravel
         finally { view.Gate.Release(); }
     }
 
-    // A paid route offered again (return, relog, new harbour).
-    static async Task<bool> Offer(Player p, PendingTransfer transfer, Route route)
+    // A paid route or a kept signature offered again (return, relog, new harbour): it stands open.
+    static async Task<bool> Offer(Player p, PendingTransfer transfer, Route? route, string? token = null)
     {
         if (p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == MissionPortal) is not { } tile) return false;
         var view = harbours.GetOrCreateValue(p);
@@ -105,8 +124,9 @@ sealed partial class HeistTravel
         try
         {
             if (instance != p.Instance || p.LeavingArea || p.Closed || p.PendingTransfer is not null) return true;
-            if (view.Adiyah is not null || view.Placing) return view.Adiyah is not null && view.Adiyah.Trip == route;
-            return await Place(p, view, instance, tile, transfer, route, null);
+            if (view.Adiyah is not null || view.Placing)
+                return view.Adiyah is not null && view.Adiyah.Trip == route && view.Adiyah.Token == token;
+            return await Place(p, view, instance, tile, transfer, route, token, opening: false);
         }
         finally
         {
@@ -117,13 +137,12 @@ sealed partial class HeistTravel
 
     // Under view.Gate and the viewer's ViewOf.
     static async Task<bool> Place(Player p, Harbour view, InstanceState instance,
-        GameServer.Data.Terrain.Generation.PlacedTileObject tile, PendingTransfer transfer, Route? route, string? token)
+        GameServer.Data.Terrain.Generation.PlacedTileObject tile, PendingTransfer transfer, Route? route, string? token, bool opening)
     {
         // MissionEntryPortal.ot drives the driver's local open_portal state
         // and the three client-only socket animations on the 0 -> 1 edge. The create sets open = 0 as the server's
         // (flags 0x02): unset, the client keeps its own value and the update makes no edge (no opening animation).
-        // Only a signature opens it; a paid route offered again (return, relog, new harbour) stands open.
-        bool opening = route is null;
+        // Only a new signature opens it; one offered again (return, relog, new harbour) stands open.
         // After a module reload the viewer's stand is still on screen: it is adopted, not created twice.
         if (view.Stand == 0 && uint.TryParse(instance.ContentState.GetValueOrDefault(PortalKey(p)), out var adopted))
             view.Stand = adopted;

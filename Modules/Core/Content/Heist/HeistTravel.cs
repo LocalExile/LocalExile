@@ -193,8 +193,13 @@ sealed partial class HeistTravel(HeistMissionController missions)
                 portal.Listed = true;
             }
         }
+        // The owner's signed, not yet entered Heist stands open again on every harbour arrival, and replaces their
+        // earlier paid routes until it is entered (MarkPaid then retires them).
+        bool signed = Signed(p, out var signature);
+        if (signed && view.Adiyah is null && !view.Placing) await Offer(p, signature.Visit, null, signature.Token);
         foreach (var (_, route) in Routes)
         {
+            if (signed && Same(p, route.Run.Owner)) continue;
             if (view.Placing || !Available(p, route) || Replaced(p, view, route) || view.Adiyah?.Trip == route
                 || view.Portals.Values.Any(e => e.Trip == route)) continue;
             if (view.Adiyah is null && await Offer(p, Visit(route), route)) continue;

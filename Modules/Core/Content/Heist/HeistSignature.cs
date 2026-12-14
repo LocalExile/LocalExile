@@ -3,18 +3,21 @@ using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Modules.Heist;
 
-/// <summary>A signed contract or blueprint that nobody has entered yet. Signing takes the item from Adiyah's slot and the
-/// Markers at once (retail: the contract leaves the slot when the portal opens). They are kept in the character's save
-/// until the owner first arrives in the Heist (<see cref="Redeem"/>). A signature that can no longer be entered gives
-/// both back (<see cref="Refund"/>): a layout that could not be built, or the owner entering any area other than a Heist
-/// while it is still kept. That happens after leaving the Rogue Harbour, relogging or a server restart, because an
-/// unentered signature's portal belongs to one harbour visit. A newer signature replaces the record, so the earlier
-/// contract is spent, as retail closes the old Heist when a new one is signed.</summary>
+/// <summary>A signed contract or blueprint. Signing takes the item from Adiyah's slot and the Markers at once (retail:
+/// the contract leaves the slot when the portal opens). The signature is kept in the character's save until the owner
+/// first arrives in the Heist (<see cref="Redeem"/>), so its portal stands in the Rogue Harbour across visits, relogs and
+/// restarts (rebuilt from <see cref="Kept"/>). Only a signature that can never be entered gives both back
+/// (<see cref="Refund"/>): a layout that could not be built, or a refused first arrival. A newer signature replaces the
+/// record, so the earlier contract is spent, as retail closes the old Heist when a new one is signed.</summary>
 static class HeistSignature
 {
     const string Key = "Heist.signature";
 
-    sealed record Record(string Token, CharacterSaves.SavedItem Item, int Markers);
+    sealed record Record(string Token, CharacterSaves.SavedItem Item, int Markers, byte Row = 0, string? Crew = null,
+        bool HardMode = false);
+
+    /// <summary>The kept signature, enough to plan its Heist again.</summary>
+    public sealed record Signature(string Token, Item Item, byte Row, byte[] Crew, bool HardMode);
 
     static Record? Read(Player p)
     {
@@ -25,9 +28,20 @@ static class HeistSignature
 
     public static bool Pending(Player p, string? token) => token is not null && Read(p)?.Token == token;
 
+    public static Signature? Kept(Player p)
+    {
+        if (Read(p) is not { } record) return null;
+        try
+        {
+            return new(record.Token, CharacterSaves.FromSaved(record.Item, ItemsFor(p)), record.Row,
+                Convert.FromHexString(record.Crew ?? ""), record.HardMode);
+        }
+        catch (Exception) { return null; }
+    }
+
     /// <summary>Takes the slot's item and <paramref name="cost"/> Markers (main inventory first, then the Heist Locker) in
     /// one save and keeps them as the signature. Null (nothing taken) when the slot or the Markers changed.</summary>
-    public static async Task<string?> Take(Player p, byte row, InventoryItem entry, int cost)
+    public static async Task<string?> Take(Player p, byte row, InventoryItem entry, int cost, byte[] crew, bool hardMode)
     {
         var items = ItemsOf(p);
         uint coin = InstanceEntities.ObjectTypeHash(HeistTables.HeistCoinPath);
@@ -45,7 +59,7 @@ static class HeistSignature
             if (fromLocker > 0) locker = items.Pay(HeistTables.HeistLockerRow, coin, fromLocker)
                 ?? throw new InvalidOperationException("Rogue's Markers disappeared from locker");
             if (items.Remove(row, held.Id) is null) throw new InvalidOperationException("Contract disappeared during signing");
-            var record = new Record(token, CharacterSaves.ToSaved(held.Item, ItemsFor(p).Mods), cost);
+            var record = new Record(token, CharacterSaves.ToSaved(held.Item, ItemsFor(p).Mods), cost, row, Convert.ToHexString(crew), hardMode);
             if (!CharacterSaves.ChangeModuleData(CharacterName(p), Key, _ => JsonSerializer.Serialize(record, CharacterSaves.Opts)))
                 throw new InvalidOperationException("Heist signature could not be saved");
             taken = true;
@@ -94,12 +108,4 @@ static class HeistSignature
     static Task SendPayment(Player p, PlayerInventories items, byte row, PlayerInventories.Payment? payment, string what) =>
         payment is null ? Task.CompletedTask : PlayerOf(p).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(row),
             items.NextRevision(row), [.. payment.Removed, .. payment.Changed.Select(c => c.Id)], payment.Changed), what);
-
-    public static void Register(string id) =>
-        // An unentered signature's portal lives only in the harbour visit that signed it.
-        GameEvents.PlayerEntered.Add(id, async player =>
-        {
-            if (!HeistTables.IsMissionArea(player.Layout.Id, player.Layout.Hash))
-                await Refund(player, null, "The Heist you signed was not entered.");
-        });
 }
