@@ -101,7 +101,7 @@ public sealed class GemVendorStock
                 && skills.PlayerLevelReq(gem.Variant(0).Effect, 1) <= level).Order()];
         if (lilly) return Filter(VendorCatalog.Default.Gems("Lilly Roth")
             .Where(rule => sellable.ContainsKey(rule.Base)).Select(rule => sellable[rule.Base]).Distinct().Order());
-        var available = npcs.AvailableRewards(flags);
+        var available = npcs.AvailableOrNextRewards(flags);
         bool Done(int row) => available.Contains(row) || rewards.Find(row)?.TakenFlag is { } taken && flags.Contains(taken);
         string vendor = npcId.Contains("/Act1/") ? "Nessa" : npcId.Contains("/Act2/") ? "Yeena"
             : npcId.Contains("/Act3/") ? "Clarissa" : npcId.Contains("/Act4/") ? "Petarus and Vanja" : "";

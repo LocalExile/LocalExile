@@ -257,6 +257,8 @@ public sealed class GameModule : IModule, IDisposable
         });
         GameEvents.MonsterKilled.Add(module.Manifest.Id, global::Game.DeathsOathKilled);
         GameEvents.Kill.Add(module.Manifest.Id, global::KingInMists.CommitKill);
+        // The Brute bursts into gore where he dies (Monster/BruteDeath.cs).
+        GameEvents.Kill.Add(module.Manifest.Id, global::BruteDeath.Killed);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea("AzmeriLeagueBoss", global::KingInMists.TickRitualHex));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea("AzmeriLeagueBoss", global::KingInMists.TickMazeRecovery));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => global::KingInMists.Leaving(player));
@@ -547,6 +549,8 @@ public sealed class GameModule : IModule, IDisposable
         // Curses, Withered, grounds and the other debuffs monsters put on the player (Game.PlayerDebuffs).
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, Rules.PlayerDebuffStats);
         module.Lifetime.Own(global::BrineKing.CleanupOnUnload());
+        module.Lifetime.Own(MonsterKitHooks.AddComboBindings(KorellFireWalls.Bindings));
+        Rules.RegisterEncounter(Rules.VaganSwordTornadoRegistration);
         Rules.RegisterEncounter(new(EncounterRegistration.AllAreas, nameof(AtlasEncounters),
             ctx => new AtlasEncounters(ctx), CanRun: static area => area.Monsters.Count > 0));
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::AtlasBosses.PlayerStats);

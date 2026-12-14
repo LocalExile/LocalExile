@@ -529,7 +529,7 @@ public static partial class Game
             if (at.Count == 0 && scattered.TryGetValue(rule, out var spot)) at = [spot];
             if (at.Count == 0) Console.WriteLine($"[gateway] {player.Connection.Remote} quest chest {rule.ChestType}: no room or tile places it");
             foreach (var o in at)
-                await CreateQuestChest(player, rule, o with { Model = QuestChestModel(o.Type) ?? o.Model });
+                await CreateQuestChest(player, rule, o with { Model = QuestChestPlacedModel(o) });
         }
         foreach (var door in doors) await CreateQuestObject(player, door.Object, door.At);
         foreach (var rule in questObjects)
@@ -856,6 +856,14 @@ public static partial class Game
     }
 
     public static string? QuestChestModel(string type) => ChestModels.GetValueOrDefault(type);
+
+    // A chest placed from a tile record whose Chests.dat model is only a placeholder barrel (ChurchAltar, the Golden Hand
+    // altar in The Crypt: AOFiles Barrel1.ao) shows the tile's own mesh through the record's virtual model, as the Rhoa
+    // Nests do; sending the barrel put a breakable barrel on the altar.
+    static string QuestChestPlacedModel(GlyphQuest.Placement o) =>
+        QuestChestModel(o.Type) is { } own
+        && !(o.VirtualModel && o.Model.Length > 0 && own.StartsWith("Metadata/Chests/Barrels/", StringComparison.OrdinalIgnoreCase))
+            ? own : o.Model;
 
     // A quest chest's Positioned size (Chest.ot object_size 2, blocking).
     public const int QuestChestSize = 1;

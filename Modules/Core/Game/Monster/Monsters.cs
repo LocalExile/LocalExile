@@ -2686,7 +2686,7 @@ public static partial class Game
             if (pitLeap) beamAim = PitPrimordialLanding(player, m, from, playerAt);
             bool groundAim = karuiDash || pitLeap || namharimProwl || janaarDash || LioneyeDelayedBarrage.Handles(m.Variety, a.Effect);
             var aim = groundAim ? beamAim : a.AreaAtSelf ? from : playerAt;
-            uint? aimedObject = groundAim ? null : a.AreaAtSelf ? id : player.Id;
+            uint? aimedObject = groundAim || BetrayalVines.Handles(m.Variety, a.Effect) ? null : a.AreaAtSelf ? id : player.Id;
             if (scytheDash)
             {
                 aim = beamAim = ExpeditionScytheLanding(player, m, from, playerAt);
@@ -2784,6 +2784,12 @@ public static partial class Game
         // A clip-only action (a dev command's NoContact) lands nothing: its hit or area belongs to the caller, which
         // sends it on its own clock. A zero-damage contact here would only play the clip's hit effect.
         if (a.NoContact) return true;
+        if (IsVaganSwordTornado(m.Variety?.Row, a.Effect))
+        {
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))
+                await StartVaganSwordTornado(player, id, m, a, seq);
+            return false;
+        }
         // A module that owns this contact lands the hit itself; returning here still runs the swing's normal completion
         // (a clip-only action would leave the AI cadence waiting).
         if (MonsterKitHooks.HasContactOwners && MonsterKitHooks.OwnsContact(player, id, m, a)) return false;
@@ -3109,6 +3115,11 @@ public static partial class Game
         if (m.Variety?.Row == 9276 && a.Effect == ExpeditionRain)
         {
             await RunExpeditionRain(player, id, m, action, seq, startedAt, seconds, beamOrigin, beamAim);
+            return false;
+        }
+        if (BetrayalVines.Handles(m.Variety, a.Effect))
+        {
+            await ReleaseBetrayalVines(player, id, m, action, areaAim, startedAt + seconds * BetrayalVines.ContactFraction);
             return false;
         }
         if (ErsiVolatileRing.Handles(m.Variety, a.Effect))
@@ -4750,8 +4761,11 @@ public static partial class Game
         // The player's passive enemy auras with a conversion: the hit and its ailment base convert alike, so ignite
         // sees the converted damage. Converting does not remove stun, so the hit recovery below reads a.Damage.
         var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now) * IntimidateOutgoingFactor(m, now));
-        if (EnemyAuraConversionLocked(player, m, here, now, StatOf) is { } auraConversion)
-            (rolled, baseHit) = (rolled.Convert(auraConversion), baseHit.Convert(auraConversion));
+        var outgoingConversion = EnemyAuraConversionLocked(player, m, here, now, StatOf);
+        if (PoisonedPhysicalToChaosPct(m, now) is > 0 and var poisonConversion)
+            (outgoingConversion ??= new()).AddGlobal(DamageType.Physical, DamageType.Chaos, poisonConversion);
+        if (outgoingConversion is not null)
+            (rolled, baseHit) = (rolled.Convert(outgoingConversion), baseHit.Convert(outgoingConversion));
         // Glacial Wave, Sap and Frigid Wake: less/reduced damage dealt scales both the hit and its ailment base.
         double lessened = m.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(m, now)
             * SigilEnemyDamageFactor(player, m, now)
@@ -4958,7 +4972,7 @@ public static partial class Game
         long lifeBefore = player.PlayerLife;
         int lifeDamage = DamagePlayerHitFrom(player, physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage), chaosDamage,
             now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile, reportHit: GameEvents.MonsterHitTaken.Any,
-            out var report, lifeAndShieldRecoup: recoup, recoupSuppressed: suppressed, blocked: blocked);
+            out var report, lifeAndShieldRecoup: recoup, recoupSuppressed: suppressed, blocked: blocked, recoupCritical: monsterCritical);
         player.PlayerLife = (uint)Math.Max(0, lifeBefore - lifeDamage);
         if (player.PlayerLife > 0 && report.LifeLeech > 0)
             ApplyOwnedLeechLocked(player, LeechOf(player), report.LifeLeech, 0, now);
@@ -5134,6 +5148,7 @@ public static partial class Game
         }
         if (!blocked && player.PlayerLife > 0)
             IncomingImpaleContactLocked(player, id, m, attackHit, rolled[DamageType.Physical].Min, now, here, stats);
+        RecoverOnReachingLowLifeLocked(player, (uint)lifeBefore, stats);
         uint life = player.PlayerLife;
         RageWhenHitLocked(player);
         int blindChance = m.Effects[Stat.GlobalChanceToBlindOnHitPct] + a.BlindChance;
@@ -5249,8 +5264,7 @@ public static partial class Game
         else
         {
             player.RecentEvents.Record(StatConditions.BeenStunned, now);
-            player.WardBreak.Stunned(now, PanelStats.ZealotsOath(Get) ? player.Pools.EnergyShield : player.PlayerMaxLife,
-                Get(WardBreakEffects.StunRecoverySource));
+            WardBreakOnStunLocked(player, now, Get);
             if (Get(Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou) is > 0 and var adrenalinePer100)
                 AdrenalineOnStunnedLocked(player, now, seconds, adrenalinePer100);
             RecordUniqueTriggerStunnedLocked(player, stats, now);

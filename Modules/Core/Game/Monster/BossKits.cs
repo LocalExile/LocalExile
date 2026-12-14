@@ -200,6 +200,7 @@ public static class BossKits
             || variety.Row == 9413 && effect is (BeidatProjectiles.AxeThrow or BeidatProjectiles.Snipe)) return true;
         if (SareshPhase.Continuation(variety, effect)) return true;
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
+        if (BetrayalVines.Handles(variety, effect)) return true;
         if (NamharimAttacks.IsNamharim(variety) && effect == NamharimAttacks.VineTrap
             || NamharimAttacks.IsAmbush(variety, effect) || NamharimAttacks.IsProwl(variety, effect)) return true;
         if (JanaarAttacks.IsDash(variety, effect) || JanaarAttacks.IsScreech(variety, effect)) return true;
@@ -830,6 +831,16 @@ public static class BossKits
                 kit.Add(new(effect, ScaleNewNativeAction(wall), Math.Max(cooldown, 12)));
                 continue;
             }
+            if (BetrayalVines.Handles(variety, effect))
+            {
+                var cast = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect, Seconds = catalog.CastTimeMs(effect) / 1000d, Range = 38, Spell = true, Ranged = true,
+                    Projectile = null, Use = null, Damage = DamagePacket.Empty,
+                };
+                kit.Add(new(effect, cast, Math.Max(cooldown, 6)));
+                continue;
+            }
             if (ErsiVolatileRing.Handles(variety, effect))
             {
                 var cast = AttackFor(player, variety, level, effect, id) with
@@ -920,7 +931,7 @@ public static class BossKits
                 }
                 continue;
             }
-            if (unique && !MonsterSkills.IsFleshrendRaise(effect) && (SkillCatalog.IsEmptyAction(effect) || MonsterCandidateCues.IsDirectCombo(variety, effect))
+            if (unique && !MonsterSkills.IsFleshrendRaise(effect)
                 && MonsterCombos.HasCombo(catalog, variety, effect))
             {
                 if (MonsterCombos.BuildParentAttack(player, variety, level, effect, id, comboChildIds) is { } combo)
@@ -1293,6 +1304,13 @@ public static class BossKits
                 Release = MonsterReleaseFor(player, variety, effect, level, matriarchMortar) };
         }
         var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
+        if (Game.IsVaganSwordTornado(variety.Row, effect))
+            return attack with
+            {
+                AreaAtSelf = true,
+                AreaRadius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(14, Get, spell: true),
+                CannotStun = Get(Stat.CannotStun) != 0,
+            };
         if (BestiaryFireSpray.Handles(variety, effect) && ArtShot(catalog, effect, level) is { } fireSpray)
             return attack with { Projectile = fireSpray, Ranged = true, ReleaseEffect = null, Release = BestiaryFireSpray.Contact };
         var kind = ActionClasses.OfEffect(effect);

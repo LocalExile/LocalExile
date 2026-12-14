@@ -216,9 +216,20 @@ public static partial class Game
     /// <paramref name="type"/> on a monster lasting until <paramref name="until"/>. A minion's ailments are not its
     /// owner's. Under the Monsters lock.</summary>
     const string PoisonedChaosResistance = "poisoned_chaos_resistance";
+    const string PoisonedPhysicalToChaos = "poisoned_physical_to_chaos";
 
     public static void InflictedLocked(Player player, SpawnedMonster m, AilmentType type, double until) =>
         InflictedLocked(player, m, type, until, countAsInflicted: true, playerStats: null);
+
+    static int PoisonedPhysicalToChaosPct(SpawnedMonster target, double now)
+    {
+        if (!target.HasSourceValues || target.Poisons.Stacks(now) == 0) return 0;
+        int conversion = 0;
+        foreach (var (source, value) in target.SourceValues(PoisonedPhysicalToChaos))
+            if (target.SourceMarked(source, InflictedKeys[(int)AilmentType.Poison], now))
+                conversion = Math.Max(conversion, value);
+        return Math.Min(100, conversion);
+    }
 
     internal static void InflictedLocked(Player player, SpawnedMonster m, AilmentType type, double until, bool countAsInflicted,
         IReadOnlyDictionary<uint, int>? playerStats = null, bool wasNotChilledBefore = false)
@@ -230,6 +241,9 @@ public static partial class Game
             m.SetSourceValue(player.Id, PoisonedChaosResistance,
                 playerStats?.GetValueOrDefault(Stat.EnemiesPoisonedByYouChaosResistancePlusPct)
                     ?? PlayerStat(player, Stat.EnemiesPoisonedByYouChaosResistancePlusPct));
+            m.SetSourceValue(player.Id, PoisonedPhysicalToChaos,
+                playerStats?.GetValueOrDefault(Stat.EnemiesPoisonedByYouHavePhysicalDamagePctConvertedToChaos)
+                    ?? PlayerStat(player, Stat.EnemiesPoisonedByYouHavePhysicalDamagePctConvertedToChaos));
         }
         if (!countAsInflicted || !m.Hostile) return;
         bool rules = EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.Inflict);

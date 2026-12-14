@@ -413,6 +413,7 @@ public static partial class Game
         /// <summary>Releases a resolved use at the runtime's current instant. Call in the area's frame.</summary>
         public long ReleaseNow(ProjectileUse use)
         {
+            if (use.Profile is { Count: 0, LaunchArea: null }) return 0;
             if (use.Payload is ProjectileOffense { Fusillade: { } cast } shot)
             {
                 QueueFusillade(use, shot, cast);
@@ -1355,12 +1356,8 @@ public static partial class Game
             int projectileFreezeChance = 0;
             if (shot.FreezingPulseFalloff)
             {
-                // The gem loses up to half its damage over the flight. Its inherent freeze chance fades
-                // from 25% to zero during the first quarter, independently of other freeze sources.
-                var flight = contact.Projectile;
-                double range = Math.Min(flight.Profile.Range,
-                    flight.Profile.Speed * flight.Profile.Lifetime / ProjectileRuntime.QuantaPerSecond);
-                double progress = Math.Clamp(flight.Distance / range, 0, 1);
+                // Damage falls by up to half; the inherent freeze chance fades over the first quarter.
+                double progress = FreezingPulseFlightProgress(contact.Projectile);
                 shot = shot.ScaleDamage(1 - progress * .5);
                 projectileFreezeChance = (int)Math.Round(25 * Math.Max(0, 1 - 4 * progress));
             }
@@ -1568,6 +1565,8 @@ public static partial class Game
                 onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at),
                 breakdown: taken ?? mitigated, impaleBonus: damage - directDamage);
             if (hit is null) return ProjectileHitResult.Miss;
+            if (ownHit && !immune && target.Hostile && contact is { IsArea: true, Stage: "volcanic-fissure" })
+                shot.CrystalfallContact?.Invoke(target, at);
             ApplyFlameWallBurn(contact, target, Player.Area);
             if (shot.FromTotem && !immune)
             {
@@ -1937,7 +1936,9 @@ public static partial class Game
             if (value.Kind == ProjectileEventKind.Spawn && p.Profile.HideVisual) return;
             if (value.Kind == ProjectileEventKind.Spawn && p.Use.Payload is ProjectileOffense primary
                 && ((p.ParentId == 0 && (primary.ClientPredicted
-                        || !primary.FromTotem && !primary.FromTrapOrMine
+                        // A mirage's shot is not the player's own action: the client draws nothing for it (Caustic Arrow
+                        // from a Mirage Archer flew invisible).
+                        || !primary.FromTotem && !primary.FromTrapOrMine && !primary.Mirage
                             && ActionDrawsPrimaryProjectile(SkillsFor(Player).EffectId(primary.Effect), primary.PlayerAction)))
                     || (primary.ClientPredicted && p.Profile.HidePredictedVisual))) return;
             if (value.Kind == ProjectileEventKind.Spawn)

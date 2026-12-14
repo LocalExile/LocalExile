@@ -14,7 +14,7 @@ public static partial class Game
             if (!player.Layout.WalkableFor(landing.X, landing.Y, 0) || player.Barrier.Contains(landing)) return null;
             double now = ProjectileWorldTime(player);
             departure = player.Walk.Position(now);
-            player.Walk.Teleport(landing.X, landing.Y, now);
+            player.Walk.TeleportForSkill(landing.X, landing.Y, now);
             return InstanceProtocol.Teleport(player.Id, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ);
         });
         return departure;

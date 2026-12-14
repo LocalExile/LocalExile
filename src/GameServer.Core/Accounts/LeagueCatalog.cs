@@ -21,6 +21,9 @@ public sealed record League(string Name, string Base, bool Hardcore, bool Ssf, s
     public bool Creatable { get; init; } = true;
     /// <summary>It has ended: no new characters, and its characters cannot be entered until they migrate to the parent.</summary>
     public bool Ended { get; init; }
+    /// <summary>Turned off by its user (<see cref="LeagueCatalog.Disable"/>): not offered, and its characters are listed,
+    /// marked and cannot be entered. Nothing of it is changed, so it all comes back when it is turned on again.</summary>
+    public bool Disabled { get; init; }
     /// <summary>"HardMode": which of the game files' data its characters use.</summary>
     public string? DataSet { get; init; }
     /// <summary>What it is made of: the modules its <c>modules.json</c> loads (paths under Modules/), then its <see cref="Mods"/>.</summary>
@@ -91,15 +94,19 @@ public sealed class LeagueCatalog
 
     /// <param name="mods">The ids of the mods that are on; null: not checked.</param>
     public LeagueCatalog(IEnumerable<League> leagues, IReadOnlyList<string>? errors = null, IReadOnlyDictionary<string, ModuleLimits>? limits = null,
-        IReadOnlySet<string>? mods = null)
+        IReadOnlySet<string>? mods = null) : this(leagues, errors, limits, mods, null) { }
+
+    LeagueCatalog(IEnumerable<League> leagues, IReadOnlyList<string>? errors, IReadOnlyDictionary<string, ModuleLimits>? limits,
+        IReadOnlySet<string>? mods, string? disabled)
     {
         var errs = new List<string>(errors ?? []);
         var list = new List<League>();
+        var byName = new Dictionary<string, League>(StringComparer.OrdinalIgnoreCase);
         // The first of a name stays: the repository's own leagues come before a mod's.
         foreach (var l in leagues)
-            if (list.Any(o => o.Name.Equals(l.Name, StringComparison.OrdinalIgnoreCase))) errs.Add($"{l.Name}: a league of that name is already loaded");
+            if (!byName.TryAdd(l.Name, l)) errs.Add($"{l.Name}: a league of that name is already loaded");
             else list.Add(l);
-        var byName = list.ToDictionary(l => l.Name, StringComparer.OrdinalIgnoreCase);
+
         bool Rooted(League l)
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -126,9 +133,18 @@ public sealed class LeagueCatalog
             if (limits is not null && ModFolders.Clash(l.Modules, limits) is { } clash) { errs.Add($"{l.Name}: {clash}"); continue; }
             good.Add(l);
         }
+        // Only validated leagues can keep a card available on the create screen.
+        if (disabled is not null && File.Exists(disabled))
+        {
+            try { good = Disable(good, File.ReadAllText(disabled), errs); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                errs.Add($"{disabled}: {e.Message}");
+            }
+        }
         Loaded = good;
         Errors = errs;
-        All = [.. good.Where(l => l.Creatable && !l.Ended)];
+        All = [.. good.Where(l => l.Creatable && !l.Ended && !l.Disabled)];
     }
 
     /// <summary>The leagues in a folder: each a subfolder with a league.json and a modules.json, and Source/ or Binaries/; with the
@@ -136,7 +152,12 @@ public sealed class LeagueCatalog
     /// <paramref name="modules"/> are the folders of modules, and <paramref name="mods"/> the folders of the mods that are on
     /// (<see cref="ModFolders.On"/>): a mod's <c>Leagues/</c> is read after <paramref name="folder"/>, and the leagues must
     /// keep the limits both declare.</summary>
-    public static LeagueCatalog FromFolder(string folder, string? moduleChanges = null, IEnumerable<string>? modules = null, IReadOnlyList<string>? mods = null)
+    public static LeagueCatalog FromFolder(string folder, string? moduleChanges = null, IEnumerable<string>? modules = null, IReadOnlyList<string>? mods = null) =>
+        FromFolder(folder, moduleChanges, modules, mods, null);
+
+    /// <summary>Load the folder with the user's file of leagues and modes turned off.</summary>
+    public static LeagueCatalog FromFolder(string folder, string? moduleChanges, IEnumerable<string>? modules, IReadOnlyList<string>? mods,
+        string? disabled)
     {
         var leagues = new List<League>();
         var errors = new List<string>();
@@ -151,7 +172,7 @@ public sealed class LeagueCatalog
         }
         if (moduleChanges is not null && File.Exists(moduleChanges)) leagues = ChangeModules(leagues, File.ReadAllText(moduleChanges), errors, limits);
         return new(leagues.OrderBy(l => !l.Name.Equals(Standard, StringComparison.OrdinalIgnoreCase)), errors, limits,
-            mods?.Select(m => Path.GetFileName(m)!).ToHashSet(StringComparer.OrdinalIgnoreCase));
+            mods?.Select(m => Path.GetFileName(m)!).ToHashSet(StringComparer.OrdinalIgnoreCase), disabled);
     }
 
     /// <summary>The user's own lists, over the leagues' <c>modules.json</c> and "mods" (which stay as they ship):
@@ -196,6 +217,54 @@ public sealed class LeagueCatalog
         }
     }
 
+    /// <summary>The leagues and modes its user turned off: <c>{"leagues": [names], "modes": ["hardcore", "ssf", or a form
+    /// such as "ruthless"]}</c>. A league named, one of a mode named (<see cref="League.Hardcore"/>, <see cref="League.Ssf"/>,
+    /// <see cref="League.Form"/>), and every league whose check box hangs on one of those (<see cref="League.EntryOf"/>) is
+    /// <see cref="League.Disabled"/>. A league that does not exist is an error line; a mode no league has changes nothing. A
+    /// file that would leave no card on the create screen, or cannot be read, turns nothing off.</summary>
+    public static List<League> Disable(List<League> leagues, string json, List<string> errors)
+    {
+        const string Name = "disabled-leagues.json";
+        JsonDocument doc;
+        try { doc = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }); }
+        catch (JsonException e) { errors.Add($"{Name}: {e.Message}"); return leagues; }
+        using (doc)
+        {
+            var root = doc.RootElement;
+            string[]? Names(string key) => !root.TryGetProperty(key, out var list) ? []
+                : list.ValueKind == JsonValueKind.Array && list.EnumerateArray().All(e => e.ValueKind == JsonValueKind.String) ? [.. list.EnumerateArray().Select(e => e.GetString()!)] : null;
+            if (root.ValueKind != JsonValueKind.Object || Names("leagues") is not { } names || Names("modes") is not { } modes)
+            {
+                errors.Add($"{Name}: not {{\"leagues\": [...], \"modes\": [...]}} lists of names");
+                return leagues;
+            }
+            var off = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in names)
+                if (leagues.FirstOrDefault(l => l.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } league) off.Add(league.Name);
+                else errors.Add($"{Name}: no league \"{name}\"");
+            static bool Of(League l, string mode) => mode.Equals("hardcore", StringComparison.OrdinalIgnoreCase) ? l.Hardcore
+                : mode.Equals("ssf", StringComparison.OrdinalIgnoreCase) ? l.Ssf
+                : l.Form is { } form && form.Equals(mode, StringComparison.OrdinalIgnoreCase);
+            foreach (var l in leagues)
+                if (modes.Any(m => Of(l, m))) off.Add(l.Name);
+            // A check box needs its card: what hangs on a league turned off goes with it.
+            for (bool more = true; more;)
+            {
+                more = false;
+                foreach (var l in leagues)
+                    if (l.EntryOf is { } card && off.Contains(card) && off.Add(l.Name)) more = true;
+            }
+            if (off.Count == 0) return leagues;
+            static bool Card(League l) => l.IsMain && l.Creatable && !l.Ended;
+            if (leagues.Any(Card) && !leagues.Any(l => Card(l) && !off.Contains(l.Name)))
+            {
+                errors.Add($"{Name}: it would leave no league to create a character in; nothing is turned off");
+                return leagues;
+            }
+            return [.. leagues.Select(l => off.Contains(l.Name) ? l with { Disabled = true } : l)];
+        }
+    }
+
     static League Read(string folderName, string path)
     {
         using var doc = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
@@ -225,10 +294,12 @@ public sealed class LeagueCatalog
         };
     }
 
-    /// <summary>The leagues in the configured folder and in the mods, with the user's own lists (<c>data/league-modules.json</c>).</summary>
+    /// <summary>The leagues in the configured folder and in the mods, with the user's own lists (<c>data/league-modules.json</c>)
+    /// and the leagues and modes they turned off (<c>data/disabled-leagues.json</c>; <c>Game_DISABLED_LEAGUES</c> moves it).</summary>
     public static LeagueCatalog FromEnvironment() => FromFolder(Environment.GetEnvironmentVariable("Game_LEAGUES_FOLDER") ?? "Leagues",
         Environment.GetEnvironmentVariable("Game_LEAGUE_MODULES") ?? Path.Combine("data", "league-modules.json"),
-        [Environment.GetEnvironmentVariable("Game_MODULES_FOLDER") ?? "Modules"], ModFolders.On());
+        [Environment.GetEnvironmentVariable("Game_MODULES_FOLDER") ?? "Modules"], ModFolders.On(),
+        Environment.GetEnvironmentVariable("Game_DISABLED_LEAGUES") ?? Path.Combine("data", "disabled-leagues.json"));
 
     /// <summary>The leagues as they were when this server started: leagues come and go only with a restart.</summary>
     public static LeagueCatalog Startup => _startup.Value;
@@ -239,8 +310,8 @@ public sealed class LeagueCatalog
     public static string StashKey(string account, string? league) =>
         string.IsNullOrEmpty(league) || league.Equals(Standard, StringComparison.OrdinalIgnoreCase) ? account : $"{account} ({league})";
 
-    /// <summary>Whether a saved character of this league can be played: not one with no folder, an ended one or Void.</summary>
-    public bool CanEnter(string? name) => ResolveSavedLeague(name) is { Loaded: true, Ended: false };
+    /// <summary>Whether a saved character of this league can be played: not one with no folder, an ended or turned off one, or Void.</summary>
+    public bool CanEnter(string? name) => ResolveSavedLeague(name) is { Loaded: true, Ended: false, Disabled: false };
 
     /// <summary>A league that can be created in.</summary>
     public League? Find(string? name) =>
@@ -256,7 +327,7 @@ public sealed class LeagueCatalog
         ?? new League(name, name, false, false) { Loaded = false };
 
     /// <summary>Ended (past) loaded leagues, available for past-league filtering and migration.</summary>
-    public IReadOnlyList<League> PastLeagues => [.. Loaded.Where(l => l.Ended)];
+    public IReadOnlyList<League> PastLeagues => [.. Loaded.Where(l => l.Ended && !l.Disabled)];
 
     public IReadOnlyList<LeagueEntry> Entries() => [.. All.Select(l => l.Entry())];
 

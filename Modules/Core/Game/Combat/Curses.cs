@@ -371,7 +371,7 @@ public static partial class Game
         {
             monster.Ailments.RefreshChillAndShock(now);
             RefreshGlacialCageChills(monster, now);
-            monster.Ignites.Refresh(now);
+            RefreshMonsterIgnitesLocked(monster, now);
         }
         if (newlyCursed && !fromPlacement && !aura && casterId is null)
         {
@@ -577,6 +577,10 @@ public static partial class Game
         if (curse.Count != 0) ApplyCurseDataLocked(owner, target, 0, effect, curse, now, false, casterStats, casterId: casterId);
     }
 
+    static readonly string[] RandomHitHexes = [.. CurseCatalog.All
+        .Where(entry => !entry.Value.Mark && entry.Value.Family is null && entry.Key != "Pacify")
+        .Select(entry => entry.Key)];
+
     static void CursesOnHitLocked(Player player, SpawnedMonster target, ushort sourceSkill, bool spell, double now,
         IReadOnlyDictionary<uint, int>? sourceStats, IReadOnlyDictionary<uint, int> hitStats,
         bool playerHit, bool ownHit, Random random, bool meleeStrike = false, bool allowSecondaryHextouch = false)
@@ -585,6 +589,10 @@ public static partial class Game
         if (target.Dead || target.Life == 0 || secondary && !allowSecondaryHextouch) return;
         if (!secondary && playerHit)
         {
+            int randomHex = hitStats.GetValueOrDefault(Stat.RandomCurseOnHitPctAgainstUncursedEnemies);
+            if (randomHex > 0 && (!target.HasCurses || !target.Curses.HasActive(now))
+                && RandomRolls.Chance(randomHex, 100, random))
+                ApplyItemCurseLocked(player, target, RandomHitHexes[random.Next(RandomHitHexes.Length)], 1, now, hitStats);
             TemporalChainsOnSuccessfulHitLocked(player, target, now, hitStats,
                 hitStats.GetValueOrDefault(Stat.CurseOnHitPctTemporalChains), random);
             ItemCursesOnHitLocked(player, target, hitStats, now, ownHit, random);
@@ -689,13 +697,28 @@ public static partial class Game
         return true;
     }
 
+    // A mark cast without a target (the cursor on a big boss's body but off its hover outline, or the boss moving
+    // under it during the cast) goes to the living hostile monster whose body is at the aim, the nearest one first.
+    static SpawnedMonster? MarkTargetAt(Player player, (int X, int Y) aim, double now)
+    {
+        SpawnedMonster? best = null;
+        double bestGap = double.MaxValue;
+        foreach (var m in player.Area.Monsters.Values)
+        {
+            if (m.WorldHidden || !MinionMayTarget(m)) continue;
+            double gap = Dist(m.Walk.Position(now), aim) - Math.Clamp((m.Variety?.ObjectSize ?? 1) - 1, 0, 127);
+            if (gap <= 6 && gap < bestGap) { best = m; bestGap = gap; }
+        }
+        return best;
+    }
+
     static void ApplyCurseTargetsLocked(Player player, ushort skill, SupportedGem gem, CurseCatalog.Definition curse,
         (int X, int Y) aim, uint target, double now, IReadOnlyDictionary<uint, int> playerStats,
         (int X, int Y)? cascadeFrom = null, int extraAreas = 0, bool fromPlacement = false)
     {
         if (curse.Mark)
         {
-            if (player.Area.Monsters.GetValueOrDefault(target) is { } marked)
+            if ((player.Area.Monsters.GetValueOrDefault(target) ?? MarkTargetAt(player, aim, now)) is { } marked)
                 ApplyCurseLocked(player, marked, skill, now, false, gem, playerStats, 0, 1, fromPlacement: fromPlacement);
             return;
         }

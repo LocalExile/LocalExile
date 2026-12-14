@@ -206,6 +206,8 @@ public static partial class Game
         var random = player.IncomingHitRandom;
         int Player(uint name) => GolemStat(g.Player, name);
         bool unwavering = effects[Stat.KeystoneUnwaveringStance] != 0;
+        bool meleeThornsContact = !reflectedPhysical && !attack.Spell && !attack.Secondary && !attack.Ranged
+            && attack.Projectile is null;
         if (!attack.Spell && !attack.Secondary && !unwavering)
         {
             int lowLifeEvasion = MonsterOnLowLife(m) ? effects[Stat.EvasionRatingPlusPctWhenOnLowLife] : 0;
@@ -253,6 +255,10 @@ public static partial class Game
                     PublishEnergyShieldLocked(player, g);
                 }
             }
+            if (g.Shield < g.MaximumShield && RandomRolls.Chance(effects[Stat.EnergyShieldRechargesOnBlockPct], 100, random))
+                g.ShieldPool.StartRecharge(now, name => effects[name]);
+            if (meleeThornsContact)
+                ApplyMeleeThornsToMonsterLocked(player, attacker, source, effects.Stats, now, byMinion: true);
             player.Minions.OutputQueue.Add(new([], null, g.Id, m, PlayerMinions.OutputKind.Life));
             if (reflectedPhysical || unwavering || source.Effects[Stat.CannotStun] != 0
                 || effects[Stat.CannotBeStunnedByBlockedHits] != 0)
@@ -485,6 +491,8 @@ public static partial class Game
                 flags: MonsterHitFlags(blocked: false, critical), kind: 0x03, code: HitCode(mitigated),
                 angle: HitAngle(to.X - from.X, to.Y - from.Y)), null, g.Id, m, WorldId: attacker));
         player.Minions.OutputQueue.Add(new([], "golem takes damage", g.Id, m, PlayerMinions.OutputKind.Life));
+        if (meleeThornsContact)
+            ApplyMeleeThornsToMonsterLocked(player, attacker, source, effects.Stats, now, byMinion: true);
         if (m.Life == 0)
         {
             if (source.Hostile && g.Definition.Id == MistyReflectionEffect) MistyReflectionKilled(player, g, now);

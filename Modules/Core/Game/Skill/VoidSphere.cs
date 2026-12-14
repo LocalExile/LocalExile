@@ -59,7 +59,7 @@ public static partial class Game
         internal bool HasVoidSphere(uint caster) => VoidSpheres.TryGetValue(Player.Area, out var spheres)
             && spheres.ContainsKey(caster);
 
-        readonly record struct VoidSpherePattern(double Duration, long Interval, int Radius, int Hinder);
+        readonly record struct VoidSpherePattern(double Duration, long Interval, int Radius, int Hinder, bool Delayed);
 
         VoidSpherePattern? CaptureVoidSphere(int effect, IReadOnlyDictionary<uint, int> own)
         {
@@ -74,7 +74,8 @@ public static partial class Game
             double rate = 1 + ((double)stats.GetValueOrDefault(Stat.BlackholePulseFrequencyPlusPct)
                 + own.GetValueOrDefault(Stat.BlackholePulseFrequencyPlusPct)) / 100;
             long interval = ProjectileRuntime.Time(Math.Max(TickSeconds, milliseconds / (1000 * Math.Max(.01, rate))));
-            return new(duration, interval, radius, Math.Max(0, -own.GetValueOrDefault(Stat.BlackholeHinderPct)));
+            return new(duration, interval, radius, Math.Max(0, -own.GetValueOrDefault(Stat.BlackholeHinderPct)),
+                SkillsFor(Player).EffectId(effect) == "VoidSphereAltX");
         }
 
         internal void ReleaseVoidSphere(uint caster, int effect, IReadOnlyDictionary<uint, int> own,
@@ -87,7 +88,7 @@ public static partial class Game
         long ReleaseVoidSphere(uint caster, VoidSpherePattern pattern, (int X, int Y) centre, Func<bool> current,
             Action<(int X, int Y), int, double> hit)
         {
-            var (duration, interval, radius, hinder) = pattern;
+            var (duration, interval, radius, hinder, delayed) = pattern;
             long end = Runtime.Now + ProjectileRuntime.Time(duration);
             uint id = Player.TakeObjectId();
             var area = Player.Area;
@@ -102,7 +103,12 @@ public static partial class Game
                 new EffectObject(centre.X, centre.Y, VoidSphereArt).Blob()), wake: true);
             Runtime.Schedule(end, () => RemoveVoidSphere(spheres, sphere, retire: false));
             int pulses = 0;
-            Pulse();
+            if (delayed)
+            {
+                long first = Runtime.Now + interval;
+                if (first < end) Runtime.Schedule(first, Pulse);
+            }
+            else Pulse();
             return end;
 
             void Pulse()

@@ -692,7 +692,7 @@ public static partial class Game
         var skills = SkillsFor(player);
         var scope = SkillCostScopeFor(skills, skill);
         var costStats = WithResourcePoolCosts(player, skill, WithBlessingCost(player, skill), ManaCostPool(player, skill),
-            WarcryLifeCostPercent(scope, playerStats, skill.Stats));
+            AdditionalLifeCostPercent(scope, playerStats, skill.Stats));
         bool? shocked = LightningCostShock(player, scope, playerStats, costStats);
         MergeSkillStatsInto(playerStats.GetValueOrDefault, (key, value) => playerStats[key] = value,
             costStats, skills.IsChannelled(skill.Effect), SkillCostMore(player, skill.Stats), scope, shocked);
@@ -707,16 +707,21 @@ public static partial class Game
         return skill.Stats.GetValueOrDefault(Stat.ManaweaveCostEqualsPctUnreservedMana) > 0 ? UnreservedMana(player) : -1;
     }
 
-    static int WarcryLifeCostPercent(SkillCostScope scope, IReadOnlyDictionary<uint, int> character,
-        IReadOnlyDictionary<uint, int> own) => (scope & SkillCostScope.Warcry) == 0 ? 0
-        : ActorScale.Saturate((long)character.GetValueOrDefault(Stat.WarcriesCostPctOfLife)
-            + own.GetValueOrDefault(Stat.WarcriesCostPctOfLife));
+    static int AdditionalLifeCostPercent(SkillCostScope scope, IReadOnlyDictionary<uint, int> character,
+        IReadOnlyDictionary<uint, int> own)
+    {
+        long percent = (scope & SkillCostScope.Spell) != 0 ? character.GetValueOrDefault(Stat.SpellBaseLifeCostPct) : 0;
+        if ((scope & SkillCostScope.Warcry) != 0)
+            percent += Math.Max(0, (long)character.GetValueOrDefault(Stat.WarcriesCostPctOfLife)
+                + own.GetValueOrDefault(Stat.WarcriesCostPctOfLife));
+        return ActorScale.Saturate(percent);
+    }
 
     // Native percentage costs use maximum resources, before reservations.
     static IReadOnlyDictionary<uint, int> WithResourcePoolCosts(Player player, SupportedGem skill,
-        IReadOnlyDictionary<uint, int> own, int manaPool, int warcryLifePercent)
+        IReadOnlyDictionary<uint, int> own, int manaPool, int extraLifePercent)
     {
-        long lifePercent = (long)own.GetValueOrDefault(Stat.BaseLifeCostPct) + Math.Max(0, warcryLifePercent);
+        long lifePercent = (long)own.GetValueOrDefault(Stat.BaseLifeCostPct) + extraLifePercent;
         var manaCosts = WithManaPoolCost(player, skill, own, manaPool);
         if (lifePercent <= 0) return manaCosts;
         int flatLife = 0;
@@ -1297,6 +1302,7 @@ public static partial class Game
             // Vicious Projectiles: "10% less Attack Speed".
             * Math.Max(.01, 1 + Get(Stat.SupportProjectileAttackSpeedPlusPctFinal) / 100.0)
             * (proxy ? Math.Max(.01, 1 + Get(Stat.SupportAncestorSlamTotemAttackSpeedPlusPctFinal) / 100.0) : 1.0);
+        if (offHand is not null) more *= OffHandRunegraftSpeedMultiplier(stats);
         if (!proxy && skills.IsAttack(gem.Effect))
             more *= SkillAttackTiming.SuppressingFireAttackFactor(skills.IsMelee(gem.Effect), stats);
         if (unarmedMelee)
@@ -1507,7 +1513,7 @@ public static partial class Game
         int manaPool = ManaCostPool(player, gem);
         var scope = SkillCostScopeFor(skills, gem);
         var ownCostStats = WithResourcePoolCosts(player, gem, gem.Stats, manaPool,
-            WarcryLifeCostPercent(scope, caster, gem.Stats));
+            AdditionalLifeCostPercent(scope, caster, gem.Stats));
         var stats = MergeSkillStats(caster, ownCostStats, skills.IsChannelled(gem.Effect), SkillCostMore(player, gem.Stats), scope,
             LightningCostShock(player, scope, caster, ownCostStats));
         if (skills.IsMovement(gem.Effect) && stats.GetValueOrDefault(Stat.DamagePlusPctWithMovementSkills) is int movementDamage and not 0)
@@ -1772,6 +1778,11 @@ public static partial class Game
         if (!attack && !secondary && Get(Stat.KeystoneBattlemage) != 0
             && WeaponIn(player, ActiveMainHand(player))?.LocalDamage is { } mainHandDamage)
             raw = raw.Add(mainHandDamage.Scale(AddedEffectiveness(player, gem.Effect, gem.Level)));
+        if (!attack && !secondary && Get(Stat.GainPctOfTwoHandWeaponPhysicalDamageAsAddedSpellDamage) is > 0 and var spellbound
+            && ActiveMainHand(player) is { } spellboundWeapon && WeaponTypeDamage.TwoHanded(spellboundWeapon.Type?.Class)
+            && WeaponIn(player, spellboundWeapon)?.LocalDamage is { } weaponDamage)
+            raw = raw.Add(DamageType.Physical,
+                weaponDamage[DamageType.Physical].Scale(spellbound * addedDamageEffectiveness / 100d));
         if (!attack && !secondary && addedChaos > 0)
             raw = raw.Add(GameServer.Core.World.DamageType.Chaos,
                 new GameServer.Core.World.DamageRange(addedChaos, addedChaos).Scale(AddedEffectiveness(player, gem.Effect, gem.Level)));
