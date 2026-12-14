@@ -27,6 +27,7 @@ public static class BlightTowers
     public const string SmotheringStatsKey = "blight_smothering";
     public const string TemporalStatsKey = "blight_temporal";
     public const string PetrifiedStatsKey = "blight_petrified";
+    const string StoneGazeSlowStatsKey = "blight_stone_gaze_slow";
     public const string GlacialCageStatsKey = "blight_glacial_cage";
     public const string StunStatsKey = "blight_seismic_stun";
     public const string InvigorationStatsKey = "blight_invigoration";
@@ -524,8 +525,9 @@ public static class BlightTowers
                     living.Add((id, info.Lane, m, m.Walk.Position(now)));
         }
 
-        // 1. Expire timed control debuffs (Stone Gaze, Glacial Cage, Seismic stun, Brittle/Sap/Scorch/Malediction) and step Meteor burning ground.
+        // 1. Expire timed control debuffs (Stone Gaze, Glacial Cage, Seismic stun, Brittle/Sap/Scorch) and step Meteor burning ground.
         ExpireTimedControls(d, player, now);
+        StepPendingPetrifications(d, player, now);
         await StepBurningGrounds(player, d, living, now);
         await StepLightningStorms(player, d, living, now, update);
 
@@ -634,6 +636,9 @@ public static class BlightTowers
             }
             if (tower.Id == "PetrificationTower")
             {
+                // GrantedEffectStatSets[10799–10802]: 2 seconds of slowing, then 5 seconds of petrification.
+                int delayPct = ringStats.GetValueOrDefault(Stat.BlightStonegazeTowerPetrifyTickSpeedPlusPct);
+                double startsAt = now + 2.0 * Math.Max(0.0, 1.0 + delayPct / 100.0);
                 double dur = 5.0 * Math.Max(0.25, 1.0 + ringStats.GetValueOrDefault(Stat.BlightStonegazeTowerDurationPlusPct) / 100.0);
                 int maxTargets = 10 + empower * 2;
                 int hitsToBreak = 7 + empower;
@@ -646,8 +651,12 @@ public static class BlightTowers
                 {
                     if (count >= maxTargets) break;
                     if (e.M.CannotBeStunned || e.M.Effects.CannotBeStunned) continue;
-                    ApplyTimedControl(d, e.Id, e.M, PetrifiedStatsKey, now + dur, petrifyStats);
-                    lock (d) d.PetrifyHitsLeft[e.Id] = hitsToBreak;
+                    lock (d)
+                    {
+                        if (d.TimedControls.GetValueOrDefault((e.Id, PetrifiedStatsKey)) > now
+                            || !d.PendingPetrifications.TryAdd(e.Id, new(startsAt, dur, hitsToBreak, petrifyStats))) continue;
+                        e.M.SetTemporaryStats(StoneGazeSlowStatsKey, StoneGazeSlowStats);
+                    }
                     count++;
                 }
                 continue;
@@ -1049,6 +1058,29 @@ public static class BlightTowers
             await BlightEncounter.Shared(player, member => SendWorldRemoval(member, id, "Blight Shock Nova ground expired"));
     }
 
+    static void StepPendingPetrifications(Defence d, Player player, double now)
+    {
+        lock (d)
+        {
+            List<uint>? completed = null;
+            foreach (var (id, pending) in d.PendingPetrifications)
+            {
+                bool alive = player.Area.Monsters.TryGetValue(id, out var monster)
+                    && !monster.Dead && monster.Life > 0 && !d.Resolved.Contains(id);
+                if (alive && now < pending.StartsAt) continue;
+                (completed ??= []).Add(id);
+                if (monster is null) continue;
+                monster.RemoveTemporaryStats(StoneGazeSlowStatsKey);
+                double until = pending.StartsAt + pending.Duration;
+                if (!alive || now >= until || monster.CannotBeStunned || monster.Effects.CannotBeStunned) continue;
+                ApplyTimedControl(d, id, monster, PetrifiedStatsKey, until, pending.Stats);
+                d.PetrifyHitsLeft[id] = pending.HitsToBreak;
+            }
+            if (completed is null) return;
+            foreach (uint id in completed) d.PendingPetrifications.Remove(id);
+        }
+    }
+
     static void StartLightningStorm(Defence d, Spot spot, (int X, int Y) centre, double radius, int damage, int empower, bool bypasses,
         IReadOnlyDictionary<uint, int> ringStats, double now)
     {
@@ -1326,6 +1358,8 @@ public static class BlightTowers
             monsterIds = [.. d.Monsters.Keys];
             d.TimedControls.Clear();
             d.PetrifyHitsLeft.Clear();
+            d.PendingPetrifications.Clear();
+            d.LightningStorms.Clear();
             d.BurningGrounds.Clear();
             d.InvigoratedBuffInstances.Clear();
         }
@@ -1340,6 +1374,7 @@ public static class BlightTowers
             m.RemoveTemporaryStats(SmotheringStatsKey);
             m.RemoveTemporaryStats(TemporalStatsKey);
             m.RemoveTemporaryStats(PetrifiedStatsKey);
+            m.RemoveTemporaryStats(StoneGazeSlowStatsKey);
             m.RemoveTemporaryStats(GlacialCageStatsKey);
             m.RemoveTemporaryStats(StunStatsKey);
             m.RemoveTemporaryStats(InvigorationStatsKey);

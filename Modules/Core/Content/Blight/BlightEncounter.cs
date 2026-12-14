@@ -41,6 +41,8 @@ public readonly record struct BurningGroundZone(int X, int Y, double Until, int 
 internal readonly record struct LightningStormZone(uint Tower, ushort ImpactSkill, int X, int Y, double Radius, double ImpactRadius,
     double Until, double Interval, double NextStrike, int Damage, int TargetCount, int Shock, bool BypassesImmunity);
 
+internal readonly record struct PendingPetrification(double StartsAt, double Duration, int HitsToBreak, IReadOnlyDictionary<uint, int> Stats);
+
 internal sealed record SeismicCascade(int Count, double Interval, double Start, double Range, int Damage, double StunSeconds, string Source)
 {
     public int Fired { get; set; }
@@ -86,6 +88,8 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     public readonly Dictionary<(uint MonsterId, string Key), double> TimedControls = [];
     /// <summary>Remaining hits before Stone Gaze petrification breaks for each petrified monster.</summary>
     public readonly Dictionary<uint, int> PetrifyHitsLeft = [];
+    internal readonly Dictionary<uint, PendingPetrification> PendingPetrifications = [];
+    internal readonly List<LightningStormZone> LightningStorms = [];
     /// <summary>Active Meteor Tower Burning Ground zones.</summary>
     public readonly List<BurningGroundZone> BurningGrounds = [];
     internal readonly List<ShockGroundPatch> ShockGrounds = [];
