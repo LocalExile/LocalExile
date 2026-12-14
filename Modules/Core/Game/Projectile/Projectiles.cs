@@ -1439,6 +1439,15 @@ public static partial class Game
                 immolateResolved: immolateResolved);
             var hallowingFlame = ownHit && !shot.Spell && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect))
                 ? AddHallowingFlameDamageLocked(Player, target, ref rolled, at) : null;
+            var bleed = shot.Bleed;
+            if (!shot.Spell && (bleed.Max > 0 || bleed.CriticalMax > 0))
+            {
+                double bleedMore = ConditionalSupportMore(shot.SkillStats, attack: true,
+                    chilled: target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, at) > 0, lowLife: false,
+                    fullLife: shot.SkillStats.GetValueOrDefault(Stat.SupportDamageWhileOnFullLifePlusPctFinal) != 0
+                        && AttackSupportOnFullLife(Player), lifetap: false);
+                if (bleedMore != 1) bleed = bleed.ScaleDamage(bleedMore);
+            }
             if (exertedAttack)
                 rolled = WithExertedAttackDamage(rolled, shot.SkillStats, shot.IntimidatingCryExerted, shot.OtherWarcryExertions,
                     shot.RallyingDamage, player, ambush: shot.CriticalRoll?.AmbushExerted == true);
@@ -1741,9 +1750,9 @@ public static partial class Game
                     ownIgnite: ownHit, playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed);
             bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
             if (!immune && hit.Value.Life > 0 && (physicalBleedHit
-                    || !shot.Spell && CanAggravateBleed(shot.Bleed, target, at, attackHit: shot.DirectAttackContact)))
+                    || !shot.Spell && CanAggravateBleed(bleed, target, at, attackHit: shot.DirectAttackContact)))
                 BleedOnHitLocked(this, contact.Target.Id, target,
-                    ApplyPiercingArrowBleedChance(shot.Bleed, player, shot.WeaponAttack && shot.WeaponClass == "Bow" && PiercesThisTarget()),
+                    ApplyPiercingArrowBleedChance(bleed, player, shot.WeaponAttack && shot.WeaponClass == "Bow" && PiercesThisTarget()),
                     critical, at,
                     BleedReflected(shot.ActualCaster is null ? player : CharacterPlayerStats(Player)), playerAilmentOwned,
                     playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,
