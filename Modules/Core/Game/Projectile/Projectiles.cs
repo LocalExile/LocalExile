@@ -2017,7 +2017,15 @@ public static partial class Game
             {
                 end.Ended = true;
                 // A lobbed shot's landing is its impact too (the mortar's "end" clip plays where it comes down).
-                end.StaysAfterEnd = (presentation.ImpactClip is not null || presentation.StayOnImpact)
+                bool arrowTerrainAttached = false, arrowTerrainBlocked = false;
+                if (value.Reason == ProjectileEndReason.Terrain
+                    && presentation.TerrainArrowAttachmentChancePercent is int arrowAttachmentChance)
+                {
+                    arrowTerrainAttached = ArrowTerrainAttachmentRoll(arrowAttachmentChance);
+                    arrowTerrainBlocked = !arrowTerrainAttached;
+                }
+                end.StaysAfterEnd = (presentation.ImpactClip is not null
+                        || (presentation.StayOnImpact || arrowTerrainAttached) && !arrowTerrainBlocked)
                     && (value.Reason is ProjectileEndReason.Enemy or ProjectileEndReason.Terrain or ProjectileEndReason.Landing
                         || value.Reason == ProjectileEndReason.Lifetime && p.Profile.EndArea is not null
                             && p.Profile.EndAreaReasons?.Contains(ProjectileEndReason.Lifetime) == true)

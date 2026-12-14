@@ -931,7 +931,9 @@ public static partial class Game
                     SpawnAnimationValue = -172f,
                     EffectLifetime = ProjectileRuntime.Time(1)
                 }
-                : release is { } launch && definition.Presentation is null ? new() { LaunchHeight = launch.HeightSteps } : null,
+                : release is { } launch && definition.Presentation is null
+                    ? WithArrowTerrainAttachment(new() { LaunchHeight = launch.HeightSteps }, player, profile.Id, Get)
+                    : null,
         };
         shot = shot with { IntimidatingCryExerted = cryExerted, OtherWarcryExertions = otherWarcryExertions, RallyingDamage = rallyingDamage };
         if (SkillsFor(player).EffectId(gem.Effect) == "LightningArrowAltX")
