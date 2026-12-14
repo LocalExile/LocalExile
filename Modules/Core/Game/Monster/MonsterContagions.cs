@@ -190,20 +190,21 @@ static partial class Game
     /// spread by Contagion"). Returns where it spread from, the radius and the art; null when the monster was not affected.</summary>
     internal static ((int X, int Y) At, int Radius, string Ao)? SpreadContagion(Player player, uint id, SpawnedMonster m)
     {
-        int spread = 0;
-        (int X, int Y) at;
-        MonsterContagion.Cast? cast;
-        MonsterEssenceDrain.Cast? drain;
         using (ProjectileMutation(player))
-        {
-            double now = ProjectileWorldTime(player);
-            drain = m.EssenceDrain.TakeSpread(now);
-            // PoE1: the spread carries the time the dead monster's Contagion had left; nothing spreads with none left.
-            cast = m.Contagion.TakeSpread(now);
-            if (cast is null) return null;
-            at = m.Walk.Position(now);
-            spread = ApplyContagionSpreadLocked(player, m, at, cast, drain, now);
-        }
+            return SpreadContagionLocked(player, id, m, ProjectileWorldTime(player));
+    }
+
+    /// <summary>The same death spread for a kill already committed inside the area's frame lock (skill/minion hits and
+    /// projectile kills): consumes the remaining Contagion once and applies it to nearby monsters at <paramref name="now"/>.
+    /// </summary>
+    internal static ((int X, int Y) At, int Radius, string Ao)? SpreadContagionLocked(
+        Player player, uint id, SpawnedMonster m, double now)
+    {
+        var drain = m.EssenceDrain.TakeSpread(now);
+        // PoE1: the spread carries the time the dead monster's Contagion had left; nothing spreads with none left.
+        if (m.Contagion.TakeSpread(now) is not { } cast) return null;
+        var at = m.Walk.Position(now);
+        int spread = ApplyContagionSpreadLocked(player, m, at, cast, drain, now);
         Console.WriteLine($"[gateway] contagion spread from 0x{id:x} to {spread} monster(s)" + (drain is null ? ""
             : $", with essence drain {drain.DamagePerSecond:0.#}/s for {drain.Seconds:0.##} s"));
         return (at, cast.Radius, cast.SpreadAo ?? ContagionSpreadAo);

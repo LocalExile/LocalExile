@@ -205,6 +205,8 @@ public static partial class Game
         QueueInfernalCryDeath(id, monster, now, session);
         QueueVoltaxicBurstDeath(id, monster, now, session);
         SpreadPestilentStrike(player, id, monster, at / (double)ProjectileRuntime.QuantaPerSecond);
+        if (SpreadContagionLocked(player, id, monster, ProjectileWorldTime(player)) is { } contagion)
+            session.EnqueueLater(() => ShowContagionSpread(player, contagion.At, contagion.Radius, contagion.Ao));
         // A soul only moves on some kills: an unchanged balance must not take a gate turn through the presentation.
         if (VaalSoulsUnpresented(player))
             session.World(player.Id, () => VaalSoulPresentation(player), "Vaal souls after projectile kill");
