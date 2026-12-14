@@ -327,8 +327,10 @@ public sealed class HeistCacheEncounter
         }
 
         // 2. Contracts (DropLevel <= areaLevel, L48-60+; scaled by Atlas map_heist_contract_item_drop_chance_+% and league rules).
+        // Estimated: caches appear from Act 6 (area level 45), below the lowest contract's drop level of 48. There
+        // they drop the level-48 bases (Bunker, Underbelly) at the area's own level, with the jobs open at that level.
         double leagueScale = Math.Max(0, LeagueFor(player).Rules.ItemDropMultiplier);
-        var contracts = new HeistContractDrops(catalog, level, isCampaign ? null : stats);
+        var contracts = new HeistContractDrops(catalog, level, isCampaign ? null : stats, belowFloor: true);
         if (contracts.Count > 0)
         {
             double contractScale = Math.Max(0, 100 + stats.GetValueOrDefault(Stat.MapHeistContractItemDropChancePlusPct)) / 100.0 * leagueScale;
