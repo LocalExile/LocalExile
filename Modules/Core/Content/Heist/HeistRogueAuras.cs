@@ -105,10 +105,10 @@ static partial class HeistWingGuards
         ally.Walk.Order(at.X, at.Y, now);
         // A rogue spawned before the skill was granted still gets the buff.
         if (ally.SkillIds.FirstOrDefault(s => s.Effect == ready.Effect).Id is not (> 0 and var skill)) return;
-        // 0x1ac in the same tick releases the server-created action (protocol/07, 0x1ab): without it the
-        // client keeps Huck in the warcry, waiting, and he plays none of his later swings.
-        _ = SendWorldRecord(player, id, [.. InstanceProtocol.ActionStarted(id, at.X, at.Y, at.X, at.Y, skill,
-            ally.NextSequence(), player.MonsterOrderFlags), .. InstanceProtocol.ActionEnded(id)],
+        // Sent as an instant action (0x1ce): as an ordered action (0x1ab, with or without 0x1ac, any sequence or
+        // flags) the client keeps the MasterGrantBuff as Huck's current action for good, and he plays no later
+        // walk, swing or job, frozen in one pose. The instant action runs without its animation.
+        _ = SendWorldRecord(player, id, InstanceProtocol.InstantAction(id, skill, at.X, at.Y),
             $"Heist Huck 0x{id:x} casts Combat-Ready with skill 0x{skill:x}");
     }
 
