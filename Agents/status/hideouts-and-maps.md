@@ -239,7 +239,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   From level 50 each of those contracts can be a blueprint instead, not beside it (the 15% chance is ESTIMATED).
   ESTIMATED: below level 48 (Act 6 caches at 45-47) the contract is a Bunker or Underbelly at the area's level.
 - Heist quest contracts (not checked live): after the Trial Run each cache drops one open quest contract (not one
-  held or completed, the preceding contract done first). A finished chain's unique finale drops from caches as a
+  held or completed). A finished chain's unique finale drops from caches as a
   separate low roll beside it, never inside a heist. The 4% finale rate per cache is ESTIMATED, as are equal weights
   between open chains.
 - Rogue Harbour: NPCs and stashes at room cells. Heist screens open (0x34–0x36). A Rogue's Marker opens a portal;
@@ -261,6 +261,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   the job is done. Chests raise the alert by HeistChests.Weight as the client previews it.
   The escape route ladder shows its minimap icon. The harbour mission portal plays its opening and closing animation
   and can be re-entered; a Rogue's Marker portal closes once used.
+  Signing takes the contract and its Markers; the portal stays across leaving the harbour and a relog.
+  A wing starts with its map revealed. The alert bar keeps its level at the entrance and is hidden outside wings.
+  Chests open in place and drop their loot at their model's drop_loot event.
 - Tier 17 Marked for Death follows rare/unique kills; monster impales detonate on the fifth stack (checked offline).
 - Map Delirium Mirror: native fog, reward bars, extra Atlas completion reward types, all five scarabs, Mania
   depth/counter growth, Paranoia types, Neuroses bosses/kill types, Delusions found-map enchants, shared reload/reentry
