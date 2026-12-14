@@ -509,9 +509,9 @@ public static partial class MapEssences
             // mod lines, then the essences and the helper text) from that object's ObjectMagicProperties.
             uint linked = monolith.Preview != 0 && player.Area.Monsters.ContainsKey(monolith.Preview) ? monolith.Preview : 0;
             var obj = new MonolithObject(monolith.X, monolith.Y, variety.Hash16, hashes, monolith.Stage, linked, monolith.Corrupted);
-            await SendWorldCreate(player, monolith.Id,
+            if (!await SendWorldCreate(player, monolith.Id,
                 InstanceEntities.CreateObject(monolith.Id, InstanceEntities.ObjectTypeHash(Type), obj.Blob()),
-                $"essence monolith 0x{monolith.Id:x} stage={monolith.Stage} essences={monolith.Essences.Count} at ({monolith.X}, {monolith.Y})");
+                $"essence monolith 0x{monolith.Id:x} stage={monolith.Stage} essences={monolith.Essences.Count} at ({monolith.X}, {monolith.Y})")) return;
             await SendWorldRecord(player, monolith.Id, InstanceProtocol.EnterWakeZone(monolith.Id), null);
             // Set before the crystals: a failure there must not make a second create for the monolith itself.
             area.Shown[monolith.Id] = monolith;

@@ -77,7 +77,7 @@ public static partial class MapEssences
             await AwardAchievementItem(player, "CorruptMonolith");
             Console.WriteLine(Log($"corrupted outcome={result.Outcome} essences=[{string.Join(',', monolith.Essences)}]"));
             // Show the corrupted essences first, so a forced release breaks the new list rather than recreating after it.
-            var live = Members(player).FirstOrDefault(m => !m.Closed && !m.LeavingArea);
+            var live = LiveAreaPlayer(player, player.Instance);
             if (live is not null)
             {
                 await PresentDirty(live, area);
@@ -94,7 +94,7 @@ public static partial class MapEssences
     // the main crystal needs a fresh world id. Its encounter index, previews and minis stay the same.
     static async Task<Monolith?> Recreate(Player player, Area area, Monolith monolith)
     {
-        var members = Members(player).Where(m => !m.Closed && !m.LeavingArea).ToArray();
+        var members = Members(player).ToArray();
         if (members.Length == 0) return null;
         uint oldId = monolith.Id;
         var anchor = members[0];
@@ -122,12 +122,15 @@ public static partial class MapEssences
             Keep(anchor, area);
         }
         foreach (var member in Members(anchor)) await Present(member, monolith);
-        return monolith;
+        // If nobody could publish the replacement, retry the saved id on the next area tick.
+        return area.Shown.ContainsKey(monolith.Id) ? monolith : null;
     }
 
     // The area gate owns release and its exact reward identity. A paid forced release survives a connection leaving.
     static async Task<bool> Release(Player player, Area area, Monolith monolith)
     {
+        // A forced release must break the corrupted crystal, even if its first create was declined.
+        if (area.Dirty.Contains(monolith.Index)) return false;
         if (monolith.Stage >= 4 || monolith.Monster != 0 || Monsters.Find(monolith.Variety) is not { Supported: true } variety) return false;
         byte level = (byte)AreaLevel(player);
         var mods = MapEssenceCatalog.Mods(player, variety, level, monolith.Essences);
