@@ -30,7 +30,7 @@ public sealed partial class UltimatumModule : IModule
         public int RewardRound = -1;
         public int PanelRound = -1;
         public readonly HashSet<uint> Objects = [];
-        public readonly Dictionary<uint, uint> Animations = [];
+        public readonly Dictionary<uint, (uint Animation, float Progress)> Animations = [];
         public ushort[] Effects = [];
         public int DynamicPhase = -1;
         public readonly HashSet<ushort> Buffs = [];
