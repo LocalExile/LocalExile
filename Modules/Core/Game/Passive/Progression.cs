@@ -362,11 +362,6 @@ public static partial class Game
             before = new HashSet<uint>((before ?? []).Where(id => !exemptions.Contains(id)));
         var equipment = ItemsOf(player).EquipmentSnapshot();
         var (sources, attributes, inactive, worn) = EquipmentStatSources(player, equipment, nodes, level);
-        var standingAttrs = StandingAttributeInputs(player);
-        var baseAttributes = standingAttrs is null
-            ? AttributeModifiers.From(sources.GetValueOrDefault)
-            : AttributeModifiers.From(k => ActorScale.Saturate(
-                (long)sources.GetValueOrDefault(k) + standingAttrs.GetValueOrDefault(k)));
         if (!player.Closed && !player.LeavingArea && !player.RageRetired)
         {
             // A queued old-area calculation must not replace the new connection's qualification snapshot.
@@ -468,16 +463,6 @@ public static partial class Game
         player.UtilityFlaskEffects.SetExpiryRate(now, RecipientEffectTime.Rate(16, expiryStat));
         player.ElementalAilments.SetExpiryRate(now, RecipientEffectTime.Rate(2, expiryStat));
         MadnessExpiryRateLocked(player, AreaTime(player), RecipientEffectTime.Rate(2, expiryStat));
-        var finalAttributes = AttributeModifiers.From(sources.GetValueOrDefault);
-        if (finalAttributes != baseAttributes)
-            attributes = new(
-                attributes.Strength + (finalAttributes.Strength - baseAttributes.Strength),
-                attributes.Dexterity + (finalAttributes.Dexterity - baseAttributes.Dexterity),
-                attributes.Intelligence + (finalAttributes.Intelligence - baseAttributes.Intelligence),
-                attributes.StrengthPct + (finalAttributes.StrengthPct - baseAttributes.StrengthPct),
-                attributes.DexterityPct + (finalAttributes.DexterityPct - baseAttributes.DexterityPct),
-                attributes.IntelligencePct + (finalAttributes.IntelligencePct - baseAttributes.IntelligencePct),
-                attributes.ZeroIntelligence || finalAttributes.ZeroIntelligence);
         return (sources, attributes);
     }
 

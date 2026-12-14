@@ -194,7 +194,7 @@ public static partial class Game
         var isAlive = alive ?? on;
         var set = StandingStats.GetOrCreateValue(player);
         lock (set) set.All = [.. set.All.Where(s => s.Alive()), (stats, on, isAlive)];
-        if (stats.Any(s => s.Value != 0))
+        if (stats.Any(s => s.Value != 0 && AttributeModifiers.IsInput(s.Key)))
         {
             var active = _rebuildingStanding ??= [];
             if (active.Add(player))
@@ -310,8 +310,10 @@ public static partial class Game
             {
                 if (!alive()) { anyDead = true; continue; }
                 if (!on()) continue;
+                // RawAttributes already included standing inputs when qualifying equipment.
                 foreach (var (key, value) in stats)
-                    sources[key] = ActorScale.Saturate((long)sources.GetValueOrDefault(key) + value);
+                    if (!AttributeModifiers.IsInput(key))
+                        sources[key] = ActorScale.Saturate((long)sources.GetValueOrDefault(key) + value);
             }
             if (anyDead)
                 lock (standing)
