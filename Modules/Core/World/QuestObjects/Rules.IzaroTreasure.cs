@@ -27,9 +27,9 @@ static partial class QuestobjectsRules
         {
             if (S(Stat.ChestGemsDropWithExperience) != 0)
             {
-                if (drops.GemDrop(level, rng, context: context) is not { } drop || catalog.Gem(drop.Type) is not { } gem) continue;
-                var item = drop.Item with { Quality = (byte)S(Stat.ChestDroppedItemsHaveQualityPct) };
-                if (gem.MaxLevel > 1)
+                if (drops.GemDrop(level, rng, context: context) is not { } drop) continue;
+                var item = drop.Item;
+                if (catalog.Gem(drop.Type) is { MaxLevel: > 1, Thresholds.Count: > 0 } gem)
                     item = item with { GemExperience = gem.ExperienceFor(rng.Next(2, Math.Min(20, gem.MaxLevel) + 1)) };
                 Add(drop with { Item = item });
             }
@@ -47,11 +47,11 @@ static partial class QuestobjectsRules
         }
 
         for (int i = 0; i < S(Stat.ChestDropAdditionalUnqiueItems); i++)
-            Add(drops.UniqueDrop(level, rng, inMap: false, context: context));
+            Add(drops.UniqueDrop(level, rng, itemLevel: itemLevel, inMap: false, context: context));
         for (int i = 0; i < S(Stat.ChestDropAdditionalUniqueMaps); i++)
             Add(drops.UniqueMapDrop(level, rng, itemLevel, context));
         for (int i = 0; jewellery && i < S(Stat.ChestDropAdditionalNumberOfUniquesOfDropPoolTypes); i++)
-            Add(drops.UniqueDrop(level, rng, t => t.Class is "Ring" or "Amulet" or "Belt", inMap: false, context: context));
+            Add(drops.UniqueDrop(level, rng, t => t.Class is "Ring" or "Amulet" or "Belt", itemLevel: itemLevel, inMap: false, context: context));
         for (int i = 0; i < S(Stat.ChestDropsExtraVaalFragments); i++)
         {
             var fragment = catalog.Find($"Metadata/Items/MapFragments/CurrencyVaalFragment1_{rng.Next(1, 5)}");
@@ -69,50 +69,91 @@ static partial class QuestobjectsRules
                 var basis = ItemDrops.PickLevelWeighted(pool, level, rng);
                 var (sockets, links) = catalog.DropSockets(basis, itemLevel, rng);
                 var item = ItemCatalog.Create(basis, sockets, links, random: rng) with { ItemLevel = (byte)itemLevel };
-                Add(new(rolls.Roll(item, ItemRarity.Magic, rng), basis));
+                Add(new(rolls.Roll(item, ItemRarity.Magic, rng) with { Identified = false }, basis));
             }
         }
 
+        int quality = Math.Clamp(S(Stat.ChestDroppedItemsHaveQualityPct), 0, 20);
         int extra = S(Stat.DroppedItemsHaveAdditionalSockets);
         bool linked = S(Stat.DroppedItemsAreFullyLinked) != 0;
         bool identify = S(Stat.ChestItemsDropIdentified) != 0;
         bool corrupt = S(Stat.DroppedItemsAreCorrupted) != 0;
-        if (!identify && !corrupt && !linked && extra == 0) return rolled;
-        for (int i = 0; i < rolled.Count; i++)
+        if (identify || quality > 0 || extra > 0 || linked)
         {
-            var drop = rolled[i];
-            var item = drop.Item;
-            if (identify) item = item with { Identified = true };
-            if (corrupt && drop.Type.Components.Contains("Mods"))
-                item = item with { Corrupted = true };
-            if (extra > 0 && item.Sockets.Count > 0 && !drop.Type.HasOneSocket && item.Rarity != ItemRarity.Unique)
+            for (int i = 0; i < rolled.Count; i++)
             {
-                int count = Math.Min(item.Sockets.Count + extra, SystemSettings.Default.SocketMax(drop.Type.Class));
-                if (count > item.Sockets.Count)
+                var drop = rolled[i];
+                var item = drop.Item;
+                bool equipment = ItemDrops.EquipmentClasses.Contains(drop.Type.Class);
+                if (identify && !item.Identified) item = item with { Identified = true };
+                if (quality > item.Quality
+                    && (equipment || catalog.Gem(drop.Type) is not null || drop.Type.Class.EndsWith("Flask", StringComparison.Ordinal)))
+                    item = item with { Quality = (byte)quality };
+                if (extra > 0 && CanAddIzaroChestSockets(catalog, item, drop.Type, out bool noWhite, out bool allLinked))
                 {
-                    var sockets = item.Sockets.ToList();
-                    while (sockets.Count < count)
-                        sockets.Add(new(SocketColours.Roll(catalog.Requirements(drop.Type), item.ItemLevel, item.Quality, rng)));
-                    item = item with { Sockets = sockets, Links = ItemCatalog.RollSocketLinks(count, rng) };
+                    int capacity = CurrencyEffects.LocalSocketCapacity(item, drop.Type, catalog.Mods);
+                    int count = Math.Min(item.Sockets.Count + extra, capacity);
+                    if (count > item.Sockets.Count)
+                    {
+                        var sockets = item.Sockets.ToList();
+                        while (sockets.Count < count)
+                            sockets.Add(new(SocketColours.Roll(catalog.Requirements(drop.Type), item.ItemLevel, item.Quality, rng, noWhite: noWhite)));
+                        IReadOnlyList<byte> links = allLinked ? [(byte)count] : ItemCatalog.RollSocketLinks(count, rng);
+                        item = item with { Sockets = sockets, Links = links };
+                    }
                 }
+                if (linked && equipment && drop.Type.Components.Contains("Sockets") && item.Sockets.Count > 1
+                    && drop.Type.Id != AbyssJewels.StygianVise && ItemCatalog.ResonatorSockets(drop.Type) == 0)
+                {
+                    int ordinary = item.Sockets.Count(s => s.Colour != SocketColour.Abyss);
+                    int abyss = item.Sockets.Count - ordinary;
+                    if (ordinary > 1)
+                    {
+                        var links = new List<byte>(1 + abyss) { (byte)ordinary };
+                        for (int a = 0; a < abyss; a++) links.Add(1);
+                        item = item with { Links = links };
+                    }
+                }
+                rolled[i] = drop with { Item = item };
             }
-            if (linked && item.Sockets.Count > 1)
-                item = item with { Links = [(byte)item.Sockets.Count] };
-            rolled[i] = drop with { Item = item };
         }
+        if (corrupt) CorruptDrops(player, rolled, 100, rng);
         return rolled;
+    }
+
+    static bool CanAddIzaroChestSockets(ItemCatalog catalog, Item item, ItemCatalog.BaseType type, out bool noWhite, out bool allLinked)
+    {
+        noWhite = false;
+        allLinked = false;
+        if (item.Sockets.Count == 0 || !type.Components.Contains("Sockets")
+            || !ItemDrops.EquipmentClasses.Contains(type.Class)
+            || type.HasOneSocket || type.Id == AbyssJewels.StygianVise
+            || ItemCatalog.ResonatorSockets(type) > 0)
+            return false;
+        if (item.Rarity == ItemRarity.Unique && type.Id == "Metadata/Items/Armours/BodyArmours/BodyInt1"
+            && !item.Mods.Any(m => m.Section == ModSection.Explicit))
+            return false;
+        var local = ItemModStats.Local(item, catalog.Mods);
+        if (local.ContainsKey(Stat.LocalHasNoSockets) || local.ContainsKey(Stat.LocalHasXSockets)
+            || local.ContainsKey(Stat.LocalHasXAbyssSockets) || local.ContainsKey(Stat.LocalCannotHaveNonAbyssalSockets)
+            || local.ContainsKey(Stat.LocalOneSocketEachColourOnly) || local.ContainsKey(Stat.LocalSixLinkedWhiteSockets)
+            || local.ContainsKey(Stat.LocalSixLinkedRandomSockets) || local.ContainsKey(Stat.LocalAllSocketsAreWhite))
+            return false;
+        noWhite = local.ContainsKey(Stat.LocalSocketsCannotBeWhite);
+        allLinked = local.ContainsKey(Stat.LocalAllSocketsLinked);
+        return true;
     }
 
     static (Dictionary<uint, int> Stats, bool Maps, bool Jewellery) IzaroChestBonuses(ItemCatalog catalog, string type, Random rng)
     {
         var stats = new Dictionary<uint, int>();
         bool maps = false, jewellery = false;
-        if (ClientTables.Table("Chests").First("Id", type) is { } chest)
+        if (ClientTables.TableOrEmpty("Chests").First("Id", type) is { } chest)
         {
             foreach (int key in chest.Ints("ModsKeys"))
             {
                 if (catalog.Mods.Row(key) is not { } mod) continue;
-                maps |= mod.Id == "ChestItemLevelIzaroImplicitMaps";
+                maps |= mod.Id is "ChestItemLevelIzaroImplicitMaps" or "ChestDropMapsUniqueIzaro";
                 jewellery |= mod.Id == "ChestDropJeweleryUniqueIzaro";
                 for (int i = 0; i < mod.Stats.Count; i++)
                 {
