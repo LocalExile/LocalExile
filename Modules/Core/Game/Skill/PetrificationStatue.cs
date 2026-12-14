@@ -9,6 +9,10 @@ public static partial class Game
     public const ushort PetrificationStatueGazeBuffRow = 1020;
     public const ushort PetrificationStatuePetrifiedBuffRow = 613;
     public const int PetrificationStatueRange = 55;
+    // The skill places the statue in front of the caster. The exact offset needs client calibration.
+    const int PetrificationStatueForwardOffset = 5;
+
+    readonly record struct StatueGaze(double Until, int SlowPct, int Ticks);
 
     sealed class PetrificationDebuffState
     {
@@ -74,7 +78,16 @@ public static partial class Game
         if (len < 0.001) { dx = 1; dy = 0; }
         else { dx /= len; dy /= len; }
 
-        SummonPetrificationStatueLocked(player, skillId, origin, (dx, dy), gazeSlow, petrifyMs / 1000d, duration, now);
+        var forward = (origin.X + (int)Math.Round(dx * PetrificationStatueForwardOffset),
+            origin.Y + (int)Math.Round(dy * PetrificationStatueForwardOffset));
+        var position = origin;
+        foreach (var cell in ClientPathfinder.Line(origin, forward).Skip(1))
+        {
+            if (cell.X < 0 || cell.Y < 0 || cell.X >= player.Layout.GridW || cell.Y >= player.Layout.GridH
+                || !player.Layout.WalkableFor(cell.X, cell.Y, 0) || player.Barrier.Contains(cell)) break;
+            position = cell;
+        }
+        SummonPetrificationStatueLocked(player, skillId, position, (dx, dy), gazeSlow, petrifyMs / 1000d, duration, now);
         return Task.FromResult(true);
     }
 
