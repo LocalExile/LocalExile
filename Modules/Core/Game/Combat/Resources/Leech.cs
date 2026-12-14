@@ -70,8 +70,8 @@ public static partial class Game
         {
             if (VampiricPlayerAt(player, link, now) is null && VampiricMinionAt(player, link, now) is null) continue;
             redirects = true;
-            lifeLeechCap += ScaledLinkStat(link, Stat.RemoraLinkGrantsMaximumLifeLeechRatePctPerMinute,
-                LinkBuffEffectPercentForLink(player, link, get));
+            lifeLeechCap = Math.Max(lifeLeechCap, ScaledLinkStat(link, Stat.RemoraLinkGrantsMaximumLifeLeechRatePctPerMinute,
+                LinkBuffEffectPercentForLink(player, link, get)));
         }
         int WithVampiricCap(uint key) => key != Stat.MaximumLifeLeechRatePctPerMinute
             ? get(key) : ActorScale.Saturate(get(key) + lifeLeechCap);
