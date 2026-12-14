@@ -40,7 +40,7 @@ public sealed partial class SettlersModule : IModule
         module.Lifetime.Own(new Cleanup(() => _bridge.Clear()));
 
         // 1. Kingsmarch Hub World, Karui Shores Intro/Quests, and Core Idle Town Engine.
-        // VillageTownService.SimulateLocked advances ships and banks funded seconds for Mapping/Disenchanting step-by-step.
+        // VillageTownService.SimulateLocked advances ships and disenchanting and banks funded seconds per map device.
         TownSubsystem.Register(module);
         // Campaign town Faustus placements from each town room's .arm line (Acts 6–10; Karui Shores stays in TownNpcs).
         const string faustusId = "Metadata/NPC/League/Kalguur/VillageFaustusTown";

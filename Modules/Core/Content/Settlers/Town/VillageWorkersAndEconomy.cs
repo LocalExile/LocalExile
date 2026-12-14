@@ -659,7 +659,7 @@ public static class VillageWorkersAndEconomy
         for (int i = 0; i < state.Workers.Count; i++)
         {
             var w = state.Workers[i];
-            if (w.AssignedJobRow != jobRow) continue;
+            if (w.Status != 0 || w.AssignedJobRow != jobRow) continue;
             byte rank = w.RankFor(jobType);
             speed += VillageData.WorkerPower(rank) * 100L;
         }

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Modules.Settlers.Operations;
 using GameServer.Storage;
 using G = global::Game;
 
@@ -184,6 +185,16 @@ public static class VillageTownService
     public static bool SimulateLocked(VillageTownState state, long nowUtc, SettlersSettings? settingsOverride = null)
     {
         var settings = settingsOverride ?? SettlersModule.Settings;
+        double disenchantRate = state.DisenchantQueue.Count == 0 ? 0 :
+            VillageWorkersAndEconomy.JobSpeedLocked(state, VillageData.JobDisenchanting, VillageData.JobTypeDisenchanting)
+            * Math.Max(0, settings.DisenchantingSpeedMultiplier);
+        bool changed = false;
+        if (state.PendingDisenchantSeconds > 0)
+        {
+            AdvanceDisenchantLocked(state, disenchantRate * state.PendingDisenchantSeconds);
+            state.PendingDisenchantSeconds = 0;
+            changed = true;
+        }
         if (state.LastSimulatedUtc <= 0)
         {
             state.LastSimulatedUtc = nowUtc;
@@ -191,7 +202,7 @@ public static class VillageTownService
         }
 
         long rawElapsed = nowUtc - state.LastSimulatedUtc;
-        if (rawElapsed < 0 || (rawElapsed == 0 && state.PendingSimulationSeconds <= 0)) return false;
+        if (rawElapsed < 0 || (rawElapsed == 0 && state.PendingSimulationSeconds <= 0)) return changed;
 
         long dt = settings.OfflineCatchupEnabled
             ? Math.Min(rawElapsed, MaxOfflineCatchupSeconds)
@@ -204,7 +215,6 @@ public static class VillageTownService
         double previousPending = state.PendingSimulationSeconds;
         double remainingDt = dt + previousPending;
         double totalProductiveSeconds = 0.0;
-        bool changed = false;
 
         // Event-stepped simulation (mirrors Game::Village::Simulate @ 0x1424c5250):
         // Step to whichever happens first: end of interval, treasury hits 0, or a Mining/Smelting input depletes,
@@ -244,6 +254,12 @@ public static class VillageTownService
             double nextDepleteDt = EarliestInputDepletionSecondsLocked(state, settings, out int depletedRow, out uint depletedStock);
             double nextShipArrivalDt = EarliestShipArrivalSecondsLocked(state);
             double stepDt = Math.Min(maxAffordableDt, Math.Min(nextDepleteDt, nextShipArrivalDt));
+            // Stop charging wages at the end of the queue, even across a long offline interval.
+            if (disenchantRate > 0)
+            {
+                double work = VillageDisenchantingService.RemainingWork(state.DisenchantQueue);
+                if (work > 0) stepDt = Math.Min(stepDt, work / disenchantRate);
+            }
             if (stepDt <= 0)
             {
                 if (treasuryRunsOut)
@@ -281,7 +297,9 @@ public static class VillageTownService
                 changed = true;
             if (AdvanceSailingShipsLocked(state, stepDt))
                 changed = true;
-            if (AccumulateFundedOperationSecondsLocked(state, stepDt))
+            if (disenchantRate > 0 && AdvanceDisenchantLocked(state, disenchantRate * stepDt))
+                changed = true;
+            if (AccumulateFundedMapSecondsLocked(state, stepDt))
                 changed = true;
 
             totalProductiveSeconds += stepDt;
@@ -344,7 +362,15 @@ public static class VillageTownService
         return changed;
     }
 
-    static bool AccumulateFundedOperationSecondsLocked(VillageTownState state, double fundedSeconds)
+    static bool AdvanceDisenchantLocked(VillageTownState state, double work)
+    {
+        if (!VillageDisenchantingService.AdvanceQueue(state.DisenchantQueue, work)) return false;
+        (state.DisenchantElapsed, state.DisenchantTotal) =
+            VillageDisenchantingService.BuildDisenchantTimer(state.DisenchantQueue);
+        return true;
+    }
+
+    static bool AccumulateFundedMapSecondsLocked(VillageTownState state, double fundedSeconds)
     {
         if (fundedSeconds <= 0.0) return false;
         bool changed = false;
@@ -353,11 +379,6 @@ public static class VillageTownService
             var d = state.MapDevices[i];
             if (!d.IsRunning) continue;
             d.PendingFundedSeconds += fundedSeconds;
-            changed = true;
-        }
-        if ((state.DisenchantQueue.Count > 0 || state.DisenchantTotal > 0) && HasActiveDisenchanterLocked(state))
-        {
-            state.PendingDisenchantSeconds += fundedSeconds;
             changed = true;
         }
         return changed;
@@ -375,17 +396,6 @@ public static class VillageTownService
             if (rem < earliest) earliest = rem;
         }
         return earliest;
-    }
-
-    static bool HasActiveDisenchanterLocked(VillageTownState state)
-    {
-        for (int i = 0; i < state.Workers.Count; i++)
-        {
-            var w = state.Workers[i];
-            if (w.Status == 0 && w.AssignedJobRow == VillageData.JobDisenchanting)
-                return true;
-        }
-        return false;
     }
 
     static double EarliestInputDepletionSecondsLocked(VillageTownState state, SettlersSettings settings,
@@ -459,7 +469,7 @@ public static class VillageTownService
             VillageData.JobTypeSmelting => info.SubIndex < 5 && state.Resources[VillageData.ResIronOre + info.SubIndex] > 0,
             VillageData.JobTypeFarming => info.SubIndex < VillageData.FarmPlotCount
                 && state.FarmPlotCropResource[info.SubIndex] is >= VillageData.ResWheat and <= VillageData.ResOrbisfera,
-            VillageData.JobTypeDisenchanting => state.DisenchantQueue.Count > 0 || state.DisenchantTotal > 0,
+            VillageData.JobTypeDisenchanting => state.DisenchantQueue.Any(r => r.ElapsedSeconds < r.DurationSeconds),
             VillageData.JobTypeMapping => info.SubIndex < VillageData.MapDeviceCount && state.MapDevices[info.SubIndex].IsRunning,
             VillageData.JobTypeShipping => info.SubIndex < VillageData.ShipCount && state.Ships[info.SubIndex].IsAtSea,
             VillageData.JobTypeFishing => true,
