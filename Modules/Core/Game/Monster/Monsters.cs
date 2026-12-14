@@ -5046,6 +5046,7 @@ public static partial class Game
         {
             TriggerGloveEnchantsWhenHitLocked(player, now, id, incomingCritical: monsterCritical);
             TriggerItemElementalWhenHitLocked(player, now, id);
+            TryTriggerShadeFormWhenHitLocked(player, now);
             if (blocked)
             {
                 TriggerShieldShatterOnBlockLocked(player, now);

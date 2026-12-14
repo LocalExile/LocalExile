@@ -54,7 +54,7 @@ public static partial class Game
         stats = WithTriggerbotsStats(player, stats);
         stats = WithBarkskinStats(player, stats);
         stats = WithUnboundAvatarStats(player, stats);
-        return WithRavenousStats(player, stats);
+        return WithShadeFormStats(player, WithRavenousStats(player, stats));
     }
 
     static bool NeedsPassiveGrantedSkillLockTick(Player player) =>
