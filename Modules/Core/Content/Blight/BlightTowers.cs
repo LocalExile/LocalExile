@@ -949,28 +949,34 @@ public static class BlightTowers
         double now, string source, bool countsAsHit = true, Action<DamagePacket>? onContact = null)
     {
         if (m.Dead || m.Life == 0 || damage <= 0) return;
-        // Stone Gaze petrification breaks after 7/8/9/10 hits (DoTs like Meteor Burning Ground do NOT break petrification!).
-        if (countsAsHit)
-        {
-            bool brokePetrify = false;
-            lock (d)
-            {
-                if (d.PetrifyHitsLeft.TryGetValue(id, out int left))
-                {
-                    if (--left <= 0) { d.PetrifyHitsLeft.Remove(id); d.TimedControls.Remove((id, PetrifiedStatsKey)); brokePetrify = true; }
-                    else d.PetrifyHitsLeft[id] = left;
-                }
-            }
-            if (brokePetrify) m.RemoveTemporaryStats(PetrifiedStatsKey);
-        }
         // Mitigate through the monster's matching resistance and increased damage taken (Scorch, Smothering, Shock, Malediction, Stone Gaze, Glacial Cage).
         var (mitigated, _, taken) = MonsterHitDamage(m, DamagePacket.Of(damageType, damage, damage), critical: false, attack: false, now, default);
         if (mitigated <= 0) return;
         await HitMonsterFromSource(player, id, m, mitigated, source, playerSource: false, log: false,
-            accepted: onContact is null ? null : () =>
+            accepted: onContact is null && !(countsAsHit && m.TemporaryStats.ContainsKey(PetrifiedStatsKey)) ? null : () =>
             {
-                if (!m.Invulnerable && !m.EntranceGrace) onContact(taken);
+                if (m.Invulnerable || m.EntranceGrace) return;
+                if (countsAsHit) RecordPetrifyHit(d, id, m, now);
+                onContact?.Invoke(taken);
             });
+    }
+
+    internal static bool RecordPetrifyHit(Defence d, uint id, SpawnedMonster monster, double now)
+    {
+        lock (d)
+        {
+            var key = (id, PetrifiedStatsKey);
+            if (!d.PetrifyHitsLeft.TryGetValue(id, out int left) || now >= d.TimedControls.GetValueOrDefault(key)) return false;
+            if (left > 1)
+                d.PetrifyHitsLeft[id] = left - 1;
+            else
+            {
+                d.PetrifyHitsLeft.Remove(id);
+                d.TimedControls.Remove(key);
+                monster.RemoveTemporaryStats(PetrifiedStatsKey);
+            }
+            return true;
+        }
     }
 
     static async Task PlaceShockGrounds(Player player, Defence d, Spot tower, double range, double now, bool bypasses,

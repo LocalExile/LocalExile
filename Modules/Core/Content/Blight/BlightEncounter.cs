@@ -471,6 +471,14 @@ public sealed class BlightEncounter
 
     // ---- The instance's defences, kept with the instance ----------------------------------------------------------------------
 
+    public void OnPlayerHit(Player player, uint targetId, SpawnedMonster target, double now)
+    {
+        if (!target.TemporaryStats.ContainsKey(BlightTowers.PetrifiedStatsKey) || Of(player) is not { } run) return;
+        lock (run.Gate)
+            foreach (var defence in run.Defences)
+                if (BlightTowers.RecordPetrifyHit(defence, targetId, target, now)) break;
+    }
+
     Run? Of(Player player)
     {
         if (player.Instance is not { } instance) return null;
