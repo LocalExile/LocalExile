@@ -11,8 +11,9 @@ those rules in Python.
 
 The standard active pool filter and the support-effect pool filter are loaded from
 `scripts/re/support_coverage_audit.py` (607 active variants / 342 SkillGems rows / 561 unique
-active GrantedEffects; 231 standard support variants / 246 support effects).  The script
-asserts those counts with a message so a client-data or filter change is visible.
+active GrantedEffects; 231 standard support variants / 236 standard support effects and 10 meta
+support effects).  The script asserts those counts with a message so a client-data or filter
+change is visible.
 
 Run from the repository root after a normal solution build (`dotnet build GameServer.slnx`):
 
@@ -25,9 +26,15 @@ Context representatives:
   * Direct, Brand, Link, Minion, Aura: the bare resolved gem (client skill types).
   * Totem, Trap, Mine, Trigger: the bare gem plus every compatible standard support effect
     that enables that context via the real `GemSupports.Resolve` compatibility model
-    (is_totem stat / AddedActiveSkillTypes 32, 35, 36).
+    (is_totem stat / AddedActiveSkillTypes 32, 35, 36). Weapon-restricted supports resolve
+    with a representative allowed weapon class (bow row 13 for Manaforged/Snipe/bow supports).
 Each context result is `executable`, `explicit_refusal` (with reason), `unexplained_gap`
 (data-compatible but neither executor nor reason), or `not_applicable`.
+
+Trigger-family coverage evaluates every standard Triggerable effect (both spells and attacks)
+against all ten trigger source families, and also exercises positive ItemGrant cases: a
+synthetic worn/implicit grant and a one-Triggered-support item trigger, alongside the bare
+negative baseline (with excluded reasons reported for each case).
 
 Exit status:
   0  no unexplained gaps (and no runner errors)
@@ -147,14 +154,25 @@ class Audit
         return stats;
     }
 
-    static SupportedGem MakeGem(int effect, IReadOnlyList<GemSupports.Applied> supports) =>
-        new(effect, 1, 0, supports, MergeStats(BaseStats(effect), supports));
+    static SupportedGem MakeGem(int effect, IReadOnlyList<GemSupports.Applied> supports,
+        WornGrantedSkills.Grant? worn = null) =>
+        new(effect, 1, 0, supports, MergeStats(BaseStats(effect), supports), WornGrant: worn);
 
     static GemSupports.Applied ManualSupport(int row, int socket = 0)
     {
         var eff = Supports.Of(row) ?? throw new InvalidOperationException($"no support effect row {row}");
         return new GemSupports.Applied(new(row, 1, 0, socket), eff, 0, 100,
             Program.Skills.EffectStats(row, 1).ToList());
+    }
+
+    // Bow is ItemClasses row 13.  Weapon-restricted supports (Manaforged Arrows, Channelled
+    // Snipe, Ballista Totem) cannot resolve with weaponClass=null; use a representative allowed
+    // class (bow when allowed, otherwise the first allowed row) for the offline matrix.
+    static int? SupportWeaponClass(int supportRow)
+    {
+        var support = supportRow >= 0 ? Supports.Of(supportRow) : null;
+        if (support is not { Weapons.Length: > 0 }) return null;
+        return support.Weapons.Contains(13) ? 13 : support.Weapons[0];
     }
 
     static void Main(string[] args)
@@ -210,7 +228,8 @@ class Audit
         {
             if (supportRow < 0)
                 return new Rep { SupportRow = -1, Applied = null, Gem = MakeGem(effect, []) };
-            var applied = Supports.Resolve(effect, [new GemSupports.Candidate(supportRow, 1, 0, 0)], Program.Skills);
+            var applied = Supports.Resolve(effect, [new GemSupports.Candidate(supportRow, 1, 0, 0)], Program.Skills,
+                SupportWeaponClass(supportRow));
             if (applied.Count == 0)
                 return new Rep { SupportRow = supportRow, Applied = null, Gem = MakeGem(effect, []) };
             return new Rep { SupportRow = supportRow, Applied = applied[0], Gem = MakeGem(effect, applied) };
@@ -308,17 +327,21 @@ class Audit
             });
         }
 
-        var triggerableSpells = new List<EffectInfo>();
-        int triggerableEffects = 0, triggerableAttacks = 0;
+        // Trigger-family coverage over every standard Triggerable effect (spells and attacks)
+        // using the registry resolver, plus positive ItemGrant cases (synthetic worn/implicit
+        // grant and one-Triggered-support item trigger) alongside the bare negative baseline.
+        var triggerableEffects = new List<EffectInfo>();
+        int triggerableSpells = 0, triggerableAttacks = 0;
         foreach (var ef in pool.Effects)
         {
             var eff = Supports.Of(ef.Effect);
             if (eff is null) continue;
             if (!eff.Types.Contains(31) || eff.Types.Contains(122)) continue;
-            triggerableEffects++;
+            triggerableEffects.Add(ef);
             if (eff.Types.Contains(0)) triggerableAttacks++;
-            if (eff.Types.Contains(1) && !eff.Types.Contains(0)) triggerableSpells.Add(ef);
+            else if (eff.Types.Contains(1)) triggerableSpells++;
         }
+        int IsAttack(int effect) => Supports.Of(effect)?.Types.Contains(0) == true ? 1 : 0;
 
         int RowOf(string id) => Program.Skills.EffectRow(id);
         int PreferredRow(string[] ids)
@@ -343,28 +366,33 @@ class Audit
             [TriggerSourceFamily.ItemGrant] = -1,
         };
 
-        var familyOut = new Dictionary<string, object>();
-        foreach (var fam in Families)
+        Dictionary<string, object?> EvaluateTriggerFamily(TriggerSourceFamily fam, IEnumerable<EffectInfo> effects,
+            int supportRow, bool wornGrant = false)
         {
-            int srow = familySupportRow[fam];
             var results = new List<object>();
             int routed = 0, excluded = 0, gaps = 0;
-            foreach (var ef in triggerableSpells)
+            foreach (var ef in effects)
             {
                 try
                 {
                     SupportedGem gem;
                     bool compatible = true;
-                    if (srow < 0)
+                    var worn = wornGrant
+                        ? new WornGrantedSkills.Grant(1, -1, 0, "audit-worn-grant", 0, ef.Effect,
+                            Program.Skills.EffectId(ef.Effect) ?? ef.Id, 1, true, false, false)
+                        : (WornGrantedSkills.Grant?)null;
+                    if (supportRow < 0)
                     {
-                        gem = MakeGem(ef.Effect, []);
+                        gem = MakeGem(ef.Effect, [], worn);
                     }
                     else
                     {
-                        var resolved = Supports.Resolve(ef.Effect, [new GemSupports.Candidate(srow, 1, 0, 0)], Program.Skills);
+                        var resolved = Supports.Resolve(ef.Effect,
+                            [new GemSupports.Candidate(supportRow, 1, 0, 0)], Program.Skills,
+                            SupportWeaponClass(supportRow));
                         compatible = resolved.Count > 0;
-                        var applied = resolved.Count > 0 ? resolved : new[] { ManualSupport(srow) };
-                        gem = MakeGem(ef.Effect, applied);
+                        var applied = resolved.Count > 0 ? resolved : new[] { ManualSupport(supportRow) };
+                        gem = MakeGem(ef.Effect, applied, worn);
                     }
                     var (avail, kind, reason) = Resolve(0, gem, fam);
                     if (avail) routed++;
@@ -374,6 +402,7 @@ class Audit
                     {
                         ["effect"] = ef.Effect,
                         ["id"] = ef.Id,
+                        ["is_attack"] = IsAttack(ef.Effect) != 0,
                         ["available"] = avail,
                         ["kind"] = avail ? kind : null,
                         ["reason"] = avail ? null : reason,
@@ -388,6 +417,7 @@ class Audit
                     {
                         ["effect"] = ef.Effect,
                         ["id"] = ef.Id,
+                        ["is_attack"] = IsAttack(ef.Effect) != 0,
                         ["available"] = false,
                         ["kind"] = null,
                         ["reason"] = null,
@@ -395,7 +425,7 @@ class Audit
                     });
                 }
             }
-            familyOut[fam.ToString()] = new Dictionary<string, object?>
+            return new Dictionary<string, object?>
             {
                 ["routed"] = routed,
                 ["excluded"] = excluded,
@@ -404,15 +434,26 @@ class Audit
             };
         }
 
+        var familyOut = new Dictionary<string, object>();
+        foreach (var fam in Families)
+            familyOut[fam.ToString()] = EvaluateTriggerFamily(fam, triggerableEffects, familySupportRow[fam]);
+
+        var itemGrantCases = new Dictionary<string, object?>
+        {
+            ["worn_grant"] = EvaluateTriggerFamily(TriggerSourceFamily.ItemGrant, triggerableEffects, -1, wornGrant: true),
+            ["triggered_support"] = EvaluateTriggerFamily(TriggerSourceFamily.ItemGrant, triggerableEffects, spellTriggerRow),
+        };
+
         var payload = new Dictionary<string, object?>
         {
             ["effects"] = effectResults,
             ["trigger"] = new Dictionary<string, object?>
             {
-                ["triggerableEffects"] = triggerableEffects,
-                ["triggerableSpells"] = triggerableSpells.Count,
+                ["triggerableEffects"] = triggerableEffects.Count,
+                ["triggerableSpells"] = triggerableSpells,
                 ["triggerableAttacks"] = triggerableAttacks,
                 ["families"] = familyOut,
+                ["itemGrantCases"] = itemGrantCases,
             },
             ["errors"] = errors,
         };
@@ -479,15 +520,17 @@ def load_standard_pool():
                 entry["variants"].add(v["name"])
                 entry["gem_rows"].add(g["sg_row"])
 
-        support_effects = set()
+        standard_support_effects = set()
         for _g, v in std_support:
             for effect in (v["effect"], v["effect2"]):
                 if effect is not None and effect >= 0 and tables["GrantedEffects"][effect]["IsSupport"]:
-                    support_effects.add(effect)
+                    standard_support_effects.add(effect)
+        meta_support_effects = set()
         for _g, v in std_active:
             effect2 = v["effect2"]
             if effect2 is not None and effect2 >= 0 and tables["GrantedEffects"][effect2]["IsSupport"]:
-                support_effects.add(effect2)
+                meta_support_effects.add(effect2)
+        support_effects = standard_support_effects | meta_support_effects
 
         active_variant_count = len(std_active)
         gem_row_count = len({g["sg_row"] for g, _v in std_active})
@@ -498,6 +541,16 @@ def load_standard_pool():
                 "expected 607 / 342 / 561 (update the audit expectations and report if client data changed)")
         if len(std_support) != 231:
             die(f"standard support pool changed: got {len(std_support)} support variants, expected 231")
+        if len(standard_support_effects) != 236:
+            die(f"standard support effects changed: got {len(standard_support_effects)}, expected 236 "
+                "(match scripts/re/support_coverage_audit.py)")
+        if len(meta_support_effects) != 10:
+            die(f"meta support effects changed: got {len(meta_support_effects)}, expected 10 "
+                "(match scripts/re/support_coverage_audit.py)")
+        if len(support_effects) != len(standard_support_effects) + len(meta_support_effects):
+            die("standard and meta support effect sets overlap: got "
+                f"{len(support_effects)} combined from {len(standard_support_effects)} + "
+                f"{len(meta_support_effects)}")
 
         pool_effects = []
         for effect in sorted(effects.values(), key=lambda e: (e["id"], e["effect"])):
@@ -512,7 +565,9 @@ def load_standard_pool():
             "skill_gems_rows": gem_row_count,
             "active_granted_effects": effect_count,
             "standard_support_variants": len(std_support),
-            "standard_support_effects": len(support_effects),
+            "standard_support_effects": len(standard_support_effects),
+            "meta_support_effects": len(meta_support_effects),
+            "support_effects_evaluated": len(support_effects),
             "effects": pool_effects,
             "support_effects": sorted(support_effects),
         }
@@ -697,21 +752,25 @@ def build_report(pool, raw):
                 })
 
     trigger_raw = raw.get("trigger", {})
-    raw_families = raw.get("trigger", {}).get("families", {})
+    raw_families = trigger_raw.get("families", {})
     if set(raw_families) != set(TRIGGER_FAMILIES):
         die(f"runner trigger families changed: got {sorted(raw_families)}, "
             f"expected {sorted(TRIGGER_FAMILIES)} (update TRIGGER_FAMILIES)")
-    families = {}
+    triggerable_effects = int(trigger_raw.get("triggerableEffects", 0))
+    triggerable_spells = int(trigger_raw.get("triggerableSpells", 0))
+    triggerable_attacks = int(trigger_raw.get("triggerableAttacks", 0))
+    if triggerable_spells + triggerable_attacks != triggerable_effects:
+        die(f"triggerable pool mismatch: {triggerable_spells} spells + {triggerable_attacks} attacks "
+            f"!= {triggerable_effects} effects")
     trigger_gaps = []
-    for family in TRIGGER_FAMILIES:
-        info = trigger_raw.get("families", {}).get(family)
-        if info is None:
-            die(f"runner omitted trigger family {family}")
+
+    def summarize_trigger_case(label, info):
         results = []
         for result in info.get("results", []):
             item = {
                 "id": result["id"],
                 "effect": result["effect"],
+                "is_attack": bool(result.get("is_attack", False)),
                 "available": bool(result["available"]),
                 "kind": result.get("kind"),
                 "reason": result.get("reason"),
@@ -719,16 +778,42 @@ def build_report(pool, raw):
             }
             results.append(item)
             if not item["available"] and not item["reason"]:
-                trigger_gaps.append({"family": family, "id": item["id"], "effect": item["effect"]})
+                trigger_gaps.append({"family": label, "id": item["id"], "effect": item["effect"]})
+        if len(results) != triggerable_effects:
+            die(f"trigger case {label} evaluated {len(results)} effects, expected {triggerable_effects}")
         results.sort(key=lambda r: (r["id"], r["effect"]))
         reasons = Counter(r["reason"] for r in results if not r["available"] and r["reason"])
-        families[family] = {
+        spells = [r for r in results if not r["is_attack"]]
+        attacks = [r for r in results if r["is_attack"]]
+        return {
             "routed": sum(1 for r in results if r["available"]),
             "excluded": sum(1 for r in results if not r["available"] and r["reason"]),
             "gaps": sum(1 for r in results if not r["available"] and not r["reason"]),
+            "spell_routed": sum(1 for r in spells if r["available"]),
+            "spell_excluded": sum(1 for r in spells if not r["available"] and r["reason"]),
+            "spell_gaps": sum(1 for r in spells if not r["available"] and not r["reason"]),
+            "attack_routed": sum(1 for r in attacks if r["available"]),
+            "attack_excluded": sum(1 for r in attacks if not r["available"] and r["reason"]),
+            "attack_gaps": sum(1 for r in attacks if not r["available"] and not r["reason"]),
             "exclusion_reasons": dict(sorted(reasons.items(), key=lambda kv: (-kv[1], kv[0]))),
             "results": results,
         }
+
+    families = {}
+    for family in TRIGGER_FAMILIES:
+        info = raw_families.get(family)
+        if info is None:
+            die(f"runner omitted trigger family {family}")
+        families[family] = summarize_trigger_case(family, info)
+
+    raw_item_cases = trigger_raw.get("itemGrantCases", {})
+    expected_item_cases = {"worn_grant", "triggered_support"}
+    if set(raw_item_cases) != expected_item_cases:
+        die(f"runner ItemGrant cases changed: got {sorted(raw_item_cases)}, "
+            f"expected {sorted(expected_item_cases)}")
+    item_grant_cases = {"negative": families["ItemGrant"]}
+    for name in ("worn_grant", "triggered_support"):
+        item_grant_cases[name] = summarize_trigger_case(f"ItemGrant:{name}", raw_item_cases[name])
 
     errors = sorted(set(raw.get("errors", [])))
     return {
@@ -738,15 +823,18 @@ def build_report(pool, raw):
             "active_granted_effects": pool["active_granted_effects"],
             "standard_support_variants": pool["standard_support_variants"],
             "standard_support_effects": pool["standard_support_effects"],
+            "meta_support_effects": pool["meta_support_effects"],
+            "support_effects_evaluated": pool["support_effects_evaluated"],
         },
         "context_order": CONTEXTS,
         "per_context": per_context,
         "unexplained_gaps": unexplained_gaps,
         "trigger_coverage": {
-            "triggerable_effects": int(trigger_raw.get("triggerableEffects", 0)),
-            "triggerable_spells": int(trigger_raw.get("triggerableSpells", 0)),
-            "triggerable_attacks": int(trigger_raw.get("triggerableAttacks", 0)),
+            "triggerable_effects": triggerable_effects,
+            "triggerable_spells": triggerable_spells,
+            "triggerable_attacks": triggerable_attacks,
             "families": families,
+            "item_grant_cases": item_grant_cases,
         },
         "trigger_gaps": trigger_gaps,
         "errors": errors,
@@ -767,7 +855,9 @@ def print_summary(report):
         f"{pool['active_variants']} active variants / {pool['skill_gems_rows']} SkillGems rows / "
         f"{pool['active_granted_effects']} active GrantedEffects "
         f"({pool['standard_support_variants']} support variants / "
-        f"{pool['standard_support_effects']} support effects)"
+        f"{pool['standard_support_effects']} standard support effects + "
+        f"{pool['meta_support_effects']} meta support effects = "
+        f"{pool['support_effects_evaluated']} evaluated)"
     )
     header = f"{'Context':<10} {'Data':>5} {'Exec':>5} {'Refused':>8} {'Gap':>5} {'N/A':>5}"
     print(header)
@@ -801,18 +891,30 @@ def print_summary(report):
 
     trigger = report["trigger_coverage"]
     print(
-        f"\nTrigger-family coverage — standard Triggerable spells: {trigger['triggerable_spells']} "
-        f"(Triggerable effects: {trigger['triggerable_effects']}, attacks: {trigger['triggerable_attacks']})"
+        f"\nTrigger-family coverage — standard Triggerable effects: {trigger['triggerable_effects']} "
+        f"({trigger['triggerable_spells']} spells, {trigger['triggerable_attacks']} attacks)"
     )
+
+    def print_case(prefix, info, indent="  "):
+        print(
+            f"{indent}{prefix}: {info['routed']} routed, {info['excluded']} excluded, {info['gaps']} gaps "
+            f"[spells {info['spell_routed']}/{info['spell_excluded']}, "
+            f"attacks {info['attack_routed']}/{info['attack_excluded']}]"
+        )
+        for reason, count in info["exclusion_reasons"].items():
+            print(f"{indent}  {count:>4}  {reason}")
+
     for family in TRIGGER_FAMILIES:
         info = trigger["families"][family]
-        print(f"  {family}: {info['routed']} routed, {info['excluded']} excluded, {info['gaps']} gaps")
-        for reason, count in info["exclusion_reasons"].items():
-            print(f"    {count:>4}  {reason}")
+        print_case(family, info)
         if family == "Spell":
             for result in info["results"]:
-                if not result["available"]:
+                if not result["available"] and not result["is_attack"]:
                     print(f"    excluded: {result['id']} — {result['reason']}")
+
+    print("\nItemGrant cases (standard Triggerable effects):")
+    for case in ("negative", "worn_grant", "triggered_support"):
+        print_case(case, trigger["item_grant_cases"][case])
     if report["trigger_gaps"]:
         print(f"\nTrigger gaps: {len(report['trigger_gaps'])}")
         for gap in report["trigger_gaps"]:
