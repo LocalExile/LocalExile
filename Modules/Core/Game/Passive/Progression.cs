@@ -2580,7 +2580,8 @@ public static partial class Game
         if (EquipmentInput(Stat.ModifiersToMaximumFireResistanceApplyToMaximumColdAndLightningResistance) != 0)
         {
             long flaskFireMax = utilityStats.Where(row => row.Stat == Stat.BaseMaximumFireDamageResistancePct).Sum(row => (long)row.Value);
-            long fireMaximum = (long)EquipmentInput(Stat.BaseMaximumFireDamageResistancePct) + aura.FireMaxResistance + flaskFireMax;
+            long fireMaximum = (long)EquipmentInput(Stat.BaseMaximumFireDamageResistancePct) + aura.FireMaxResistance + flaskFireMax
+                + WhileAffectedBy("HeraldOfAsh", Stat.MaximumFireDamageResistancePctWhileAffectedByHeraldOfAsh);
             bonus = bonus with
             {
                 ColdMaxResistance = ActorScale.Saturate(bonus.ColdMaxResistance + fireMaximum),
