@@ -169,6 +169,15 @@ public static partial class Game
         Gain(Stat.MapMonstersAttackSpeedPlusPct, Stat.AttackSpeedPlusPct);
         Gain(Stat.MapMonstersCastSpeedPlusPct, Stat.BaseCastSpeedPlusPct);
         Gain(Stat.MapMonstersMovementSpeedPlusPct, Stat.BaseMovementVelocityPlusPct);
+        if (mods.Get(Stat.MapMonstersEnrageOnLowLife) != 0)
+        {
+            // The map row stores a flag only. Match the ordinary Enrage bonus until the Valdo value is available.
+            const int enrageBonusPct = 40;
+            ReadOnlySpan<uint> lowLifeStats = [Stat.DamagePlusPctWhenOnLowLife, Stat.AttackSpeedPlusPctWhenOnLowLife,
+                Stat.CastSpeedPlusPctWhenOnLowLife, Stat.MovementVelocityPlusPctWhenOnLowLife];
+            foreach (uint key in lowLifeStats)
+                extra[key] = ActorScale.Saturate((long)extra.GetValueOrDefault(key) + enrageBonusPct);
+        }
         Gain(Stat.MapMonsterSkillsChainXAdditionalTimes, Stat.NumberOfChains);
         Gain(Stat.MapMonsterProjectileChainFromTerrainChancePct, Stat.ProjectileChainFromTerrainChancePct);
         if (mods.Get(Stat.DelveBiomeMonsterProjectilesAlwaysPierce) != 0)
