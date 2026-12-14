@@ -1323,14 +1323,14 @@ public static partial class Game
         if (invalidOffHand != 0) inactive.Add(invalidOffHand);
         if (invalidHelmet != 0) inactive.Add(invalidHelmet);
         if (incompatible is { Count: > 0 }) inactive.UnionWith(incompatible);
-        // Keep the actual active equipment set before Kalandra's Touch reflection or Necromantic Aegis filtering
-        // so influence thresholds (Bound By Destiny) count genuine equipped items without double-counting reflections.
         var equippedActive = active;
         var anointedNodes = AnointPassives.Apply(equippedActive, catalog.Mods, tree, allocated, tattoos, passives,
             LeagueFor(player).HardMode, alternateFor: anointedAlternate);
-        // Kalandra's Touch: the opposite active ring's modifiers once more (RingReflections).
-        active = AbyssJewels.Sources(active.Concat(RingReflections(equipment, i => !inactive.Contains(i.Id), catalog.Mods)),
-            catalog).ToArray();
+        // Bound By Destiny counts the reflected ring's influence as well as the original's.
+        if (RingReflections(equipment, i => !inactive.Contains(i.Id), catalog.Mods).FirstOrDefault() is { } reflectedRing)
+            active = [.. active, reflectedRing];
+        var influencedEquipment = active;
+        active = AbyssJewels.Sources(active, catalog).ToArray();
         // The Bow Mastery's increased effect on the equipped quiver's own modifiers: scale the quiver in the copy
         // whose stats become the character's, before the raw attributes and the item sum read it.
         active = WithWornModifierEffects(active, catalog, passives);
@@ -1439,7 +1439,7 @@ public static partial class Game
         // from state the server already keeps: the weapon profile, the auras running right now, the events of the last
         // four seconds (RecentEvents), and the attributes an "if you have at least N X" id compares. A condition it
         // cannot answer stays unmodelled and keeps its previous behaviour rather than counting wrongly.
-        var conditionSubject = ConditionSubject(rawAttributes, active, equippedActive);
+        var conditionSubject = ConditionSubject(rawAttributes, active, influencedEquipment);
         var sources = ItemModStats.Plus(FoldPassiveConditions(passives, conditionSubject, out bool hasConditionalPassives),
             ItemModStats.Global(itemBonuses, ItemsFor(player).Mods, Stats, conditionSubject));
         // The tree's base_devotion and the item's ..._per_10_devotion stats meet here: replace the latter with their
@@ -1461,7 +1461,7 @@ public static partial class Game
                 : conditionFlags.TryGetValue(p.Key, out bool plain) && p.Value == plain)) break;
             // Keep the read set across the replacement: the new map is a requalification of the same build.
             conditionFlags = conditionFlags is ReadFlags recorded ? recorded.Rewrap(chargeFlags) : chargeFlags;
-            var passSubject = ConditionSubject(rawAttributes, active, equippedActive);
+            var passSubject = ConditionSubject(rawAttributes, active, influencedEquipment);
             sources = ItemModStats.Plus(FoldPassiveConditions(passives, passSubject, out hasConditionalPassives),
                 ItemModStats.Global(itemBonuses, ItemsFor(player).Mods, Stats, passSubject));
             DevotionStats.Apply(sources, Stats, conditionFlags);
