@@ -856,7 +856,10 @@ public static partial class Game
         // and MonsterMapDifficulty, both adding to map_hidden_monster_life_+%_final / map_hidden_monster_damage_+%_final):
         // level 83 is 20.73× life (109 + 1864 = +1973%), 1.15× damage (15 + 0 = +15%), applied once via mods.Effects.
         bool mapBoss = !friendly && rarity == MonsterRarity.Unique
-            && MapDevices.IsMapArea(player.Layout.Hash)
+            // A tiered boss arena entered directly from a map retains the parent map's boss scaling.
+            && (MapDevices.IsMapArea(player.Layout.Hash)
+                || MapRunOf(player) is { DirectEntry: true, Area.TierStats: true, ReturnTo: { } parent }
+                    && MapDevices.IsMapArea(parent.Area))
             && IsMapBossVariety(player, variety);
         if (mapBoss && !HasAppliedSource(mods.AppliedSources, "MapBossDifficulty"))
         {

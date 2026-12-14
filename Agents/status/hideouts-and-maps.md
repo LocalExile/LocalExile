@@ -44,6 +44,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Regular contracts, story contracts and Grand Heists run through hiring, infiltration, lockdown and extraction.
   Each revealed wing keeps its own crew, rewards and alert. A shared wing paid each player once.
   Two 3.29.3d clients cleared all six story finales. Kurai executed either surviving twin, including after a reload.
+  A solo final-round challenger travels to the Tower of Ordeals with the selected modifiers and banked rewards.
+  The entrance portal returns to the original altar. Leaving before victory forfeits the stake.
   The Trialmaster base chance is estimated at 3% in level 81+ areas. All four Ruin tiers select guard families
   by seed. Six guards use special attacks, with dagger stacks inferred from the two Ruin clone strikes.
 - Generic 3.29 maps, first slice (2026-10-27): `MapKeyTierN` items serialize their MapKey component and `/item Map

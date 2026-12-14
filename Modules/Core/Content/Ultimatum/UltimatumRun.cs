@@ -110,6 +110,14 @@ public sealed class UltimatumRun
         return result;
     }
 
+    // The child instance now owns the pending wave. Close the parent without a local payout.
+    internal void FinishTransfer()
+    {
+        if (Current != Stage.Building || !BossRound) throw new InvalidOperationException("No Trialmaster round to transfer");
+        Current = Stage.Claimed;
+        rewards.Clear();
+    }
+
     public void Fail()
     {
         if (Current is Stage.Complete or Stage.Claimed or Stage.Failed) return;
