@@ -131,10 +131,12 @@ public sealed class AtlasModule : IModule
                 {
                     if (completed || witnessed)
                     {
+                        bool pastMasks = AtlasProgress.IsPastMasks(node);
+                        if (pastMasks) await AtlasFeature.Refresh(peer, excludeReplay: node.Id);
                         await Send(peer, AtlasProgress.NodeMessage(node, bonus: completed ? bonus : alreadyBonus,
                             witnessed: witnessed, tangleCount: tangle, cleansingCount: cleansing),
                             $"0x01a4 Atlas map {(completed ? "completed" : "witnessed")}: {node.Name} ({node.Id}) by {description}{(witnessed ? " [Maven witnessed]" : "")}");
-                        await AtlasFeature.Refresh(peer);
+                        if (!pastMasks) await AtlasFeature.Refresh(peer);
                         if (completed) await modPeer.Tell($"Atlas: {node.Name} completed.");
                     }
                     // A map completed before: the client announces any 0x1a4 after the area entry as "{0} (Complete)"
@@ -142,7 +144,7 @@ public sealed class AtlasModule : IModule
                     // corner shows every run's completion; the node is already in both sets.
                     else
                     {
-                        if (again)
+                        if (again && !(bonus && AtlasProgress.IsPastMasks(node)))
                             await Send(peer, AtlasProgress.NodeMessage(node, bonus: alreadyBonus, witnessed: false,
                                 tangleCount: tangle, cleansingCount: cleansing),
                                 $"0x01a4 Atlas map completed again: {node.Name} ({node.Id}) by {description}");
@@ -793,7 +795,7 @@ public static class AtlasFeature
         return n;
     }
 
-    /// <summary>One 0x1a3 before 0x21: the sets replace without a completion event. 0x1a4 is only for a new completion.
+    /// <summary>One 0x01a3 before 0x21 replaces the sets, then 0x01a4 restores completions beyond the masks.
     /// Atlas tree unlock/active flags are put on the connection here, before <c>PlayerForCreation</c> reads them.</summary>
     internal static IEnumerable<(string Log, byte[] Message)> Restore(Player player)
     {
@@ -821,6 +823,8 @@ public static class AtlasFeature
                 witnessedAreas: witnessed,
                 memoryLines: memoryLines.Count > 0 ? memoryLines : null,
                 shapedRegions: shapedRegions.Count > 0 ? shapedRegions : null));
+        foreach (var replay in ReplayCompletions(completed, bonusCompleted, tangle, cleansing))
+            yield return replay;
         // The presets in the player batch were built before the budget above changed: send them again so the tree's
         // counter follows on this login.
         if (pointsChanged)
@@ -1885,7 +1889,7 @@ public static class AtlasFeature
         return true;
     }
 
-    internal static async Task Refresh(Player player)
+    internal static async Task Refresh(Player player, string? excludeReplay = null)
     {
         var modPlayer = PlayerOf(player);
         var data = WorldOf(modPlayer).AccountData;
@@ -1902,6 +1906,19 @@ public static class AtlasFeature
                 memoryLines: memoryLines.Count > 0 ? memoryLines : null,
                 shapedRegions: shapedRegions.Count > 0 ? shapedRegions : null),
             $"0x01a3 Atlas voidstones 0x{stones:X2} ({slots.Count} socketed), tangle {tangle}, cleansing {cleansing}, {completed.Count} completed, {bonusCompleted.Count} bonus, {witnessed.Count} witnessed, lines {memoryLines.Count}, shaped {shapedRegions.Count}");
+        foreach (var (log, message) in ReplayCompletions(completed, bonusCompleted, tangle, cleansing, excludeReplay))
+            await Send(player, message, log);
+    }
+
+    static IEnumerable<(string Log, byte[] Message)> ReplayCompletions(IReadOnlySet<string> completed,
+        IReadOnlySet<string> bonusCompleted, byte tangle, byte cleansing, string? exclude = null)
+    {
+        // The fixed masks omit these rows. In an active area the client may announce replayed completions again.
+        foreach (var node in AtlasProgress.CompletionsPastMasks(completed))
+            if (node.Id != exclude)
+                yield return ($"0x01a4 Atlas mod node restored: {node.Name} ({node.Id})",
+                    AtlasProgress.NodeMessage(node, bonus: bonusCompleted.Contains(node.Id),
+                        tangleCount: tangle, cleansingCount: cleansing));
     }
 
     /// <summary>Stones actually in shared AtlasUpgrades1, not the save (a missing item still left the old 4-slot mask and

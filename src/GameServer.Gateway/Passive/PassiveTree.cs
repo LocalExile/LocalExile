@@ -198,7 +198,7 @@ public sealed class PassiveTree
     /// <summary>The node with this PassiveSkills.dat Id (<c>affliction_notable_*</c> …), or null.</summary>
     public Node? FindById(string id) => _nodesById.GetValueOrDefault(id);
 
-    /// <summary>The PassiveJewels1 pane slot (0..59) of a normal passive tree jewel socket, or null. Cluster expansion
+    /// <summary>The PassiveJewels1 pane slot of a normal passive tree jewel socket, or null. Cluster expansion
     /// rows and the three ascendancy charm sockets are not ordinary jewel sockets.</summary>
     public ushort? JewelNodeForSlot(int slot) =>
         _jewelSockets.BySlot.TryGetValue(slot, out ushort node) ? node : null;
@@ -483,7 +483,7 @@ public sealed class PassiveTree
     }
 
     /// <summary>
-    /// The PassiveJewels1 pane slots (0..59) and the PassiveSkills.dat row each one belongs to. PassiveJewelSlots.dat's
+    /// The PassiveJewels1 pane slots (60 stock, plus appended rows) and the PassiveSkills.dat row each one belongs to. PassiveJewelSlots.dat's
     /// first column (<c>Slot</c>) is that row index; the ordinary tree's 21 jewel sockets are slots 0..20 (six of them
     /// large, which also accept a large cluster jewel), and the rows with a <c>ReplacesSlot</c> are the expansion cells
     /// a cluster jewel in the parent socket creates (large 11/12/13/15/17/20 -> three medium sockets each, a medium ->
