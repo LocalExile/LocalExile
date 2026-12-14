@@ -457,8 +457,7 @@ public static partial class Game
                 int pdr = Math.Clamp(totem.PhysicalDamageReductionPct + armourPdr, 0, MonsterModEffects.MaxTotalPhysicalReduction);
                 return range.Scale(1 - pdr / 100d);
             }
-            int resistance = variety is null ? 0 : Monsters.BaseResistance(variety, totem.Level, type) ?? 0;
-            if (DamageTypes.IsElemental(type)) resistance += eleResBonus;
+            int resistance = TotemUncappedResistance(variety, totem.Level, type, eleResBonus);
             var (added, maximum) = type switch
             {
                 DamageType.Fire => (defences.FireResistance, defences.FireMaxResistance),

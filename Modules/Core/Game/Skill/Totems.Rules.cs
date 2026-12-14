@@ -307,6 +307,10 @@ public static partial class Game
         ActorScale.Saturate((long)GolemStat(stats, Stat.TotemElementalResistancePct)
             + GolemStat(stats, Stat.TotemElementalResistancesPct));
 
+    static int TotemUncappedResistance(MonsterCatalog.Variety? variety, int level, DamageType type, int elementalBonus) =>
+        ActorScale.Saturate((variety is null ? 0L : Monsters.BaseResistance(variety, level, type) ?? 0)
+            + (DamageTypes.IsElemental(type) ? elementalBonus : 0));
+
     /// <summary>Ancestral Guidance / Totem1 Mastery: enforces a 1.0 floor on a totem's action speed factor when
     /// <c>totems_action_speed_cannot_be_modified_below_base</c> is active.</summary>
     public static double TotemActionSpeedFactor(double factor, IReadOnlyDictionary<uint, int> stats) =>
@@ -556,7 +560,12 @@ public static partial class Game
         double moreLife = (moreLifePerTotem == 0 ? 1
             : Math.Max(0, 1 + moreLifePerTotem * (double)TotemAllowance(player, effect, own, stats) / 100))
             * Math.Max(0, 1 + Get(Stat.TotemLifePlusPctFinal) / 100d);
-        uint life = (uint)Math.Clamp(baseLife * (100L + Get(Stat.TotemLifePlusPct)) / 100d * moreLife, 1, int.MaxValue);
+        int elementalResistance = TotemElementalResistanceBonus(stats);
+        long increasedLife = Get(Stat.TotemLifePlusPct);
+        if (Get(Stat.TotemLifeIncreasedByOvercappedFireResistance) != 0)
+            increasedLife += Math.Max(0L, (long)TotemUncappedResistance(variety, level, DamageType.Fire, elementalResistance)
+                - DamageModel.DefaultMaxResistance);
+        uint life = (uint)Math.Clamp(baseLife * (100d + increasedLife) / 100d * moreLife, 1, int.MaxValue);
         double seconds = Get(Stat.BaseTotemDuration) / 1000d * TotemDurationFactor(Get(Stat.TotemDurationPlusPct));
         TotemState.Aura? aura = null;
         if (SkillsFor(player).EffectId(effect) is { } id && TotemAuras.TryGetValue(id, out var source))
@@ -768,8 +777,8 @@ public static partial class Game
             if (life != baseLife) objectStats.Add((Stat.MaximumLife, (int)life));
             if (spellTotem && Stat.UsesNoMana is var noMana) objectStats.Add((noMana, 1));
             if (movementPct != 0) objectStats.Add((Stat.MovementVelocityPlusPct, movementPct));
-            if (TotemElementalResistanceBonus(stats) is int eleRes and not 0)
-                objectStats.Add((Stat.BaseResistAllElementsPct, eleRes));
+            if (elementalResistance != 0)
+                objectStats.Add((Stat.BaseResistAllElementsPct, elementalResistance));
             if (GolemStat(stats, Stat.TotemsActionSpeedCannotBeModifiedBelowBase) != 0)
                 objectStats.Add((Stat.ActionSpeedCannotBeReducedBelowBase, 1));
             if (TotemCannotBeStunned(stats))
