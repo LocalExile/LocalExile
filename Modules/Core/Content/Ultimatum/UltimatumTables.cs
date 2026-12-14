@@ -10,7 +10,7 @@ public static partial class UltimatumTables
     public const byte BossEncounter = 20;
     public sealed record Encounter(byte Row, ushort Hash, string Id, int Kind, IReadOnlyList<int> ModTypes);
     public sealed record Modifier(int Row, ushort Hash, string Id, IReadOnlyList<int> Mods,
-        int? Previous, IReadOnlyList<int> Types, IReadOnlyList<int> FilteredTypes, IReadOnlyList<int> RequiredTypes);
+        int? Previous, IReadOnlyList<int> Types, IReadOnlyList<int> FilteredTypes, IReadOnlyList<int> RequiredTypes, int ArenaRadius);
 
     public static IReadOnlyList<Encounter> Encounters { get; private set; } = [];
     public static IReadOnlyList<Modifier> Modifiers { get; private set; } = [];
@@ -83,7 +83,7 @@ public static partial class UltimatumTables
             .Select(r => new Encounter((byte)r.Index, (ushort)r.Int("HASH16"), r.Text("Id") ?? "", r.Int("Type"), r.Ints("ModTypes")))];
         Modifiers = [.. ClientTables.TableOrEmpty("UltimatumModifiers")
             .Select(r => new Modifier(r.Index, (ushort)r.Int("HASH16"), r.Text("Id") ?? "", r.Ints("ExtraMods"),
-                r.IntOrNull("PreviousTier"), r.Ints("Types"), r.Ints("TypesFiltered"), r.Ints("TypesExtra")))];
+                r.IntOrNull("PreviousTier"), r.Ints("Types"), r.Ints("TypesFiltered"), r.Ints("TypesExtra"), r.Int("Radius")))];
         // Only choices with a complete executor enter the offered pool.
         MonsterChoices = [.. Modifiers.Where(m => m.Id.StartsWith("Monster", StringComparison.Ordinal)
             && m.Mods.Count > 0 && m.Mods.All(row => Items.Mods.Row(row) is { } mod
@@ -158,7 +158,8 @@ public static partial class UltimatumTables
         LoadTotemData();
         LoadDaemonData();
         Choices = [.. Modifiers.Where(m => MonsterChoices.Contains(m) || playerBuffs.ContainsKey(m.Hash) || lightningRunes.ContainsKey(m.Hash)
-            || totems.ContainsKey(m.Hash) || daemons.ContainsKey(m.Hash) || ruinTiers.ContainsKey(m.Hash))];
+            || totems.ContainsKey(m.Hash) || daemons.ContainsKey(m.Hash) || ruinTiers.ContainsKey(m.Hash)
+            || m is { Id: "Radius1", ArenaRadius: > 0 })];
         LoadTrialmasterAudio();
     }
 
@@ -217,14 +218,18 @@ public static partial class UltimatumTables
     public static IReadOnlyList<int> WaveMods(int wave) =>
         Modifiers.FirstOrDefault(m => m.Id == $"UltimatumWave{wave}MonsterDamageLife")?.Mods ?? [];
 
-    public static IEnumerable<Modifier> EligibleChoices(byte encounter, bool faridun)
+    public static IEnumerable<Modifier> EligibleChoices(byte encounter, bool faridun, IReadOnlyList<ushort>? active = null)
     {
         if (Encounters.FirstOrDefault(e => e.Row == encounter) is not { } row) return [];
         var types = row.ModTypes.ToHashSet();
         if (UsesGuards(row)) types.Add(potentialRuin);
         if (faridun && Modifiers.FirstOrDefault(m => m.Id == "EnableFaridunModifiers") is { } enabled)
             types.UnionWith(enabled.Types);
-        return Choices.Where(m => !m.FilteredTypes.Any(types.Contains) && m.RequiredTypes.All(types.Contains));
+        var requiredTypes = types.ToHashSet();
+        if (active is not null)
+            foreach (ushort hash in active)
+                if (Find(hash) is { } chosen) requiredTypes.UnionWith(chosen.Types);
+        return Choices.Where(m => !m.FilteredTypes.Any(types.Contains) && m.RequiredTypes.All(requiredTypes.Contains));
     }
 
     public readonly record struct OfferRules(bool Faridun, bool HigherTier = false, bool ChosenForYou = false);
@@ -241,7 +246,7 @@ public static partial class UltimatumTables
                 tier = tier.Previous is int previous ? Modifiers[previous] : null;
         }
         var rng = new Random(unchecked(seed ^ wave * 0x554c5449));
-        var eligible = EligibleChoices(encounter, rules.Faridun).Where(m => !m.FilteredTypes.Any(activeTypes.Contains)).ToArray();
+        var eligible = EligibleChoices(encounter, rules.Faridun, active).Where(m => !m.FilteredTypes.Any(activeTypes.Contains)).ToArray();
         // Only a new chain starts higher. Never bypass an encounter filter or skip an upgrade on an active chain.
         var options = eligible.Where(m => !used.Contains(m.Row) && (m.Previous is null || used.Contains(m.Previous.Value)));
         if (rules.HigherTier)

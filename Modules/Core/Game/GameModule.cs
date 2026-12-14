@@ -246,6 +246,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.DerivedStats.Add(module.Manifest.Id, Rules.WithAddedDamageTypeReplacement);
         module.Lifetime.Own(Rules.InstallAddedDamageReplacement());
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(global::Sirus.Area, global::Sirus.Tick));
+        GameEvents.AreaTick.Add(module.Manifest.Id, global::Sirus.MapStormWork);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.CloseInteractionsIfMovingAway(player, null, Rules.AreaTime(player))));
         // A map device's portal labels read "<area> (Completed)" once that run's boss is dead (World/Portals.cs).
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.TickMapRunBoss(player)));
@@ -295,6 +296,7 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(MapAmbushes.CleanupOnUnload());
         module.Lifetime.Own(MapEnemyAuras.CleanupOnUnload());
         GameEvents.AreaTick.Add(module.Manifest.Id, MapFinalGasp.ForArea);
+        Rules.ValdoInstability.Register(module.Manifest.Id);
         GameEvents.AreaTick.Add(module.Manifest.Id, MapLabyrinthTotems.ForArea);
         GameEvents.AreaTick.Add(module.Manifest.Id, Rules.MapMavenFollower.ForArea);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.MapMavenFollower.Leaving(player));
@@ -385,6 +387,9 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (conn, _) => { MapBeyond.Leave(conn); return Task.CompletedTask; });
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, MapBeyond.PlayerStats);
         GameEvents.StateBuilding.Add(module.Manifest.Id, MapBeyond.Describe);
+        GameEvents.AreaTick.Add(module.Manifest.Id, global::Game.MapHexfieldBinding);
+        GameEvents.AreaTick.Add(module.Manifest.Id, global::Game.CreepingAgonyBinding);
+        GameEvents.PlayerHitMonster.Add(module.Manifest.Id, global::Game.ApplyPlayerPunishmentOnHit);
         module.Lifetime.Own(IncomingResourceDefences.HandOverFinalTaken([MapBeyond.BossLessDamageStat, Stat.SoulLinkGrantsDamageTakenPlusPctFinal,
             Stat.DamageTakenPlusPctIfNotHitRecentlyFinal, Stat.DamageTakenPlusPctFinalIfYouHaveAnActiveTotemFromAbyssBloodline,
             RageStats.PainshedTakenFinal]));

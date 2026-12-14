@@ -234,14 +234,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   routes survived a module reload. The Court of Chaos accepted a unique and unlocked individual troves.
   At Lake Islet both ways of choosing an item cleared the pair and saved the selection.
   See [maps](../docs/game/maps.md#atlas-anomalies).
-- Vaal Temple Map: 10 extra Vaal Vessels (three normal guard packs each, no side-area boss), corrupted drops. The
+- Vaal Temple Map: 10 extra Vaal Vessels (three normal guard packs and a Vaal side-area boss each), corrupted drops. The
   corruption implicits add one Exquisite Vessel with rolled `ChestSupporterVaal` mods and corrupt unique drops.
   See [21](../docs/protocol/21-hideouts.md).
 - Hideout template export and import (`0x0213`) save and restore doodads and music per account; live check pending.
 - Crafting bench close (`0x02b1`) and Horticrafting quick-move (`0x00f8`) update bench balance and slot state.
 - Guild hideouts (`0x7b` `0x22` arg 1, `0x1f2`/`0x1f5` guild bit, `0x254` bit 15, `Hideout2`): offline verified.
 - Smuggler's Caches in maps: area modifiers can add caches, scale Rogue Markers and Blueprint chances as caches open,
-  and drop fully revealed Blueprints. Open caches stay open on re-entry.
+  and drop fully revealed Blueprints. Guarded caches open after their Heist patrol is defeated. Open caches stay open
+  on re-entry.
 - Rogue Harbour supports rogue recruitment, equipment, blueprint reveals and crew planning. Adiyah charges
   once on entry. Faustus buys secured targets. The Catch unlocks the trinket slot in a Grand Heist.
   Adiyah sells six level-scaled regular contracts per character and refreshes them on level-up.
@@ -317,8 +318,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   4–7 MapSupporter modifiers and a 25% Void modifier (G). The device opens its layout without the Atlas tree; 90% of
   monsters and every rare/unique dead raises a Singular Reliquary holding the Celestial foil unique and completes
   Valdo's Oubliette (live 2026-11-27: box, mods, name/layout/reward lines). Of the modifiers, the "contains …" bosses,
-  inhabitants, extra packs, extra random mods, rare-mods-on-kill and the player/monster stat ones act; the daemons,
-  apparitions, Maven, fatal timer, portal decay, solo mode, Void on death and league-completion requirements do not.
+  inhabitants, extra packs, extra random mods, rare-mods-on-kill, guarded Smuggler's Caches, Incursion architect
+  possession, player instability, Sirus storms, Union of Souls, roaming Hexfields, Creeping Agony and Ruinous Ghosts
+  (seven Ruin fails the reward) act; the daemons, apparitions, Maven, fatal timer, portal decay, solo mode, Void on
+  death and league-completion requirements do not.
 - Voidborn Reliquary (Atlas module, `VoidbornReliquary`): the key's recipe opens `ClassicTreasury_Cosmic`, where a Relic
   Vault (`ForgottenReliquaryCosmic`) drops one foil unique (item level 75) from world.db `voidborn_reliquary_outcomes`
   (poewiki's trade-observed list, weighted by entries x `unique_weights`). Not checked live; the other reliquary keys'

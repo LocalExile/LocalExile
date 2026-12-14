@@ -1523,6 +1523,7 @@ public static partial class Game
         EmptySocketPools.Apply(equippedActive, sources);
         EmptySocketPools.ApplyItemSocketScaling(equippedActive, catalog.Mods, sources);
         EmptySocketPools.ApplySocketedRedGemRecoup(equippedActive, catalog, sources);
+        EmptySocketPools.ApplySocketedImmortalAmbition(equippedActive, catalog, sources);
         ApplySocketedGhastlyEyeBonuses(active, catalog, sources);
         int corruptedThreshold = sources.GetValueOrDefault(Stat.HalfPhysicalBypassesEsHalfChaosDamagesEsWhenXCorruptedItemsEquipped);
         bool shepherd = sources.GetValueOrDefault(Stat.KeystoneShepherdOfSoulsIfAtLeast4CorruptedItemsEquipped) != 0;

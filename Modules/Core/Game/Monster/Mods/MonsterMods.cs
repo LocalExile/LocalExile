@@ -183,6 +183,9 @@ public static partial class Game
             && !(m.HasCurses && m.Curses.PreventsCritical(now))
             && (forceCritical || chance > 0 && random.Next(10_000) < chance);
         if (damageSuppressed) return DamagePacket.Empty;
+        // Excommunicate Support: an excommunicated enemy cannot deal chaos damage.
+        if (m.ExcommunicatedUntil > now && !rolled[DamageType.Chaos].IsZero)
+            rolled = rolled.Select(static (type, range) => type == DamageType.Chaos ? default : range);
         double factor = critical
             ? MonsterCriticalDamageFactor(e, selfCriticalReduction?.Invoke() ?? 0, extraCriticalMultiplier?.Invoke() ?? 0) : 1;
         factor *= MonsterFrenzyDamageFactor(m) * IntimidateOutgoingFactor(m, now);

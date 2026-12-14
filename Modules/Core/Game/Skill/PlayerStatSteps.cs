@@ -747,7 +747,10 @@ public static partial class Game
             }
             // The low-life flag the damage pipeline reads (Pain Attunement's "30% more Spell Damage when on Low Life"), kept
             // here with the other live state flags so it cannot go stale with the cached stat head.
-            stats[Stat.OnLowLife] = CriticalOnLowLife(player, stats) ? 1 : 0;
+            bool onLowLife = CriticalOnLowLife(player, stats);
+            stats[Stat.OnLowLife] = onLowLife ? 1 : 0;
+            if (onLowLife && stats.GetValueOrDefault(Stat.DamageTakenPlusPctOnLowLife) is int lowLifeTaken and not 0)
+                AddTo(stats, Stat.BaseDamageTakenPlusPct, lowLifeTaken);
             if (Get(Stat.KeystoneCorruptedDefences) != 0) AddTo(stats, IncomingResourceDefences.BypassStat, 50);
             // The unmodified recovery baseline, before the temporary contribution. The resource writer integrates
             // Fortification separately across exact expiry boundaries.

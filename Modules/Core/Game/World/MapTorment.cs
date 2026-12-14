@@ -138,7 +138,8 @@ public static partial class MapTorment
         AreaStat(player, Stat.MapSpawnExtraTormentSpirits) > 0
         || AreaStat(player, Stat.MapBossIsPossessed) > 0
         || AreaStat(player, Stat.MapRareMonstersPossessedChancePct) > 0
-        || AreaStat(player, Stat.MapRogueExilesPossessedPctChance) > 0;
+        || AreaStat(player, Stat.MapRogueExilesPossessedPctChance) > 0
+        || AreaStat(player, Stat.MapIncursionArchitectsArePossessedChancePct) > 0;
 
     /// <summary>How many spirits the area gets: the client's own league roll over the area's stats (the map's, the
     /// scarabs' <c>map_spawn_extra_torment_spirits</c> and the Atlas tree's chance), 0 where its row allows none.</summary>
@@ -239,7 +240,9 @@ public static partial class MapTorment
         bool hasPacks = InstancePacks(player)?.Scattered.Count > 0;
         if (!hasPacks && AreaStat(player, Stat.MapBossIsPossessed) <= 0
             && AreaStat(player, Stat.MapRareMonstersPossessedChancePct) <= 0
-            && AreaStat(player, Stat.MapRogueExilesPossessedPctChance) <= 0 && !player.Instance.ContentState.ContainsKey(SaveKey))
+            && AreaStat(player, Stat.MapRogueExilesPossessedPctChance) <= 0
+            && AreaStat(player, Stat.MapIncursionArchitectsArePossessedChancePct) <= 0
+            && !player.Instance.ContentState.ContainsKey(SaveKey))
             return;
         var area = Areas.GetValue(player.Instance, _ => new());
         await area.Gate.WaitAsync();
@@ -521,14 +524,20 @@ public static partial class MapTorment
         });
     }
 
+    static (IReadOnlyList<ItemMod>, Dictionary<uint, int>) RollGrip(Player player, TormentCatalog.Spirit spirit, Random random)
+    {
+        var (mods, stats) = TormentCatalog.Roll(spirit.Grip, random);
+        // A Blessed map's "Possessed Monsters take increased Damage".
+        if (AreaStat(player, Stat.MapMonsterDamageTakenPlusPctWhilePossessed) is int taken and not 0)
+            stats[Stat.BaseDamageTakenPlusPct] = stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPct) + taken;
+        return (mods, stats);
+    }
+
     /// <summary>Gives a monster a spirit's Touch or Grip: its mods (kept with the instance and
     /// shown on its name plate), what they change (life, hit, attack time, walk, drops) and the record later clients get.</summary>
     static void Apply(Player player, Area area, uint id, SpawnedMonster m, TormentCatalog.Spirit spirit, bool grip, double now)
     {
-        var (mods, stats) = TormentCatalog.Roll(grip ? spirit.Grip : spirit.Touch, Random.Shared);
-        // A Blessed map's "Possessed Monsters take increased Damage".
-        if (grip && AreaStat(player, Stat.MapMonsterDamageTakenPlusPctWhilePossessed) is int taken and not 0)
-            stats[Stat.BaseDamageTakenPlusPct] = stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPct) + taken;
+        var (mods, stats) = grip ? RollGrip(player, spirit, Random.Shared) : TormentCatalog.Roll(spirit.Touch, Random.Shared);
         var before = m.Effects;
         m.Mods = m.Mods with { Mods = [.. m.Mods.Mods, .. mods], Effects = m.Mods.Effects.Combine(stats) };
         RefreshTormentKit(player, m);
@@ -631,8 +640,8 @@ public static partial class MapTorment
         }
     }
 
-    /// <summary>A monster that came back with a Touch or Grip in its kept mods (a kept instance
-    /// gives it a new id) gets its mark again, from those mods; it is not touched or possessed again.</summary>
+    /// <summary>Registers the mark of a monster that already carries Touch or Grip mods, including a kept monster
+    /// restored under a new id.</summary>
     static bool Remark(Player player, Area area, uint id, SpawnedMonster m)
     {
         bool grip = TormentCatalog.Has(m.Mods, grip: true), touch = TormentCatalog.Has(m.Mods, grip: false);
