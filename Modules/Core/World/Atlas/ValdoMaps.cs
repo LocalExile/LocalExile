@@ -71,6 +71,8 @@ public static class ValdoMaps
         GameEvents.MapOpening.Add(owner, Opening);
         GameEvents.ObjectUse.Add(owner, OpenChest);
         GameEvents.CurrencyRefusal.Add(owner, RefuseCurrency);
+        GameEvents.PlayerEntered.Add(owner, player => InValdoMap(player) ? EnterValdoRuin(player) : Task.CompletedTask);
+        GameEvents.HitReceived.Add(owner, ReceiveValdoRuin);
         GameEvents.AreaTick.Add(owner, player => RewardOf(global::Game.MapRunOf(player)) is null ? null : TickClear);
     }
 
@@ -275,6 +277,7 @@ public static class ValdoMaps
     {
         if (player.Instance is not { } instance || global::Game.MapRunOf(player) is not { } run || RewardOf(run) is not { } reward)
             return;
+        if (ValdoRuinFailed(player)) return;
         var state = Clears.GetValue(instance, _ => new ClearState());
         double now = AreaTime(player);
         int living = LivingMonstersLocked(player);
@@ -378,11 +381,13 @@ public static class ValdoMaps
         if (player.Instance is not { } instance || !Chests.TryGetValue(instance, out var chest) || use.TargetId != chest.Id) return false;
         if (chest.Opened) return true;
         if (!TryBeginObjectWalk(player, requestedAt, chest.X, chest.Y, ChestReach, out var walk)) return true;
+        if (ValdoRuinFailed(player)) return true;
         var (action, now, _, _, arrive) = walk;
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0 || player.Closed || player.LeavingArea
             || !GameServer.Core.World.PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (chest.X, chest.Y), ChestReach))
             return true;
+        if (ValdoRuinFailed(player)) return true;
         uint oldId;
         lock (chest)
         {
@@ -412,6 +417,7 @@ public static class ValdoMaps
 
     static async Task DropReward(Player player, ChestState chest)
     {
+        if (ValdoRuinFailed(player)) return;
         var peers = InGame.Keys.Where(c => ReferenceEquals(c.Instance, player.Instance) && !c.Closed && !c.LeavingArea).ToList();
         if (FoilRewards.Create(player, chest.Reward, AreaRng(player)) is not { } unique)
         {
@@ -421,7 +427,12 @@ public static class ValdoMaps
         }
         var at = player.Layout.Near((chest.X + 1, chest.Y + 1));
         var ground = new WorldItemObject(at.X, at.Y, unique with { RelicStyle = chest.Foil });
-        uint id = player.Instance.Ground.Add(ground, player);
+        uint id;
+        using (ProjectileMutation(player))
+        {
+            if (ValdoRuinFailed(player)) return;
+            id = player.Instance.Ground.Add(ground, player);
+        }
         await SendGroundItem(player, id, ground, $"Valdo Map reward {chest.Reward} (foil {chest.Foil})", justDropped: true);
         Console.WriteLine($"[valdo] {player.Connection.Remote} Singular Reliquary opened: {chest.Reward} (foil {chest.Foil}) at ({at.X}, {at.Y})");
     }

@@ -413,10 +413,11 @@ public static partial class Game
                 friendly: !saved.Hostile, log: false, damagedLife: saved.Life, mods: saved.Mods,
                 unrisen: saved.Unrisen, rotation: saved.Rotation, placement: MonsterPlacement.Established, bulk: bulk,
                 scripted: saved.Scripted, ownedLooks: saved.Equipped, dropsAreaCard: saved.DropsAreaCard,
-                nonBlocking: mapAgony,
-                owned: mapAgony || saved.NoRewards || saved.ExcludedFromRemaining || saved.RestoreAtEntry ? (_, m) =>
+                nonBlocking: mapAgony || IsValdoRuinGhost(saved.Variety),
+                owned: mapAgony || IsValdoRuinGhost(saved.Variety) || saved.NoRewards || saved.ExcludedFromRemaining || saved.RestoreAtEntry ? (_, m) =>
                 {
                     if (mapAgony) PrepareCreepingAgonyActor(_, m);
+                    if (IsValdoRuinGhost(saved.Variety)) PrepareValdoRuinGhost(_, m);
                     m.NoRewards |= saved.NoRewards;
                     m.ExcludedFromRemaining |= saved.ExcludedFromRemaining;
                     m.RestoreAtEntry = saved.RestoreAtEntry;
