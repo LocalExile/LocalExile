@@ -253,6 +253,8 @@ public static class PlayerHitDamage
         if (DamageStats.HeraldOfTheHiveMore(get) is var hiveMore and not 1) result = result.Scale(hiveMore);
         if (get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0)
             result = result.Scale(FinalMoreFactor(berserkerMore));
+        if (get(Stat.DamagePlusPctFinalPerEquippedItemFromSupporterMap) is int equipmentPenalty and not 0)
+            result = result.Scale(Math.Max(0, 1 + equipmentPenalty / 100d));
         // Quill Rain: "30% less Damage" (unique_quill_rain_damage_+%_final).
         if (DamageStats.QuillRainMore(get) is var quillRainMore and not 1) result = result.Scale(quillRainMore);
         // Trickster Polymath: "3% more Damage for each different type of Mastery you have Allocated" (1% Ascendant).
