@@ -1397,7 +1397,7 @@ public static partial class Game
                 session.Enqueue(() => ReleaseTriggeredSummon(player, session, placed.Skill, placed.At, Current,
                     useProxyOrigin: true));
             else if (effect is FrostShieldEffect or SigilOfPowerEffect)
-                CreateZoneSpell(player, effect, placed.Skill, placed.At, Current, fromPlacement: true);
+                CreateZoneSpell(player, effect, placed.Skill, placed.At, Current, fromProxy: true);
             else if (forceWall)
                 session.ScheduleContact(ProjectileRuntime.Time(now), Current,
                     () => session.ReleaseForceWall(placed.Effect, placed.Own, CharacterPlayerStats(player), placed.At, aim));

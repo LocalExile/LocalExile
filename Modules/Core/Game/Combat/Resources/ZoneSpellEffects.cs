@@ -78,7 +78,7 @@ public static partial class Game
 
     sealed class SigilZone(Player owner, ushort skill, int effect, GemSourceLifetimes.SourceLifetime source,
         (int X, int Y) centre, int radius, double placed, double duration, IReadOnlyDictionary<uint, int> stats,
-        IReadOnlyDictionary<uint, int> areaStats, bool fromPlacement)
+        IReadOnlyDictionary<uint, int> areaStats, bool fromProxy)
         : ZoneSpell(owner, skill, effect, source, centre, radius, placed, duration)
     {
         public readonly int MaxStages = stats.GetValueOrDefault(Stat.CircleOfPowerMaxStages);
@@ -90,7 +90,7 @@ public static partial class Game
         public readonly int LightningMin = stats.GetValueOrDefault(Stat.CircleOfPowerMinAddedLightningPerStage);
         public readonly int LightningMax = stats.GetValueOrDefault(Stat.CircleOfPowerMaxAddedLightningPerStage);
         public readonly int EnemyDamage = stats.GetValueOrDefault(Stat.CircleOfPowerEnemyDamagePlusPctFinalAtMaxStages);
-        public readonly bool UsesOwnerMana = !fromPlacement;
+        public readonly bool UsesOwnerMana = !fromProxy;
         public long Mana;
         public double NextStage = placed + 1;
 
@@ -104,7 +104,7 @@ public static partial class Game
             ? CreateZoneSpell(player, id, skill, target, current) : null;
 
     static bool CreateZoneSpell(Player player, string id, ushort skill, (int X, int Y) target, Func<bool> current,
-        bool fromPlacement = false)
+        bool fromProxy = false)
     {
         if (player.Instance is not { } instance) return false;
         using var mutation = ProjectileMutation(player, advance: false);
@@ -132,7 +132,7 @@ public static partial class Game
         {
             if (state.Shields.Remove(player, out var old)) EndZoneSpell(old, now);
             var shield = new FrostShieldZone(player, skill, gem.Effect, source, centre, radius, now, duration, gem.Stats, area);
-            if (fromPlacement) shield.Draining = false;
+            if (fromProxy) shield.Draining = false;
             state.Shields.Add(player, shield);
             ShowZoneSpell(shield, "Metadata/Effects/Spells/FrostGlobe/shield/FrostGlobe.ao", basis);
             StepFrostShield(shield, now);
@@ -141,7 +141,7 @@ public static partial class Game
         else
         {
             if (state.Sigils.Remove(player, out var old)) EndZoneSpell(old, now);
-            var sigil = new SigilZone(player, skill, gem.Effect, source, centre, radius, now, duration, gem.Stats, area, fromPlacement)
+            var sigil = new SigilZone(player, skill, gem.Effect, source, centre, radius, now, duration, gem.Stats, area, fromProxy)
             {
                 SelfOnly = StatSourceValues(player).GetValueOrDefault(Stat.BuffAurasDontAffectAllies) != 0,
             };
