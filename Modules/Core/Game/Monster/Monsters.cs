@@ -703,6 +703,11 @@ public static partial class Game
         return false;
     }
 
+
+    /// <summary>Spawns a member of an encounter pack. Its pack identity is kept when the area restores the monster.</summary>
+    public static Task<uint> SpawnEncounterPackMonster(Player player, int packId, MonsterCatalog.Variety variety,
+        byte level, int x, int y) =>
+        SpawnPackMonster(packId, player, variety, level, MonsterRarity.Normal, x, y, alone: false, unrisen: false, bulk: true);
     static async Task<uint> SpawnPackMonster(int packId, Player player, MonsterCatalog.Variety variety,
         byte level, MonsterRarity rarity, int x, int y, string? name = null, bool friendly = false, bool log = true, uint? damagedLife = null,
         MonsterModSet? mods = null, bool alone = true, bool? unrisen = null, float rotation = 0,
