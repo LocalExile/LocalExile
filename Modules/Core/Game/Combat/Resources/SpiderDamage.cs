@@ -67,7 +67,7 @@ public static partial class Game
     internal static PlacedSkills.DamageProfile SpiderDamageProfile(SpiderDamageSource source, int webs, bool blinded,
         bool ignited, bool bleeding, bool lowLife, bool maimed, bool close = false, TargetContact contact = default,
         bool hitOnly = false, TargetStateEffects? evaluatedEffects = null, Random? random = null,
-        DamageType? ailmentSourceType = null)
+        DamageType? ailmentSourceType = null, int physicalAsExtraFire = 0)
     {
         Func<uint, int> rawStat = key => source.Stats.GetValueOrDefault(key);
         bool attack = source.Attack && !source.Secondary;
@@ -99,7 +99,8 @@ public static partial class Game
             return name == Stat.ProjectileDamagePlusPct ? ActorScale.Saturate(value + source.ProjectileAttackHitIncrease) : value;
         }
         var conversion = targetEffects.ApplyConversionGain(source.Conversion.WithAdditionalGain(DamageType.Cold, DamageType.Fire, contact.ColdAsFire));
-        bool reuse = !contact.AddedFire.IsZero && attack && source.Projectile && !hitOnly
+        conversion = conversion.WithAdditionalGain(DamageType.Physical, DamageType.Fire, physicalAsExtraFire);
+        bool reuse = physicalAsExtraFire == 0 && !contact.AddedFire.IsZero && attack && source.Projectile && !hitOnly
             && !targetEffects.HasDamageModifiers && !conversion.HasRandomElementGain
             && ailmentSourceType is null && !Quantities.HasOverrides;
         WallProfile? previous = null;
