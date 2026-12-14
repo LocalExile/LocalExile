@@ -18,6 +18,13 @@ Nothing yet.
 - Trap and mine payloads support Arc chains, Contagion, corpse Offerings, Hexes and Marks, damage brands,
   Storm Call, Firestorm, Frost Bomb and Vortex. Offline checks exercise the paid placement and timed effects.
   Chain Reaction queues nearby armed traps from the same owner on an accepted trigger.
+- The repeatable support audit (`scripts/re/support_coverage_audit.py`) classifies 753 support stat rows: 705 consumed,
+  48 non-behavioural, no behavioural gaps; 236 standard support effects and 391 item-granted effects are mapped.
+- Support stat consumers read item-granted shocked-kill/block triggers, General's Cry exertion count, Prismatic
+  Burst's unchosen-type penalty, golem Onslaught duration, Hiveborn targeting, Living Lightning spawn count,
+  Earthbreaker targeting, Rupture bleed speed and High-Impact/Locus mine duration overrides from skill stats.
+- High-Impact/Locus Mine duration overrides and terrain arrow attachment chance reduction are consumed by the
+  shared placed and arrow-presentation paths.
 - Eye of Winter variants emit their travel and final shards. Creeping Frost and its Floes variant release
   chilling ground that follows enemies. The timings and ground motion were checked offline.
 - Ruthless gems use native primary/companion effect alternatives, requirements and skill rows.

@@ -74,12 +74,11 @@ What is known about the client and the data is in [19](../docs/protocol/19-gems.
   Minion Instability culling and the health threshold also have a native replay. Other minion archetypes remain open.
 - The 3.29.3d Ruthless replay covers zombie and Ursa melee stuns, bleeding, poison and ignite.
   Replay cancelled player attacks, per-child Arrow Nova timing and Righteous Fire link changes in the client.
-- **Next:** implement remaining trigger payloads beyond CWDT projectile spells, attack repeats (Multistrike), Ice Nova's
-  repeated rings and Spell Echo's final-repeat stats (Greater and Awakened Spell Echo), projectile branching,
-  remaining totem payloads (beams, channels and pulses; melee monsters now target closer ordinary player totems;
-  [11](../docs/protocol/11-skills.md) §10g), mine payloads, minions, leech and
-  conditional effects. Verify Stormblast Mine's armed damage-taken aura and the remaining payloads with the real client.
-  Verify conditional minion supports against actual hits and persistent damage in the real client (#614).
+- **Next:** verify the unified trigger payload registry, support stat consumers and proxy execution routes with the
+  real client; live-verify triggered travel/self-buff presentation, conditional minion supports and Stormblast
+  Mine's armed aura (#614). Remaining support/mechanic follow-ups: terrain arrow bounce art and Explosive Arrow
+  terrain-fuse placement policy, Infernal Cry wave-delay decision, direct-release parity for Hextouch, Mark on
+  Hit, Snipe, Vixen's Entrapment and Eternal Apple, and complete Vaal non-minion proxy executors.
   Check Barrage's client animation and per-arrow contacts against its ordered server release.
   Cyclone's item-granted badge letters/colours and supported panel values were checked with the real client.
   Verify native refresh after mod changes and controlled before/after local level/quality changes.
