@@ -101,11 +101,12 @@ public sealed class LeagueCatalog
     {
         var errs = new List<string>(errors ?? []);
         var list = new List<League>();
+        var byName = new Dictionary<string, League>(StringComparer.OrdinalIgnoreCase);
         // The first of a name stays: the repository's own leagues come before a mod's.
         foreach (var l in leagues)
-            if (list.Any(o => o.Name.Equals(l.Name, StringComparison.OrdinalIgnoreCase))) errs.Add($"{l.Name}: a league of that name is already loaded");
+            if (!byName.TryAdd(l.Name, l)) errs.Add($"{l.Name}: a league of that name is already loaded");
             else list.Add(l);
-        var byName = list.ToDictionary(l => l.Name, StringComparer.OrdinalIgnoreCase);
+
         bool Rooted(League l)
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
