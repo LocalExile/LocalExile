@@ -28,6 +28,17 @@ public static class HeistPlanning
 
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
 
+    // ClientStrings rows (0-based) of the planning table's item errors (5387..5393 ItemErrorNotBlueprint..
+    // ItemErrorHeistNPCTooLowLevel). Estimated: no retail capture of a refused reveal or Begin Heist; the rows are sent
+    // as their own S→C 0x18 line, since the only BackendErrors row known to carry an item error in slot 9
+    // (FailedToApplyCurrency, "Failed to apply item: {0}") names applying an item, which these actions are not.
+    const ushort ItemErrorInvalidTeam = 5389, ItemErrorCantAffordReveal = 5391, ItemErrorCantAffordMission = 5392,
+        ItemErrorHeistNPCTooLowLevel = 5393;
+
+    static Task SendItemError(Player player, ushort row, string label) =>
+        PlayerOf(player).Send(InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.ClientString, row),
+            $"0x0018 Heist planning refused: {label}");
+
     /// <summary>Inventory placement guards for rows 44 (Contract), 45..53 (Rogue Ally Equipment), 54 (Trinket), 55 (Blueprint), and 56 (Heist Locker).</summary>
     public static string? Refusal(Player player, byte row, Item item)
     {
@@ -143,7 +154,7 @@ public static class HeistPlanning
         if (HeistTables.Rogues.FirstOrDefault(r => r.NpcRow == revealer.NpcRow) is { } rogue
             && !HeistProgress.Available(player, rogue.Row)) return true;
 
-        string? failure = null;
+        bool cantAfford = false;
         int markerCost = 0;
         uint removedBpId = 0;
         PlayerInventories.Payment? mainPay = null, lockerPay = null;
@@ -161,13 +172,13 @@ public static class HeistPlanning
             if (BlueprintReveal.Quote(bp, req.WingIndex, req.RoomTarget, discount) is not { } quote) return;
 
             // Reveals and Markers can change between drawing the button and the request (the Markers may sit in the
-            // Heist Locker), so the server reports a shortfall with ClientStrings ItemErrorCantAffordReveal's text.
+            // Heist Locker), so the server reports a shortfall with ClientStrings ItemErrorCantAffordReveal.
             var progress = HeistProgress.Load(player);
             markerCost = quote.Markers;
             if (HeistProgress.RevealsFor(progress, req.RevealerRow) < quote.Reveals
                 || !TryComputeMarkerSplit(items, coinHash, markerCost, out int fromMain, out int fromLocker))
             {
-                failure = "You don't have enough currency to afford to Reveal that.";
+                cantAfford = true;
                 return;
             }
 
@@ -193,9 +204,9 @@ public static class HeistPlanning
             });
         });
 
-        if (failure is not null)
+        if (cantAfford)
         {
-            await PlayerOf(player).Tell(failure);
+            await SendItemError(player, ItemErrorCantAffordReveal, "ItemErrorCantAffordReveal");
             return true;
         }
         if (replaced is null || updatedProgress is null) return true;
@@ -338,6 +349,15 @@ public static class HeistPlanning
     static bool CrewQualified(Player player, HeistProgress.ProgressData progress, HeistWing[] revealedWings) =>
         revealedWings.Length > 0 && revealedWings.All(wing => ValidAssignments(player, progress, wing, allowEmpty: false));
 
+    // A crew refused only because an assigned rogue lacks a job's level (equipment taken off since confirmation).
+    static bool CrewTooLowLevel(Player player, HeistContractPlan plan)
+    {
+        var progress = HeistProgress.Load(player);
+        return plan.Wings.Any(w => w.Wing.Jobs.Count == w.Wing.Crew.Count && w.Wing.Jobs.Select((job, i) => (job, rogue: w.Wing.Crew[i]))
+            .Any(a => a.rogue < InstanceHeist.RogueCount
+                && HeistProgress.EffectiveJobLevel(player, progress, a.rogue, a.job.Row) < a.job.Level));
+    }
+
     static bool ValidAssignments(Player player, HeistProgress.ProgressData progress, HeistWing wing, bool allowEmpty)
     {
         if (!wing.Revealed || wing.Jobs.Count == 0 || wing.Crew.Count != wing.Jobs.Count) return false;
@@ -377,14 +397,15 @@ public static class HeistPlanning
         if (plan is null)
         {
             // The client refuses an unconfirmed Blueprint itself (HeistBlueprintButtonErrorRequiresConfirmation).
-            if (!grand) await PlayerOf(player).Tell("Select one rogue for every job on an unsigned contract.");
+            if (!grand) await SendItemError(player, ItemErrorInvalidTeam, "ItemErrorInvalidTeam");
             return true;
         }
         if (!CrewQualified(player, plan))
         {
             // Kept for Blueprints too: a rogue confirmed in time can lose a job level after confirmation (equipment
             // taken off), and no client recheck of a confirmed crew is known.
-            await PlayerOf(player).Tell("Assign a different qualified rogue to each job in a wing.");
+            if (CrewTooLowLevel(player, plan)) await SendItemError(player, ItemErrorHeistNPCTooLowLevel, "ItemErrorHeistNPCTooLowLevel");
+            else await SendItemError(player, ItemErrorInvalidTeam, "ItemErrorInvalidTeam");
             return true;
         }
 
@@ -399,7 +420,7 @@ public static class HeistPlanning
         uint coin = InstanceEntities.ObjectTypeHash(HeistTables.HeistCoinPath);
         if (!TryComputeMarkerSplit(items, coin, cost, out _, out _))
         {
-            await PlayerOf(player).Tell($"This Heist requires {cost} Rogue's Markers.");
+            await SendItemError(player, ItemErrorCantAffordMission, $"ItemErrorCantAffordMission ({cost} Markers)");
             return true;
         }
         if (!await HeistTrip.Start(module, player, plan, entry, cost, stats, rogues))
