@@ -521,6 +521,10 @@ public static partial class Game
             bool earthbreaker = GolemStat(supported.Stats, Stat.SupportTotemTypeOverrideToSupportSlamAncestor) != 0;
             if (warchief && !VaalWarchiefInRange(player, totem, now)) continue;
             if (earthbreaker && !EarthbreakerInRange(player, totem, now)) continue;
+            // Earthbreaker's totem targets ignore the slam skill's action distance (totem_targets_ignoring_action_distance).
+            if (earthbreaker && GolemStat(supported.Stats, Stat.TotemTargetsIgnoringActionDistance) == 0
+                && ClassAttackReach(player, supported.Effect, supported.Stats, AttackHand.Main, targeted: true) is int slamReach and > 0)
+                range = Math.Min(range, slamReach);
             var summon = TotemSummon(player, gem.Effect);
             var golem = GolemData.Find(effect);
             bool nova = SpellTotemNova(player, gem.Effect);

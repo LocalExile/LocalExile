@@ -8,7 +8,7 @@ public sealed class MonsterRuptures
     public const int Maximum = 4;
     public const double Seconds = 3;
 
-    public sealed record Rupture(long Id, double Until, int Percent);
+    public sealed record Rupture(long Id, double Until, int Percent, int TimePassedPercent);
     readonly List<Rupture> active = [];
     long nextId;
     double expiryRate = 1;
@@ -46,14 +46,26 @@ public sealed class MonsterRuptures
         return !Quantities.HasOverrides ? code : Quantities.OfDouble("monster_rupture_more_factor", code, MoreFactorInputs, [stacks, sumPct]);
     }
 
+    /// <summary>The bleeding expiry-rate multiplier from the live Ruptures' time-passed shares.</summary>
+    public double TimePassedMultiplier(double now) => 1 + TimePassedPercent(now) / 100.0;
+
+    /// <summary>The sum of live Ruptures' support_rupture_bleeding_time_passed_+%_final values.</summary>
+    public int TimePassedPercent(double now)
+    {
+        Stacks(now);
+        int sum = 0;
+        for (int i = 0; i < active.Count; i++) sum += active[i].TimePassedPercent;
+        return sum;
+    }
+
     /// <summary>Adds one Rupture, replacing the one that ends first when there are already four.</summary>
-    public void Add(double now, int percent)
+    public void Add(double now, int percent, int timePassedPercent)
     {
         Stacks(now);
         if (active.Count >= Maximum) active.RemoveAt(active.FindIndex(r => r.Until == active.Min(x => x.Until)));
         double duration = Seconds / expiryRate;
         if (Quantities.HasOverrides) duration = Quantities.OfDouble("monster_rupture_duration", duration, DurationInputs, [expiryRate]);
-        active.Add(new(++nextId, now + duration, percent));
+        active.Add(new(++nextId, now + duration, percent, timePassedPercent));
     }
 
     public void Clear() => active.Clear();
