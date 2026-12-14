@@ -365,6 +365,17 @@ public static partial class Game
     static double OffHandRunegraftSpeedMultiplier(IReadOnlyDictionary<uint, int> stats) =>
         Math.Max(.01, 1 + stats.GetValueOrDefault(Stat.RunegraftOffhandAttackSpeedPlusPctFinal) / 100d);
 
+    internal static int DefaultMainHandFamilySpeedPct(Player player, WeaponProfile equipped, SkillCatalog.Unarmed main,
+        IReadOnlyDictionary<uint, int> stats, int speed)
+    {
+        var selected = AttackWeaponProfile(equipped, main);
+        if (selected == equipped) return speed;
+        long delta = AttackFamilySpeed(selected, stats.GetValueOrDefault)
+            - AttackFamilySpeed(equipped, stats.GetValueOrDefault)
+            + AccuracyAttackSpeedDelta(player, stats, null, null, effect: -1);
+        return AttackSpeedWithDelta(player.Pools, equipped, stats, speed, delta);
+    }
+
     /// <summary>The default attack's attack time with the swinging hand, before the action factor: the off hand's own
     /// duration at the off-hand increased speed, as its panel row.</summary>
     public static double DefaultAttackSeconds(Player player, AttackHand hand, IReadOnlyDictionary<uint, int> playerStats)
@@ -373,15 +384,7 @@ public static partial class Game
         var profile = WeaponProfileFor(player, activeSet: true);
         if (hand != AttackHand.Off || EquippedOffhandWeaponFor(player) is not { } off)
         {
-            var selected = AttackWeaponProfile(profile, main);
-            int speed = main.IncreasedAttackSpeed(playerStats);
-            if (selected != profile)
-            {
-                long delta = AttackFamilySpeed(selected, playerStats.GetValueOrDefault)
-                    - AttackFamilySpeed(profile, playerStats.GetValueOrDefault)
-                    + AccuracyAttackSpeedDelta(player, playerStats, null, null, effect: -1);
-                speed = AttackSpeedWithDelta(player.Pools, profile, playerStats, speed, delta);
-            }
+            int speed = DefaultMainHandFamilySpeedPct(player, profile, main, playerStats, main.IncreasedAttackSpeed(playerStats));
             speed = DefaultMainHandAttackSpeed(player.Pools, main, playerStats, speed);
             return Math.Max(TickSeconds, main.AttackMs / 1000d / Math.Max(0.01, 1 + speed / 100d));
         }

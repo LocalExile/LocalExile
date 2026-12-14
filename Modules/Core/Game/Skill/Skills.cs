@@ -217,14 +217,25 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> stats, int? defaultMainHandSpeed)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
+        var equipped = WeaponProfileFor(player, activeSet: true);
+        var selected = AttackWeaponProfile(equipped, weapon);
         var conversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), weapon, Get);
         var accuracy = OrdinaryAccuracy(player, stats, weapon.LocalSources);
         var mainHit = AttackHitConverted(weapon, stats, MeleeAttack(player), conversion, accuracy);
-        double damageFactor = CriticalStrikePolicy.DamageFactor(stats, CriticalProhibitedBy(stats, attack: true, own: null)
-            ? 0 : player.Pools.AttackCriticalStrikeChance, AttackCriticalMultiplier(player, stats), CriticalExtraRollsFor(player, stats),
+        int mainCritChance = CriticalProhibitedBy(stats, attack: true, own: null)
+            ? 0 : HandAttackCriticalChance(player, AttackHand.Main, stats);
+        int baseMultiplier = AttackCriticalMultiplier(player, stats);
+        long mainFamilyMultiplier = selected == equipped ? 0
+            : AttackFamilyCriticalMultiplier(selected, Get) - AttackFamilyCriticalMultiplier(equipped, Get);
+        int mainCritMultiplier = mainFamilyMultiplier == 0 ? baseMultiplier
+            : CriticalHitMultiplier((long)baseMultiplier + mainFamilyMultiplier, stats);
+        double damageFactor = CriticalStrikePolicy.DamageFactor(stats, mainCritChance, mainCritMultiplier,
+            CriticalExtraRollsFor(player, stats),
             accuracy.Chance(Monsters.BaseEvasion(player.Pools.Level) ?? 0, false, false));
-        var mainStats = defaultMainHandSpeed is int speed
-            ? new Dictionary<uint, int>(stats) { [Stat.MainHandAttackSpeedPlusPct] = speed } : stats;
+        int baseSpeed = weapon.IncreasedAttackSpeed(stats);
+        int mainSpeed = defaultMainHandSpeed ?? DefaultMainHandFamilySpeedPct(player, equipped, weapon, stats, baseSpeed);
+        var mainStats = mainSpeed != baseSpeed
+            ? new Dictionary<uint, int>(stats) { [Stat.MainHandAttackSpeedPlusPct] = mainSpeed } : stats;
         var list = weapon.Stats(mainStats, mainHit, damageFactor).ToList();
         AddHand(mainHit, "main_hand");
         if (EquippedOffhandWeaponFor(player) is { } off)
@@ -232,8 +243,8 @@ public static partial class Game
             var offConversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), off, Get);
             var offHit = AttackHitConverted(off, stats, MeleeAttack(player), offConversion, new(WeaponAccuracyFor(player, off, stats)));
             // Undeniable's off-hand accuracy too, as the default attack's timing (DefaultAttackSeconds) counts it.
-            int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, WeaponProfileFor(player, activeSet: true), off,
-                stats, weapon.IncreasedAttackSpeed(stats), AccuracyAttackSpeedDelta(player, stats, off, null, effect: -1));
+            int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, equipped, off,
+                stats, baseSpeed, AccuracyAttackSpeedDelta(player, stats, off, null, effect: -1));
             double offMultiplier = OffHandRunegraftSpeedMultiplier(stats);
             double offSeconds = DualWieldPanel.OffHandSeconds(off, offSpeed) / offMultiplier;
             list.AddRange(off.OffStats(stats, offHit,

@@ -709,6 +709,8 @@ public static partial class Game
         var type = isFire ? DamageType.Fire : DamageType.Physical;
         uint targetId = target.ObjectId;
         int epoch = player.ProjectileEpoch;
+        var area = player.Area;
+        var frames = player.Frames;
         const double tickStep = 0.25;
         if (isFire)
         {
@@ -717,19 +719,66 @@ public static partial class Game
         }
         else ScheduleTick(Math.Min(duration, tickStep), Math.Min(duration, tickStep), Math.Min(duration, tickStep));
 
+        void PruneWeeping(double at)
+        {
+            if (weeping is null || !dotState.Physical.Remove(weeping)) return;
+            if (!target.Dead && target.Life > 0
+                && area.Monsters.TryGetValue(targetId, out var live) && ReferenceEquals(live, target))
+                ShowWeepingBlack(area, targetId, dotState, at);
+        }
+
         void ScheduleTick(double offset, double elapsed, double delay)
         {
-            AfterAsPlayer(player, delay, async p =>
+            double FallbackTime() => !double.IsNaN(frames.Time) ? frames.Time : now + offset;
+            if (weeping is null)
             {
-                bool killed = false;
-                using (ProjectileMutation(p, advance: false))
+                AfterAsPlayer(player, delay, p => RunTick(p, offset, elapsed));
+                return;
+            }
+            long delayFrames = AreaDelayFrames(delay);
+            InArea(player, a => a.Timers.Add(new AreaTimer
+            {
+                EndFrame = a.Frame + delayFrames,
+                Owner = new EntityId(player.Id),
+                Source = CombatLifetime,
+                OnEnd = timer =>
                 {
-                    if (!CurrentGameWork || !p.ProjectileActive(epoch) || p.Closed || p.LeavingArea
-                        || target.Dead || target.Life == 0 || target.Invulnerable
-                        || weeping is not null && !dotState.Physical.Contains(weeping)
-                        || !p.Area.Monsters.TryGetValue(targetId, out var live) || !ReferenceEquals(live, target))
+                    if (!CurrentGameWork || player.Closed || player.LeavingArea
+                        || !ReferenceEquals(player.Area, area)
+                        || player.PlayerUpdatesState is not PlayerUpdatesState updates
+                        || !PlayerUpdatesCurrent(player, updates))
+                    {
+                        PruneWeeping(FallbackTime());
                         return;
-                    double tickNow = AreaTime(p);
+                    }
+                    _ = AsPlayer(player, updates, () => RunTick(player, offset, elapsed));
+                },
+                OnCancel = () => PruneWeeping(FallbackTime()),
+            }, a.Frame));
+        }
+
+        async Task RunTick(Player p, double offset, double elapsed)
+        {
+            bool killed = false;
+            using (ProjectileMutation(p, advance: false))
+            {
+                if (!CurrentGameWork || !p.ProjectileActive(epoch) || p.Closed || p.LeavingArea
+                    || !ReferenceEquals(p.Area, area))
+                {
+                    if (ReferenceEquals(p.Area, area)) PruneWeeping(AreaTime(p));
+                    else area.Defer(_ => PruneWeeping(!double.IsNaN(frames.Time) ? frames.Time : now + offset));
+                    return;
+                }
+                if (target.Dead || target.Life == 0
+                    || !p.Area.Monsters.TryGetValue(targetId, out var live) || !ReferenceEquals(live, target))
+                {
+                    if (weeping is not null) dotState.Physical.Remove(weeping);
+                    return;
+                }
+                if (weeping is not null && !dotState.Physical.Contains(weeping)) return;
+                double tickNow = AreaTime(p);
+                if (!target.Invulnerable)
+                {
                     double raw = dps * elapsed * MonsterDotTaken(target, type, tickNow);
                     int dmg;
                     if (weeping is null) dmg = Math.Max(1, (int)Math.Round(raw));
@@ -754,26 +803,28 @@ public static partial class Game
                     }
                     ReportMonsterDotLocked(p, targetId, target, type, dmg, lifeBefore, shieldBefore, tickNow);
                     if (stageStarts) CommitBossStage(p, targetId, target, tickNow);
-                    if (weeping is not null && !killed)
+                }
+                if (weeping is not null)
+                {
+                    if (killed)
+                        dotState.Physical.Remove(weeping);
+                    else if (offset < duration)
                     {
-                        if (offset < duration)
-                        {
-                            double next = Math.Min(duration, offset + tickStep);
-                            ScheduleTick(next, next - offset, Math.Max(0, now + next - tickNow));
-                        }
-                        else
-                        {
-                            dotState.Physical.Remove(weeping);
-                            ShowWeepingBlack(p.Area, targetId, dotState, tickNow);
-                        }
+                        double next = Math.Min(duration, offset + tickStep);
+                        ScheduleTick(next, next - offset, Math.Max(0, now + next - tickNow));
+                    }
+                    else
+                    {
+                        dotState.Physical.Remove(weeping);
+                        ShowWeepingBlack(p.Area, targetId, dotState, tickNow);
                     }
                 }
-                if (killed)
-                {
-                    SetStats(p, targetId, [(Stat.HideMiniLifeBar, 1)]);
-                    await MonsterKilled(p, targetId, target, byHit: false);
-                }
-            });
+            }
+            if (killed)
+            {
+                SetStats(p, targetId, [(Stat.HideMiniLifeBar, 1)]);
+                await MonsterKilled(p, targetId, target, byHit: false);
+            }
         }
 
         if (!isFire) return true;

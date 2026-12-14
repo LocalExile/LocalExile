@@ -1251,8 +1251,15 @@ public static partial class Game
             int skillSpeed = gem.Stats.GetValueOrDefault(raw) + TaggedAttackAndCastSpeedPct(skills, gem.Effect, Get);
             if (profile.DualWield && !skills.RequiresShield(gem.Effect))
             {
-                var selected = AttackWeaponProfile(profile, offHand ?? WeaponFor(player));
+                var mainWeapon = WeaponFor(player);
+                var selected = AttackWeaponProfile(profile, offHand ?? mainWeapon);
                 var actor = CharacterPlayerStats(player);
+                // FinalPlayerStats already scoped MainHandAttackSpeedPlusPct to the main hand; restore the combined
+                // baseline before applying this skill's selected hand family and Undeniable accuracy deltas.
+                int combinedSpeed = actor.GetValueOrDefault(final);
+                int mainScopedSpeed = DefaultMainHandFamilySpeedPct(player, profile, mainWeapon, actor, combinedSpeed);
+                if (mainScopedSpeed != combinedSpeed)
+                    stats[final] = ActorScale.Saturate((long)Get(final) - (mainScopedSpeed - combinedSpeed));
                 skillSpeed = ActorScale.Saturate((long)skillSpeed
                     + AttackFamilySpeed(selected, Get) - AttackFamilySpeed(profile, actor.GetValueOrDefault));
             }
