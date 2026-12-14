@@ -1132,9 +1132,11 @@ public static partial class Game
             }
             if (m.HasCurses)
             {
+                if (m.Curses.All.Count > 0) m.Curses.Expire(now, rewardSouls: !dead && m.Hostile);
+                // A curse change can be the last wake before expiry. Read its new rate on this frame.
+                if (m.StatsDirty && m.Curses.Version != m.Curses.PresentedVersion) m.RebuildStats();
                 if (m.Curses.All.Count > 0)
                 {
-                    m.Curses.Expire(now, rewardSouls: !dead && m.Hostile);
                     var effects = m.Effects;
                     int Get(uint key) => effects[key];
                     m.Curses.Retime(now, RecipientEffectTime.Rate(5, Get), RecipientEffectTime.Rate(5, Get, temporalChains: true));
@@ -1200,6 +1202,7 @@ public static partial class Game
                 RetimeScorchingRay(m, now, oldRate, rate);
                 RetimeVoidGaze(m, now, oldRate, rate);
                 RetimeFleshrendDamage(m, now, oldRate, rate);
+                RetimeWintertideEnd(player.Area, id, m, now, oldRate, rate);
                 RetimeBloodSpells(player.Area, id, m, now, oldRate, rate);
                 m.Ruptures.SetExpiryRate(now, rate);
                 SetBleedingExpiryRate(m, now);

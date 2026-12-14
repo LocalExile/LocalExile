@@ -206,6 +206,15 @@ public static partial class Game
 
         public void RemoveOwner(Player owner) => effects.RemoveAll(e => ReferenceEquals(e.Owner, owner));
 
+        public void Retime(double now, double previousRate, double rate)
+        {
+            for (int i = 0; i < effects.Count; ++i)
+            {
+                var effect = effects[i];
+                effects[i] = effect with { Until = RecipientEffectTime.RetimedDeadline(effect.Until, now, previousRate, rate) };
+            }
+        }
+
         public void RemoveUnavailableOwners(GameArea area)
         {
             for (int i = effects.Count - 1; i >= 0; --i)
@@ -1721,7 +1730,6 @@ public static partial class Game
         double duration = Math.Max(0.2, SkillDurationModifiers.Seconds(baseEndMs,
             k => playerStats.GetValueOrDefault(k), k => brand.Gem.Stats.GetValueOrDefault(k),
             SkillDurationModifiers.Kinds.Brand | SkillDurationModifiers.Kinds.Tertiary));
-        double until = now + duration;
 
         var merged = MergeSkillStats(playerStats, brand.Gem.Stats);
         int chillEffect = BrandStat(merged, "winter_brand_chill_effect_+%");
@@ -1735,7 +1743,7 @@ public static partial class Game
                 || m.OwnerId is not null || Dist(m.Walk.Position(now), at) > radius) continue;
             var end = WintertideEndsOf.GetValue(m, target => new(target, now));
             state.WintertideEnds[id] = end;
-            end.Apply(now, until, dps, player);
+            end.Apply(now, now + duration / m.RecipientDebuffRate, dps, player);
             if (canChill)
                 WintertideChillLocked(player, brand, m, duration, now, Get, playerStats);
         }
@@ -1793,6 +1801,13 @@ public static partial class Game
             PresentWintertideEndLocked(player.Area, id, end, now);
         }
         state.WintertideEnds.Clear();
+    }
+
+    static void RetimeWintertideEnd(GameArea area, uint id, SpawnedMonster monster, double now, double previousRate, double rate)
+    {
+        if (!WintertideEndsOf.TryGetValue(monster, out var end) || end.Until <= now) return;
+        end.Retime(now, previousRate, rate);
+        PresentWintertideEndLocked(area, id, end, now);
     }
 
     static void PresentWintertideEndLocked(GameArea area, uint id, WintertideEndDot end, double now)
