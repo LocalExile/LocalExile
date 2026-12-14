@@ -849,8 +849,15 @@ public static partial class Game
                 if (command.Id == InstanceItems.DestroyCursorItemCommand) await DestroyHeldItem(player);
                 else if (command.Id == InstanceItems.WarpToHideoutCommand)
                 {
-                    // Retail: /hideout works only from a town or a hideout (poewiki Chat, Hideout); waypoints and portals still go anywhere.
-                    if (InTown(player) || HideoutCatalog.ByArea(player.Layout.Hash) is not null) await WarpToHideout(player, "/hideout");
+                    // Retail: /hideout works only from a town, a hideout or a non-combat hub (The Rogue Harbour works;
+                    // poewiki Chat, Hideout); waypoints and portals still go anywhere. Typed /hideout <name> sends the
+                    // target as this command's argument.
+                    if (IsNonCombatHub(player))
+                    {
+                        string target = command.Argument.Trim();
+                        if (target.Length > 0) await WarpToPlayerHideout(player, target, "/hideout <name>");
+                        else await WarpToHideout(player, "/hideout");
+                    }
                     else
                     {
                         // ClientStrings row 4492 CommandMustBeUsedInTownOrHideout; 0x0018 takes the row + 1.
@@ -874,6 +881,11 @@ public static partial class Game
             {
                 var visit = InstanceWaypoints.ReadVisitHideout(bytes);
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x017a visit the hideout of {visit.Character} (from object 0x{visit.Waypoint:x}, u8 {visit.Flag})");
+                if (!AtWaypoint(player, visit.Waypoint))
+                {
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x017a visit hideout refused: waypoint 0x{visit.Waypoint:x} is not in reach");
+                    continue;
+                }
                 await WarpToPlayerHideout(player, visit.Character, "Visit Hideout");
             }
             else if (id == InstanceWaypoints.VisitSanctumId)
