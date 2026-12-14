@@ -431,7 +431,13 @@ public static class DamageStats
     public static DamageConversion Conversion(IReadOnlyDictionary<uint, int> stats, StatCatalog catalog, bool? attack)
     {
         var conversion = new DamageConversion();
-        int Get(uint key) => stats.GetValueOrDefault(key);
+        // Use direct lookups for player and skill dictionaries. Derived types can reimplement the interface.
+        var dictionary = stats.GetType() == typeof(Dictionary<uint, int>) ? (Dictionary<uint, int>)stats : null;
+        int Get(uint key)
+        {
+            if (dictionary is null) return stats.GetValueOrDefault(key);
+            return dictionary.TryGetValue(key, out int value) ? value : 0;
+        }
         void Add(uint name, DamageType from, DamageType to, bool skill = false)
         {
             int percent = Get(name);
