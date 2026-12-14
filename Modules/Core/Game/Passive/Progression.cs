@@ -395,6 +395,7 @@ public static partial class Game
         AddBoundFateStats(player, sources);
         AddAugyreStats(player, sources);
         AddSingleConfluxStats(player, sources);
+        AddAlternateConfluxStats(player, sources);
         AddOnHitMovementStats(player, sources);
         AddCorpsewalkerStats(player, sources);
         AddFragileRegrowthStats(player, sources);
