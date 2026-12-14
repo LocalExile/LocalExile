@@ -104,6 +104,20 @@ static class HeistRewards
         _ => null,
     };
 
+    // The blueprint names its reward family in HeistAreas.Reward (RewardHardmode
+    // in Ruthless): ClientStrings such as "Thieves' Trinkets or Currency". The
+    // themes are read from the words of that text.
+    static string[] AreaThemes(Player p, HeistContractPlan plan)
+    {
+        var area = ClientTables.Table("HeistAreas")[plan.Biome];
+        string text = ClientTables.Table("ClientStrings")[area.Int(LeagueFor(p).HardMode ? "RewardHardmode" : "Reward")].Text("Text") ?? "";
+        return new (string Word, string Kind)[]
+        {
+            ("Enchanted", "Enchanted"), ("Trinket", "Trinket"), ("Currency", "CurrencyOrScarab"),
+            ("Replica", "Replica"), ("Experimented", "Experimented"),
+        }.Where(k => text.Contains(k.Word, StringComparison.OrdinalIgnoreCase)).Select(k => k.Kind).ToArray();
+    }
+
     public static Item Curio(Player p, HeistContractPlan plan, int display, Random rng) =>
         RollCurioOffer(p, plan, display, rng).Item;
 
@@ -112,9 +126,14 @@ static class HeistRewards
     {
         var catalog = ItemsFor(p);
         string? theme = Themes.FirstOrDefault(k => HeistCrew.Bonus(p, plan, k.Stat) > 0).Kind;
+        // Estimated: a blueprint implicit outside the area's family still wins
+        // (no client rule found). Heist uniques ("Curio Replacement") replace
+        // the display in any family.
+        string[] themes = theme != null ? [theme] : AreaThemes(p, plan);
         if (LootConstants.RewardPool("heist_curios") is { } pool)
         {
-            var choices = pool.Where(r => theme == null || Theme(r.Notes) == theme).ToList();
+            var choices = pool.Where(r => themes.Length == 0 || Theme(r.Notes) is { } t
+                && (themes.Contains(t) || theme == null && t == "Unique")).ToList();
             while (choices.Count > 0)
             {
                 double pick = rng.NextDouble() * choices.Sum(c => c.Weight);
@@ -138,7 +157,7 @@ static class HeistRewards
                 choices.RemoveAt(i);
             }
         }
-        string fallbackKind = theme ?? Themes[rng.Next(Themes.Length)].Kind;
+        string fallbackKind = themes.Length > 0 ? themes[rng.Next(themes.Length)] : Themes[rng.Next(Themes.Length)].Kind;
         var rolled = Roll(p, plan.AreaLevel, fallbackKind, rng);
         if (rolled is not null)
         {
