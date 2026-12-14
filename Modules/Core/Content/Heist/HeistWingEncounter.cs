@@ -182,8 +182,10 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
     internal static Task FinalRoom(Player p, HeistContractPlan plan)
     {
         string key = $"Heist.voice.final.{plan.WingIndex}";
+        // OnTick calls this every frame: stop before the room walk once it has played.
+        if (p.Instance.HasState(key)) return Task.CompletedTask;
         int goal = plan.Route.Rooms.TakeWhile(r => r.Reward < 0).Count() - 1;
-        if (goal < 0 || p.Instance.HasState(key) || HeistTrip.Rooms(p, plan).ElementAtOrDefault(goal) is not { } room)
+        if (goal < 0 || HeistTrip.Rooms(p, plan).ElementAtOrDefault(goal) is not { } room)
             return Task.CompletedTask;
         var (x, y) = p.Walk.Position(AreaTime(p));
         bool inside = x >= room.X * 23 && x < (room.X + room.Width) * 23 && y >= room.Y * 23 && y < (room.Y + room.Height) * 23;
