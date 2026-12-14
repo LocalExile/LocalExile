@@ -286,7 +286,7 @@ public static class ValdoMaps
             state.NextCheck = now + 1;
             peak = state.Peak = Math.Max(state.Peak, living);
         }
-        if (peak == 0) return;
+        if (peak == 0 || global::Game.HasPendingMapBossDuplicate(instance)) return;
         // Rares and uniques must all be dead: those the area still holds back (far, not yet created) count as alive.
         bool eliteLeft = player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values)
                 .Any(m => MonsterLiving(m) && m.Rarity >= MonsterRarity.Rare)
