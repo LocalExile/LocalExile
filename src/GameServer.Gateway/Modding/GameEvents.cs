@@ -622,10 +622,6 @@ public static class GameEvents
     /// <summary>Whether a subscriber of the connection's league fills the row's sub-area (<see cref="FeatureFilled"/>).</summary>
     public static bool FillsFeature(Player player, string row) => FeatureFilled.For(player).Any(run => run(player, row));
 
-    public static readonly GameEvent<Func<Player, uint, bool>> MapRewardRequirement = new();
-    public static bool SatisfiesMapRewardRequirement(Player player, uint stat) =>
-        MapRewardRequirement.For(player).Any(check => check(player, stat));
-
     /// <summary>What a chest or strongbox drops, after the server rolled it and before it lies on the ground: a
     /// subscriber may add, change or remove drops. The kind is "chest", "strongbox" or "corrupted strongbox", the id the
     /// chest's or the box type's own.</summary>
@@ -1075,6 +1071,21 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, bool>> LootAllowed = new();
     /// <summary>True when an optional system handled closing the native reward dialogue.</summary>
     public static readonly GameEvent<Func<Player, Task<bool>>> RewardClosing = new();
+
+    /// <summary>Whether an encounter satisfies the given map reward requirement stat in this instance.
+    /// The encounter that owns the stat answers from its own completion state.</summary>
+    public static readonly GameEvent<Func<Player, uint, bool>> MapRewardRequirement = new();
+
+    public static bool SatisfiesMapRewardRequirement(Player player, uint stat)
+    {
+        foreach (var (owner, query) in MapRewardRequirement.Subscribers(player))
+        {
+            bool complete = false;
+            GameEventOwners.Guard(owner, nameof(MapRewardRequirement), () => { complete = query(player, stat); });
+            if (complete) return true;
+        }
+        return false;
+    }
     /// <summary>A quest reward choice the server built for this QuestRewardOffers row; a module completes its league's
     /// item parts. Return the item unchanged for no opinion; the first answer that changes it wins.</summary>
     public static readonly GameEvent<Func<Player, int, Item, ItemCatalog.BaseType, Item>> RewardItem = new();
