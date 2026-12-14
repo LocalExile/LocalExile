@@ -90,7 +90,9 @@ public static class DynamicScalingStats
     }
 
     /// <summary>Applies attribute scaling after <c>ClassAttributes</c> populates final attributes.</summary>
-    public static void ApplyAttributeAndPoolStats(StatMap stats, Player? player = null)
+    public static void ApplyAttributeAndPoolStats(StatMap stats) => ApplyAttributeAndPoolStats(stats, null);
+
+    internal static void ApplyAttributeAndPoolStats(StatMap stats, Player? player)
     {
         for (int i = 0; i < AttributeRules.Length; i++)
         {
