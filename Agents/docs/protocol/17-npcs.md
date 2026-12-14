@@ -397,6 +397,8 @@ Mercenaries' 0x285 marks are such calls (`0x61ad` = `merc_enemyinspect_dialogue`
   (Bestel, Silk, Maramoa, Tasuni, Vilenta, Faustus). These NPCs' ShopSet is `Village_Gamble`, whose `NPCShop` row has
   column 1 = 10: the window kind 0x8c carries. With 10 the client plays `SettlersLeague_BlackMarketOpen`
   (`0x140740840`) and otherwise shows the ordinary buy window; item and placement messages are the shop's (0x88, 0x8a).
+  The shimmer (0x174) and deferred reveal (0x2ab) precede the inventory add.
+  Both identify the rolled item in manager 0. The callback at `0x14076a330` looks it up after the add.
   The shown items are the client's 55 `HiddenItem` rows `…Gamble` ("Random One Hand Sword" … "Random Conqueror Idol",
   BaseItemTypes 5187–5241), drawn with the mystery art; a purchase must answer with another item, which need not have the
   shown item's size. Prices are poewiki's 3.29 formulas, with the 3.29 alt price floor

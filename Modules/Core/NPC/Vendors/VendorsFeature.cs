@@ -309,7 +309,8 @@ static class VendorsFeature
             return !finite || shop.StockKey is { } key && VendorStock.Consume(CharacterName(player),key,token,PersonalStashOf(player));
         }
         var bought = offer.Item.Item;
-        if (!isAsyncTrade && Gambling.OfferOf(shop,id) is { } gamble)
+        var gamble = isAsyncTrade ? null : Gambling.OfferOf(shop, id);
+        if (gamble is not null)
         {
             // A gamble: a new item of the offer's kind at its price. It need not have the shown item's size, so it goes to the
             // cell asked for when it fits there and to the inventory's first free cell otherwise; never straight onto equipment.
@@ -355,7 +356,7 @@ static class VendorsFeature
         {
             purchase = ItemMoves.PurchaseVendor(items, payStash, PersonalStashOf(player),
                 bought, catalog, ShapeOf, Consume, row, x, y, expandedAllowed, ring3Allowed);
-            if (purchase is null && row is not null && !isAsyncTrade && bought != offer.Item.Item)
+            if (purchase is null && row is not null && gamble is not null)
             {
                 row = null;
                 purchase = ItemMoves.PurchaseVendor(items, payStash, PersonalStashOf(player), bought, catalog, ShapeOf, Consume);
@@ -380,9 +381,17 @@ static class VendorsFeature
         {
             if (finite) shop.Items.Remove(id);
             await SendPayments();
+            if (gamble is not null && purchase.Bought is [var prize, ..])
+            {
+                uint inventory = PlayerInventories.InventoryId(purchase.Placed?.Row ?? row ?? PlayerInventories.MainInventory);
+                await Send(player, InstanceEntities.Gold(stash.Gold), "0x02aa Black Market gold balance");
+                await Send(player, InstanceItems.ItemUseResult(inventory, prize.Id, result: 0), "0x0174 Black Market shimmer");
+                await Send(player, InstanceVendors.GambleReveal(inventory, prize.Id), "0x02ab Black Market reveal");
+            }
         }
-        await Send(player,InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),
-            items.NextRevision(PlayerInventories.MainInventory),before,items.Items(PlayerInventories.MainInventory)),"0x00bf vendor payment and purchase");
+        if (gamble is null || row is null or PlayerInventories.MainInventory)
+            await Send(player,InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),
+                items.NextRevision(PlayerInventories.MainInventory),before,items.Items(PlayerInventories.MainInventory)),"0x00bf vendor payment and purchase");
         if (isAsyncTrade) await SendPayments();
         if (purchase.Equipped is { } equipped)
         {
@@ -422,9 +431,12 @@ static class VendorsFeature
         else if (row is byte destination && destination != PlayerInventories.MainInventory)
             await Send(player,InstanceItems.InventoryChange(PlayerInventories.InventoryId(destination),
                 items.NextRevision(destination),[],purchase.Bought),"0x00bf vendor item to cursor");
-        await Send(player,InstanceItems.InventoryChange(offer.Tab,shop.NextRevision(offer.Tab),[id],
-            finite ? [] : [offer.Item],NpcShops.Manager),"0x00bf vendor offer updated");
-        if (!isAsyncTrade) await Send(player,InstanceEntities.Gold(stash.Gold),"0x02aa vendor gold balance");
+        if (gamble is null)
+        {
+            await Send(player,InstanceItems.InventoryChange(offer.Tab,shop.NextRevision(offer.Tab),[id],
+                finite ? [] : [offer.Item],NpcShops.Manager),"0x00bf vendor offer updated");
+            if (!isAsyncTrade) await Send(player,InstanceEntities.Gold(stash.Gold),"0x02aa vendor gold balance");
+        }
         if (asyncShop is not null && asyncListing is not null)
             await NotifyAsyncTradeOwnerSale(asyncShop, asyncListing, catalog);
         Console.WriteLine($"[gateway] vendor purchased {id} from {shop.Npc.Npc.Name}; finite={finite}; asyncTrade={isAsyncTrade}");
