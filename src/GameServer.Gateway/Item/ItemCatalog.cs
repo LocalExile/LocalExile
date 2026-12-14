@@ -1181,11 +1181,13 @@ public sealed class ItemCatalog
         Random? random = null, byte? defenceBaseRoll = null)
     {
         random ??= Random.Shared;
-        return WithContract(CreateWithoutContract(t, sockets, links, random, defenceBaseRoll), t, random);
+        var item = WithContract(CreateWithoutContract(t, sockets, links, random, defenceBaseRoll), t, random);
+        // A Heist Blueprint with no wings crashes the client ("Heist: No wings"), so every new one gets its module's roll.
+        return t.Components.Contains("HeistBlueprint") ? GameEvents.CompleteNewItem(t, item, random) : item;
     }
 
-    /// <summary><see cref="Create"/> without a contract base's HeistContract data, drawing no roll for it: for a caller
-    /// that writes its own contract (or adds it later with <see cref="WithContract"/>, once the item level is set).</summary>
+    /// <summary><see cref="Create"/> without a contract base's HeistContract data or a blueprint's wings, drawing no roll
+    /// for them: for a caller that writes its own contract or blueprint (or adds it later with <see cref="WithContract"/>, once the item level is set).</summary>
     public static Item CreateWithoutContract(BaseType t, IReadOnlyList<ItemSocket>? sockets = null, IReadOnlyList<byte>? links = null,
         Random? random = null, byte? defenceBaseRoll = null)
     {

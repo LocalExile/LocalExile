@@ -194,6 +194,7 @@ public sealed partial class HeistModule : IModule
 
         GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) => npc.Id.StartsWith(NpcPrefix, StringComparison.Ordinal));
         GameEvents.NewItemContent.Add(id, HeistContractDrops.Fresh);
+        GameEvents.NewItemCompleted.Add(id, HeistBlueprintRolls.Fresh);
         // Kurai in Act 6 Lioneye's Watch (part2_beach_town.arm L157).
         GameEvents.ExtraTownNpcs.Add(id, player => player.Layout.Hash == StashCatalog.LioneyesWatchAct6
             ? TownNpcs.PlacementsFor(player, new TownNpcs.Line("Metadata/NPC/League/Heist/TheBossLioneyes", 240, 378, -0.853181f, Z: -310.462f))
