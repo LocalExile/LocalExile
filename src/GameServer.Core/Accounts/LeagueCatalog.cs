@@ -133,7 +133,14 @@ public sealed class LeagueCatalog
             good.Add(l);
         }
         // Only validated leagues can keep a card available on the create screen.
-        if (disabled is not null && File.Exists(disabled)) good = Disable(good, File.ReadAllText(disabled), errs);
+        if (disabled is not null && File.Exists(disabled))
+        {
+            try { good = Disable(good, File.ReadAllText(disabled), errs); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                errs.Add($"{disabled}: {e.Message}");
+            }
+        }
         Loaded = good;
         Errors = errs;
         All = [.. good.Where(l => l.Creatable && !l.Ended && !l.Disabled)];
