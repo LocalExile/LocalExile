@@ -227,6 +227,7 @@ public static partial class Game
             if (!Active || !current()) return;
             var initialSpell = SupportedSkill(Player, totem.SkillId);
             var initialCaster = TotemCasterStats(CharacterPlayerStats(Player));
+            var lifetime = CombatLifetime;
             double delay = VoltaxicBurstDelaySeconds(Player, gem.Effect, initialSpell.Stats, initialCaster);
             long due = Runtime.Now + ProjectileRuntime.Time(delay);
             ulong castId = RegisterVoltaxicBurstCast(Player, totem.Id, gem.Id, gem.Effect, Runtime.Now, due, syncClient: true);
@@ -235,7 +236,9 @@ public static partial class Game
                 if (!TryConsumeVoltaxicBurstCast(Player, totem.Id, gem.Id, gem.Effect, castId, Runtime.Now,
                         syncClient: true, out int remainingStacks))
                     return;
-                if (!Active || !current()) return;
+                // A finished cast still bursts from the totem's last position after the body dies.
+                if (!Active || !ReferenceEquals(lifetime, CombatLifetime)
+                    || !SpellTotemSourceCurrent(Player, totem, requireLivingTotem: false)) return;
                 var spell = SupportedSkill(Player, totem.SkillId);
                 var caster = TotemCasterStats(CharacterPlayerStats(Player));
                 var centre = VoltaxicBurstTargetsCursor(caster) ? aim : totem.At;
