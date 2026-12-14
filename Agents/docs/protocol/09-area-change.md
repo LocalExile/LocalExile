@@ -143,7 +143,9 @@ keeps the ids of the last list it sent (`ChooserList`).
     plugin states and, without its own `Map`, its map run; `ExtraStats` are added to the area stats only (not to the
     `LevelStats` its layout is generated from), so the layout is the same. The transfer fails and the player stays when
     Auth gives no fresh non-town instance at that seed or the source has no composed area. A copy of a copy starts
-    from the first source's level stats and gets only its own extras.
+    from the first source's level stats and gets only its own extras. The caller picks `Source`: a live instance of the
+    transfer's `Area` in the player's league, with `Seed` its seed. Only the new instance's area and seed are checked,
+    not the source's area or league, whose stats, category and map run the copy takes as they are.
 - **Auth** owns the registry and issues tickets (`InstanceDirectory`, control port 127.0.0.1:20495). Control ops:
   `resolve`, `list`, `transfer` (returns the new `Ticket`), `leave`, `set_level` (`Level`: saved to the account store and
   carried by the character's next tickets). A `leave` from an older ticket of a character whose latest ticket is in the
