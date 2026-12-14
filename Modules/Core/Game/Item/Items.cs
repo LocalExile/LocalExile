@@ -2968,6 +2968,11 @@ public static partial class Game
                     if (groupCount - abyssCount < 2 && (count >= 5 || count == 1))
                         await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorItemAlreadyFullyLinked);
                 }
+                else if (type?.Id == CurrencyEffects.TaintedJewellersOrb
+                    && ItemsFor(player).ByHash(target.Item.TypeHash) is { } socketType
+                    && CurrencyEffects.MaximumSockets(target.Item, socketType) is var max
+                    && max > 0 && target.Item.Sockets.Count >= max)
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorItemAlreadyFullSockets);
             }
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? $"0x{used.Item.TypeHash:x8}"} on item {use.TargetId}: " +
                 (type is not null && RecognizedItemCurrency(player, type, isEssence)
@@ -3084,13 +3089,15 @@ public static partial class Game
     }
 
     // ClientStrings row 1211 ItemErrorTargetNotIdentified ("Target is not identified."), row 1229 ItemErrorSocketsNotEmpty
-    // ("Item's Sockets are not empty."), row 1230 ItemErrorItemAlreadyFullyLinked, row 1232 ItemErrorItemCannotIncreaseRarity,
+    // ("Item's Sockets are not empty."), row 1230 ItemErrorItemAlreadyFullyLinked, row 1231 ItemErrorItemAlreadyFullSockets
+    // ("Item already has the maximum number of Sockets."), row 1232 ItemErrorItemCannotIncreaseRarity,
     // row 1233 ItemErrorTargetNotNormal, row 1234 ItemErrorTargetNotMagic, row 1235 ItemErrorTargetNotRare,
     // row 1247 ItemErrorFailedToGenerateMod ("Could not generate Mod."), row 1264 ItemErrorItemTooManyMods,
     // row 1265 ItemErrorWrongBaseType, and row 6401 ItemErrorTargetUnmodifiable (the error code is row + 1).
     const ushort ItemErrorTargetNotIdentified = 0x04BC;
     const ushort ItemErrorSocketsNotEmpty = 0x04CE;
     const ushort ItemErrorItemAlreadyFullyLinked = 0x04CF;
+    const ushort ItemErrorItemAlreadyFullSockets = 0x04D0;
     const ushort ItemErrorItemCannotIncreaseRarity = 0x04D1;
     const ushort ItemErrorTargetNotNormal = 0x04D2;
     const ushort ItemErrorTargetNotMagic = 0x04D3;

@@ -226,19 +226,19 @@ public static class CurrencyEffects
     }
 
     /// <summary>Tainted Jeweller's Orb: one socket more (white, unlinked, after the last ordinary one) or one less (the
-    /// last ordinary one), 50/50, within the item level's socket limit and never below one socket. Abyssal sockets stay;
-    /// a gem in a socket refuses it, as the Jeweller's Orb does.</summary>
+    /// last ordinary one), 50/50, within the item level's socket limit and never below one socket. An item already at
+    /// its maximum sockets is refused (ItemErrorItemAlreadyFullSockets, 3.30 capture). Abyssal sockets stay; a gem in a
+    /// socket refuses it, as the Jeweller's Orb does.</summary>
     static Item? TaintedJewellers(Item item, ItemCatalog.BaseType type, Random random)
     {
-        int count = item.Sockets.Count, capacity = SocketCapacity(item, type);
-        if (capacity == 0 || count > capacity || item.Sockets.Any(s => s.Gem is not null)) return null;
+        int count = item.Sockets.Count, capacity = SocketCapacity(item, type), maximum = MaximumSockets(item, type);
+        if (capacity == 0 || count > capacity || count >= maximum || item.Sockets.Any(s => s.Gem is not null)) return null;
         if (item.Sockets.Any(s => s.Colour == SocketColour.Abyss)
             && ItemModStats.Local(item, Program.Items.Mods).ContainsKey(Stat.LocalCannotHaveNonAbyssalSockets)) return null;
         int last = -1;
         for (int i = 0; i < count; i++) if (item.Sockets[i].Colour != SocketColour.Abyss) last = i;
-        bool canAdd = count < MaximumSockets(item, type), canRemove = count > 1 && last >= 0;
-        if (!canAdd && !canRemove) return null;
-        bool add = !canRemove || canAdd && random.Next(2) == 0;
+        bool canRemove = count > 1 && last >= 0;
+        bool add = !canRemove || random.Next(2) == 0;
         var sockets = item.Sockets.ToList();
         var edges = LinkEdges(item).ToList();
         if (add)
