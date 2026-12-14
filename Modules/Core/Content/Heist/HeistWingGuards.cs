@@ -457,8 +457,9 @@ static partial class HeistWingGuards
                 // The escape route leads out of the wing into the entrance (or a
                 // Grand Heist's bypass hall). The crew of the last wing comes
                 // along: a rogue far away is put beside the player, then follows.
+                int place = 0;
                 foreach (byte hired in Watch(player, left).Following)
-                    await FollowRogue(player, player, CompanionId(player, left, hired), false);
+                    await FollowRogue(player, player, CompanionId(player, left, hired), false, place++);
             }
             else await Muster(player, run);
             return;
@@ -491,7 +492,7 @@ static partial class HeistWingGuards
                 await Companion(player, plan, hired);
                 if (instance != player.Instance || player.LeavingArea || player.Closed) return;
                 if (CompanionId(player, plan, hired) is uint id && following.Add(id))
-                    await FollowRogue(player, player, id, false);
+                    await FollowRogue(player, player, id, false, following.Count - 1);
             }
     }
 
@@ -514,16 +515,20 @@ static partial class HeistWingGuards
         SupportCrew(player, plan, duty, dt);
         await Step(player, plan, duty, dt);
         if (instance != player.Instance || instance != leader.Instance || player.LeavingArea || leader.LeavingArea) return;
+        int place = 0;
         foreach (byte hired in duty.Following)
         {
             uint id = CompanionId(player, plan, hired);
             if (id != 0 && player.Area.Monsters.TryGetValue(id, out var ally) && !ally.Dead) Observe(leader, plan, id, ally);
-            await FollowRogue(player, leader, id, !duty.Recovered);
+            await FollowRogue(player, leader, id, !duty.Recovered, place++);
         }
         duty.Recovered = true;
     }
 
-    static async Task FollowRogue(Player player, Player leader, uint id, bool recover)
+    // Each rogue keeps its own place in a flock behind the leader (see Slot).
+    // Combat (a minion attack or a locked target) and a job (BusyUntil) take it
+    // out of formation; once they end, the same check walks it back to its place.
+    static async Task FollowRogue(Player player, Player leader, uint id, bool recover, int place = 0)
     {
         var instance = player.Instance;
         if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead) return;
@@ -535,21 +540,27 @@ static partial class HeistWingGuards
         var from = ally.Walk.Position(now);
         var at = leader.Walk.Position(now);
         int dx = at.X - from.X, dy = at.Y - from.Y;
-        int dist2 = dx * dx + dy * dy;
-        if (dist2 <= 50 * 50) return;
-        bool jump = dist2 > CatchUpRange * CatchUpRange;
-        // A walk still heading for the leader goes on; one the leader has left behind turns toward them now
-        // instead of first reaching its old end.
+        bool jump = dx * dx + dy * dy > CatchUpRange * CatchUpRange;
+        // The place is worked out at the end of the leader's current walk, so a
+        // rogue walks once to where it will stand instead of chasing a point
+        // that moves every tick.
+        var (end, slot) = Slot(leader, now, place);
+        bool moving = ally.Walk.Moving(now);
+        int sx = slot.X - from.X, sy = slot.Y - from.Y;
+        // Deadbands: a rogue at its place stays put, and a walk still ending
+        // near the place goes on, so small moves of the place cause no new walk.
+        if (!jump && !moving && sx * sx + sy * sy <= SlotDeadband * SlotDeadband) return;
         var heading = ally.Walk.SearchedFor;
-        int hx = at.X - heading.X, hy = at.Y - heading.Y;
+        int hx = slot.X - heading.X, hy = slot.Y - heading.Y;
         bool stale = hx * hx + hy * hy > RetargetRange * RetargetRange;
-        if (!jump && (ally.Walk.Moving(now) && !stale || MinionTargetLocked(player, id, ally, from, at, now) is not null)) return;
+        if (!jump && (moving && !stale || MinionTargetLocked(player, id, ally, from, at, now) is not null)) return;
         if (Unstick(player, ally, from) is { } free)
         {
             await PlaceRogue(player, id, ally, free, now, "is moved off a blocked cell to");
             return;
         }
-        if (RogueStand(player, ally, at) is not { } to) return;
+        if (SlotStand(player, ally, end, slot) is not { } to) return;
+        if (!jump && to == from) return;
         await SendWorldRecord(player, id, () =>
         {
             if (!ReferenceEquals(instance, player.Instance) || ally.Dead || player.LeavingArea) return null;
@@ -557,9 +568,10 @@ static partial class HeistWingGuards
             if (jump) return PlaceRecord(id, ally, to, now);
             ally.Walk.Order(to.X, to.Y, now);
             // A normal monster's search (100 expansions, as the client's) finds no way round a
-            // long wall: rather than ordering the same failed walk every tick, the rogue is put
-            // beside the leader, as if it had caught up.
-            if (ally.Walk.Destination == from) return PlaceRecord(id, ally, to, now);
+            // long wall: rather than ordering the same failed walk every tick, a rogue far from
+            // the leader is put in its place, as if it had caught up. One already close stays.
+            if (ally.Walk.Destination == from)
+                return dx * dx + dy * dy > FarFromLeader * FarFromLeader ? PlaceRecord(id, ally, to, now) : null;
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, 0x2909, 0xffff, player.MonsterOrderFlags);
         }, $"Heist rogue 0x{id:x} follows to ({to.X}, {to.Y})");
     }
@@ -572,7 +584,74 @@ static partial class HeistWingGuards
     // up the difference from the rogue's own speed after its other movement
     // stats (Huck's Combat-Ready, gear). A string owner survives a module reload.
     const string FollowPace = "Heist.FollowPace";
-    const int RetargetRange = 40;
+
+    // Formation (Estimated: no client or wiki source gives the crew's follow
+    // offsets; the user asked for about 10 cells back and 10 to the side, like
+    // a flock behind its leader). Place 0 is back-left, 1 back-right, then each
+    // further pair one row further back and wider, so no two rogues share a cell.
+    const int SlotBack = 10, SlotSide = 10, SlotRowBack = 8, SlotRowSide = 6;
+    // A rogue within this many cells of its place counts as in place, and a walk
+    // whose end is within RetargetRange of the place is not re-ordered.
+    const int SlotDeadband = 5, RetargetRange = 8;
+    // A walk that finds no way to the place puts the rogue there only from this
+    // far from the leader (the old follow's stop distance).
+    const int FarFromLeader = 50;
+    // The leader's walking direction counts once the walk leads this many cells.
+    const int HeadingMin = 4;
+
+    // The leader's last walking direction. Standing and attacking keep it, so
+    // the flock does not swing round when the leader turns to cast.
+    static readonly ConditionalWeakTable<Player, StrongBox<(int X, int Y)>> Headings = new();
+
+    static (int X, int Y) Heading(Player leader, double now)
+    {
+        var box = Headings.GetOrCreateValue(leader);
+        var at = leader.Walk.Position(now);
+        var end = leader.Walk.Moving(now) ? leader.Walk.Destination : at;
+        int dx = end.X - at.X, dy = end.Y - at.Y;
+        if (dx * dx + dy * dy >= HeadingMin * HeadingMin) box.Value = (dx, dy);
+        else if (box.Value == default) box.Value = leader.Walk.Facing(now);
+        return box.Value == default ? (0, 1) : box.Value;
+    }
+
+    // Where this rogue stands behind the leader: behind the end of the leader's
+    // current walk (returned too) along its walking direction.
+    static ((int X, int Y) End, (int X, int Y) Slot) Slot(Player leader, double now, int place)
+    {
+        var at = leader.Walk.Position(now);
+        var end = leader.Walk.Moving(now) ? leader.Walk.Destination : at;
+        var (hx, hy) = Heading(leader, now);
+        double len = Math.Sqrt((double)hx * hx + (double)hy * hy);
+        double ux = hx / len, uy = hy / len;
+        int row = place / 2, side = place % 2 == 0 ? -1 : 1;
+        double back = SlotBack + SlotRowBack * row, wide = (SlotSide + SlotRowSide * row) * side;
+        // Back is against the heading; the side is its perpendicular (-uy, ux).
+        return (end, ((int)Math.Round(end.X - ux * back - uy * wide), (int)Math.Round(end.Y - uy * back + ux * wide)));
+    }
+
+    // The rogue's place on its leader's side of walls: the line from where the
+    // leader stops to the place is cut at the first cell the rogue cannot stand on, and
+    // the nearest cell that fits from there is used (the place itself when free).
+    static (int X, int Y)? SlotStand(Player player, SpawnedMonster ally, (int X, int Y) leader, (int X, int Y) slot)
+    {
+        var (w, h) = Grid(player);
+        int size = RogueSize(ally);
+        var blockers = player.StationaryBlockers;
+        var spot = slot;
+        int dx = Math.Abs(slot.X - leader.X), dy = -Math.Abs(slot.Y - leader.Y), sx = leader.X < slot.X ? 1 : -1, sy = leader.Y < slot.Y ? 1 : -1;
+        int err = dx + dy, x = leader.X, y = leader.Y;
+        var last = leader;
+        while (x != slot.X || y != slot.Y)
+        {
+            int e2 = 2 * err;
+            if (e2 >= dy) { err += dy; x += sx; }
+            if (e2 <= dx) { err += dx; y += sy; }
+            if (!ally.Walk.Floor(x, y)) { spot = last; break; }
+            last = (x, y);
+        }
+        if (spot != leader && CollisionEscape.Clear(spot, w, h, ally.Walk.Floor, blockers, size)) return spot;
+        return RogueStand(player, ally, spot);
+    }
 
     static void MatchPace(Player player, Player leader, uint id, SpawnedMonster ally)
     {
