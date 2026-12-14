@@ -780,12 +780,26 @@ public static class BlightTowers
                 int shockEffect = (tier * 10) + empower * 10 + ringStats.GetValueOrDefault(Stat.BlightShocknovaTowerShockEffectPlusPct);
                 int shockPct = Math.Clamp((int)Math.Round(baseShock * (1.0 + shockEffect / 100.0)), 1, 50);
                 int repeats = 1 + ringStats.GetValueOrDefault(Stat.BlightShocknovaTowerShockAdditionalRepeats);
+                int areaPerRepeat = ringStats.GetValueOrDefault(Stat.BlightShocknovaTowerShockRepeatsWithAreaEffectPlusPct);
+                if (repeats > 1 && areaPerRepeat > 0)
+                {
+                    double lastRadius = effectiveRadius * SkillArea.RadiusMultiplier((repeats - 1) * areaPerRepeat);
+                    foreach (var enemy in allLiving)
+                    {
+                        if (enemy.M.Dead || enemy.M.Life == 0) continue;
+                        double dist = Dist(spot.X, spot.Y, enemy.Pos.X, enemy.Pos.Y);
+                        if (dist <= effectiveRadius || dist > lastRadius) continue;
+                        bool immune = IsImmune(d, enemy.Lane, enemy.M, TowerFamily.Lightning) && !bypasses;
+                        inRange.Add((enemy.Id, enemy.Lane, enemy.M, enemy.Pos, dist, immune));
+                    }
+                }
                 for (int r = 0; r < repeats; r++)
                 {
+                    double radius = effectiveRadius * SkillArea.RadiusMultiplier(r * areaPerRepeat);
                     foreach (var t in inRange)
                     {
-                        if (t.M.Dead || t.M.Life == 0) continue;
-                        if (!t.Immune && (shockChance >= 100 || rng.Next(100) < shockChance))
+                        if (t.Dist > radius || t.M.Dead || t.M.Life == 0) continue;
+                        if (!t.Immune && rng.Next(100) < shockChance)
                             ApplyTowerAilment(t.M, MonsterElementalAilments.Kind.Shock, 4.0, shockPct, now);
                         await HitBlightMonster(player, d, t.Id, t.M, EffectiveHit(damage, t.Immune), DamageType.Lightning, now, tower.Name);
                     }
