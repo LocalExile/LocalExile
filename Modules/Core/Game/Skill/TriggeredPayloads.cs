@@ -35,7 +35,7 @@ public static partial class Game
             || IsRegularLightningWarp(payload) || TriggerChaosDebuff(payload) || TriggeredArrowRain(payload)) return true;
         if (SpatialSpellEffect(payload)) return SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality).CanHit;
         if (TriggerGuardSpell(player, gem) || TriggerSummonSpell(player, gem)
-            || TriggerBrandSpell(player, gem.Effect) || MinionUtility(SkillsFor(player).EffectId(gem.Effect))) return true;
+            || TriggerBrandSpell(player, gem.Effect) || IsBrandRecall(player, gem.Effect) || MinionUtility(payload)) return true;
         string? effect = SkillsFor(player).EffectId(gem.Effect);
         if (TimedAreaSpellEffect(effect) && effect is not ("VaalDetonateDead" or VaalBladeVortexEffect) || PlacedArcPayload(effect)) return true;
         if (effect == "Portal") return true;
@@ -90,6 +90,11 @@ public static partial class Game
         if ((brandOrigin is null || triggerbotsMayReplaceOrigin)
             && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget, out var botRelease, allowDead))
             return botRelease;
+        if (IsBrandRecall(player, gem.Effect))
+            return () => session.Enqueue(async () =>
+            {
+                if (current()) await CastBrandRecallFrom(player, id, current, brandOrigin);
+            });
         if (SkillsFor(player).EffectId(gem.Effect) == "Portal")
         {
             var portalOrigin = brandOrigin ?? player.Walk.Position(AreaTime(player));

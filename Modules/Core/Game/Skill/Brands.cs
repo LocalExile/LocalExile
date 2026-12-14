@@ -674,8 +674,10 @@ public static partial class Game
         return true;
     }
 
-    public static async Task<bool> CastBrandRecall(Player player, ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
-        Func<bool> current)
+    public static Task<bool> CastBrandRecall(Player player, ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+        Func<bool> current) => CastBrandRecallFrom(player, skillId, current, origin: null);
+
+    static async Task<bool> CastBrandRecallFrom(Player player, ushort skillId, Func<bool> current, (int X, int Y)? origin)
     {
         bool recalled = false;
         bool paid = false;
@@ -690,7 +692,7 @@ public static partial class Game
             double now = AreaTime(player);
             var recallGem = SupportedSkill(player, skillId);
             var playerStats = CharacterPlayerStats(player);
-            var here = player.Walk.Position(now);
+            var here = origin ?? player.Walk.Position(now);
             int searchBonus = BrandStat(recallGem.Stats, "recall_sigil_target_search_range_+%")
                 + BrandStat(playerStats, "recall_sigil_target_search_range_+%");
             int spendPct = BrandStat(recallGem.Stats, "brand_recall_spend_%_of_recalled_brands_cost");
@@ -715,7 +717,7 @@ public static partial class Game
                 else
                     RemoveDetachedVisualLocked(brand, bytes);
 
-                // Move to player position and refresh/extend remaining duration
+                // Move to the recall origin and refresh or extend the remaining duration.
                 brand.At = here;
                 brand.Home = here;
                 brand.RecallSearchBonus = searchBonus;
@@ -736,7 +738,7 @@ public static partial class Game
                     foulgrasp[foulgraspSkill] = foulgrasp.GetValueOrDefault(foulgraspSkill) + 1;
                 }
 
-                // Reattach near player with Brand Recall search range bonus
+                // Reattach near the recall origin using Brand Recall's search range bonus.
                 if (!TryAttachBrandLocked(player, session, state, brand, playerStats, now, bytes,
                     excludeMonster: 0, triggerOnAttach: false))
                     SpawnDetachedVisualLocked(player, brand, bytes);
