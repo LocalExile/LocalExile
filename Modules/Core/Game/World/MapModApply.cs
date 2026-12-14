@@ -69,6 +69,22 @@ public static partial class Game
         return Math.Max(0, 1 + (double)perItem * ItemsOf(player).EquipmentSnapshot().Count / 100);
     }
 
+    static bool MapPlayerRadiusBlocksDamage(Player player, SpawnedMonster monster, double now)
+    {
+        int baseRadius = MapModsOf(player)?.Get(Stat.MapCanOnlyDamageEnemiesInXRadius) ?? 0;
+        if (baseRadius <= 0) return false;
+        var target = monster.Walk.Position(now);
+        bool Near(Player candidate) =>
+            candidate.PlayerLife > 0 && Dist(candidate.Walk.Position(now), target)
+                <= baseRadius * Math.Max(0, 1 + AdditiveLightRadiusPct(candidate, PlayerStatValues(candidate)) / 100d);
+        if (Near(player)) return false;
+        foreach (var candidate in player.Frames.Players())
+            if (!ReferenceEquals(candidate, player) && !candidate.Closed && !candidate.LeavingArea
+                && candidate.Connection.PlayerSent && ReferenceEquals(candidate.Instance, player.Instance) && Near(candidate))
+                return false;
+        return true;
+    }
+
     internal static bool ScarabsDisabled(MapMods? mods) => (mods?.Get(Stat.MapDisableScarabDrops) ?? 0) > 0;
 
     static readonly string[] MapScarabQuantityInputs = ["inc_pct"];
