@@ -12,11 +12,9 @@ public static partial class Game
 
     sealed class PetrificationDebuffState
     {
-        public double GazeUntil;
-        public int GazeSlowPct;
-        public int GazeTicks;
+        public readonly Dictionary<uint, StatueGaze> Gazes = [];
         public double PetrifiedUntil;
-        public uint SourceId;
+        public uint PetrifiedBy;
     }
 
     sealed class ActivePetrificationStatue
@@ -45,12 +43,15 @@ public static partial class Game
         && !monster.Dead && monster.Life > 0 && now < state.PetrifiedUntil;
 
     /// <summary>Action speed slow (%) from a Petrification Statue's gaze while not yet petrified.</summary>
-    public static int PetrificationStatueGazeSlowPct(SpawnedMonster monster, double now) =>
-        AnyPetrificationStatueActive
-        && PetrificationDebuffs.TryGetValue(monster, out var state)
-        && !monster.Dead && monster.Life > 0 && now < state.GazeUntil
-            ? state.GazeSlowPct
-            : 0;
+    public static int PetrificationStatueGazeSlowPct(SpawnedMonster monster, double now)
+    {
+        if (!AnyPetrificationStatueActive || !PetrificationDebuffs.TryGetValue(monster, out var state)
+            || monster.Dead || monster.Life == 0) return 0;
+        int strongest = 0;
+        foreach (var gaze in state.Gazes.Values)
+            if (now < gaze.Until) strongest = Math.Max(strongest, gaze.SlowPct);
+        return strongest;
+    }
 
     static Task<bool> CastPetrificationStatue(Player player, ushort skillId, (int X, int Y) aim, Func<bool> current)
     {
@@ -128,56 +129,49 @@ public static partial class Game
 
             inCone.Add(id);
             var state = PetrificationDebuffs.GetOrCreateValue(monster);
-            state.SourceId = statue.OwnerId;
-            state.GazeSlowPct = statue.GazeSlowPct;
-            state.GazeUntil = Math.Max(state.GazeUntil, stepUntil);
-            state.GazeTicks++;
+            var previous = state.Gazes.GetValueOrDefault(statue.OwnerId);
+            int ticks = now < previous.Until ? previous.Ticks + 1 : 1;
             AnyPetrificationStatueActive = true;
             statue.Area.Buffs.Keep(id, new(PetrificationStatueGazeBuffRow, statue.OwnerId, statue.SkillId));
 
             // After 3 gaze pulses (~1.5 s), petrify the monster for petrification_statue_pertrify_duration_ms (5 s).
-            if (state.GazeTicks >= 3 && now >= state.PetrifiedUntil)
+            if (ticks >= 3 && now >= state.PetrifiedUntil)
             {
-                state.GazeTicks = 0;
+                ticks = 0;
                 state.PetrifiedUntil = now + statue.PetrifySeconds;
+                state.PetrifiedBy = statue.OwnerId;
                 statue.Area.Buffs.Set(id, new(PetrificationStatuePetrifiedBuffRow, statue.OwnerId, statue.SkillId,
                     U68: Buff.Seconds(statue.PetrifySeconds)));
                 double petrifyEnd = state.PetrifiedUntil;
                 AfterSeconds(player, statue.PetrifySeconds + 0.05, () =>
                 {
-                    if (statue.Area.Time >= state.PetrifiedUntil && state.PetrifiedUntil == petrifyEnd)
+                    if (statue.Area.Time >= petrifyEnd
+                        && (state.PetrifiedBy != statue.OwnerId || state.PetrifiedUntil == petrifyEnd))
                         statue.Area.Buffs.Clear(id, PetrificationStatuePetrifiedBuffRow, statue.OwnerId);
                 });
             }
+            state.Gazes[statue.OwnerId] = new(stepUntil, statue.GazeSlowPct, ticks);
         }
 
         foreach (uint oldId in statue.Gazed)
         {
             if (inCone.Contains(oldId)) continue;
-            statue.Area.Buffs.Clear(oldId, PetrificationStatueGazeBuffRow, statue.OwnerId);
-            if (statue.Area.Monsters.TryGetValue(oldId, out var departed)
-                && PetrificationDebuffs.TryGetValue(departed, out var st))
-            {
-                st.GazeTicks = 0;
-                st.GazeUntil = 0;
-            }
+            RemovePetrificationStatueGaze(statue, oldId);
         }
         statue.Gazed.Clear();
         foreach (uint id in inCone) statue.Gazed.Add(id);
     }
 
+    static void RemovePetrificationStatueGaze(ActivePetrificationStatue statue, uint monsterId)
+    {
+        statue.Area.Buffs.Clear(monsterId, PetrificationStatueGazeBuffRow, statue.OwnerId);
+        if (statue.Area.Monsters.TryGetValue(monsterId, out var monster)
+            && PetrificationDebuffs.TryGetValue(monster, out var state)) state.Gazes.Remove(statue.OwnerId);
+    }
+
     static void ClearPetrificationStatueGazeLocked(ActivePetrificationStatue statue)
     {
-        foreach (uint id in statue.Gazed)
-        {
-            statue.Area.Buffs.Clear(id, PetrificationStatueGazeBuffRow, statue.OwnerId);
-            if (statue.Area.Monsters.TryGetValue(id, out var m)
-                && PetrificationDebuffs.TryGetValue(m, out var st))
-            {
-                st.GazeTicks = 0;
-                st.GazeUntil = 0;
-            }
-        }
+        foreach (uint id in statue.Gazed) RemovePetrificationStatueGaze(statue, id);
         statue.Gazed.Clear();
     }
 
