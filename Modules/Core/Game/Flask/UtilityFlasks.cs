@@ -127,14 +127,8 @@ public static partial class Game
             AccrueUtilityFlaskDamage(player, now);
             if (player.UtilityFlaskEffects.Of(flask.Id) is { } previous)
                 QueueUtilityFlaskEnd(player, state, previous, "refreshed");
+            // Replica Rumi's petrification holds every action from here (SyncFlaskPetrificationLocked in the recompute).
             UtilityFlasks.Start(player, effect, () => RecomputePoolsAndSpeed(player));
-            if (petrifies && EffectivePlayerActionFactor(player) <= 0)
-            {
-                CancelMeleeRepeats(player, now);
-                Interlocked.Increment(ref player.ActionCount);
-                SetChannelSkill(player, 0, now);
-                player.Walk.Cancel(now);
-            }
             gainedSouls = ApplyUtilityResourceEffectsLocked(player, local, spentCharges, now, effectPower, Get);
             if (local.GetValueOrDefault(Stat.LocalUniqueFlaskVaalSkillSoulCostPlusPctDuringFlaskEffect) != 0)
                 RefreshVaalSouls(player);
