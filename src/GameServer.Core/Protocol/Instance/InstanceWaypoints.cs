@@ -222,12 +222,15 @@ public static class InstanceWaypoints
 /// monsters: u8 1 shared state, u8 0 timers, compact int "active" + u8 flags. The client plays the waypoint's look
 /// from S→C 0x4c, not from "active" (its client handler plays the "inert" animation).</para>
 /// </summary>
-/// <remarks><paramref name="Type"/> is the object type created: <see cref="MetadataPath"/> or a type that extends it with the
-/// same components (the Rogue Harbour's Gondolier, <c>Heist/Hub/Objects/DogTraderHub</c>).</remarks>
 public sealed record WaypointObject(int GridX, int GridY, string? Model = null, float Rotation = 0, float? Height = null, int Active = 0,
-    HideoutDoodad? Hideout = null, string Type = WaypointObject.MetadataPath)
+    HideoutDoodad? Hideout = null)
 {
     public const string MetadataPath = "Metadata/MiscellaneousObjects/Waypoint";
+
+    /// <summary>The object type created: <see cref="MetadataPath"/> or a type that extends it with the same components (the
+    /// Rogue Harbour's Gondolier, <c>Heist/Hub/Objects/DogTraderHub</c>); a property so the constructor published mods
+    /// call stays.</summary>
+    public string Type { get; init; } = MetadataPath;
 
     public byte[] Blob()
     {

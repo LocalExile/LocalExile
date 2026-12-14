@@ -178,7 +178,6 @@ public static partial class Game
                     $"(BuffDefinitions row {effect.BuffRow}), {perMinute} per minute, {(withDuration ? $"{duration:0.##} s" : "no duration")}");
             }
         }
-        if (FlaskBuffs) ShowRecoveryUniqueFlaskBuffs(player, flask.Item, local, effects, (byte)slot, withDuration);
         TryGrantAlchemistsGenius(player);
         return null;
     }

@@ -1,4 +1,3 @@
-using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -6,10 +5,6 @@ public static partial class Game
 {
     const int FlaskNearbyRadius = 30;
     const uint FlaskShockHolder = 0x4653_484B; // 'FSHK'
-    const uint FlaskPetrifyHolder = 0x4650_4554; // 'FPET'
-    // BuffDefinitions 614 = flask_petrification ("Replica Rumi's Concoction", Stats is_petrified and
-    // base_additional_physical_damage_reduction_%), verified in data/client.db.
-    const ushort FlaskPetrificationBuffRow = 614;
 
     sealed class DivinationBuffState
     {
@@ -48,7 +43,6 @@ public static partial class Game
     {
         DivinationBuffStates.Remove(player);
         FlaskUniqueResources.Remove(player);
-        RecoveryUniqueBuffs.Remove(player);
     }
 
     internal static void ClearZerphiOnHitLocked(Player player)
@@ -103,21 +97,6 @@ public static partial class Game
                     m.FleeTo = MonsterFlee.Point(pos, at, m.Walk.Floor, random);
                     m.Fleeing = m.FleeTo is not null;
                 }
-            }
-        }
-
-        // Starlight Chalice: "Inflict Fire, Cold and Lightning Exposure on nearby Enemies on use": Exposure's default
-        // -10% for its default 4 s, as the player inflicts it (cannot_inflict_exposure, extra and minimum stats).
-        if (local.GetValueOrDefault(Stat.LocalFlaskInflictFireColdLightningExposureOnNearbyEnemiesOnUse) != 0)
-        {
-            var at = player.Walk.Position(now);
-            foreach (var (_, m) in player.Area.MonstersNear(at, FlaskNearbyRadius))
-            {
-                if (!m.Hostile || m.Dead || m.Life == 0 || Dist(at, m.Walk.Position(now)) > FlaskNearbyRadius
-                    || m.Effects[Stat.ImmuneToExposure] > 0) continue;
-                for (int i = 0; i < ExposureTypes.Length; i++)
-                    if (InflictedExposure(character, ExposureTypes[i], DefaultExposure) is < 0 and var magnitude)
-                        Expose(m, i, magnitude, now);
             }
         }
 
@@ -185,136 +164,6 @@ public static partial class Game
                 until = Math.Max(until, effect.Ends);
         }
         player.ElementalAilments.HoldShock(FlaskShockHolder, until > now ? 50 : 0, until, now, get);
-    }
-
-    // A unique flask's own buffs: BuffDefinitions rows named after the flask (unique_flask_rumis_concoction "Rumi's
-    // Concoction", flask_petrification "Replica Rumi's Concoction"). No client table links a flask or its mods to them,
-    // so the unique's name (its Words HASH32 on the item) picks the one visible row of that Name. Flasks with a row per
-    // rolled mod (Vessel of Vinktar), a renamed row (Lavianga's Cup) or a keystone row (Zealot's Oath, Eldritch Battery)
-    // go by their local stat instead. Rows are looked up by Id at data load, never by row number.
-    static readonly (uint Stat, string BuffId)[] UniqueFlaskStatBuffIds =
-    [
-        (Stat.LocalUniqueFlaskLeechLightningDamagePctAsLifeDuringFlaskEffect, "lightning_flask"),
-        (Stat.LocalUniqueFlaskLeechLightningDamagePctAsManaDuringFlaskEffect, "lightning_flask"),
-        (Stat.LocalUniqueFlaskMinimumAddedLightningDamageToAttacksDuringFlaskEffect, "lightning_flask_attack_damage"),
-        (Stat.LocalUniqueFlaskMinimumAddedLightningDamageToSpellsDuringFlaskEffect, "lightning_flask_spell_damage"),
-        (Stat.LocalUniqueFlaskPhysicalDamagePctConvertedToLightningDuringFlaskEffect, "lightning_flask_physical_to_lightning"),
-        (Stat.LocalUniqueFlaskLightningResistancePenetrationPctDuringFlaskEffect, "lightning_flask_lightning_penetration"),
-        (Stat.LocalUniqueVinktarsFlaskShockProliferationRadiusDuringFlaskEffect, "lightning_flask_shock_proliferation"),
-        // Replica Rumi's Concoction keeps Rumi's Concoction's block mods and shows its icon too (poewiki).
-        (Stat.LocalUniqueFlaskBlockPctWhileHealing, "unique_flask_rumis_concoction"),
-        (Stat.LocalUniqueFlaskSpellBlockPctWhileHealing, "unique_flask_rumis_concoction"),
-        (Stat.LocalUniqueFlaskNoManaCostWhileHealing, "unique_flask_laviangas_cup"),
-        (Stat.LocalFlaskZealotsOath, "unique_flask_zealots_oath"),
-        (Stat.LocalGrantEldritchBatteryDuringFlaskEffect, "unique_flask_eldritch_battery"),
-    ];
-    const int UniqueItemWordlist = 6;
-
-    static Dictionary<uint, ushort> UniqueFlaskNameBuffRows = [];
-    static (uint Stat, ushort Row)[] UniqueFlaskStatBuffRows = [];
-
-    /// <summary>Fills the unique flask buff rows at startup (the world loader, before the Gateway listens).</summary>
-    public static void LoadUniqueFlaskBuffData()
-    {
-        UniqueFlaskNameBuffRows = [];
-        UniqueFlaskStatBuffRows = [];
-        if (!ClientTables.Has("BuffDefinitions") || !ClientTables.Has("Words")) return;
-        var byId = new Dictionary<string, ushort>(StringComparer.Ordinal);
-        var byName = new Dictionary<string, ushort?>(StringComparer.Ordinal); // null: several visible rows share it
-        foreach (var row in ClientTables.Table("BuffDefinitions"))
-        {
-            if (row.Text("Id") is { Length: > 0 } id) byId.TryAdd(id, (ushort)row.Index);
-            if (row.Bool("Invisible") || row.Text("Name") is not { Length: > 0 } name) continue;
-            byName[name] = byName.ContainsKey(name) ? null : (ushort)row.Index;
-        }
-        var names = new Dictionary<uint, ushort>();
-        foreach (var word in ClientTables.Table("Words"))
-            if (word.IntOrNull("Wordlist") == UniqueItemWordlist && word.Text("Text") is { Length: > 0 } text
-                // "The Overflowing Chalice" has the buff row "Overflowing Chalice".
-                && (byName.GetValueOrDefault(text) ?? (text.StartsWith("The ", StringComparison.Ordinal)
-                    ? byName.GetValueOrDefault(text[4..]) : null)) is ushort row)
-                names.TryAdd(word.UInt("HASH32"), row);
-        UniqueFlaskNameBuffRows = names;
-        UniqueFlaskStatBuffRows = [.. UniqueFlaskStatBuffIds.Where(e => byId.ContainsKey(e.BuffId)).Select(e => (e.Stat, byId[e.BuffId]))];
-    }
-
-    /// <summary>The unique flask's own buff rows (see <see cref="UniqueFlaskStatBuffIds"/>), shown beside the base
-    /// flask's buff for the same time: Replica Rumi's Concoction shows Granite Flask, Rumi's Concoction and Replica
-    /// Rumi's Concoction (poewiki).</summary>
-    internal static IReadOnlyList<ushort> UniqueFlaskBuffRows(Item item, IReadOnlyDictionary<uint, int> local)
-    {
-        if (item.Rarity != ItemRarity.Unique) return [];
-        var rows = new List<ushort>();
-        foreach (uint word in item.NameWords)
-            if (UniqueFlaskNameBuffRows.TryGetValue(word, out ushort row) && !rows.Contains(row)) rows.Add(row);
-        foreach (var (stat, row) in UniqueFlaskStatBuffRows)
-            if (local.GetValueOrDefault(stat) != 0 && !rows.Contains(row)) rows.Add(row);
-        return rows;
-    }
-
-    sealed record RecoveryUniqueBuff(GameArea Area, ushort Tag, ushort Row, Flasks.Effect[] Effects);
-    static readonly RuleTable<Player, List<RecoveryUniqueBuff>> RecoveryUniqueBuffs = new();
-
-    /// <summary>A life, mana or hybrid unique flask's own buffs (Blood of the Karui, Divination Distillate): on the
-    /// flask's cell for its longest recovery, until all of that use's recovery effects end
-    /// (<see cref="EndRecoveryUniqueFlaskBuffs"/>).</summary>
-    internal static void ShowRecoveryUniqueFlaskBuffs(Player player, Item flask, IReadOnlyDictionary<uint, int> local,
-        IReadOnlyList<Flasks.Effect> effects, byte slot, bool withDuration)
-    {
-        if (effects.Count == 0 || UniqueFlaskBuffRows(flask, local) is not { Count: > 0 } rows) return;
-        double seconds = effects.Max(e => e.Ends - e.Started);
-        var list = RecoveryUniqueBuffs.GetOrCreateValue(player);
-        list.RemoveAll(b => !ReferenceEquals(b.Area, player.Area));
-        foreach (ushort row in rows)
-        {
-            ushort tag = player.NextBuff++;
-            list.Add(new(player.Area, tag, row, [.. effects]));
-            player.Area.Buffs.Set(player.Id, Flasks.Buff(player.Id, tag, row, slot, withDuration ? seconds : null));
-        }
-    }
-
-    /// <summary>Takes off the recovery unique flask buffs whose use has no recovery effect left running.</summary>
-    internal static void EndRecoveryUniqueFlaskBuffs(Player player)
-    {
-        if (!RecoveryUniqueBuffs.TryGetValue(player, out var list)) return;
-        list.RemoveAll(b =>
-        {
-            if (!ReferenceEquals(b.Area, player.Area)) return true;
-            if (b.Effects.Any(e => player.FlaskEffects.Remaining(e) > 0)) return false;
-            player.Area.Buffs.Clear(player.Id, b.Row, player.Id, tag: b.Tag);
-            return true;
-        });
-    }
-
-    /// <summary>Replica Rumi's Concoction, "Petrified during Effect": action speed reduced by 100% as a freeze does (it is
-    /// not one: freeze immunity does not stop it), so the player cannot move or use skills until the effect ends; an
-    /// action-speed floor (Kaom's Roots, Unstoppable, One Step Ahead) lifts it (poewiki, Replica Rumi's Concoction).</summary>
-    internal static void SyncFlaskPetrificationLocked(Player player, double now)
-    {
-        double until = now;
-        foreach (var effect in player.UtilityFlaskEffects.All())
-            if (effect.Started <= now && effect.Ends > now
-                && effect.LocalStats?.GetValueOrDefault(Stat.LocalFlaskIsPetrified) > 0)
-                until = Math.Max(until, effect.Ends);
-        double previousAction = player.ElementalAilments.ActionFactor(now);
-        player.ElementalAilments.HoldActionStop(FlaskPetrifyHolder, until, now);
-        PlayerAilmentsChangedLocked(player, previousAction, now);
-    }
-
-    /// <summary>The Petrified icon (BuffDefinitions flask_petrification, named after the flask) for an effect that
-    /// petrifies, beside the flask's own buff and with its time. It grants no physical damage reduction: the icon no
-    /// longer states it (poewiki version history).</summary>
-    internal static void ShowFlaskPetrification(UtilityFlasks.Active effect, Player player)
-    {
-        if (effect.LocalStats?.GetValueOrDefault(Stat.LocalFlaskIsPetrified) is not > 0) return;
-        double seconds = (effect.Ends - effect.Started) * effect.ExpiryRate;
-        player.Area.Buffs.Set(player.Id, new(FlaskPetrificationBuffRow, player.Id, U68: Buff.Seconds(seconds), Tag: effect.Buff));
-    }
-
-    internal static void EndFlaskPetrification(UtilityFlasks.Active effect, Player player)
-    {
-        if (effect.LocalStats?.GetValueOrDefault(Stat.LocalFlaskIsPetrified) is > 0)
-            player.Area.Buffs.Clear(player.Id, FlaskPetrificationBuffRow, player.Id, tag: effect.Buff);
     }
 
     internal static IEnumerable<UtilityFlasks.Source> DynamicUniqueFlaskSources(Player player, double now)

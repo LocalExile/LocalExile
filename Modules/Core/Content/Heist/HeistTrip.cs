@@ -200,7 +200,16 @@ static class HeistTrip
     static void Open(IModuleContext module, Player player, HeistContractPlan plan, Item item,
         IReadOnlyDictionary<uint, int> stats, string token, int signing, string paid, bool opening)
     {
-        if (Layout(plan) is not var (plugin, area)) return;
+        if (Layout(plan) is not var (plugin, area))
+        {
+            // The layout went away since the caller's check (a module reload): end the retired signing as a failed build does.
+            _ = AreaFrames.Start(async () =>
+            {
+                await HeistTravel.Abandon(player, signing);
+                await Unavailable(player, token);
+            });
+            return;
+        }
         var state = plan.State();
         var mods = new MapMods(stats) { MapRarity = item.Rarity, Corrupted = item.Corrupted };
         var generate = Prepare(player, plan, mods, plugin, state);
@@ -217,7 +226,7 @@ static class HeistTrip
             if (built is not uint seed)
             {
                 await HeistTravel.Abandon(player, signing);
-                await HeistSignature.Refund(player, token, "That Heist layout is unavailable.");
+                await Unavailable(player, token);
                 return;
             }
             var destination = new MapDevice.MapArea(area, plan.Area, AreaTransitionCatalog.NameOf(area) ?? plan.Area, 0)
@@ -237,13 +246,14 @@ static class HeistTrip
             {
                 Map = run, Seed = seed, TransitionType = InstanceTransfer.TransitionMapPortal,
             };
-            if (!await HeistTravel.Sign(player, transfer, signing, token, opening))
-                await ChangeArea(player, transfer, "Heist contract");
-            else if (HubRules is byte rules && HeistTables.IsRogueHarbour(player.Layout.Id))
-                await Send(player, InstanceRulesets.Data(rules, [1, (byte)area, (byte)(area >> 8)]),
-                    $"0x02c9 HeistHubRules mission portal area {AreaTransitionCatalog.NameOf(area) ?? area.ToString()}");
+            await HeistTravel.Sign(player, transfer, signing, token, opening);
         });
     }
+
+    // A signer who is leaving the area or the game gets the contract back on their next harbour arrival instead, where
+    // Restore plans the kept signature again.
+    static Task Unavailable(Player player, string token) => player.Closed || player.LeavingArea ? Task.CompletedTask
+        : HeistSignature.Refund(player, token, "That Heist layout is unavailable.");
 
     // HeistHubRules (Rulesets row 106): the client's MissionEntryPortal reports itself to it (heist_portal_created) and
     // labels itself with the WorldAreas row the ruleset holds, else "Heist Location". 0x2c9 mode 1 (u16 WorldAreas hash)
@@ -251,6 +261,13 @@ static class HeistTrip
     static byte? hubRules;
     static byte? HubRules => hubRules ??= ClientTables.TableOrEmpty("Rulesets")
         .FirstOrDefault(r => r.Text("Id") == "HeistHubRules") is { Table: not null } row && row.Index <= byte.MaxValue ? (byte)row.Index : null;
+
+    internal static async Task LabelPortal(Player player, ushort area)
+    {
+        if (HubRules is byte rules && HeistTables.IsRogueHarbour(player.Layout.Id))
+            await Send(player, InstanceRulesets.Data(rules, [1, (byte)area, (byte)(area >> 8)]),
+                $"0x02c9 HeistHubRules mission portal area {AreaTransitionCatalog.NameOf(area) ?? area.ToString()}");
+    }
 
     public static void Register(IModuleContext module, HeistMissionController missions)
     {
@@ -295,9 +312,12 @@ static class HeistTrip
                 || (!returning && !await HeistPlanning.Begin(player, plan, data.GetValueOrDefault(Token))))
             {
                 module.Log($"{CharacterName(player)}: contract not admitted in {plan.Area} seed {player.Seed}");
-                // A refused first arrival keeps the signature: it is returned in the harbour (HeistSignature).
                 await PlayerOf(player).Tell(returning ? "That Heist is no longer available to you."
                     : "Unable to start that Heist.");
+                // A refused first arrival would refuse again: give the signer the kept contract and Markers back
+                // (HeistSignature). A full inventory keeps them for the next try.
+                if (!returning && IsOwner(player) && data.GetValueOrDefault(Token) is { } token)
+                    await HeistSignature.Refund(player, token, "The Heist was not started.");
                 await Return(player, hub);
                 return;
             }
@@ -355,7 +375,7 @@ static class HeistTrip
             id = player.Instance.World.TakeObjectId();
             await ListStandingPortal(player, id, hub, "Heist extraction", variation: ExitVariation);
             if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, ExitTypeHash,
-                new MapPortalObject(x, y, -1, MapPortalType, Open: 1, Rotation: player.PortalRotationRadians, Model: ExitModel).Blob()),
+                new MapPortalObject(x, y, -1, MapPortalType, Open: 1, Rotation: player.PortalRotationRadians) { Model = ExitModel }.Blob()),
                 $"0x02bb Heist extraction portal 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false)) return false;
             contents[Portal] = id.ToString();
         }

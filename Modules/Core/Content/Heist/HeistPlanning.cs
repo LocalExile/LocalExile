@@ -66,40 +66,42 @@ public static class HeistPlanning
     public static async Task<bool> HandleMissionMove(IModuleContext module, Player player, byte[] packet)
     {
         if (packet.Length < InstanceHeist.LockerMoveLength) return false;
-        if (!Current(player) || player.PlayerLife == 0 || !HeistTables.IsRogueHarbour(player.Layout.Id)) return true;
+        if (!Current(player) || player.PlayerLife == 0 || player.PendingTransfer is not null
+            || !HeistTables.IsRogueHarbour(player.Layout.Id)) return true;
         var move = InstanceHeist.ReadLockerMove(packet);
         var items = ItemsOf(player);
         const byte slot = HeistTables.ContractMissionRow;
         byte from = !move.Into ? slot
             : move.FromExpanded ? PlayerInventories.ExpandedInventory : PlayerInventories.MainInventory;
         byte to = slot;
-        (byte X, byte Y) cell = (0, 0);
-        var it = items.Items(from).FirstOrDefault(i => i.Id == move.ItemId);
-        string? why = it is null ? $"not in row {from}" : null;
-        if (why is null && move.Into)
-            // ESTIMATED: a full slot refuses the move; retail's answer to Ctrl + click on a second contract is unknown.
-            why = Refusal(player, slot, it!.Item) ?? (items.Items(slot).Any() ? "the contract slot is occupied" : null);
-        else if (why is null)
-        {
-            var shape = ShapeOf(it!.Item) ?? new(1, 1, "");
-            to = PlayerInventories.MainInventory;
-            var free = items.FreeCell(to, shape.Width, shape.Height, ShapeOf);
-            if (free is null && ExpandedInventoryGranted(player))
-            {
-                to = PlayerInventories.ExpandedInventory;
-                free = items.FreeCell(to, shape.Width, shape.Height, ShapeOf);
-            }
-            if (free is { } found) cell = found;
-            else why = "no room";
-        }
         InventoryItem? placed = null;
-        if (why is null)
-            Saves.Atomically(() =>
+        // The checks, the free cell and the move share one atomic step, so nothing can fill the cell in between.
+        Saves.Atomically(() =>
+        {
+            var it = items.Items(from).FirstOrDefault(i => i.Id == move.ItemId);
+            if (it is null || items.IsOffered(move.ItemId)) return;
+            (byte X, byte Y) cell = (0, 0);
+            if (move.Into)
             {
-                if (items.IsOffered(move.ItemId) || move.Into && items.Items(slot).Any()) return;
-                if (items.Remove(from, move.ItemId) is { } taken)
-                    placed = items.Put(to, taken with { X = cell.X, Y = cell.Y });
-            });
+                // ESTIMATED: a full slot refuses the move; retail's answer to Ctrl + click on a second contract is unknown.
+                if (Refusal(player, slot, it.Item) is not null || items.Items(slot).Any()) return;
+            }
+            else
+            {
+                var shape = ShapeOf(it.Item) ?? new(1, 1, "");
+                to = PlayerInventories.MainInventory;
+                var free = items.FreeCell(to, shape.Width, shape.Height, ShapeOf);
+                if (free is null && ExpandedInventoryGranted(player))
+                {
+                    to = PlayerInventories.ExpandedInventory;
+                    free = items.FreeCell(to, shape.Width, shape.Height, ShapeOf);
+                }
+                if (free is not { } found) return;
+                cell = found;
+            }
+            if (items.Remove(from, move.ItemId) is { } taken)
+                placed = items.Put(to, taken with { X = cell.X, Y = cell.Y });
+        });
         if (placed is null) return true;
         var modPlayer = PlayerOf(player);
         await modPlayer.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(from), items.NextRevision(from),

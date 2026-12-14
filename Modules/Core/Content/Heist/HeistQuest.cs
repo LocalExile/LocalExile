@@ -58,7 +58,7 @@ static partial class HeistQuest
         var bytes = new BlobWriter().U32(seed).U8(area).U8((byte)q.Int("HeistObjectivesKey"))
             .U8(1).U8((byte)candidates.Length).U8((byte)q.Int("HeistJobsKey")).U8((byte)q.Int("JobLevel"))
             .Bytes(candidates);
-        var item = ItemCatalog.Create(type, random: random) with
+        var item = ItemCatalog.CreateWithoutContract(type, random: random) with
         {
             ItemLevel = (byte)level,
             ContentData = new Dictionary<string, string> { [Item.HeistContractContentKey] = Convert.ToHexString(bytes.ToArray()) },

@@ -18,9 +18,11 @@ static class HeistEscapeRoute
     static readonly Lazy<int> IconRow = new(() =>
         ClientTables.Table("MinimapIcons").Where(r => r.Text("Id") == IconId).Select(r => r.Index).DefaultIfEmpty(-1).First());
 
+    // Sent on every entry: the client rebuilds the area's transitions on each load and the area keeps no record of the
+    // override to replay, so a player coming back into the same wing needs it again.
     public static async Task Show(Player p)
     {
-        if (IconRow.Value < 0 || AreaTransitionCatalog.LabelHash(LabelKey) is not { } label) return;
+        if (!HeistTables.IsMissionArea(p.Layout.Id, p.Layout.Hash) || IconRow.Value < 0 || AreaTransitionCatalog.LabelHash(LabelKey) is not { } label) return;
         foreach (var (id, gate) in p.Layout.AreaTransitions)
         {
             if (gate.Label != label) continue;

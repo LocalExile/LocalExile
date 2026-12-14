@@ -1181,7 +1181,16 @@ public sealed class ItemCatalog
         Random? random = null, byte? defenceBaseRoll = null)
     {
         random ??= Random.Shared;
-        return WithContract(new(t.Hash, t.Components, t.VisualIdentity)
+        return WithContract(CreateWithoutContract(t, sockets, links, random, defenceBaseRoll), t, random);
+    }
+
+    /// <summary><see cref="Create"/> without a contract base's HeistContract data, drawing no roll for it: for a caller
+    /// that writes its own contract (or adds it later with <see cref="WithContract"/>, once the item level is set).</summary>
+    public static Item CreateWithoutContract(BaseType t, IReadOnlyList<ItemSocket>? sockets = null, IReadOnlyList<byte>? links = null,
+        Random? random = null, byte? defenceBaseRoll = null)
+    {
+        random ??= Random.Shared;
+        return new(t.Hash, t.Components, t.VisualIdentity)
         {
             DefenceBaseRoll = defenceBaseRoll ?? (t.Components.Contains("Armour") ? (byte)random.Next(Item.MaximumDefenceBaseRoll + 1) : (byte)0),
             Charges = t.MaxCharges,
@@ -1191,12 +1200,13 @@ public sealed class ItemCatalog
             BrequelFruitLevel = t.Components.Contains("BrequelFruit") ? 1u : null,
             Mods = t.Components.Contains("Mods")
                 ? [.. t.Cluster?.Roll(random) ?? [], .. (t.Implicits ?? []).Select(m => m.Roll(ModSection.Implicit, random))] : [],
-        }, t, random);
+        };
     }
 
-    // A contract is nothing without its HeistContract data (Item.Payload refuses one without it), like a cluster jewel
-    // without its enchantments: a quest base gets its fixed contract, a regular base what GameEvents.NewItemContent rolls.
-    static Item WithContract(Item item, BaseType t, Random random)
+    /// <summary>The item with its contract base's HeistContract data (Item.Payload refuses a contract without it, as a
+    /// cluster jewel is nothing without its enchantments): a quest base gets its fixed contract, a regular base what
+    /// GameEvents.NewItemContent rolls. Any other base comes back unchanged.</summary>
+    public static Item WithContract(Item item, BaseType t, Random random)
     {
         if (t.QuestContract is not null) return WithQuestContract(t, item, random);
         if (t.ContractArea is null || GameEvents.ContentOfNewItem(t, random) is not { } content) return item;

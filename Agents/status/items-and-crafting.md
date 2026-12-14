@@ -73,8 +73,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Unique-flask mechanics (including Coruscating Elixir, Zerphi's Last Breath, Lion's Roar, Soul Catcher/Ripper,
   Vessel of Vinktar self-shock & nearby shock aura, Witchfire Brew / flask curse auras, Wine of the Prophet
-  divination buffs, degrading-speed flasks, Oriath's End explosions, Replica Rumi's Petrified, Starlight Chalice
-  Exposure on use, unique flasks' own buff icons, and crit-taken / unusable-flask charge rules).
+  divination buffs, degrading-speed flasks, and crit-taken / unusable-flask charge rules); Oriath explosion parity
+  and Replica Rumi's Petrified remain open.
   Docs: [13](../docs/protocol/13-items.md) §8a.
 - Classic unique mechanics: Loreweave elemental max-resistance override, Berek's Respite / Abberath's Hooves
   on-kill ignite proliferation, Dreadarc and unique `curse_on_hit_%_*` hexes, crit life leech & crit-kill IIR,
@@ -225,7 +225,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [13](../docs/protocol/13-items.md), "Eldritch Ichors and Embers".
 - **Tempering and Tailoring Orbs** (Heist module; not checked live): add or replace a weapon or body armour Heist
   enchant, never a White-socket or all-one-colour one; socket enchants are honoured by the socket orbs, the
-  crafting bench, Omen of the Jeweller, Omen of Trichromatism and the Vaal Orb's socket reroll. Both orbs report occupied sockets and remain unspent.
+  crafting bench, Omen of the Jeweller, Omen of Trichromatism and the Vaal Orb's socket reroll. Both orbs report
+  occupied sockets and remain unspent.
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
 - Cluster Jewel rolls allow up to one notable on Small, two on Medium and three on Large jewels.
 - **Refracting Fog** (Delirium module; live 2026-12-10: usage can keep the current item's theme): rerolls a cluster

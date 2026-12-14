@@ -423,16 +423,30 @@ public static partial class Game
                 },
                 ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects ? OwnedKit(player, variety, saved.Level, effects) : null);
 
-    // A saved own kit: its chosen skills rebuilt, then its continuation-only ones (saved as ~effect) after them as
-    // before, with the actor skill ids they had (0x4000 + their place in the kit).
+    // A saved own kit, rebuilt in its saved order: each entry keeps the actor skill id the client was told
+    // (0x4000 + its place in the kit), including continuation-only ones (saved as ~effect) between chosen ones.
+    // The kit comes from the module that built it (MonsterKitHooks.OwnedKit), so its own shaping survives; any entry,
+    // continuations included, matches by effect. Without one it is rebuilt from the bare effects, and an entry the
+    // rebuilt kit lacks, and every continuation, is the effect's plain attack.
     static IReadOnlyList<MonsterKitSkill> OwnedKit(Player player, MonsterCatalog.Variety variety, byte level, IReadOnlyList<int> effects)
     {
-        var kit = BossKits.KitFromEffects(player, variety, level, [.. effects.Where(e => e >= 0)]);
-        if (effects.All(e => e >= 0)) return kit;
-        List<MonsterKitSkill> all = [.. kit];
-        foreach (int effect in effects.Where(e => e < 0).Select(e => ~e))
-            all.Add(new(effect, BossKits.AttackFor(player, variety, level, effect, (ushort)(0x4000 + all.Count)) with { Effect = effect, NoContact = true },
-                0) { ContinuationOnly = true });
+        var owned = MonsterKitHooks.HasOwnedKitProviders ? MonsterKitHooks.OwnedKit(player, variety, level, effects) : null;
+        List<MonsterKitSkill> rebuilt = owned is not null ? [.. owned]
+            : [.. BossKits.KitFromEffects(player, variety, level, [.. effects.Where(e => e >= 0)])];
+        var all = new MonsterKitSkill[effects.Count];
+        for (int i = 0; i < effects.Count; i++)
+        {
+            bool continuation = effects[i] < 0;
+            int effect = continuation ? ~effects[i] : effects[i];
+            ushort id = (ushort)(0x4000 + i);
+            int at = owned is not null ? rebuilt.FindIndex(k => k.Effect == effect)
+                : continuation ? -1 : rebuilt.FindIndex(k => k.Effect == effect && !k.ContinuationOnly);
+            MonsterKitSkill skill;
+            if (at >= 0) { skill = rebuilt[at]; rebuilt.RemoveAt(at); }
+            else skill = new(effect, BossKits.ApplyNativeConversion(BossKits.AttackFor(player, variety, level, effect, id))
+                with { Effect = effect }, 0);
+            all[i] = skill with { Attack = skill.Attack with { SkillId = id }, ContinuationOnly = continuation };
+        }
         return all;
     }
 

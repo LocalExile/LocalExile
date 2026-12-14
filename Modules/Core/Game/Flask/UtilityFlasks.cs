@@ -110,13 +110,12 @@ public static partial class Game
                     PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id), $"0x0263 flask {slot} used"));
                 return;
             }
-            // The "during effect" suffix buffs and the unique flask's own buffs this use sends — one buff instance
-            // per row, on the flask's slot with the flask's duration (UtilityFlasks.ShowBuffs), so the effect carries
-            // them and EndBuffs removes exactly those. Replica Rumi's own row is flask_petrification, so it is sent once.
+            // The "during effect" suffix buffs this use sends — one buff instance per suffix, on the
+            // flask's slot with the flask's duration (UtilityFlasks.ShowBuffs), so the effect carries them and
+            // EndBuffs removes exactly those.
             var suffixRows = UtilityFlasks.SuffixBuffRowsFor(local, ItemsFor(player).SuffixBuffRows);
             bool petrifies = local.GetValueOrDefault(Stat.LocalFlaskIsPetrified) != 0;
             if (petrifies) suffixRows = [.. suffixRows, BuffRow("flask_petrification", 614)];
-            suffixRows = [.. suffixRows.Concat(UniqueFlaskBuffRows(flask.Item, local)).Distinct()];
             var suffixBuffs = suffixRows.Select(row => (Buff: player.NextBuff++, Row: row)).ToArray();
             var effect = new UtilityFlasks.Active(flask.Id, (byte)slot, type.Name, utility, player.NextBuff++,
                 utility.Extra is null ? null : player.NextBuff++, stats, now, now + seconds)
@@ -437,7 +436,6 @@ public static partial class Game
             player.Phasing = UtilityFlasks.Phasing(UtilityStats(player, Get));
             SyncFlaskSelfShockLocked(player, AreaTime(player), Get);
             player.ElementalAilments.Reconcile(PlayerElementalDefencesAt(player, AreaTime(player), Get));
-            SyncFlaskPetrificationLocked(player, AreaTime(player));
             player.ApplyMovementSpeedAt(AreaTime(player));
             EffectRules.Configure(player, Get, RuleSources(player), SkillHasChanceStatFor(player));
         }
@@ -597,7 +595,6 @@ public static partial class Game
     static void QueueUtilityFlaskEnd(Player player, FlaskAutomationState state, UtilityFlasks.Active effect, string why)
     {
         UtilityFlasks.EndBuffs(effect, player);
-        EndFlaskPetrification(effect, player);
         Note($"player buff: {effect.Name} (flask {effect.Slot}) effect ends ({why})");
     }
 
@@ -633,11 +630,7 @@ public static partial class Game
                         bool live = player.PlayerLife > 0 && effect.Ends > now
                             && player.UtilityFlaskEffects.IsLatest(effect.ItemId, effect.Activation)
                             && ReferenceEquals(player.UtilityFlaskEffects.Of(effect.ItemId), effect);
-                        if (live)
-                        {
-                            UtilityFlasks.ShowBuffs(effect with { Started = now }, player, FlaskEffectVisual(player, effect.Slot));
-                            ShowFlaskPetrification(effect with { Started = now }, player);
-                        }
+                        if (live) UtilityFlasks.ShowBuffs(effect with { Started = now }, player, FlaskEffectVisual(player, effect.Slot));
                         packet = [prefix];
                     }
                     state.Packets.RemoveAt(0); sent = true; return packet;
