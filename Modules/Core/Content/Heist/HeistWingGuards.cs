@@ -302,6 +302,8 @@ static partial class HeistWingGuards
     // Some door animations and objective-only effects have nonzero damage.
     // Keep only the rogue attacks, with their own client cooldowns. As for
     // Einhar, minimum range is measured to the player by the kit selector.
+    const string VinderiExplosionArt = "Metadata/Effects/Spells/monsters_effects/league_heist/vinderi/explosion.ao";
+
     static MonsterKitSkill[] CombatKit(Player p, MonsterCatalog.Variety type, byte level, Dictionary<uint, int> gear)
     {
         var skills = SkillsFor(p);
@@ -332,6 +334,8 @@ static partial class HeistWingGuards
                 double share = swing.Damage.MaxTotal > 0 ? payload.Damage.MaxTotal / swing.Damage.MaxTotal : 0;
                 attack = attack with { Damage = attack.Damage.Scale(share) };
                 damageEffect = explosion;
+                // The explosion's own art (its row names none; the effect file sits by Vinderi's).
+                MinionContactArt[k.Effect] = VinderiExplosionArt;
             }
             if (!added.IsZero)
             {

@@ -38,6 +38,11 @@ public static partial class Game
     // for melee and projectile contacts. Their kit already includes flat damage.
     public const string AllyEquipment = "Game.AllyEquipment";
 
+    /// <summary>Art a minion's melee contact sets off where it lands, by the swing's granted effect row: for a swing
+    /// whose hit the client draws as a separate triggered skill (an explosion) rather than through the swing's
+    /// own rig. Plain .ao paths only, so no module's code outlives a reload in it.</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> MinionContactArt = new();
+
     static DamagePacket EquippedAllyHit(Player player, SpawnedMonster source, MonsterAttack attack,
         IReadOnlyDictionary<uint, int> gear, DamagePacket hit, SpawnedMonster target, double now, Random random, out bool critical)
     {
@@ -480,6 +485,8 @@ public static partial class Game
                         var beast = owned && player.Beasts.Active is { } active && active.Id == id ? active : null;
                         IReadOnlyDictionary<uint, int>? skill = (IReadOnlyDictionary<uint, int>?)fighter?.Own ?? beast?.SkillStats;
                         CommitContact(target.Id, target.Monster, accepted, to);
+                        if (a.Effect is int swingEffect && MinionContactArt.TryGetValue(swingEffect, out var contactArt))
+                            QueueExplosionEffect(player, to, contactArt, $"0x02bb minion 0x{id:x} ({m.Label}) contact art {contactArt}");
                         if (beast is not null && supported is not null && MinionMelee(player, supported)
                             && MinionSupportMatches(supported.Effect, "SupportMeleeSplash")
                             && MeleeSplash.Settings(beast.SkillStats.GetValueOrDefault) is { } splash)
