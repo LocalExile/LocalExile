@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
@@ -48,11 +49,27 @@ static partial class LegionDomain
         GameEvents.PlayerLeaving.Add(id, (p, _) =>
         {
             if (!IsDomainArea(p.Layout.Id)) return Task.CompletedTask;
-            CloseCrystal(p);
+            // Keep only the UI marker through the handoff. Inventory and power settle here as usual.
+            if (p.PendingTransfer is null || p.Closed) CloseCrystal(p);
             ApplyPower(p, null);
             CrystalSessions.Remove(p);
             ReturnStaged(p);
             return Task.CompletedTask;
+        });
+        GameEvents.TransferResolved.Add(id, async (p, _, result) =>
+        {
+            if (p.ModuleWindow != CocoonWindow || !IsDomainArea(p.Layout.Id)) return;
+            CloseCrystal(p);
+            if (!result.Ok || p.Closed) return;
+            // 3.29.3d detaches the inventory but leaves the crystal shell on screen (0x140599870).
+            // 0x6b has no close mode. The exclusive panel reset (0x140dcb510 -> 0x140dd3ac0)
+            // dismisses it immediately before travel, without opening a server-side unveil session.
+            try
+            {
+                await PlayerOf(p).Send(InstanceWaypoints.OpenUi(InstanceUnveiling.WindowUi),
+                    "0x007b dismiss Legion crystal on area transfer");
+            }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
         });
         GameEvents.InventoryPlacementRefusal.Add(id, place =>
         {
