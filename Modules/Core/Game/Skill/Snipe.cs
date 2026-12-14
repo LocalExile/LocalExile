@@ -83,11 +83,13 @@ public static partial class Game
         int clamped = Math.Max(0, stages);
         int hitPerStage = GolemStat(snipeStats, Stat.SnipeTriggeredSkillHitDamagePlusPctFinalPerStage);
         int ailmentPerStage = GolemStat(snipeStats, Stat.SnipeTriggeredSkillAilmentDamagePlusPctFinalPerStage);
-        double baseLess = linkedStats is not null
-            ? Math.Max(0, 1 + GolemStat(linkedStats, Stat.SnipeTriggeredSkillDamagePlusPctFinal) / 100.0) : 1;
+        double baseLess = SnipeTriggeredDamageFactor(linkedStats);
         return (baseLess * Math.Max(0, 1 + (double)clamped * hitPerStage / 100.0),
             baseLess * Math.Max(0, 1 + (double)clamped * ailmentPerStage / 100.0));
     }
+
+    static double SnipeTriggeredDamageFactor(IReadOnlyDictionary<uint, int>? linkedStats) => linkedStats is not null
+        ? Math.Max(0, 1 + GolemStat(linkedStats, Stat.SnipeTriggeredSkillDamagePlusPctFinal) / 100.0) : 1;
 
     /// <summary>Wakes a sleeping Snipe channel wait immediately when the player releases the button.</summary>
     internal static void SnipeWakeChannel(Player player)
@@ -291,18 +293,18 @@ public static partial class Game
                     triggers.ReadyAt[linkedGem.Effect] = now + SingleUseCooldown.EffectiveSeconds(cooldownMs, 1.0, uses: 1);
 
                     var (hitFactor, ailmentFactor) = SnipeStageMultipliers(snipeSupported.Stats, stages, linkedGem.Stats);
+                    double dotFactor = SnipeTriggeredDamageFactor(linkedGem.Stats);
                     var critical = CaptureSkillCriticalRoll(player, linkedId);
                     string? effectId = SkillsFor(player).EffectId(linkedGem.Effect);
                     if (ArrowRain(effectId))
                     {
-                        double podFactor = Math.Max(0, 1 + GolemStat(linkedGem.Stats, Stat.SnipeTriggeredSkillDamagePlusPctFinal) / 100.0);
                         ReleaseArrowRain(session, linkedId, linkedEffect, aim, critical, 0,
-                            transform: shot => ScaleSnipeOffense(shot, hitFactor, ailmentFactor), podDamageFactor: podFactor);
+                            transform: shot => ScaleSnipeOffense(shot, hitFactor, ailmentFactor), podDamageFactor: dotFactor);
                     }
                     else if (ResolveProjectileDefinition(linkedGem.Effect) is not null)
                     {
                         var use = CaptureGemProjectile(player, session, linkedId, linkedEffect, aim, critical);
-                        var scaled = ScaleSnipeOffense((ProjectileOffense)use.Payload!, hitFactor, ailmentFactor);
+                        var scaled = ScaleSnipeOffense((ProjectileOffense)use.Payload!, hitFactor, ailmentFactor, dotFactor);
                         session.ReleaseNow(use with { Payload = scaled });
                     }
                     else continue;
@@ -330,13 +332,15 @@ public static partial class Game
         return fired;
     }
 
-    static ProjectileOffense ScaleSnipeOffense(ProjectileOffense shot, double hitFactor, double ailmentFactor) => shot with
+    static ProjectileOffense ScaleSnipeOffense(ProjectileOffense shot, double hitFactor, double ailmentFactor,
+        double dotFactor = 1) => shot with
     {
         ClientPredicted = false,
         Hit = shot.Hit.Scale(hitFactor),
         AreaHit = shot.AreaHit?.Scale(hitFactor),
         HitProfileMore = shot.HitProfileMore * hitFactor,
         AilmentProfileMore = shot.AilmentProfileMore * ailmentFactor,
+        DotProfileMore = shot.DotProfileMore * dotFactor,
         Ignite = ScaleSnipeIgnite(shot.Ignite, ailmentFactor),
         Bleed = ScaleSnipeIgnite(shot.Bleed, ailmentFactor),
         Poison = ScaleSnipePoison(shot.Poison, ailmentFactor),
