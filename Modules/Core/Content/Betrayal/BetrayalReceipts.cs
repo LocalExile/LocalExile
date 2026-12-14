@@ -72,7 +72,8 @@ internal static class BetrayalReceipts
         try
         {
             return [.. (JsonSerializer.Deserialize<List<Receipt>>(text) ?? [])
-                .Where(r => r is { Id.Length: > 0, Area: not null, Rows: not null, Stats: not null, Counted: not null } && r.Epoch == epoch)
+                .Where(r => r is { Id.Length: > 0, Area: not null, Rows: not null, Stats: not null, Counted: not null }
+                    && r.Epoch == epoch && r.Job is >= Job.Fortification and <= Job.Research)
                 .Select(r => r with { Level = Math.Clamp(r.Level, 1, 100), Drops = CleanDrops(r.Drops) })];
         }
         catch (JsonException) { return []; }
@@ -179,16 +180,17 @@ internal static class BetrayalReceipts
         var receipt = new Receipt(id, epoch, character, owner.Character.League, owner.InstanceNumber,
             owner.InstanceCreated, owner.Layout.Id, MapRunOf(owner) != null, level, job, rows, owner.Seed,
             KeptStats.ToDictionary(s => s, s => mods?.Get(s) ?? 0), CountedIn(owner), Now, []);
-        if (!Change(CharacterName(owner), owner.Character.League, epoch, list =>
+        state[TokenKey] = id;
+        Saves.Db.OnRollback(() => state.TryRemove(new KeyValuePair<string, string>(TokenKey, id)));
+        bool added = Change(CharacterName(owner), owner.Character.League, epoch, list =>
         {
             if (owner.InstanceNumber != 0 && owner.InstanceCreated != 0
                 && list.Any(r => r.Instance == owner.InstanceNumber && r.Created == owner.InstanceCreated && r.Area == owner.Layout.Id))
                 return false;
             list.Add(receipt);
             return true;
-        })) return;
-        state[TokenKey] = id;
-        Saves.Db.OnRollback(() => state.TryRemove(TokenKey, out _));
+        });
+        if (!added) state.TryRemove(new KeyValuePair<string, string>(TokenKey, id));
     }
 
     /// <summary>A member of the live encounter was decided or retired. Call inside the choice's save transaction.</summary>
@@ -216,21 +218,24 @@ internal static class BetrayalReceipts
         string owner = InstanceOwnerName(player);
         var online = OnlineCharacter(player, owner);
         string epoch = Epoch();
-        bool changed = Change(owner, online?.Character.League, epoch, list =>
+        Saves.Atomically(() =>
         {
-            int at = list.FindIndex(r => r.Id == id);
-            if (at < 0 || list[at].Drops is not { Length: > 0 } drops) return false;
-            int idx = Array.FindIndex(drops, d => d.Row == row && d.Reward == reward);
-            if (idx < 0) return false;
-            var next = drops.ToList();
-            if (next[idx].Count > 1) next[idx] = next[idx] with { Count = next[idx].Count - 1 };
-            else next.RemoveAt(idx);
-            var r = list[at];
-            if (r.Rows.Length == 0 && next.Count == 0) list.RemoveAt(at);
-            else list[at] = r with { Drops = [.. next], At = Now };
-            return true;
-        }, pruneOtherLeague: online != null);
-        if (changed && online != null) Flush(online);
+            bool changed = Change(owner, online?.Character.League, epoch, list =>
+            {
+                int at = list.FindIndex(r => r.Id == id);
+                if (at < 0 || list[at].Drops is not { Length: > 0 } drops) return false;
+                int idx = Array.FindIndex(drops, d => d.Row == row && d.Reward == reward);
+                if (idx < 0) return false;
+                var next = drops.ToList();
+                if (next[idx].Count > 1) next[idx] = next[idx] with { Count = next[idx].Count - 1 };
+                else next.RemoveAt(idx);
+                var r = list[at];
+                if (r.Rows.Length == 0 && next.Count == 0) list.RemoveAt(at);
+                else list[at] = r with { Drops = [.. next], At = Now };
+                return true;
+            }, pruneOtherLeague: online != null);
+            if (changed && online != null) Flush(online);
+        });
     }
 
     /// <summary>The live mission failed: mark the instance hosted when requested and remove any written receipt so Jun
@@ -238,13 +243,17 @@ internal static class BetrayalReceipts
     public static void Fail(Player player, bool markHosted = false)
     {
         if (markHosted) MarkHosted(player);
-        if (player.Instance?.ContentState is not { } state || !state.TryRemove(TokenKey, out string? id)) return;
+        if (player.Instance?.ContentState is not { } state || !state.TryGetValue(TokenKey, out string? id)) return;
         string owner = InstanceOwnerName(player);
         var online = OnlineCharacter(player, owner);
         string epoch = Epoch();
-        if (Change(owner, online?.Character.League, epoch, list => list.RemoveAll(r => r.Id == id) > 0, pruneOtherLeague: online != null)
-            && online != null)
-            Flush(online);
+        Saves.Atomically(() =>
+        {
+            if (Change(owner, online?.Character.League, epoch, list => list.RemoveAll(r => r.Id == id) > 0, pruneOtherLeague: online != null)
+                && online != null)
+                Flush(online);
+        });
+        state.TryRemove(new KeyValuePair<string, string>(TokenKey, id));
     }
 
     public static void Saved(Player owner) => Flush(owner);
