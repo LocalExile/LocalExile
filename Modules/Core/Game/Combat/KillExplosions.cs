@@ -230,6 +230,9 @@ public static partial class Game
             var resisted = MitigateMonsterHit(enemy, contact, now, PenetrationAgainst(player, id, now, penetration),
                 cannotPenetrate, invertElemental: invert);
             int damage = MonsterTakesMitigated(enemy, resisted, false, now);
+            bool resonance = source is { PlayerOwned: true, SkillId: not null }
+                && (ElementalResonance.Supports(source.Skill) || UnholyResonance.Supports(source.Skill));
+            uint shieldBefore = resonance ? MonsterEnergyShieldOf(enemy).Current : 0;
             uint lifeBefore = enemy.Life;
             void LeechFromHit() => LeechOnHitTargetLocked(player, enemy,
                 MonsterTakenComponents(enemy, resisted, spell: false, now, default), damage, leech!, id);
@@ -239,6 +242,8 @@ public static partial class Game
                 continue;
             if (source is not null && damage > 0)
             {
+                if (resonance && (hit.Life < lifeBefore || MonsterEnergyShieldOf(enemy).Current < shieldBefore))
+                    RecordResonanceHitLocked(player, enemy, source.Skill, contact, now);
                 if (source.PlayerOwned && source.SkillId is { } skillId)
                     CrueltyOnHitLocked(player, skillId, damage, lifeBefore, enemy.MaxLife, source.Skill, now);
                 var targetAt = enemy.Walk.Position(now);
