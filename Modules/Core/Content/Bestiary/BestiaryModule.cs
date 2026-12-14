@@ -122,6 +122,8 @@ public sealed class BestiaryModule : IModule
         module.Lifetime.Own(Quests.Register(id, [new BestiaryCove.Gates()]));
         GameEvents.PlayerEntered.Add(id, BestiaryCove.Entered);
         GameEvents.PlayerLeaving.Add(id, BestiaryCove.Leaving);
+        GameEvents.TransferFailed.Add(id, BestiaryCove.Refresh);
+        GameEvents.TransferResolved.Add(id, BestiaryCove.TransferResolved);
         GameEvents.Kill.Add(id, BestiaryCove.Killed);
         GameEvents.ObjectUse.Add(id, BestiaryCove.Use);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(BestiaryCove.AreaId, Craiceann.Tick));

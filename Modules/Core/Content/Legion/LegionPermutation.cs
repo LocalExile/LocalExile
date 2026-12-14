@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
@@ -63,8 +64,12 @@ static partial class LegionDomain
             // 3.29.3d detaches the inventory but leaves the crystal shell on screen (0x140599870).
             // 0x6b has no close mode. The exclusive panel reset (0x140dcb510 -> 0x140dd3ac0)
             // dismisses it immediately before travel, without opening a server-side unveil session.
-            await PlayerOf(p).Send(InstanceWaypoints.OpenUi(InstanceUnveiling.WindowUi),
-                "0x007b dismiss Legion crystal on area transfer");
+            try
+            {
+                await PlayerOf(p).Send(InstanceWaypoints.OpenUi(InstanceUnveiling.WindowUi),
+                    "0x007b dismiss Legion crystal on area transfer");
+            }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
         });
         GameEvents.InventoryPlacementRefusal.Add(id, place =>
         {

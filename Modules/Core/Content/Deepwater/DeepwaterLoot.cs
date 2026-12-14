@@ -987,7 +987,7 @@ internal static class DeepwaterLoot
             || ItemsFor(player).Find(definition.BaseTypeId) is not { Supported: true } basis
             || level < Math.Max(basis.DropLevel, definition.MinDropLevel ?? 0)
             || uniques.Create(definition with { ItemLevel = (byte)level }, rng) is not { } item) return null;
-        return new(item, basis);
+        return new(item with { Identified = false }, basis);
     }
 
     // loot_constants (deepwater.rare_chest.*): rolls (inclusive range) and increased rarity of the class and jewellery chests.

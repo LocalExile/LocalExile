@@ -25,7 +25,7 @@ public static class BestiaryCove
         public readonly uint Id = id;
         public readonly int X = x, Y = y;
         public readonly byte Component = component;
-        public readonly SpawnedMonster? Boss = boss;
+        public SpawnedMonster? Boss = boss;
         public bool Blocked, Faded;
         // ESTIMATED: the room and pool define the initial state and fadeout, not the encounter trigger.
         // Bind the brief seal to actual sand travel, never to damage thresholds or a second timer.
@@ -35,6 +35,18 @@ public static class BestiaryCove
 
     static readonly ConditionalWeakTable<Player, View> Views = new();
 
+    static SpawnedMonster? FindBoss(Player player) =>
+        player.Area.Monsters.Values.FirstOrDefault(m => m.Variety?.Id == Craiceann.Boss)
+        ?? player.Area.DormantMonsters.Values.FirstOrDefault(m => m.Variety?.Id == Craiceann.Boss);
+
+    static void ResolveBoss(Player player, View view)
+    {
+        if (view.Boss is { } boss && (ReferenceEquals(player.Area.Monsters.GetValueOrDefault(boss.ObjectId), boss)
+            || ReferenceEquals(player.Area.DormantMonsters.GetValueOrDefault(boss.ObjectId), boss)))
+            return;
+        if (FindBoss(player) is { } found) view.Boss = found;
+    }
+
     public static void Killed(KillContext kill)
     {
         if (kill.Player.Layout.Id == AreaId && kill.VarietyId == Craiceann.Boss)
@@ -43,15 +55,14 @@ public static class BestiaryCove
 
     public static async Task Entered(Player player)
     {
-        if (player.Layout.Id != AreaId || player.Layout.Level is not { } level
+        if (player.Layout.Id != AreaId || Views.TryGetValue(player, out _) || player.Layout.Level is not { } level
             || level.RoomObjects.FirstOrDefault(o => o.Type == Pool) is not { } at
             || QuestObjectTypes.Find(Pool) is not { } info || !QuestObject.CanSerialize(info.Components)) return;
 
         int component = info.Components.ToList().IndexOf("Transitionable");
         if (component < 0) return;
         uint id = player.TakeObjectId();
-        var view = new View(id, at.X, at.Y, (byte)component,
-            player.Area.Monsters.Values.FirstOrDefault(m => m.Variety?.Id == Craiceann.Boss));
+        var view = new View(id, at.X, at.Y, (byte)component, FindBoss(player));
         view.Faded = player.Instance.HasState(Drained);
         view.Blocked = !view.Faded && view.Sealed;
         var pool = new QuestObject(at.X, at.Y, info.Components, at.Rotation,
@@ -79,6 +90,7 @@ public static class BestiaryCove
     public static async Task Refresh(Player p)
     {
         if (p.Closed || p.LeavingArea || !Views.TryGetValue(p, out var view) || view.Faded) return;
+        ResolveBoss(p, view);
         if (view.Boss is { Dead: true } or { Life: 0 }) p.Instance.SetState(Drained);
         bool drained = p.Instance.HasState(Drained);
         bool blocked = !drained && view.Sealed;
@@ -106,8 +118,19 @@ public static class BestiaryCove
 
     public static Task Leaving(Player p, string reason)
     {
-        if (Views.TryGetValue(p, out var view) && Views.Remove(p) && view.Blocked) p.RemoveBlocker(view.Id);
+        if (p.PendingTransfer is null || p.Closed) RemoveView(p);
         return Task.CompletedTask;
+    }
+
+    public static Task TransferResolved(Player p, PendingTransfer _, ControlResponse result)
+    {
+        if (result.Ok || p.Closed) RemoveView(p);
+        return Task.CompletedTask;
+    }
+
+    static void RemoveView(Player p)
+    {
+        if (Views.TryGetValue(p, out var view) && Views.Remove(p) && view.Blocked) p.RemoveBlocker(view.Id);
     }
 
     public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double at)
@@ -122,6 +145,7 @@ public static class BestiaryCove
         if (!entering && (!self.LayoutDisabled || self.TeleportNumber != 3)) return false;
         if (!TransitionShown(player, use.TargetId, self)) return true;
         Views.TryGetValue(player, out var pool);
+        if (pool is not null && !pool.Faded) ResolveBoss(player, pool);
         if (entering && (pool is null || pool.Faded)) return false;
         bool Closed() => entering && pool is { Sealed: true };
         if (Closed()) return true;
@@ -134,7 +158,8 @@ public static class BestiaryCove
         var (tx, ty) = GateArrival(player.Layout, exit);
         using (ProjectileMutation(player))
         {
-            if (!PlayerActionCurrent(player, walk.Action) || Closed()) return true;
+            if (player.Closed || player.LeavingArea || player.PlayerLife == 0
+                || !PlayerActionCurrent(player, walk.Action) || Closed()) return true;
             player.Walk.Teleport(tx, ty, ProjectileWorldTime(player));
             RememberLocalGateCheckpoint(player, exit, walk.Stop, (tx, ty));
         }
