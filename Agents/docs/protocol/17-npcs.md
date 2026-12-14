@@ -353,6 +353,8 @@ Mercenaries' 0x285 marks are such calls (`0x61ad` = `merc_enemyinspect_dialogue`
 - **Visiting a merchant** uses the zero-based displayed tab and offer id for purchases.
   S→C 0x8e follows the manager-1 tabs and precedes 0x8c. Its raw class is `ItemClassesKey` + 1, little-endian.
   Local visits carry no search result, so only a sole listing or an unchanged purchase retry is highlighted.
+  S→C 0x2d7 selects vendor speech via world +0x218 (`0x14165c6c0`) and `NPCVendorDialogueConditions.__col5`.
+  Listing uses 8 and buying uses 9. Faustus's 13 selects the same placement line as 0x2f3.
 
 - **Sell**: S→C 0xb8 (write `0x141d6e350`): u32 BE other party (0 = NPC sale → VendorSell, UI +0x7c8), u32 BE your offer,
   u32 BE their offer (both manager-1 inventories, grids `0x1403179d0` / `0x140c5e410`), u8 flags, wstr name, u32 BE

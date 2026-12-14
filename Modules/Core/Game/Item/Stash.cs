@@ -687,7 +687,10 @@ public static partial class Game
         var moved = ItemMoves.ListInMerchantTab(trade, items, tab, sourceRow, request.ItemId, request.Note, ShapeOf, out string refused);
         Console.WriteLine($"[gateway] {what}: move item {request.ItemId} from row {sourceRow} to merchant tab {tab}"
             + (moved is null ? $": refused ({refused})" : ""));
-        if (moved is not null) await SendTransfer(player, items, trade, moved, tabFirst: false);
+        if (moved is null) return;
+        await Send(player, InstanceVendors.VendorDialogue(InstanceVendors.DialogueEvent.AsyncListForSale),
+            "0x02d7 merchant listing dialogue");
+        await SendTransfer(player, items, trade, moved, tabFirst: false);
     }
 
     // C→S 0xe1: Ctrl + click on an inventory item that has an affinity tab (currency …): into the first matching tab

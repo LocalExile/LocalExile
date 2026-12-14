@@ -376,6 +376,8 @@ static class VendorsFeature
             await Send(player, InstanceEntities.Gold(stash.Gold), "0x02aa merchant purchase gold balance");
             if (MarketplacePurchaseSound is { } sound)
                 await Send(player, InstanceProtocol.PlaySoundEffect(0, sound), "0x01c9 MarketplacePurchaseItem");
+            await Send(player, InstanceVendors.VendorDialogue(InstanceVendors.DialogueEvent.AsyncBuyItem),
+                "0x02d7 merchant purchase dialogue");
         }
         else
         {
