@@ -13,6 +13,11 @@ public static partial class Game
     {
         public bool Active;
         public ushort Sequence;
+        public double HitFactor = 1;
+
+        public void UpdateHitFactor(SupportedGem skill) => HitFactor = !skill.RequirementsMet ? 1
+            : Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.SupportStormBarrierDamageTakenWhenHitPlusPctFinalWhileChannelling) / 100d);
+
         public double StartedAt;
         public int Pulses;
         public int StartingStages;
@@ -680,6 +685,7 @@ public static partial class Game
                 var channel = TotemChannels.GetValue(totem, static _ => new());
                 channel.Active = true;
                 channel.Sequence = sequence;
+                channel.UpdateHitFactor(SupportedSkill(player, totem.SkillId));
             }
             var lifetime = CombatLifetime;
             if (warchief)
