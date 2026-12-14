@@ -544,6 +544,10 @@ static partial class HeistWingGuards
             ally.LastTarget = null;
             if (jump) return PlaceRecord(id, ally, to, now);
             ally.Walk.Order(to.X, to.Y, now);
+            // A normal monster's search (100 expansions, as the client's) finds no way round a
+            // long wall: rather than ordering the same failed walk every tick, the rogue is put
+            // beside the leader, as if it had caught up.
+            if (ally.Walk.Destination == from) return PlaceRecord(id, ally, to, now);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, 0x2909, 0xffff, player.MonsterOrderFlags);
         }, $"Heist rogue 0x{id:x} follows to ({to.X}, {to.Y})");
     }
@@ -561,6 +565,11 @@ static partial class HeistWingGuards
     static void MatchPace(Player player, Player leader, uint id, SpawnedMonster ally)
     {
         if (ally.Variety is not { MovementSpeed: > 0 } variety || leader.Walk.Speed <= 0) return;
+        // Stats built by frame still hold the previous buff until the frame's
+        // build: reading them now counts a change twice and the pace swings
+        // every tick (each change restarts the walk, so the rogue never gets
+        // anywhere and is put beside the player instead).
+        if (ally.StatsByFrame && ally.StatsDirty) return;
         int had = player.Area.StatBuff(new(id), FollowPace)?.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) ?? 0;
         double own = MonsterSpeedRoll.Factor(ally.SpeedRoll) * variety.MovementSpeed;
         int total = (int)Math.Round((leader.Walk.Speed / own - 1) * 100);
