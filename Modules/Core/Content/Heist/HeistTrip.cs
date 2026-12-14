@@ -295,9 +295,12 @@ static class HeistTrip
                 || (!returning && !await HeistPlanning.Begin(player, plan, data.GetValueOrDefault(Token))))
             {
                 module.Log($"{CharacterName(player)}: contract not admitted in {plan.Area} seed {player.Seed}");
-                // A refused first arrival keeps the signature: it is returned in the harbour (HeistSignature).
                 await PlayerOf(player).Tell(returning ? "That Heist is no longer available to you."
                     : "Unable to start that Heist.");
+                // A refused first arrival would refuse again: give the signer the kept contract and Markers back
+                // (HeistSignature). A full inventory keeps them for the next try.
+                if (!returning && IsOwner(player) && data.GetValueOrDefault(Token) is { } token)
+                    await HeistSignature.Refund(player, token, "The Heist was not started.");
                 await Return(player, hub);
                 return;
             }
