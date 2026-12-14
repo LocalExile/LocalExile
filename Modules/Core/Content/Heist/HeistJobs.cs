@@ -232,8 +232,6 @@ static class HeistJobs
             }
             if (live && now < order.Progress.Ends)
             {
-                if (ally.BusyUntil == order.BusyUntil && order.BusyUntil != order.Progress.Ends)
-                    ally.BusyUntil = order.BusyUntil = order.Progress.Ends;
                 if (order.Watch is null)
                 {
                     order.Watch = ObserveAllyHits(p, id, ally, order.Progress.Contact);
@@ -258,6 +256,10 @@ static class HeistJobs
                             flags: MonsterHitFlags(blocked: false, critical: false), angle: HitAngle(to.X - from.X, to.Y - from.Y)),
                             $"Heist rogue 0x{id:x} is hit: job {order.Job} ends in {order.Progress.Ends - now:0.00}s");
                     }
+                // Synced after the hits, so a setback reaches the rogue's busy time
+                // in the same tick and the follow cannot take it off the job.
+                if (ally.BusyUntil == order.BusyUntil && order.BusyUntil != order.Progress.Ends)
+                    ally.BusyUntil = order.BusyUntil = order.Progress.Ends;
                 continue;
             }
             if (!orders.TryRemove(id, out _)) continue;
