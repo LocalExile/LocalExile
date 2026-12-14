@@ -201,7 +201,6 @@ static partial class HeistQuest
             {
                 // Findings for Fidium exchanges two different items at the same desk.
                 await Track(p, "HeistDarnawPapersPlanted");
-                await PlayerOf(p).Tell("You planted Admiral Darnaw's Papers. Take the Fleet Orders.");
                 return true;
             }
             if (ObjectId(instance, Fiance) is uint fiance and > 0)

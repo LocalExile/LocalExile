@@ -63,8 +63,6 @@ static partial class HeistTrinket
             if (!await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), Blob()),
                 $"Heist wing {plan.WingIndex} The Catch 0x{id:x} at ({at.X}, {at.Y})", wake: true, awaitBirth: false))
                 instance.ClearState(key);
-            else if (tile is null)
-                await PlayerOf(p).Tell("Touch The Catch in the curio room to reveal the Trinket equipment slot.");
         }
         finally { Program.ViewOf.Value = previous; }
     }

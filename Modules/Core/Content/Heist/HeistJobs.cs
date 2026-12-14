@@ -457,8 +457,6 @@ static class HeistJobs
                     await JobState(runner, id, ally, order.Job, order.Tier);
                     order.Bar = await Act(runner, id, ally, order, now);
                     if (order.Job == 4) await HeistBarriers.Working(runner, order.Target, true);
-                    string? name = ClientTables.Table("HeistJobs")[order.Job].Text("Name");
-                    await PlayerOf(p).Tell($"{ally.Variety?.Name} is performing {name}.");
                     await Say(p, order.Plan, order.Hired, id, JobEvent(p, order));
                 }
                 // The hit's 0x1af is what sets the client's action back, so the
@@ -517,7 +515,7 @@ static class HeistJobs
             if (order.Watch) await JobState(runner, id, ally, -1, -1);
             if (live) await order.Complete(p);
             // No client text exists for a rogue that cannot reach its job
-            // (Estimated wording, in the style of the "is performing" line).
+            // (Estimated wording).
             // The order is gone, so the same object can be ordered again.
             if (stuck && !order.Progress.Started && p.Instance == runner.Instance && !p.Closed && !p.LeavingArea && p.PlayerLife != 0)
                 await PlayerOf(p).Tell($"{ally.Variety?.Name} cannot reach the job.");
