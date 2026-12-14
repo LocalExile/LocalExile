@@ -857,7 +857,7 @@ public sealed class ItemRolls
             var current = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel), rolledTags)
                 .Where(p => (!(respectMetamods || requiredTag is not null) || generation.Allows(p.Mod))
                     && (allow is null || allow(p.Mod))).ToList();
-            if (t_affixFilter is { } filter) current = filter(current);
+            if (t_affixFilter is { } filter) current = filter(current).ToList();
             return current;
         }
         var chosen = new List<ModCatalog.Mod>(count + 2);

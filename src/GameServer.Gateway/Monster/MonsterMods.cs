@@ -1147,4 +1147,3 @@ public sealed class MonsterModCatalog
         return [.. ClientTables.Table("Rarity").Select(r => (r.Int("MaxPrefix"), r.Int("MaxSuffix")))];
     }
 }
-    public int CastSpeedPct => this[Stat.BaseCastSpeedPlusPct] + this[Stat.CastSpeedPlusPct] + this[Stat.AttackAndCastSpeedPlusPct];

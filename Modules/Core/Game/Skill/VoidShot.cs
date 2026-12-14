@@ -133,8 +133,8 @@ public static partial class Game
         PresentStats(player);
 
         const string projectile = "Metadata/Projectiles/VoidShotProjectile";
-        var origin = Vector(player.Walk.Position(now));
-        var destination = Vector(aim);
+        var origin = ProjectileSession.Vector(player.Walk.Position(now));
+        var destination = ProjectileSession.Vector(aim);
         double distance = Math.Max(.001, (destination - origin).Length);
         double speed = ProjectileSpeed.CellsPerSecond(1800, playerStats.GetValueOrDefault, gem.Stats.GetValueOrDefault);
         var profile = new ProjectileProfile(projectile)
@@ -172,7 +172,7 @@ public static partial class Game
     }
 
     internal sealed record WeaponAreaTriggerSnapshot(IReadOnlyDictionary<uint, int> Stats, SkillCatalog.Unarmed Weapon,
-        SkillCriticalRoll? CriticalRoll, int CritChance, int BaseCritMult);
+        SkillCriticalRoll CriticalRoll, int CritChance, int BaseCritMult);
 
     // Shared attack-damage area hit helper for item-triggered attack payloads (Void Shot, Tentacle Whip, Fiery Impact).
     internal static int ApplyWeaponAreaTriggerHitLocked(Player player, ProjectileSession session, ushort skillId,

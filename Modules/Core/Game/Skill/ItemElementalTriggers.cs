@@ -7,14 +7,21 @@ public static partial class Game
     static MonsterHit? ApplyItemHitLocked(Player player, uint id, SpawnedMonster target, double now,
         IReadOnlyDictionary<uint, int> stats, SupportedGem gem, bool attack, int chance, int multiplier,
         SkillCriticalRoll criticalRoll, HitRollModifiers rolls, DamagePacket packet, HitResistances.Mods mods,
-        Penetration.PerType penetration, Random random, out int damage)
+        Penetration.PerType penetration, Random random, out int damage) =>
+        ApplyItemHitLocked(player, id, target, now, stats, gem, attack, chance, multiplier, criticalRoll, rolls,
+            packet, mods, penetration, random, out damage, out _, out _);
+
+    static MonsterHit? ApplyItemHitLocked(Player player, uint id, SpawnedMonster target, double now,
+        IReadOnlyDictionary<uint, int> stats, SupportedGem gem, bool attack, int chance, int multiplier,
+        SkillCriticalRoll criticalRoll, HitRollModifiers rolls, DamagePacket packet, HitResistances.Mods mods,
+        Penetration.PerType penetration, Random random, out int damage, out bool critical, out DamagePacket resisted)
     {
         bool twice = false;
-        bool critical = CanCritTarget(target, stats, now)
+        critical = CanCritTarget(target, stats, now)
             && RollCriticalStrike(player, CriticalChanceOn(player, id, chance, null), out twice,
                 gem.Stats, attack, criticalRoll, stats);
         var rolled = HitRollModifiers.ApplyStrikeDamage(rolls.RollBeforeDamageMultiplier(packet, random), critical, stats);
-        (damage, _, var resisted, var takenRules) = ResolveMonsterHit(target, rolled, critical, attack, now, mods,
+        (damage, _, resisted, var takenRules) = ResolveMonsterHit(target, rolled, critical, attack, now, mods,
             PenetrationAgainst(player, id, now, penetration), rolls.InvertsResistance(random), random);
         if (critical)
             damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(
@@ -436,7 +443,8 @@ public static partial class Game
                         || !MonsterPresent(player, id, monster))
                         continue;
                     if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, false, critChance,
-                        baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
+                        baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage,
+                        out bool critical, out var resisted) is not { } accepted)
                         continue;
                     if (accepted.StageStarts)
                     {

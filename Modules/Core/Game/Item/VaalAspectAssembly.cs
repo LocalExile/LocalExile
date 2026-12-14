@@ -1,3 +1,5 @@
+using GameServer.Core.Protocol.Instance;
+
 public static partial class Game
 {
     const string VaalAspectBase = "Metadata/Items/UniqueFragments/FragmentUniqueMap26_";

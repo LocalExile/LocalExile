@@ -684,7 +684,7 @@ public static partial class Game
     {
         int chance = placed.Own.GetValueOrDefault(Stat.ExplodeEnemiesFor10PctLifeAsRandomElementOnKillingBlowChancePct);
         var rng = AreaRng(player);
-        if (chance <= 0 || !RandomRolls.Chance(chance, 100, rng)) return;
+        if (chance <= 0 || !GameServer.Core.World.RandomRolls.Chance(chance, 100, rng)) return;
 
         var element = (DamageType)rng.Next((int)DamageType.Lightning, (int)DamageType.Fire + 1);
         double raw = corpse.MaxLife / 10d;
