@@ -159,6 +159,7 @@ public static partial class Game
                 var tree = PassivesFor(player);
                 var catalog = ItemsFor(player);
                 var selection = player.Character.MainAscendancy.Selection;
+                bool suppressOrdinary = SuppressOrdinaryJewels(player, tree, selection);
                 var family = selection?.Family ?? AscendancyFamily.Normal;
                 ushort[] allNodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. player.Character.DescendancyNodes];
                 var allocated = allNodes.ToHashSet();
@@ -175,6 +176,7 @@ public static partial class Game
                     else
                     {
                         bool normal = IsNormalJewel(jewel.Item);
+                        if (normal && suppressOrdinary) continue;
                         if (!normal && (ClusterSize(jewel.Item) is null || !HasImplicitMods(jewel.Item))) continue;
                         bool inTree = tree.JewelNodeForSlot(jewel.X) is { } node && allocated.Contains(node);
                         if (!inTree && !ClusterSlotOpen(player, jewel.X)) continue;
