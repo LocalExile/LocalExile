@@ -184,7 +184,6 @@ public sealed partial class HeistModule : IModule
                 ? [("0x001f HeistContractRules", InstanceRulesets.Attach(contractRules))] : []);
         GameEvents.ItemCurrencyEffect.Add(id, HeistEnchantments.Effect);
         VendorStock.Provide(id, HeistStock.Whakano, HeistStock.Open);
-        VendorStock.Provide(id, HeistStock.Adiyah, HeistStock.Open);
         module.Lifetime.Own(new Cleanup(() =>
         {
             _states.Clear();

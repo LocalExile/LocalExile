@@ -245,7 +245,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Rogue Harbour supports rogue recruitment, equipment, blueprint reveals and crew planning. Adiyah charges
   once on entry. A taken target falls beside its case as contraband to pick up (not checked live). Faustus buys
   secured targets. The Catch unlocks the trinket slot in a Grand Heist.
-  Adiyah sells six level-scaled regular contracts per character and refreshes them on level-up.
   Whakano sells ten regular contracts and nothing else, at the character's level up to 83, refreshed on level-up.
   Ctrl + click (C→S `0x00fa`) moves a contract into Adiyah's empty contract slot and back (not checked live).
   Two 3.29.3d clients completed contracts and Grand Heists in Standard and Ruthless. Reward rooms matched
