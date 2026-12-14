@@ -137,9 +137,15 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
             if (beamId != 0) ArenaHazards.RetireObjects(area, [beamId]);
             RetireMonsters(area, world, books);
             if (brutusId != 0 && area.Monsters.TryGetValue(brutusId, out var br))
+            {
                 ClearInvulnerableOnUnload(area, brutusId, br, CannotBeDamagedBuff);
+                ClearBossBarProtection(area, brutusId);
+            }
             if (shavId != 0 && area.Monsters.TryGetValue(shavId, out var sh))
+            {
                 ClearInvulnerableOnUnload(area, shavId, sh, CannotBeDamagedBuff);
+                ClearBossBarProtection(area, shavId);
+            }
         }
 
         public async Task Step(Player runner, double now)
@@ -270,6 +276,7 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
                 {
                     if (gate.Active) gate.Finish();
                     else AdvancePhases(gate, 1);
+                    PublishBossBarProtection(area, brutusAlive ? brutusId : shavId, survivor, false);
                 }
             }
 
@@ -332,8 +339,9 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
 
         static void Protect(Player runner, uint id, SpawnedMonster actor, bool immune)
         {
-            if (actor.DamageImmune != immune)
-                SetInvulnerable(runner, id, actor, immune, CannotBeDamagedBuff);
+            if (actor.DamageImmune == immune) return;
+            SetInvulnerable(runner, id, actor, immune, CannotBeDamagedBuff);
+            PublishBossBarProtection(runner.Area, id, actor, immune);
         }
 
         void StopAction(SpawnedMonster actor, double now)

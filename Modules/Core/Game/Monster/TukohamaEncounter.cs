@@ -117,6 +117,7 @@ internal sealed class TukohamaEncounter : IEncounter
             {
                 if (shieldPhaseActive) b.LifePhases?.Cancel();
                 ClearInvulnerableOnUnload(area, bossId, b, ShieldBuffRow);
+                ClearBossBarProtection(area, bossId);
             }
         }
 
@@ -145,6 +146,7 @@ internal sealed class TukohamaEncounter : IEncounter
             if (!initialized)
             {
                 initialized = true;
+                PublishBossBarProtection(area, bossId, boss, boss.LifePhases!.Active);
                 center = cachedMiddle ?? pos;
                 boss.Aggro = true;
                 boss.Target = target;
@@ -185,6 +187,7 @@ internal sealed class TukohamaEncounter : IEncounter
                     SetInvulnerable(runner, bossId, boss, false, ShieldBuffRow);
                     MarkPhaseCompleted(runner.Instance, PhaseKey, phases.Completed);
                     phases.Finish();
+                    PublishBossBarProtection(area, bossId, boss, false);
                     nextSunderAt = now + 2.5;
                     nextSlamAt = now + 5.5;
                     Console.WriteLine($"[gateway] Tukohama 0x{bossId:x}: Tukohama's Protection destroyed; shield dropped");
@@ -194,6 +197,7 @@ internal sealed class TukohamaEncounter : IEncounter
             {
                 shieldPhaseActive = true;
                 SetInvulnerable(runner, bossId, boss, true, ShieldBuffRow);
+                PublishBossBarProtection(area, bossId, boss, true);
                 await SpawnShieldTotems(runner, boss, now);
                 Console.WriteLine($"[gateway] Tukohama 0x{bossId:x}: 50% HP invulnerability phase -> {shieldTotems.Count} Protection totem(s)");
                 return;
