@@ -174,7 +174,8 @@ public static partial class Game
                     else
                     {
                         var sourcesBefore = ItemModStats.EquipmentRows.Contains(row) ? PlayerSkillSourcesLocked(player) : [];
-                        done = items.Socket(row, s.ItemId, (int)s.Socket, ShapeOf, items.NewItemId, out why);
+                        done = items.Socket(row, s.ItemId, (int)s.Socket, ShapeOf, items.NewItemId, out why,
+                            (host, jewel, socket) => SubsumeAbyssJewel(player, host, jewel, socket));
                         if (done is not null && ItemModStats.EquipmentRows.Contains(row))
                         {
                             if (done.Value.HeldNow is { } displaced)
@@ -199,7 +200,8 @@ public static partial class Game
                         why = "move the item out of its dedicated stash slot before socketing";
                         return null;
                     }
-                    return items.SocketInto(host, (int)s.Socket, ShapeOf, items.NewItemId, store, out why);
+                    return items.SocketInto(host, (int)s.Socket, ShapeOf, items.NewItemId, store, out why,
+                        (item, jewel, socket) => SubsumeAbyssJewel(player, item, jewel, socket));
                 }, out var lost);
                 why = lost ?? why;
             }
@@ -226,9 +228,25 @@ public static partial class Game
         }
         await Send(player, InstanceItems.InventoryChange(s.InventoryId, items.NextRevision(row), [item.Id],
             [EnergyBladeItem(player, row, item)]),
-            $"0x00bf inventory {s.InventoryId}: item {item.Id} with a gem in socket {s.Socket}");
+            $"0x00bf inventory {s.InventoryId}: updated item {item.Id} after socketing at {s.Socket}");
         if (ItemModStats.EquipmentRows.Contains(row)) await SendEquipment(player, items);
         await GameEvents.RunInventoryChanged(player, row);
+    }
+
+    static Item? SubsumeAbyssJewel(Player player, Item host, Item jewel, int socket)
+    {
+        if (host.Rarity != ItemRarity.Unique || jewel.Rarity != ItemRarity.Rare
+            || host.Sockets[socket].Colour != SocketColour.Abyss
+            || !HasModStat(player, host, Stat.ConsumeAbyssalJewelWhenSocketedDisplayStat))
+            return null;
+        var catalog = ItemsFor(player).Mods;
+        var candidates = jewel.Mods.Where(mod => mod.Section == ModSection.Explicit && catalog.ByHash(mod.Hash) is not null).ToArray();
+        if (candidates.Length == 0) return null;
+
+        var sockets = host.Sockets.ToList();
+        sockets.RemoveAt(socket);
+        var retained = candidates[AreaRng(player).Next(candidates.Length)];
+        return host with { Sockets = sockets, Links = null, Mods = [.. host.Mods, retained] };
     }
 
     // The stash tab whose items take and give gems (0x30, 0x2f; retail captures: a normal tab, a tab in a folder): the open
@@ -2723,13 +2741,16 @@ public static partial class Game
         Item? result = null;
         GameEvents.PaidCurrencyCraft? paidCraft = null;
         bool handledByCurrencyUse = false;
-        if (!target.Item.Mirrored
-            && type?.Id is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)
-            && GameEvents.CurrencyUse.Any
+        var currencyEvent = target.Item.Mirrored ? GameEvents.MirroredCurrencyUse : GameEvents.CurrencyUse;
+        if (type?.Id is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)
+            && currencyEvent.Any
             && GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is null)
         {
             var currencyContext = new CurrencyUseContext(player, used.Item, target.Item, random, preview: false);
-            if (await GameEvents.RunCurrencyUse(currencyContext))
+            bool claimed = target.Item.Mirrored
+                ? await GameEvents.RunMirroredCurrencyUse(currencyContext)
+                : await GameEvents.RunCurrencyUse(currencyContext);
+            if (claimed)
             {
                 if (currencyContext.Refusal is { } modRefusal)
                 {

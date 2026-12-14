@@ -31,7 +31,7 @@ public static partial class Game
             progress.Walk = walk;
             progress.LastTrigger = 0;
         }
-        double distance = walk.TravelledCells(at);
+        double distance = walk.TravelledCellsWithSkills(at);
         double since = distance - progress.LastTrigger;
         if (since < metres * 10d) return;
 

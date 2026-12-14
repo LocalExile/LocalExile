@@ -90,13 +90,17 @@ public static class DynamicScalingStats
     }
 
     /// <summary>Applies attribute scaling after <c>ClassAttributes</c> populates final attributes.</summary>
-    public static void ApplyAttributeAndPoolStats(StatMap stats)
+    public static void ApplyAttributeAndPoolStats(StatMap stats) => ApplyAttributeAndPoolStats(stats, null);
+
+    internal static void ApplyAttributeAndPoolStats(StatMap stats, Player? player)
     {
         for (int i = 0; i < AttributeRules.Length; i++)
         {
             var rule = AttributeRules[i];
             int coefficient = stats.GetValueOrDefault(rule.SourceStat);
             if (coefficient == 0) continue;
+            if (rule.SourceStat == Stat.SkillEffectDurationPlusPctPer10Strength && player is not null
+                && PhreciaNodeStats.ModRunsFor(GameEvents.DerivedStats, player)) continue;
             long count = rule.Source switch
             {
                 AttributeSource.Strength => Math.Max(0, stats.GetValueOrDefault(Stat.Strength)) / rule.Divisor,

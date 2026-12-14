@@ -4,6 +4,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal const int ExileFrostWallEffect = 1024;
     const string FrostWallType = "Metadata/Effects/Spells/frostwall/FrostWall";
     const int FrostWallBlocker = 3; // Positioned.object_size 4, minus one for the walker.
     const int FrostWallSectionWidth = 2 * FrostWallBlocker + 1;
@@ -79,6 +80,19 @@ public static partial class Game
             return length > 0 && seconds > 0
                 ? new(length, interval, seconds, own.GetValueOrDefault(Stat.FrostWallDamagePlusPctFinalPerActiveWall))
                 : null;
+        }
+
+        internal void ReleaseExileFrostWall(uint actor, SpawnedMonster monster, (int X, int Y) from, (int X, int Y) target)
+        {
+            var normal = (Vector(target) - Vector(from)).Unit;
+            if (normal.Length == 0) return;
+            // Keep the first section clear of the target's body; extend the wall across its escape route.
+            var centre = Vector(target) + normal * (2 * FrostWallBlocker + 2);
+            var aim = ((int)Math.Round(centre.X), (int)Math.Round(centre.Y));
+            if (NativeMonsterSkillStats(SkillsFor(Player), ExileFrostWallEffect, monster.Level) is not { } stats) return;
+            var area = Player.Area;
+            ReleaseFrostWall(actor, ExileFrostWallEffect, stats, new Dictionary<uint, int>(), from, aim,
+                () => ReferenceEquals(Player.Area, area), _ => { });
         }
 
         internal void ReleaseFrostWall(uint actor, int effect, IReadOnlyDictionary<uint, int> own,

@@ -550,6 +550,7 @@ public static class UtilityFlasks
         IReadOnlyList<Source> Stats, double Started, double Ends)
     {
         public long Activation { get; set; }
+        public bool? SelfShockAvoided { get; set; }
         public int SelfChaosDamageLifePctPerMinute { get; set; }
         public int SelfChaosDamageFlatPerMinute { get; set; }
         public IReadOnlyDictionary<uint, int>? LocalStats { get; init; }

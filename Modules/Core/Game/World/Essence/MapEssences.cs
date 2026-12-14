@@ -424,6 +424,13 @@ public static partial class MapEssences
             for (int i = 0; i < area.Monoliths!.Count; i++)
             {
                 var monolith = area.Monoliths[i];
+                // The area's replay survives a module reload, even when our presentation tables have been cleared.
+                if (!area.Shown.ContainsKey(monolith.Id) && player.Area.Objects.Has(monolith.Id))
+                {
+                    area.Shown[monolith.Id] = monolith;
+                    foreach (var mini in monolith.Minis)
+                        if (player.Area.Objects.Has(mini.Id)) area.ShownMinis.Add(mini.Id);
+                }
                 // A save's monoliths keep object ids a rebuilt instance does not: the encased previews are made again.
                 var current = await EnsureEncasedPreviews(player, monolith);
                 if (!ReferenceEquals(current, monolith))
@@ -433,7 +440,10 @@ public static partial class MapEssences
                     monolith = current;
                     if (area.Shown.TryGetValue(monolith.Id, out var shownBefore)
                         && shownBefore.Preview != monolith.Preview && monolith.Stage < 4)
-                        await Recreate(player, area, monolith);
+                    {
+                        if (await Recreate(player, area, monolith) is { } recreated) monolith = recreated;
+                        else area.Dirty.Add(monolith.Index);
+                    }
                 }
                 await Present(player, monolith);
                 // The entering player's client needs the previews' frozen buff and paused animation again.
@@ -483,21 +493,25 @@ public static partial class MapEssences
 
     static async Task Present(Player player, Monolith monolith, bool replace = false)
     {
+        if (player.Closed || player.LeavingArea) return;
+        // The monolith is the area's: created once, and each stage once, for every client.
+        var area = Areas.GetOrCreateValue(player.Instance);
+        // Re-read the current slot so a multi-member Present loop never re-creates a retired crystal id after Recreate.
+        if (area.Monoliths is { } list && (uint)monolith.Index < (uint)list.Count)
+            monolith = list[monolith.Index];
         var shown = Presented.GetValue(player, _ => []);
         if (!replace && shown.Contains(monolith.Id)) return;
         if (Monsters.Find(monolith.Variety) is not { } variety) return;
-        // The monolith is the area's: created once, and each stage once, for every client.
-        var area = Areas.GetOrCreateValue(player.Instance);
-        uint[] hashes = [.. monolith.Essences.Select(MapEssenceCatalog.Find).OfType<MapEssenceCatalog.Essence>().Select(e => e.Hash)];
         if (!area.Shown.TryGetValue(monolith.Id, out var was))
         {
+            uint[] hashes = [.. monolith.Essences.Select(MapEssenceCatalog.Find).OfType<MapEssenceCatalog.Essence>().Select(e => e.Hash)];
             // The imprisoned monster's object id at +0x104: the client builds the monolith's panel (the rare's name and
             // mod lines, then the essences and the helper text) from that object's ObjectMagicProperties.
             uint linked = monolith.Preview != 0 && player.Area.Monsters.ContainsKey(monolith.Preview) ? monolith.Preview : 0;
             var obj = new MonolithObject(monolith.X, monolith.Y, variety.Hash16, hashes, monolith.Stage, linked, monolith.Corrupted);
-            await SendWorldCreate(player, monolith.Id,
+            if (!await SendWorldCreate(player, monolith.Id,
                 InstanceEntities.CreateObject(monolith.Id, InstanceEntities.ObjectTypeHash(Type), obj.Blob()),
-                $"essence monolith 0x{monolith.Id:x} stage={monolith.Stage} essences={monolith.Essences.Count} at ({monolith.X}, {monolith.Y})");
+                $"essence monolith 0x{monolith.Id:x} stage={monolith.Stage} essences={monolith.Essences.Count} at ({monolith.X}, {monolith.Y})")) return;
             await SendWorldRecord(player, monolith.Id, InstanceProtocol.EnterWakeZone(monolith.Id), null);
             // Set before the crystals: a failure there must not make a second create for the monolith itself.
             area.Shown[monolith.Id] = monolith;
@@ -562,8 +576,9 @@ public static partial class MapEssences
         await area.Gate.WaitAsync();
         try
         {
-            monolith = area.Monoliths!.First(m => m.Id == use.TargetId);
-            if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0 || monolith.Stage >= 4
+            // Corruption can retire the targeted crystal during the walk.
+            monolith = area.Monoliths![monolith.Index];
+            if (monolith.Id != use.TargetId || !PlayerActionCurrent(player, action) || player.PlayerLife == 0 || monolith.Stage >= 4
                 || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (monolith.X, monolith.Y), 20)) return true;
             if (monolith.Stage == 3)
             {

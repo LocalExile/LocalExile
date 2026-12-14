@@ -326,7 +326,9 @@ public static partial class Game
                         overrides[key] = value;
             }
         }
-        var skills = SkillsFor(player).PlayerDefaults([.. stats.Where(s => !overrides.ContainsKey(s.Item1)),
+        var skills = SkillsFor(player).PlayerDefaults([.. stats.Where(s =>
+            s.Item1 is not (Stat.PhysicalDamageReductionRating or Stat.PhysicalDamageReductionRatingPlusPct)
+                && !overrides.ContainsKey(s.Item1)),
             .. overrides.Select(s => (s.Key, s.Value))]);
         player.Connection.DefaultAttackRecordLockstep = player.Connection.LockstepClient;
         player.Connection.ClientDrawnShot = counts.Count > 0 && skills.Count > 0

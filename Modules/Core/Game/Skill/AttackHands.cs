@@ -98,6 +98,9 @@ public static class AttackHands
 
 public static partial class Game
 {
+    static bool OffHandInvertsElementalResistance(AttackHand hand, IReadOnlyDictionary<uint, int> stats) =>
+        hand == AttackHand.Off && stats.GetValueOrDefault(Stat.OffHandTreatEnemyResistancesAsNegatedOnElementalDamageHit) != 0;
+
     static int InherentAttackSpeedMore(WeaponProfile weapons, Func<uint, int> get)
     {
         int dualWield = !weapons.DualWield && !weapons.Unarmed ? 0

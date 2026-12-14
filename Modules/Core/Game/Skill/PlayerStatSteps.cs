@@ -514,7 +514,7 @@ public static partial class Game
                 GetIn(stats, Stat.IncreaseCritChanceByLowestOfStrOrInt));
             if (attributeCritical != 0)
                 AddTo(stats, Stat.CriticalStrikeChancePlusPct, attributeCritical);
-            DynamicScalingStats.ApplyAttributeAndPoolStats(stats);
+            DynamicScalingStats.ApplyAttributeAndPoolStats(stats, player);
             int minionDamageShare = PlayerMinionDamageShare(stats);
             if (minionDamageShare > 0)
                 AddTo(stats, Stat.DamagePlusPct, (long)GetIn(stats, Stat.MinionDamagePlusPct) * minionDamageShare / 100);

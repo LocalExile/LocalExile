@@ -343,6 +343,7 @@ public static partial class Game
             || stats.GetValueOrDefault(Stat.ExplodeEnemiesFor10PctLifeAsFireOnKillChancePct) > 0
             || stats.GetValueOrDefault(Stat.ExplodeEnemiesFor500PctLifeAsFireOnKillPctChance) > 0
             || stats.GetValueOrDefault(Stat.ShockedEnemiesExplodeForPctLifeAsLightningDamage) > 0
+            || stats.GetValueOrDefault(Stat.IgnitedEnemiesExplodeForPctLifeAsFireDamage) > 0
             || stats.GetValueOrDefault(Stat.ExplodeBurningEnemiesFor10PctLifeAsFireOnKillChancePct) > 0
             || stats.GetValueOrDefault(Stat.EnemiesTauntedByWarcryExplodeOnDeathPctChanceDealing8PctLifeAsChaosDamage) > 0)
             return true;
@@ -478,6 +479,8 @@ public static partial class Game
             // Inpulsa's Broken Heart: shocked enemies you kill explode for X% of their maximum Life as Lightning Damage (cannot shock).
             bool shocked = corpse.ShockedAtDeath ?? corpse.Ailments.ShockedAtDeath(now);
             inpulsaPercent = shocked ? Get(Stat.ShockedEnemiesExplodeForPctLifeAsLightningDamage) : 0;
+            if (corpse.Ignites.DiedBurning || corpse.Ignites.BurningAt(now))
+                totalFirePercent += Math.Max(0, Get(Stat.IgnitedEnemiesExplodeForPctLifeAsFireDamage));
             int fireOnHit = corpse.HitFireExplosionPercent;
             corpse.HitFireExplosionPercent = 0;
             int toadChance = Get(Stat.ExplodingToadTriggerPctChanceFromUnique);

@@ -546,7 +546,7 @@ public static partial class Game
                     return false;
                 paid = PayMana(player, skillId, out cost, out lifeCost);
             }
-            if (paid && state.Dash) player.Walk.Teleport(state.DashTo.X, state.DashTo.Y, ProjectileWorldTime(player));
+            if (paid && state.Dash) player.Walk.TeleportForSkill(state.DashTo.X, state.DashTo.Y, ProjectileWorldTime(player));
             if (paid)
             {
                 bool stunImmuneUntilContact = paymentGem.Stats.GetValueOrDefault(Stat.SkillCannotBeStunnedBeforeContactPoint) != 0;

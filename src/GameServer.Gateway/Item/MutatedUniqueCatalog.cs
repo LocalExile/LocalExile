@@ -46,7 +46,10 @@ public static class MutatedUniqueCatalog
                 slot = explicits.FindIndex(e => e.Mod.Stats.Select(s => s.Id).SequenceEqual(row.Stats.Select(s => s.Id)));
             if (slot < 0) continue;
             var list = bySlot.TryGetValue(explicits[slot].Index, out var l) ? l : bySlot[explicits[slot].Index] = [];
-            list.AddRange(pairs.Where(p => p.Original == original).Select(p => mods.ById(p.Foulborn)).OfType<ModCatalog.Mod>());
+            // Retired in 3.28. Existing items still need their definitions when loaded.
+            list.AddRange(pairs.Where(p => p.Original == original
+                && p.Foulborn is not ("MutatedUniqueRing20IgnitedEnemiesExplode" or "MutatedUniqueGlovesDexInt7PoisonSpread"))
+                .Select(p => mods.ById(p.Foulborn)).OfType<ModCatalog.Mod>());
         }
         var slots = bySlot.Where(s => s.Value.Count > 0).Select(s => (Index: s.Key, Options: s.Value.ToArray())).OrderBy(s => s.Index).ToList();
         if (slots.Count == 0) return null;

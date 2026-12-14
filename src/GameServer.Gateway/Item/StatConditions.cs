@@ -439,6 +439,8 @@ public static class StatConditions
             "spell_damage_taken_+%" => "base_spell_damage_taken_+%",
             "life_regeneration_per_minute" => "base_life_regeneration_rate_per_minute",
             "life_regeneration_rate_per_minute" => "base_life_regeneration_rate_per_minute",
+            "energy_shield_regeneration_rate_per_minute" when statId.EndsWith("_if_rare_or_unique_enemy_nearby", StringComparison.Ordinal)
+                => "base_energy_shield_regeneration_rate_per_minute",
             "elemental_ailment_duration_on_self_+%" => "self_elemental_status_duration_-%",
             "life_regeneration_per_minute_%" or "life_regeneration_%_per_minute" => "life_regeneration_rate_per_minute_%",
             "energy_shield_regeneration_%_per_minute" or "energy_shield_regeneration_rate_per_minute_%"
@@ -1426,7 +1428,7 @@ public static class StatConditions
     static readonly System.Text.RegularExpressions.Regex EquipmentThresholdId =
         new(@"_if_(?<n>\d+)_(?<kind>[a-z_]+)_items$", System.Text.RegularExpressions.RegexOptions.Compiled);
     static readonly System.Text.RegularExpressions.Regex EquipmentAmountId =
-        new(@"_(?:per|for_each)_equipped_(?<kind>[a-z_]+?)(?:_item)?$", System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"_(?:(?:per|for_each)_equipped_(?<kind>[a-z_]+?)(?:_item)?|per_(?<kind>shaper)_item_equipped)$", System.Text.RegularExpressions.RegexOptions.Compiled);
     static readonly System.Text.RegularExpressions.Regex EquipmentCollectionId =
         new(@"(?:_with_(?<mode>no|all)_(?<kind>[a-z_]+?)_equipped_items|_if_(?<mode>all)_(?<kind>[a-z_]+?)_items_equipped)$", System.Text.RegularExpressions.RegexOptions.Compiled);
     static readonly System.Text.RegularExpressions.Regex AttributeComparisonId =

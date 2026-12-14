@@ -6,6 +6,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    const int SandSpitterColdBarrage = 626;
     internal const int FungoidArtillery = 3942, FungoidImpact = 7744;
     internal const int IgnaVaalFireball = 3368;
     internal const int AntalieVaalBurningArrow = 3379;
@@ -51,7 +52,7 @@ public static partial class Game
     public static ProjectileUse MonsterProjectileUse(ProjectileSession session, uint id, SpawnedMonster m, MonsterAttack a,
         SkillCatalog.MonsterProjectileInfo projectile, int action, uint? aimedActor = null,
         (int X, int Y)? orderedAim = null, ushort sequence = MonsterActionSequence, (int X, int Y)? releasedFrom = null,
-        bool turn = false, bool hideVisual = false)
+        bool turn = false, bool hideVisual = false, (double Angle, double Speed)? sharedRoll = null)
     {
         var player = session.Player;
         if (a.Effect == 4548)
@@ -86,8 +87,9 @@ public static partial class Game
         bool toruulThrow = grantedEffect is int throwEffect && IsToruulSpectralThrow(throwEffect);
         var skill = grantedEffect is int sourceEffect ? NativeMonsterSkillStats(SkillsFor(player), sourceEffect, m.Level) : null;
         int SkillStat(uint key) => NativeMonsterStat(skill, key);
+        bool sandSpitterSweep = grantedEffect == SandSpitterColdBarrage && a.Release?.Clip == "spray";
         // The sequential barrage already spent its volley budget on individual scheduled releases.
-        bool singleRelease = projectile.Count == 1 && a.Projectile is { Count: > 1 }
+        bool singleRelease = sandSpitterSweep || projectile.Count == 1 && a.Projectile is { Count: > 1 }
             && grantedEffect is int barrage && BossMoves.IsSequentialBarrage(SkillsFor(player), barrage);
         int count = singleRelease || m.Variety?.Row == 6688 && grantedEffect == SiloGasMortar ? 1 : MonsterVolleyCount(m, projectile.Count, skill);
         if (count != projectile.Count) projectile = projectile with { Count = count };
@@ -102,11 +104,11 @@ public static partial class Game
         bool greustBarrage = a.Effect == BossMoves.GreustSpearBarrageEffect;
         if (greustBarrage)
         {
-            var random = AreaRng(player);
+            var roll = sharedRoll ?? RollSpear(player);
             double spread = SkillStat(Stat.GroundSlamConeAngleOverride) * Math.PI / 180;
             double variation = SkillStat(Stat.ProjectileSpeedVariationPlusPct) / 100d;
-            aim = from + (aim - from).Rotate((random.NextDouble() - .5) * spread);
-            speed = Math.Max(.1, speed * (1 + (random.NextDouble() * 2 - 1) * variation));
+            aim = from + (aim - from).Rotate(roll.Angle * spread);
+            speed = Math.Max(.1, speed * (1 + roll.Speed * variation));
         }
         double distance = Math.Max(1, (aim - from).Length);
         var toward = (aim - from).Unit;
@@ -132,6 +134,9 @@ public static partial class Game
             origin += new ProjectileVector(toward.Y, -toward.X) * lateral;
             origin = new(Math.Floor(origin.X + .5), Math.Floor(origin.Y + .5));
             var translated = aim + origin - from;
+            if (sandSpitterSweep && SkillStat(Stat.ProjectileUsesContactDirection) != 0
+                && release?.Point is not null && (origin - from).Length > 0)
+                translated = origin + (origin - from).Unit * distance;
             int spreadRadius = (int)Math.Clamp((long)projectile.SpreadRadius
                 + (long)(count - 1) * SkillStat(Stat.ProjectileSpreadRadiusPerAdditionalProjectile), 0, int.MaxValue);
             nativeTargets = new ProjectileVector[count];
@@ -240,8 +245,26 @@ public static partial class Game
             SpeedVariationPercent = greustBarrage ? 0 : Math.Clamp(SkillStat(Stat.ProjectileSpeedVariationPlusPct), 0, 99),
             HideVisual = profile.HideVisual || hideVisual,
         };
+        if (m.Variety?.Row == 1572 && nativeEffect == 2297)
+            profile = profile with
+            {
+                Range = Math.Max(.5, (aim - origin).Length),
+                StopOnEnemy = true,
+                EndArea = new("flame breath impact", a.AreaRadius * effects.AreaScaleFactor),
+                EndAreaReasons = new HashSet<ProjectileEndReason>
+                {
+                    ProjectileEndReason.Distance, ProjectileEndReason.Enemy, ProjectileEndReason.Terrain,
+                },
+            };
         if (a.Effect == 5572 && a.Summon is not null)
             profile = profile with { DirectDamage = false, EndArea = null };
+        if (VaganCleave.IsSword(m.Variety?.Row, nativeEffect))
+            profile = profile with
+            {
+                Legs = _ => new VaganCleave.SwordFlight(nativeEffect == VaganCleave.FirstSword,
+                    SkillStat(Stat.LunarisGlaiveAngle), SkillStat(Stat.LunarisGlaiveAccelerationX),
+                    SkillStat(Stat.LunarisGlaiveAccelerationY), speed),
+            };
         bool batSpine = UsesBreachBatSpines(m.Variety, grantedEffect);
         if (batSpine)
             profile = profile with { Count = 1, DirectDamage = true, LobbedEnemyContacts = true,
@@ -395,7 +418,8 @@ public static partial class Game
                     ? PlaceHostileGround(player, id, causticTrail, stats, at, causticRadius, causticMs / 1000d)
                     : Task.CompletedTask);
         }
-        if ((hellionSpark || pipeSpark) && SkillStat(Stat.BaseSkillEffectDuration) is > 0 and var sparkMs)
+        bool skeletonSpark = m.Variety?.Row == 2445 && nativeEffect == 925;
+        if ((hellionSpark || pipeSpark || skeletonSpark) && SkillStat(Stat.BaseSkillEffectDuration) is > 0 and var sparkMs)
         {
             double duration = sparkMs / 1000d;
             profile = profile with
@@ -403,7 +427,7 @@ public static partial class Game
                 Legs = index => new SparkLegs(sequence, index, id, duration,
                     SkillStat(Stat.SparkRandomDurationPct), speed),
                 LegLeash = 150,
-                HideVisual = false, DirectDamage = false,
+                HideVisual = false, DirectDamage = skeletonSpark,
             };
         }
         int secondFormCritical = SkillStat(Stat.IceSpearSecondFormCriticalStrikeChancePlusPct);
@@ -773,17 +797,25 @@ public static partial class Game
             () => MonsterProjectileUse(session, id, m, a, projectile, action, sequence: sequence, releasedFrom: origin));
     }
 
+    static (double Angle, double Speed) RollSpear(Player player)
+    {
+        var random = AreaRng(player);
+        return (random.NextDouble() - .5, random.NextDouble() * 2 - 1);
+    }
+
     // Each projectile session tests its own player. All sessions use the cast's aim and only one draws the volley.
     internal static void ReleaseSharedVolley(Player target, uint actor, SpawnedMonster source, MonsterAttack attack,
-        SkillCatalog.MonsterProjectileInfo shot, int action, (int X, int Y) aim, ushort sequence)
+        SkillCatalog.MonsterProjectileInfo shot, int action, (int X, int Y) aim, ushort sequence, double? releaseAt = null)
     {
+        // One spread and speed roll per spear keeps party collision on the visible trajectory.
+        (double Angle, double Speed)? roll = attack.Effect == BossMoves.GreustSpearBarrageEffect ? RollSpear(target) : null;
         var from = source.Walk.Position(AreaTime(target));
-        LaunchMonsterProjectile(target, actor, source, attack, shot, action, aim, sequence: sequence);
+        LaunchMonsterProjectile(target, actor, source, attack, shot, action, aim, releaseAt, sequence, sharedRoll: roll);
         foreach (var peer in target.Instance.PlayersExcept(target.Id))
         {
             if (!ReferenceEquals(peer.Instance, target.Instance) || peer.PlayerLife == 0 ||
                 !InWakeZone(from, peer.Walk.Position(AreaTime(peer)))) continue;
-            LaunchMonsterProjectile(peer, actor, source, attack, shot, action, aim, sequence: sequence, hideVisual: true);
+            LaunchMonsterProjectile(peer, actor, source, attack, shot, action, aim, releaseAt, sequence, hideVisual: true, sharedRoll: roll);
         }
     }
 
@@ -814,7 +846,8 @@ public static partial class Game
     public static void LaunchMonsterProjectile(Player player,
         uint id, SpawnedMonster m, MonsterAttack a, SkillCatalog.MonsterProjectileInfo projectile, int action,
         (int X, int Y)? orderedAim = null, double? releaseAt = null, ushort sequence = MonsterActionSequence,
-        bool turn = false, (int X, int Y)? releasedFrom = null, bool hideVisual = false)
+        bool turn = false, (int X, int Y)? releasedFrom = null, bool hideVisual = false,
+        (double Angle, double Speed)? sharedRoll = null)
     {
         if (a.Effect == ArchitectProjectiles.Nova && releaseAt is null && !hideVisual)
         {
@@ -827,7 +860,7 @@ public static partial class Game
         session.Schedule(releaseAt is { } at ? ProjectileRuntime.Time(at) : session.Runtime.Now,
             () => MonsterActionCurrent(player, id, m, action) && !InGracePeriod(player),
             () => MonsterProjectileUse(session, id, m, a, projectile, action, orderedAim: orderedAim, sequence: sequence,
-                turn: turn, releasedFrom: releasedFrom, hideVisual: hideVisual));
+                turn: turn, releasedFrom: releasedFrom, hideVisual: hideVisual, sharedRoll: sharedRoll));
         if (m.Variety?.Row == 7750 && a.Effect == RocMortarMarker.Mortar)
             RocMortarMarker.Release(player, id, m, a, action, orderedAim,
                 releaseAt ?? session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond,
@@ -875,6 +908,8 @@ public static partial class Game
     {
         if (contact.Target.Id == shot.ExcludedReceiver) return ProjectileHitResult.Miss;
         var player = session.Player;
+        if (!contact.IsArea && shot.Monster.Variety?.Row == 1572 && shot.Attack.Effect == 2297)
+            return ProjectileHitResult.Blocked; // Contact detonates the single area hit.
         if (UsesBreachBatSpines(shot.Monster.Variety, shot.Attack.Effect))
             return ProjectileHitResult.Blocked; // Stops the flight; only its geometry payload can hit.
         if ((shot.Monster.Variety?.Row == 7723 || shot.Attack.Effect is 1949 or 1950 || StagedMortar(shot.Monster, shot.Attack) || StagedShot(shot.Monster, shot.Attack))
@@ -925,6 +960,7 @@ public static partial class Game
             return ProjectileHitResult.Miss;
         }
         if (player.PlayerLife == 0 || InGracePeriod(player)) return ProjectileHitResult.Miss;
+        if (shot.ExcludedReceiver == player.Id) return ProjectileHitResult.Miss;
         var outcome = CommitHostilePlayerHitLocked(session, contact, shot);
         if (outcome is null) return ProjectileHitResult.Miss;
         if (!outcome.Blocked)
@@ -934,6 +970,10 @@ public static partial class Game
         }
         session.World(shot.MonsterId, outcome.HitPacket, $"0x01af monster 0x{shot.MonsterId:x} projectile hit on the player ({shot.Label})");
         session.Enqueue(() => PresentMonsterHit(player, shot.MonsterId, outcome));
+        if (!outcome.Blocked)
+            AttachMonsterFuseArrow(session, shot, contact);
+        if (!outcome.Blocked && player.PlayerLife > 0)
+            session.AttachHostileSnare(contact, shot);
         return outcome.Blocked ? ProjectileHitResult.Blocked : ProjectileHitResult.Hit;
     }
 
@@ -962,6 +1002,8 @@ public static partial class Game
         return shot.Attack with
         {
             Damage = damage.Scale(multiplier),
+            Debuffs = shot.Attack.Effect == ExileEnsnaringArrow
+                ? shot.Attack.Debuffs.Where(debuff => debuff.Row != BuffRows.Find("tethered_debuff")).ToArray() : shot.Attack.Debuffs,
             ProjectileFormCriticalIncreasePct = contact.Projectile.Form == 0 ? 0 : shot.SecondFormCriticalIncreasePct,
         };
     }

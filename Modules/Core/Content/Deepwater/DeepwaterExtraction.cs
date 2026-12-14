@@ -854,6 +854,11 @@ internal static class DeepwaterExtraction
         module.Log($"{CharacterName(player)} <= 0x0024 Allflame Bathysphere 0x{device.Id:x}: ride up after the hatch closes ({run.Outcome}, {sulphur} Sulphur, {committed.Count} players)");
         try
         {
+            lock (run.Gate)
+            {
+                foreach (var member in committed)
+                    if (!run.ExtractionRiders.Contains(member)) run.ExtractionRiders.Add(member);
+            }
             foreach (var member in committed)
             {
                 member.Area.SetStatBuff(new EntityId(member.Id), ExtractionProtectionOwner, ExtractionProtectionStats);
@@ -864,13 +869,35 @@ internal static class DeepwaterExtraction
             await CommitMembersAndEnd(module, run, committed, success);
             var rider = player;
             var instance = player.Instance;
+            // Start the ride up on the area frame loop rather than awaiting FadeTeleportPlayer's ~0.2 s fade delay
+            // inside Deepwater's AreaTick handler. Clear per-player ExecutionContext guards so a ticking member
+            // disconnecting during the fade cannot suppress surviving party members' teleport or unfreeze packets.
             run.After(arrivedAt + HatchSeconds, ticking =>
-                CompleteRideUp(module, !rider.Closed && !rider.LeavingArea && rider.Instance == instance ? rider : ticking,
-                    run, sulphur, success, committed, actionsFrozen: true));
+            {
+                if (module.Lifetime.Stopping.IsCancellationRequested) return Task.CompletedTask;
+                var target = !rider.Closed && !rider.LeavingArea && rider.Instance == instance ? rider : ticking;
+                _ = AreaFrames.Start(async () =>
+                {
+                    global::Game.AreaUpdateContext.Value = null;
+                    Program.ActingPlayer.Value = null;
+                    Program.ProjectileOutputGuard.Value = null;
+                    if (module.Lifetime.Stopping.IsCancellationRequested) return;
+                    try
+                    {
+                        await CompleteRideUp(module, target, run, sulphur, success, committed, actionsFrozen: true);
+                    }
+                    catch (Exception ex) when (ex is not OutOfMemoryException)
+                    {
+                        module.Log($"{CharacterName(target)}: Bathysphere ride up failed: {ex.Message}");
+                    }
+                });
+                return Task.CompletedTask;
+            });
             return true;
         }
         catch
         {
+            lock (run.Gate) run.ExtractionRiders.Clear();
             foreach (var member in committed)
             {
                 member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
@@ -885,6 +912,30 @@ internal static class DeepwaterExtraction
             }
             throw;
         }
+    }
+
+    internal static void UnloadExtraction(InstanceState instance, DeepwaterRun run)
+    {
+        Player[] riders;
+        lock (run.Gate)
+        {
+            if (run.ExtractionRiders.Count == 0) return;
+            riders = [.. run.ExtractionRiders];
+            run.ExtractionRiders.Clear();
+        }
+        var area = instance.World.Area;
+        void Release(GameArea world)
+        {
+            foreach (var member in riders)
+            {
+                if (!ReferenceEquals(member.Instance, instance)) continue;
+                world.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+                if (!member.Closed && !member.LeavingArea)
+                    _ = PlayerOf(member).Send(InstanceProtocol.FreezeActions(false), "0x00bb unfreeze actions on Deepwater unload");
+            }
+        }
+        if (area.Driven && !area.Owned) area.Defer(Release);
+        else Release(area);
     }
 
     static bool TryCommitExtraction(DeepwaterRun run, bool backup, Device? bathysphere, out int sulphur, out bool success)
@@ -947,24 +998,35 @@ internal static class DeepwaterExtraction
     static async Task<IReadOnlyList<Player>> CompleteRideUp(IModuleContext module, Player player, DeepwaterRun run,
         int sulphur, bool success, IReadOnlyList<Player> committedMembers, bool actionsFrozen = false)
     {
+        if (module.Lifetime.Stopping.IsCancellationRequested) return [];
         var members = DeepwaterLoot.Members(player).Where(m => !m.Closed && !m.LeavingArea).ToList();
         var unfrozen = new HashSet<Player>();
         try
         {
             foreach (var member in committedMembers)
-                member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+                if (!members.Contains(member))
+                    member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
             foreach (var member in members)
             {
-                member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
                 if (!committedMembers.Contains(member))
+                {
+                    member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
                     await CommitMember(module, member);
+                }
             }
+            if (module.Lifetime.Stopping.IsCancellationRequested) return [];
             var deck = run.Board.DeckDefault;
             if (deck is not null && run.DeckChest == 0 && DeckChestAt(player) is not null) run.DeckChest = player.TakeObjectId();
             var recipient = members.Contains(player) ? player : members.FirstOrDefault(m => !m.Closed && !m.LeavingArea);
             for (int i = 0; i < members.Count; i++)
             {
+                if (module.Lifetime.Stopping.IsCancellationRequested) return [];
                 var member = members[i];
+                if (member.Closed || member.LeavingArea)
+                {
+                    member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+                    continue;
+                }
                 await DeepwaterLoot.RemovePointer(member, run);
                 if (deck is not { } at)
                 {
@@ -975,35 +1037,59 @@ internal static class DeepwaterExtraction
                         {
                             TransitionType = InstanceTransfer.TransitionWaypoint,
                         }, "Allflame extraction (no deck)");
+                    member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+                    lock (run.Gate) run.ExtractionRiders.Remove(member);
                     continue;
                 }
                 await SetQuestFlags(member, [DeepwaterConstants.InPseudoHub]);
                 var to = member.Layout.Near((at.X + 4 * i, at.Y));
                 Interlocked.Increment(ref member.ActionCount);
-                await global::Game.FadeTeleportPlayer(member, to, "Deepwater bathysphere extraction");
+                bool teleported = await global::Game.FadeTeleportPlayer(member, to, "Deepwater bathysphere extraction",
+                    still: () => !module.Lifetime.Stopping.IsCancellationRequested && member.PlayerLife > 0);
+                member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
                 unfrozen.Add(member);
+                lock (run.Gate) run.ExtractionRiders.Remove(member);
+                if (module.Lifetime.Stopping.IsCancellationRequested) return [];
                 if (member.Closed || member.LeavingArea) continue;
+                if (teleported) await GameEvents.RunLocalGateUsed(member);
                 await SendEnd(member, success);
                 await SendCount(member);
             }
-            if (deck is not null)
-                await AreaEnvironments.Clear(player, DeepwaterConstants.EnvKey, -DeepwaterConstants.EnvTransitionSeconds,
+            List<Player> LiveMembers() => DeepwaterLoot.Members(player).Where(m => !m.Closed && !m.LeavingArea).ToList();
+            Player? SelectRecipient(List<Player> current) => recipient is not null && !recipient.Closed && !recipient.LeavingArea
+                ? recipient : current.FirstOrDefault();
+            if (module.Lifetime.Stopping.IsCancellationRequested) return [];
+            var live = LiveMembers();
+            if (deck is not null && SelectRecipient(live) is { } envTarget)
+                await AreaEnvironments.Clear(envTarget, DeepwaterConstants.EnvKey, -DeepwaterConstants.EnvTransitionSeconds,
                     "0x00df clear Deepwater environment on deck return",
                     fallbackRows: [DeepwaterConstants.EnvChartEncounter, DeepwaterConstants.EnvVoyageEncounter,
                         DeepwaterConstants.EnvBossEncounter, DeepwaterConstants.EnvChartEscape, DeepwaterConstants.EnvVoyageEscape]);
-            if (deck is not null && run.DeckChest != 0)
-                await global::Game.SendToAreaMembers(members, member => ShowDeckChest(member, run));
-            if (deck is not null && sulphur > 0 && recipient is not null) await DropSulphur(module, recipient, sulphur);
+            if (module.Lifetime.Stopping.IsCancellationRequested) return [];
+            live = LiveMembers();
+            if (deck is not null && run.DeckChest != 0 && live.Count > 0)
+                await global::Game.SendToAreaMembers(live, member => ShowDeckChest(member, run));
+            if (module.Lifetime.Stopping.IsCancellationRequested) return [];
+            live = LiveMembers();
+            if (deck is not null && sulphur > 0 && SelectRecipient(live) is { } dropTarget)
+                await DropSulphur(module, dropTarget, sulphur);
+            if (module.Lifetime.Stopping.IsCancellationRequested) return [];
+            live = LiveMembers();
             if (deck is not null && run.OnDeckArrival is { } arrive)
             {
-                foreach (var member in members)
-                    if (!member.Closed && !member.LeavingArea)
+                foreach (var member in live)
+                    if (!member.Closed && !member.LeavingArea && !module.Lifetime.Stopping.IsCancellationRequested)
                         await arrive(member);
             }
-            return members;
+            return live;
         }
         finally
         {
+            lock (run.Gate) run.ExtractionRiders.Clear();
+            foreach (var member in committedMembers)
+                member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+            foreach (var member in members)
+                member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
             if (actionsFrozen)
             {
                 foreach (var member in committedMembers)
