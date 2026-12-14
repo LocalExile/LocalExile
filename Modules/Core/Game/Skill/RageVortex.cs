@@ -87,7 +87,7 @@ public static partial class Game
             public readonly Visual Visual = visual;
             public readonly ProjectileVector Origin = origin;
             public readonly ProjectileVector Destination = destination;
-            public readonly long Start = start;
+            long motionAt = start;
             public readonly long TravelTime = travelTime;
             public readonly long Expires = expires;
             public readonly int Radius = radius;
@@ -97,11 +97,28 @@ public static partial class Game
             public readonly double AccelPctPerSec = accelPctPerSec;
             public double LastDrainAt = startedAt;
             public double DrainCarry;
+            public bool Slowed { get; private set; }
+            double travelled;
+
+            // ActiveSkills specifies when the storm slows; the multiplier is provisional pending a native measurement.
+            double MovementFactor => Slowed ? 0.5 : 1;
+
+            double TravelAt(long at) => Math.Min(TravelTime, travelled + Math.Max(0, at - motionAt) * MovementFactor);
+
+            public void SetSlowed(long at, bool value)
+            {
+                travelled = TravelAt(at);
+                motionAt = at;
+                Slowed = value;
+            }
+
+            public double SecondsRemaining(long at) =>
+                (TravelTime - TravelAt(at)) / (MovementFactor * ProjectileRuntime.QuantaPerSecond);
 
             public (int X, int Y) Position(Player player, long at)
             {
                 if (FollowsPlayer) return player.Walk.Position(at / (double)ProjectileRuntime.QuantaPerSecond);
-                double progress = TravelTime > 0 ? Math.Clamp((at - Start) / (double)TravelTime, 0, 1) : 0;
+                double progress = TravelTime > 0 ? TravelAt(at) / TravelTime : 0;
                 var position = Origin + (Destination - Origin) * progress;
                 return ((int)Math.Round(position.X), (int)Math.Round(position.Y));
             }
@@ -157,10 +174,39 @@ public static partial class Game
                 return InstanceEntities.CreateObject(visual.Id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true);
             if (travelTime > 0)
-                WorldRecords(visual.Id, () => visual.Created && !visual.Ended
-                    ? [InstanceProtocol.MoveTo(visual.Id, destination.X, destination.Y,
-                        (float)(travelTime / (double)ProjectileRuntime.QuantaPerSecond), InstanceProtocol.FollowTerrain)]
-                    : null);
+            {
+                var nearby = new List<EntityId>();
+                long movementInterval = Math.Max(1, ProjectileRuntime.Time(0.1));
+                UpdateMovement(start, initial: true);
+
+                void UpdateMovement(long when, bool initial = false)
+                {
+                    if (when >= storm.Expires || storm.SecondsRemaining(when) <= 0) return;
+                    var centre = storm.Position(Player, when);
+                    double seconds = when / (double)ProjectileRuntime.QuantaPerSecond;
+                    var area = Player.Area;
+                    nearby.Clear();
+                    if (area.Driven)
+                        area.Grid.Near(centre, radius + GameArea.WalkSlack, nearby);
+                    bool InStorm(SpawnedMonster monster) => monster is
+                        { Hostile: true, Dead: false, Life: > 0, WorldHidden: false }
+                        && !ArenaHazards.Untargetable(Player, monster)
+                        && Dist(centre, monster.Walk.Position(seconds)) <= radius;
+                    bool slowed = area.Driven
+                        ? nearby.Any(id => area.Monsters.TryGetValue(id.Value, out var monster) && InStorm(monster))
+                        : area.Monsters.Values.Any(InStorm);
+                    if (initial || slowed != storm.Slowed)
+                    {
+                        storm.SetSlowed(when, slowed);
+                        float remaining = (float)storm.SecondsRemaining(when);
+                        WorldRecords(visual.Id, () => visual.Created && !visual.Ended
+                            ? [InstanceProtocol.MoveTo(visual.Id, destination.X, destination.Y, remaining,
+                                InstanceProtocol.FollowTerrain)]
+                            : null);
+                    }
+                    ScheduleContact(when + movementInterval, Current, () => UpdateMovement(when + movementInterval));
+                }
+            }
             if (expires < long.MaxValue)
                 Runtime.Schedule(expires, () => RemoveRageVortex(storm));
 
