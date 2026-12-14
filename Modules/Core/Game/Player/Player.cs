@@ -947,6 +947,8 @@ public static partial class Game
         float Final(uint name) => Factor(get(name));
         bool totem = get(Stat.IsTotem) != 0, handCast = get(Stat.CastingSpell) != 0 && get(Stat.IsNotHandCast) == 0;
         float modules = 1;
+        if (player is not null && get(Stat.CastSpeedPlusPctFinalWhileHoldingFishingRod) != 0)
+            modules *= Factor(PhreciaNodeStats.CastSpeedWithFishingRodUnlessMod(player, get));
         if (player is not null && GameEvents.CastSpeedMore.Any)
             foreach (var run in GameEvents.CastSpeedMore.For(player)) modules *= Factor(run(player, get));
         float final = Final(Stat.ActiveSkillCastSpeedPlusPctFinal) * 100 * Final(Stat.RighteousFireCastSpeedPlusPctFinal)

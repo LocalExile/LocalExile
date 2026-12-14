@@ -923,7 +923,7 @@ public static partial class Game
     public static async Task EnemyDebuffsTick(Player player, double now)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
-        ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated,
+        ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. JewelAllocatedNodes(player),
             .. player.Character.DescendancyNodes, .. AllocatedClusterNotableGraphIds(player),
             .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
         bool hardMode = LeagueFor(player).HardMode;
@@ -933,7 +933,7 @@ public static partial class Game
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea) return null;
             now = AreaTime(player);
-            ushort[] currentNodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated,
+            ushort[] currentNodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. JewelAllocatedNodes(player),
                 .. player.Character.DescendancyNodes, .. AllocatedClusterNotableGraphIds(player),
                 .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
             bool currentHardMode = LeagueFor(player).HardMode;
