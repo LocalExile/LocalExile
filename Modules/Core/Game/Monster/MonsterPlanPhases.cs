@@ -150,7 +150,8 @@ public static partial class Game
         // selection completely), and never while a swing or arrived lockstep walk-up swing still runs: the attack an
         // order names must stay the one its hit is applied with, and switching skills must close any open melee walk-up
         // so StepWalkUp never tests a melee chase against a newly chosen ranged reach.
-        if (m.Aggro && m.Kit.Count > 0 && MonsterAiCadence.Due(now, m.BusyUntil) && m.ClientSwingAt is null && !cadence.SwingPending(m))
+        if (m.Aggro && m.Kit.Count > 0 && !(m.Variety?.Row == AkoyaSpiritVariety && player.Minions.Fights(id))
+            && MonsterAiCadence.Due(now, m.BusyUntil) && m.ClientSwingAt is null && !cadence.SwingPending(m))
         {
             var chosen = MonsterAbilitySelection.Select(
                 new(player, id, m, now, distance, CachedAreaLists: true));
@@ -460,9 +461,10 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
         var (mx, my) = at;
         var (px, py) = step.PlayerAt;
         // The player's fighting minions attack his enemies near them; with none they follow him.
-        if (!(player.Minions.Fights(id) || m.FightsForPlayers) || m.Attack is not { } ma
-            || MinionTargetLocked(player, id, m, (mx, my), (px, py), now) is not { } target)
+        if (!(player.Minions.Fights(id) || m.FightsForPlayers) || m.Attack is null
+            || MinionTargetLocked(player, id, m, (mx, my), (px, py), now, chooseAkoyaSkill: true) is not { } target)
             return false;
+        var ma = m.Attack!;
         // A lockstep client takes no Move within 2 cells (07 §6), so a minion that near its approach cell gets its
         // attack aimed at the target instead. A melee (pathing) attack walks up on the client (0x141e9afc0), as a melee
         // leg that short does (PlaceLockstepLeg), and swings in the frame it gets there (07 §6): the estimate walks the
@@ -480,6 +482,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
                 m.Walk.Order(stop.X, stop.Y, now);
                 if (walkUp) begins = Math.Max(now, m.Walk.ArrivesAt);
             }
+            if (m.Variety?.Row == AkoyaSpiritVariety && m.Kit.Count > 1) BossKits.Consume(m, ma, begins);
             var repeats = BeastMeleeSequence(player, id, m, ma, begins);
             double seconds = repeats?.Seconds ?? ma.Seconds;
             m.BusyUntil = begins + seconds;

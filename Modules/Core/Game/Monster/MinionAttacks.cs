@@ -73,7 +73,10 @@ public static partial class Game
     /// player is dead; it then follows him. In the area's frame.
     /// </summary>
     public static MinionTarget? MinionTargetLocked(Player player, uint id, SpawnedMonster m, (int X, int Y) at,
-        (int X, int Y) playerAt, double now)
+        (int X, int Y) playerAt, double now) => MinionTargetLocked(player, id, m, at, playerAt, now, false);
+
+    static MinionTarget? MinionTargetLocked(Player player, uint id, SpawnedMonster m, (int X, int Y) at,
+        (int X, int Y) playerAt, double now, bool chooseAkoyaSkill)
     {
         if (m.Attack is not { } a) return null;
         if (m.AlliedFighter && AllyLeaders.TryGetValue(m, out var escort))
@@ -98,12 +101,23 @@ public static partial class Game
             bool prey = stats is not null && IsPrey(player, stats, targetId, t, now);
             if (!prey && (d >= nearest || d > range || !m.TemporarilyAllied && Dist(to, playerAt) > ownerRange)) continue;
             nearest = d;
-            double reach = MinionReach(a, t), f = d > 0 ? Math.Max(0, reach - 1) / d : 0;
-            best = new(targetId, t, to, d <= reach,
-                ((int)Math.Round(to.X + (at.X - to.X) * f), (int)Math.Round(to.Y + (at.Y - to.Y) * f)));
+            best = new(targetId, t, to, false, default);
             if (prey) break;
         }
-        return best;
+        if (best is not { } picked) return null;
+        if (chooseAkoyaSkill && m.Variety?.Row == AkoyaSpiritVariety && m.Kit.Count > 1)
+        {
+            double rangeToBody = Math.Max(0, nearest - LivingCollision.Size(picked.Monster));
+            a = m.Attack = MonsterAbilitySelection.Select(new(player, id, m, now, rangeToBody, CachedAreaLists: true)) ?? a;
+        }
+        double reach = MinionReach(a, picked.Monster), fraction = nearest > 0 ? Math.Max(0, reach - 1) / nearest : 0;
+        var toTarget = picked.At;
+        return picked with
+        {
+            InReach = nearest <= reach,
+            Approach = ((int)Math.Round(toTarget.X + (at.X - toTarget.X) * fraction),
+                (int)Math.Round(toTarget.Y + (at.Y - toTarget.Y) * fraction)),
+        };
     }
 
     internal static byte[] MinionActionHit(uint attacker, uint target, byte code, byte angle, bool critical = false,
