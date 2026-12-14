@@ -311,8 +311,7 @@ public static partial class Game
     /// The chieftain minions, after a trigger and as a stat presentation. One whose time is up, or whose owner died, dies (0x1b1
     /// at 0) and its body goes a second later (0x2bd); a queued summon then rises next to the living player: the chieftain's
     /// MonsterVarieties row (AncestralEmbraceVariations) at its level, on his team, as his minion (is_player_minion), with
-    /// his minion modifiers (minion_damage_+%, minion_attack_speed_+%, minion_attack_and_cast_speed_+%,
-    /// minion_movement_speed_+%) as its own, until its Leadership ends. It is immortal: nothing on the server damages it.
+    /// his minion speed modifiers as its own, until its Leadership ends. Damage modifiers are read at contact. It is immortal: nothing on the server damages it.
     /// </summary>
     public static async Task SpiritChieftainMinion(Player player)
     {
@@ -358,10 +357,9 @@ public static partial class Game
             return;
         }
         int Player(uint k) => playerStats.GetValueOrDefault(k);
-        // shortcut: the player's minion modifiers are taken at the summon, not followed for its 12 s.
+        // shortcut: speed modifiers are captured at summon until the minion action and movement clocks can update live.
         var mods = MonsterModSet.None with { Effects = new(new Dictionary<uint, int>
         {
-            [Stat.DamagePlusPct] = Player(Stat.MinionDamagePlusPct),
             [Stat.AttackSpeedPlusPct] = Player(Stat.MinionAttackSpeedPlusPct) + Player(Stat.MinionAttackAndCastSpeedPlusPct),
             [Stat.BaseMovementVelocityPlusPct] = Player(Stat.MinionMovementSpeedPlusPct),
         }) };

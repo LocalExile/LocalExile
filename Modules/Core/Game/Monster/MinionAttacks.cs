@@ -17,18 +17,21 @@ public static partial class Game
     static readonly RuleTable<MonsterAttack, FriendlyAttackDamage> FriendlyAttackDamageInputs = new();
 
     static DamagePacket FriendlyHitAgainst(SpawnedMonster attacker, MonsterAttack attack, SpawnedMonster target,
-        double now, DamageRange addedFire = default)
+        double now, DamageRange addedFire = default, int damageIncrease = 0)
     {
         var added = PoachersAddedPhysical(target, now);
         bool brined = HasAllyBrine(attacker);
-        if (!brined && added.IsZero && addedFire.IsZero) return attack.Damage;
+        if (!brined && damageIncrease == 0 && added.IsZero && addedFire.IsZero) return attack.Damage;
         if (!FriendlyAttackDamageInputs.TryGetValue(attack, out var source))
-            return brined ? MonsterModEffects.AddedTo(attack.Damage, BrineAllyStats) : attack.Damage;
-        if (!brined && source.Effectiveness == 0) return attack.Damage;
+        {
+            var fallback = brined ? MonsterModEffects.AddedTo(attack.Damage, BrineAllyStats) : attack.Damage;
+            return fallback.Scale(Math.Max(0, 1 + damageIncrease / 100d));
+        }
+        if (!brined && damageIncrease == 0 && source.Effectiveness == 0) return attack.Damage;
         var raw = source.Raw;
         if (!added.IsZero) raw = raw.Add(DamageType.Physical, added.Scale(source.Effectiveness));
         if (!addedFire.IsZero) raw = raw.Add(DamageType.Fire, addedFire.Scale(source.Effectiveness));
-        return (brined ? attacker.Effects : source.Mods).Hit(raw, source.Level, 0, 0, 0, applyConversionScaling: false);
+        return (brined ? attacker.Effects : source.Mods).Plus(Stat.DamagePlusPct, damageIncrease).Hit(raw, source.Level, 0, 0, 0, applyConversionScaling: false);
     }
 
     // Instance companions with their own equipment use the same ally hit path
@@ -135,7 +138,7 @@ public static partial class Game
     /// <summary>
     /// A fighting minion's hit at its swing's contact, in the area's frame: both still there and the target in reach,
     /// the minion's accuracy (DefaultMonsterStats at its level) against the target's evasion, the target's block
-    /// (Stalwart), then the attack's damage (the minion's own, with the player's minion modifiers it was summoned with)
+    /// (Stalwart), then the attack's damage (the minion's own, with the owner's applicable minion modifiers)
     /// mitigated by the target as any hit. It is the minion's hit, not the player's (no hit-recently). Null when it did not
     /// land.
     /// </summary>
@@ -189,8 +192,10 @@ public static partial class Game
         }
         MinionHitProfile? profile = null;
         if (supported is not null) MinionHitProfiles.TryGetValue(supported, out profile);
+        int chieftainIncrease = player.Minions.OwnsSpiritChieftain(id, m)
+            ? CharacterPlayerStats(player).GetValueOrDefault(Stat.MinionDamagePlusPct) : 0;
         DamagePacket offense = supported is not null
-            ? MinionHitAgainst(supported, profile, t, now, addedFire) : FriendlyHitAgainst(m, a, t, now, addedFire);
+            ? MinionHitAgainst(supported, profile, t, now, addedFire) : FriendlyHitAgainst(m, a, t, now, addedFire, chieftainIncrease);
         if (t.Rarity == MonsterRarity.Unique && m.Variety?.Id == "Metadata/Monsters/Masters/Einhar")
         {
             int increased = MapModsOf(player)?.Get(Stat.MapEinharDamageVsUniqueMonstersPlusPctFinal) ?? 0;
@@ -201,7 +206,7 @@ public static partial class Game
         int Flat(string bound) => player.Minions.Owns(id) && Stats.Key($"non_golem_minion_global_{bound}_added_physical_damage") is uint key
             ? player.Golems.OwnerStats.GetValueOrDefault(key) : 0;
         if (supported is null && Flat("maximum") > 0) offense = offense.Add(GameServer.Core.World.DamageType.Physical,
-            new GameServer.Core.World.DamageRange(Flat("minimum"), Flat("maximum")).Scale(Math.Max(0, 1 + m.Mods.Effects[Stat.DamagePlusPct] / 100.0)));
+            new GameServer.Core.World.DamageRange(Flat("minimum"), Flat("maximum")).Scale(Math.Max(0, 1 + ((double)m.Mods.Effects[Stat.DamagePlusPct] + chieftainIncrease) / 100.0)));
         bool critical = false;
         double ailmentFactor = 1;
         var effects = m.Effects;
