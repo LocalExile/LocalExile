@@ -695,7 +695,7 @@ public sealed class BlightEncounter
             {
                 first = !d.Shown;
                 d.Shown = true;
-                spots = [.. d.Spots.Values.Select(View)];
+                spots = d.Phase is Phase.Won or Phase.Lost ? [] : [.. d.Spots.Values.Select(View)];
                 chests = [.. d.Chests.Values];
             }
             if (first)
@@ -1131,7 +1131,7 @@ public sealed class BlightEncounter
             lock (d) phase = d.Phase;
             if (phase is Phase.Ready) continue;
             await Timeline(player, d, now);
-            if (phase is Phase.Won or Phase.Lost) { await RemoveFoundations(player, d, now); continue; }
+            if (phase is Phase.Won or Phase.Lost) { await RemoveTowerSpots(player, d, now); continue; }
             await Settle(player, d, now, pump);
             await RaiseTowers(player, d, now);
             if (d.Phase == Phase.Running)
@@ -1469,16 +1469,17 @@ public sealed class BlightEncounter
         }
     }
 
-    async Task RemoveFoundations(Player player, Defence d, double now)
+    async Task RemoveTowerSpots(Player player, Defence d, double now)
     {
         List<uint> go;
         lock (d)
         {
-            if (now < d.EndedAt + Frames(FoundationsGoFrames)) return;
-            go = [.. d.Spots.Where(s => s.Value.Row == 0).Select(s => s.Key)];
-            foreach (uint id in go) d.Spots.Remove(id);
+            // Built towers and unfinished upgrades own the same native build UI as empty foundations.
+            if (d.Spots.Count == 0 || now < d.EndedAt + Frames(FoundationsGoFrames)) return;
+            go = [.. d.Spots.Keys];
+            d.Spots.Clear();
         }
-        foreach (uint id in go) await Remove(player, id, $"Blight foundation 0x{id:x} goes");
+        foreach (uint id in go) await Remove(player, id, $"Blight tower spot 0x{id:x} goes");
         if (go.Count > 0 && Of(player) is { } run) Save(player, run);
     }
 
