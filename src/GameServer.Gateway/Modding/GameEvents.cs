@@ -1358,7 +1358,7 @@ public static class GameEvents
     /// <summary>Display label for standalone non-Atlas Map Device activation when the player has a matching invitation,
     /// boss key, Reliquary Key, or fragment set ready in Map Device slots; returns null when unavailable.</summary>
     public static readonly GameEvent<Func<Player, string?>> MapDeviceOpenableLabel = new();
-    /// <summary>Activates standalone non-Atlas Map Device slots (or a named recipe item via <c>/open</c>).</summary>
+    /// <summary>Activates standalone non-Atlas Map Device slots (or an item by exact name).</summary>
     public static readonly GameEvent<Func<Player, string[], Task>> ActivateMapDevice = new();
     /// <summary>Offers rolled for a Grand Heist Blueprint Curio Display Case before persisting the curio item.</summary>
     public static readonly GameEvent<Action<HeistCurioRollContext>> HeistCurioRoll = new();

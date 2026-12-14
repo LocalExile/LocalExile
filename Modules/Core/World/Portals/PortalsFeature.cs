@@ -266,18 +266,7 @@ static class PortalsFeature
         if (MapDeviceHere(player) is null) return null;
         var all = ItemsOf(player).Items(PlayerInventories.MapDevice);
         if (all.Count == 0) return null;
-        var nonMapNonScarab = new List<(InventoryItem Item, ItemCatalog.BaseType Type)>();
-        var rows = new List<int>();
-        foreach (var it in all)
-        {
-            if (Items.ByHash(it.Item.TypeHash) is not { } bt) continue;
-            bool isMap = bt.Class is MapDevice.MapClass or MapDevice.MapKeyClass
-                || bt.Components.Contains("Map") || bt.Components.Contains("MapKey");
-            if (isMap || MapDevice.IsScarab(it.Item.TypeHash)) continue;
-            nonMapNonScarab.Add((it, bt));
-            rows.Add(bt.Row);
-        }
-        if (rows.Count == 0 || !MapDevices.OpensWithoutMap(rows)) return null;
+        if (StandaloneRecipe(all) is not { } nonMapNonScarab) return null;
         if (nonMapNonScarab.Count == 1)
             return $"Open: {nonMapNonScarab[0].Type.Name}";
         var slots = nonMapNonScarab.Select(e => new MapDevice.Slot(e.Item.Item.TypeHash, e.Type.Class, e.Type.Name,
@@ -294,7 +283,22 @@ static class PortalsFeature
         }).ToArray();
         if (MapDevices.Check(slots, CharacterName(player), Items.Mods, out _, campaign: false, player: player) is { } opening)
             return $"Open: {opening.Area.Name}";
-        return "Open Map (/open)";
+        return null;
+    }
+
+    static List<(InventoryItem Item, ItemCatalog.BaseType Type)>? StandaloneRecipe(IReadOnlyList<InventoryItem> all)
+    {
+        List<(InventoryItem Item, ItemCatalog.BaseType Type)> candidates = [];
+        foreach (var item in all)
+        {
+            if (Items.ByHash(item.Item.TypeHash) is not { } type) return null;
+            if (type.Class is MapDevice.MapClass or MapDevice.MapKeyClass
+                || type.Components.Contains("Map") || type.Components.Contains("MapKey")
+                || MapDevice.IsScarab(item.Item.TypeHash)) continue;
+            candidates.Add((item, type));
+        }
+        return candidates.Count > 0 && MapDevices.OpensWithoutMap([.. candidates.Select(c => c.Type.Row)])
+            ? candidates : null;
     }
 
     /// <summary>Activates items currently in the Map Device slots (including standalone non-Atlas invitations, boss tokens,
@@ -316,37 +320,25 @@ static class PortalsFeature
 
         if (!wantsDevice)
         {
-            InventoryItem? FindNamed(byte row, out ItemCatalog.BaseType? foundType)
+            InventoryItem? FindNamed(byte row)
             {
-                foundType = null;
-                InventoryItem? partial = null;
-                ItemCatalog.BaseType? partialType = null;
                 foreach (var it in items.Items(row))
                 {
                     if (Items.ByHash(it.Item.TypeHash) is not { } t) continue;
                     if (!MapDevice.AcceptsItem(it.Item.TypeHash, t.Class, player) && !MapDevices.OpensWithoutMap([t.Row])) continue;
                     if (string.Equals(t.Name, query, StringComparison.OrdinalIgnoreCase))
-                    {
-                        foundType = t;
                         return it;
-                    }
-                    if (partial is null && t.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
-                    {
-                        partial = it;
-                        partialType = t;
-                    }
                 }
-                foundType = partialType;
-                return partial;
+                return null;
             }
 
-            if (FindNamed(PlayerInventories.MapDevice, out _) is { } inDevice)
+            if (FindNamed(PlayerInventories.MapDevice) is { } inDevice)
             {
                 await ActivateDeviceSlots(player, PlayerInventories.MapDevice, [inDevice],
                     target: 0, bossOptionInput: 0, $"/open \"{query}\" (from Map Device)", allowCampaign: true);
                 return;
             }
-            if (FindNamed(PlayerInventories.MainInventory, out _) is { } inInv)
+            if (FindNamed(PlayerInventories.MainInventory) is { } inInv)
             {
                 await ActivateDeviceSlots(player, PlayerInventories.MainInventory, [inInv],
                     target: 0, bossOptionInput: 0, $"/open \"{query}\" (from inventory)", allowCampaign: false);
@@ -359,35 +351,17 @@ static class PortalsFeature
         var all = items.Items(PlayerInventories.MapDevice);
         if (all.Count == 0)
         {
-            await Tell("Put an invitation, boss key, fragment set, or map in your Map Device (top or scarab slots) first, or run /open <item name>.");
+            await Tell("Put an invitation, boss key, fragment set, or map in your Map Device (top or scarab slots) first.");
             return;
         }
 
         // Open standalone non-Atlas recipes without consuming leftover maps or scarabs sitting in other slots.
-        var nonMapNonScarab = new List<InventoryItem>();
-        var nonMapNonScarabRows = new List<int>();
-        bool hasMapOrScarab = false;
-        foreach (var it in all)
+        if (StandaloneRecipe(all) is { } recipe && recipe.Count < all.Count)
         {
-            var bt = Items.ByHash(it.Item.TypeHash);
-            bool isMap = bt is not null && (bt.Class is MapDevice.MapClass or MapDevice.MapKeyClass
-                || bt.Components.Contains("Map") || bt.Components.Contains("MapKey"));
-            bool isScarab = MapDevice.IsScarab(it.Item.TypeHash);
-            if (isMap || isScarab)
-                hasMapOrScarab = true;
-            else if (bt is not null)
-            {
-                nonMapNonScarab.Add(it);
-                nonMapNonScarabRows.Add(bt.Row);
-            }
-        }
-        if (hasMapOrScarab && nonMapNonScarab.Count > 0 && MapDevices.OpensWithoutMap(nonMapNonScarabRows))
-        {
-            await ActivateDeviceSlots(player, PlayerInventories.MapDevice, nonMapNonScarab,
-                target: 0, bossOptionInput: 0, "/open map (non-Atlas recipe in Map Device slots)", allowCampaign: false);
+            await ActivateDeviceSlots(player, PlayerInventories.MapDevice, [.. recipe.Select(c => c.Item)],
+                target: 0, bossOptionInput: 0, "standalone Map Device recipe", allowCampaign: false);
             return;
         }
-
         await ActivateDeviceSlots(player, PlayerInventories.MapDevice, all,
             target: 0, bossOptionInput: 0, "/open map (Map Device)", allowCampaign: true);
     }

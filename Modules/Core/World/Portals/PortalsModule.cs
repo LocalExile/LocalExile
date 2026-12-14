@@ -223,12 +223,6 @@ public sealed class PortalsModule : IModule
             await MoveToMapDevice(player, InstanceMapDevice.ReadMove(bytes));
             return true;
         });
-        GameEvents.Command(module.Manifest.Id, "open",
-            "/open [map | <item name>] (activates the Map Device slots, including non-Atlas invitations, boss keys, or Reliquary Keys in scarab slots)",
-            ActivateMapDeviceCommand, "map");
-        GameEvents.Command(module.Manifest.Id, "openmap",
-            "/openmap [<item name>] (activates the Map Device slots, including non-Atlas invitations, boss keys, or Reliquary Keys in scarab slots)",
-            ActivateMapDeviceCommand);
         GameEvents.MapDeviceOpenableLabel.Add(module.Manifest.Id, OpenableNonAtlasLabel);
         GameEvents.ActivateMapDevice.Add(module.Manifest.Id, ActivateMapDeviceCommand);
         // Ctrl + click with the map device open, for the items that are not Atlas Idols: a map moves with one of these, and
