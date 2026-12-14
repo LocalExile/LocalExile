@@ -300,12 +300,13 @@ public static partial class Game
                 conversionStats[k] = ActorScale.Add(k, conversionStats.GetValueOrDefault(k), v);
             var conversion = DamageStats.Conversion(conversionStats, Stats, attack: null);
             var supports = mark.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value));
-            DamagePacket Resolve(DamagePacket basis) => PlayerHitDamage.Resolve(basis, StatValue, conversion,
-                spell: false, area: true, secondary: true, supportModifiers: supports);
+            var damage = new WarcryCorpseDamage(StatValue, conversion, supports, reusePhysicalOrigin: false);
+            var basis = damage.Raw(DamageType.Lightning, new DamageRange(raw, raw));
             ReleaseSkillCorpseExplosion(this, death.Entity, corpse, death.At, now, mark.Radius,
-                DamagePacket.Of(DamageType.Lightning, raw, raw), Resolve, stats,
+                basis, damage.Resolve, stats,
                 Penetration.Of(stats, Stats, attack: false, skill: mark.Stats),
-                StatValue(Stat.CannotPenetrateOrIgnoreElementalResistances), "Voltaxic Burst");
+                StatValue(Stat.CannotPenetrateOrIgnoreElementalResistances), "Voltaxic Burst",
+                conversion: conversion);
         }
     }
 }
