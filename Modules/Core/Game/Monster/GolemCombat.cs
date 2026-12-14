@@ -1223,6 +1223,8 @@ public static partial class Game
         RefreshSummonDurationOnHit(player, g, target, currentPlayer, now, random);
         CommitMinionHitLocked(player, id, target, hit, damage, now, $"golem {g.Id:x} {a.Id}", stun, g.Monster, g.Own, g);
         MinionHitChargesLocked(player, g, target, supported.Stats, critical, hit.Life == 0, now, random);
+        if (melee)
+            MinionBeheadOnStrikeLocked(player, g, a, target, supported.Stats, hit.Life == 0);
         if (g.Definition.Kind == "Spectre" && damage > 0) SpectreRoleOnHitLocked(player, g, a, id, target, now);
         SpectreShockExplosionLocked(player, g, a, target, to, now);
         if (!target.Dead)
