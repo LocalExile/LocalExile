@@ -121,6 +121,8 @@ public static class ItemModStats
         StatConditions.Subject subject = default, Func<string, bool>? statExists = null)
         => Values(item, mods, local, subject, statExists, Program.GameLogicOrNull);
 
+    static readonly uint MirrorRingType = InstanceEntities.ObjectTypeHash("Metadata/Items/Rings/MirrorRing");
+
     static IEnumerable<(uint Id, int Value)> Values(Item item, ModCatalog mods, bool local,
         StatConditions.Subject subject, Func<string, bool>? statExists, IGameLogic? game)
     {
@@ -132,8 +134,10 @@ public static class ItemModStats
         }
         var effect = Effect(item, mods, out var taggedEffect);
         var rule = game?.ItemModifierValues(item, mods);
+        // Kalandra's Touch reflects the other ring's stats but has no implicit stat bonuses of its own.
+        bool skipImplicits = item.TypeHash == MirrorRingType && item.Rarity == ItemRarity.Unique;
         foreach (var mod in AllMods(item))
-            if (mods.ByHash(mod.Hash) is { } row)
+            if ((!skipImplicits || mod.Section != ModSection.Implicit) && mods.ByHash(mod.Hash) is { } row)
             {
                 // A mod that displays an aura for other creatures ("Nearby Enemies have 50% increased Fire and Cold
                 // Resistances") carries that aura's stats in the same row; they belong to the nearby enemies or allies,
