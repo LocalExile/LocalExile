@@ -51,7 +51,10 @@ public static class HeistPlanning
                 && HeistContractPlan.CanSign(item, baseType.Row)
                 ? null : "Place an unsigned Heist Contract here.";
         if (row == HeistTables.BlueprintMissionRow)
-            return baseType?.Class == "HeistBlueprint" ? null : "Only a Heist Blueprint can be placed here.";
+            // The planning table asserts "Heist: No wings" on a Blueprint without wings (one made before every new
+            // Blueprint got its roll), so such an item stays out of the slot.
+            return baseType?.Class != "HeistBlueprint" ? "Only a Heist Blueprint can be placed here."
+                : item.HeistBlueprint is not { Wings.Count: > 0 } ? "This Blueprint has no wings to plan." : null;
         if (row == HeistTables.HeistLockerRow)
             return HeistLocker.RegionOf(item.TypeHash) is null
                 ? "Only Heist Contracts, Blueprints, and Rogue's Markers can be placed in the Heist Locker."
@@ -85,6 +88,47 @@ public static class HeistPlanning
         var baseType = ItemsFor(place.Player).ByHash(place.Item.TypeHash);
         if (baseType is null || !EquipmentColumns.TryGetValue(baseType.Class, out byte column)) return null;
         return place.X == column && place.Y == 0 ? null : "That item does not go in this slot.";
+    }
+
+    /// <summary>Before the Blueprint screen opens: a wingless Blueprint already in its slot (placed before the slot
+    /// refused one) goes back to the inventory, as the screen asserts "Heist: No wings" on it. False when it cannot
+    /// move (no free cell): the screen must then stay closed.</summary>
+    public static async Task<bool> ClearWinglessBlueprint(Player player)
+    {
+        var items = ItemsOf(player);
+        const byte slot = HeistTables.BlueprintMissionRow;
+        byte to = PlayerInventories.MainInventory;
+        uint removedId = 0;
+        InventoryItem? placed = null;
+        bool blocked = false;
+        Saves.Atomically(() =>
+        {
+            var it = items.Items(slot).FirstOrDefault(i => i.Item.HeistBlueprint is not { Wings.Count: > 0 });
+            if (it is null) return;
+            var shape = ShapeOf(it.Item) ?? new(1, 1, "");
+            var free = items.FreeCell(to, shape.Width, shape.Height, ShapeOf);
+            if (free is null && ExpandedInventoryGranted(player))
+            {
+                to = PlayerInventories.ExpandedInventory;
+                free = items.FreeCell(to, shape.Width, shape.Height, ShapeOf);
+            }
+            if (free is not { } cell || items.Remove(slot, it.Id) is not { } taken) { blocked = true; return; }
+            removedId = taken.Id;
+            placed = items.Put(to, taken with { X = cell.X, Y = cell.Y });
+        });
+        if (blocked)
+        {
+            await PlayerOf(player).Tell("The Blueprint in the planning slot has no wings to plan. Free inventory space to take it back.");
+            return false;
+        }
+        if (placed is null) return true;
+        var modPlayer = PlayerOf(player);
+        await modPlayer.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(slot), items.NextRevision(slot),
+            [removedId], []), $"0x00bf inventory {PlayerInventories.InventoryId(slot)}: remove wingless blueprint {removedId}");
+        await modPlayer.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(to), items.NextRevision(to), [], [placed]),
+            $"0x00bf inventory {PlayerInventories.InventoryId(to)}: add item {placed.Id} at ({placed.X}, {placed.Y})");
+        await modPlayer.Tell("This Blueprint has no wings to plan, so it was returned to your inventory.");
+        return true;
     }
 
     // ---- C→S 0x00fa: Ctrl + click with Adiyah's contract screen open ------------------------------------------------

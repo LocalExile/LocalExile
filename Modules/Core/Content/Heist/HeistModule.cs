@@ -231,7 +231,8 @@ public sealed partial class HeistModule : IModule
                 await SpawnRogueHarbourLocker(player);
             if (_states.TryGetValue(player.Area, out var hub) && hub.Table != 0 && hub.Table == use.TargetId)
             {
-                if (await WorldOf(player).WalkUpTo(hub.TableAt.X, hub.TableAt.Y, 10, at))
+                if (await WorldOf(player).WalkUpTo(hub.TableAt.X, hub.TableAt.Y, 10, at)
+                    && await HeistPlanning.ClearWinglessBlueprint(player))
                 {
                     await HeistProgress.SendState(player, reason: "planning table");
                     await PlayerOf(player).Send(InstanceWaypoints.OpenUi(HeistPlanning.BlueprintUi, 1, uint.MaxValue),
@@ -304,6 +305,7 @@ public sealed partial class HeistModule : IModule
                 var mode = ClientTables.Table("HeistNPCBlueprintTypes").By("NPCsKey")[npc.Npc.Row]
                     .Select(r => r.Int("__col1")).FirstOrDefault();
                 if (mode == 0) return false;
+                if (!await HeistPlanning.ClearWinglessBlueprint(talk.Player)) return true;
                 await WorldOf(talk.Player).NpcClose("0x0084 close NPC dialogue for Heist screen");
                 await HeistProgress.SendState(talk.Player, reason: "open blueprint screen");
                 await talk.ModPlayer.Send(
@@ -322,6 +324,7 @@ public sealed partial class HeistModule : IModule
                 _ => 0,
             };
             if (ui == 0) return false;
+            if (ui == HeistPlanning.BlueprintUi && !await HeistPlanning.ClearWinglessBlueprint(talk.Player)) return true;
             await WorldOf(talk.Player).NpcClose("0x0084 close NPC dialogue for Heist screen");
             await HeistProgress.SendState(talk.Player, reason: $"open {screen}");
             await talk.ModPlayer.Send(InstanceWaypoints.OpenUi(ui, Argument(call.Groups[2]), Argument(call.Groups[3])),
