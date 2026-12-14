@@ -33,9 +33,13 @@ public static partial class Game
     static void CastSocketedSpellOnBlock(Player player, double now, SpawnedMonster? attacker)
     {
         var rules = ItemEffectRules.For(player);
-        if (!rules.HasBlockRules || !CurrentGameWork || player.Closed || player.LeavingArea || player.Paused
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused
             || player.PlayerLife == 0 || player.PendingTransfer is not null) return;
-        foreach (var trigger in EquippedBlockTriggers(player, rules))
+        // A support grant can carry trigger_effect_group_on_block directly even when no fx block rule exists;
+        // EquippedBlockTriggers already checks both the grant stat and rules.TriggersOnBlock.
+        var triggers = EquippedBlockTriggers(player, rules);
+        if (triggers.Length == 0) return;
+        foreach (var trigger in triggers)
         {
             if (InTown(player)) return;
             var state = LinkedTriggersOf(player);

@@ -603,9 +603,18 @@ public static partial class Game
             }
             bool cloneArrow = effect.StartsWith("BlinkArrow", StringComparison.Ordinal)
                 || effect.StartsWith("MirrorArrow", StringComparison.Ordinal);
-            if ((formation is null && target.Monster is null && summon is null && golem is null && !zone
-                    && !desecrate && !detonateDead && !darkBargain && !affliction && !cremation && !fallingStorm
-                    && !cloneArrow)
+            // Targetless casts need a real state: Desecrate creates corpses anywhere; Detonate Dead and Cremation need
+            // a usable corpse; Affliction needs an eligible allied minion. Dark Bargain and Firestorm fall back to
+            // the ordinary enemy-target guard so a totem never drains itself or casts into empty air out of combat.
+            bool afflictionState = affliction
+                && AfflictionTargetsMinionLocked(player, supported, totem.At, now);
+            bool corpseState = detonateDead && TotemDetonateDeadCorpseNearLocked(player, totem.At, effect, range, now)
+                || cremation && PlacedCremationCorpseNearLocked(player, totem.At, now);
+            bool stateReady = (!affliction || afflictionState) && (!(detonateDead || cremation) || corpseState);
+            bool targetless = desecrate || affliction && afflictionState || (detonateDead || cremation) && corpseState
+                || cloneArrow;
+            if (!stateReady
+                || (formation is null && target.Monster is null && summon is null && golem is null && !zone && !targetless)
                 || TotemCastSeconds(player, totem, now) is not double seconds)
             {
                 if (nativeChannel) StopTotemChannel(player, totem, bytes);
@@ -697,7 +706,8 @@ public static partial class Game
                 bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
                 var aimAt = aim;
                 session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
-                    session.Enqueue(() => Desecrate(player, totem.SkillId, aimAt, Current, triggered: true, totem: true)));
+                    session.Enqueue(() => Desecrate(player, totem.SkillId, aimAt, Current, triggered: true, totem: true,
+                        casterAt: totem.At)));
                 continue;
             }
             if (cremation)

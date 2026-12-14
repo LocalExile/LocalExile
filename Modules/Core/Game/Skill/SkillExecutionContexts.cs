@@ -155,8 +155,7 @@ public static partial class Game
         if (Supports.Of(effect)?.Types.Contains(47) == true && !IsChannelledSpellTotemEffect(player, effect)
             && !IsStormbind(player, effect) && effectId != WitherEffect && !IsWinterOrb(effect)) return false;
         if (skills.IsVaal(effect) && IsUnsupportedVaalEffectId(effectId, totem: true)) return false;
-        return TriggerSummonSpellForEffect(player, effect)
-            || GolemData.Find(effectId) is not null
+        return GolemData.Find(effectId) is not null
             || TotemSummonEffect(player, effectId) is not null
             || IsDesecrateEffect(effectId) || IsOfferingEffect(effectId) || IsAfflictionEffect(effectId)
             || IsDarkBargain(player, effect) || effectId == TrarthanBargain
@@ -186,10 +185,6 @@ public static partial class Game
             || IsProxyMovementExecutableId(player, effect)
             || UsesProjectileRuntime(effect) && ResolveProjectileDefinition(effect) is not null;
     }
-
-    // Variant of TriggerSummonSpell for effect-only callers (SpellTotemEffect has no skill instance).
-    static bool TriggerSummonSpellForEffect(Player player, int effect) =>
-        SummonData.Find(SkillsFor(player).EffectId(effect)) is not null;
 
     static SummonCatalog.Definition? TotemSummonEffect(Player player, string effectId) =>
         SummonData.Find(effectId) is { Family: not "Clone", Id: not "AnimateWeaponAltX" } summon ? summon : null;
@@ -280,7 +275,7 @@ public static partial class Game
             || TotemAuras.ContainsKey(id))
             return $"totem skills have no {kind} executor";
         if (skills.IsChannelled(effect) && !IsChannelledSpellTotemEffect(player, effect)
-            && !IsStormbind(player, effect) && !IsWinterOrb(effect))
+            && !IsStormbind(player, effect) && !IsWinterOrb(effect) && id != WitherEffect)
             return $"this channelled skill has no {kind} executor";
         bool hit = SkillHitPlan.ForSkill(skills, effect, 1).CanHit;
         bool utility = TriggerSummonSpell(player, gem) || GolemData.Find(id) is not null
@@ -356,7 +351,8 @@ public static partial class Game
                 ? TriggerPayloadExecutableForGem(player, skillId, gem)
                 : id is not null && TriggerPayloadAvailable(player, gem);
             if (triggerExecutable) executable |= SkillExecutionCaps.Trigger;
-            else triggerRefusal = "this trigger payload has no server executor";
+            else triggerRefusal = (id is not null ? TriggerPayloadExclusionReason(player, skillId, gem) : null)
+                ?? "this trigger payload has no server executor";
         }
         string? brandRefusal = null, linkRefusal = null, minionRefusal = null, auraRefusal = null;
         if (SkillHasType(gem, 64) || skills.IsBrand(effect))

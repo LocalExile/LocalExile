@@ -187,7 +187,7 @@ public static partial class Game
             if (!Current()) return;
             List<((int X, int Y) At, int Sacrificed, uint Skeleton)> blasts;
             bool self;
-            using (ProjectileMutation(player))
+            using (ProjectileMutation(player, advance: false))
             {
                 if (!Current()) return;
                 double now = ProjectileWorldTime(player);

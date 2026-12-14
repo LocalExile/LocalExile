@@ -303,17 +303,18 @@ public static partial class Game
     public static EssenceInsectBlast? CommitEssenceInsectExplosionLocked(Player player, uint id, SpawnedMonster insect, int action)
     {
         var varietyId = insect.Variety?.Id;
+        double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
         if (!IsChasingSuicideMonster(varietyId) || player.Paused || !MonsterActionCurrent(player, id, insect, action)
-            || MonsterActionFactor(insect, AreaTime(player)) <= 0) return null;
-        var at = insect.Walk.Position(AreaTime(player));
+            || MonsterActionFactor(insect, now) <= 0) return null;
+        var at = insect.Walk.Position(now);
         insect.Life = 0;
         insect.Dead = true;
-        if (SpreadContagionLocked(player, id, insect, AreaTime(player)) is { } contagion)
+        if (SpreadContagionLocked(player, id, insect, now) is { } contagion)
             ProjectilesFor(player).EnqueueLater(() => ShowContagionSpread(player, contagion.At, contagion.Radius, contagion.Ao));
         insect.DeathSkillsTriggered = true;
         insect.NoRewards = true; // self-destruction has no killer and earns no kill rewards
         insect.ActionGeneration++;
-        insect.Walk.Teleport(at.X, at.Y, AreaTime(player));
+        insect.Walk.Teleport(at.X, at.Y, now);
         int radius = varietyId == UberMapVolatileCore
             ? SkillArea.Radius(EssenceInsectBaseRadius, key => insect.Effects[key], spell: true)
             : EssenceInsectRadius(player, insect.Mods.Effects, EssenceInsectEffectFor(varietyId));

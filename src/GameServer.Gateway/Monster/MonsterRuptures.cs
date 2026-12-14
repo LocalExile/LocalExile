@@ -8,9 +8,19 @@ public sealed class MonsterRuptures
     public const int Maximum = 4;
     public const double Seconds = 3;
 
-    public sealed record Rupture(long Id, double Until, int Percent, int TimePassedPercent)
+    /// <summary>Rupture Support's bleed time-passed share, kept for callers that predate the stat.</summary>
+    public const int DefaultTimePassedPercent = 25;
+
+    // The three-parameter positional shape is the original record: TimePassedPercent is an init property
+    // (defaulting to the 25% per stack the old hardcoded Rupture clock used) so existing callers keep compiling.
+    public sealed record Rupture(long Id, double Until, int Percent)
     {
-        public Rupture(long Id, double Until, int Percent) : this(Id, Until, Percent, 0) { }
+        public int TimePassedPercent { get; init; } = DefaultTimePassedPercent;
+
+        public Rupture(long Id, double Until, int Percent, int TimePassedPercent) : this(Id, Until, Percent)
+        {
+            this.TimePassedPercent = TimePassedPercent;
+        }
     }
     readonly List<Rupture> active = [];
     long nextId;
@@ -61,8 +71,8 @@ public sealed class MonsterRuptures
         return sum;
     }
 
-    /// <summary>Compatibility overload for callers without Rupture Support time-passed scaling.</summary>
-    public void Add(double now, int percent) => Add(now, percent, 0);
+    /// <summary>Compatibility overload for callers without Rupture Support time-passed scaling: the original 25% per stack.</summary>
+    public void Add(double now, int percent) => Add(now, percent, DefaultTimePassedPercent);
 
     /// <summary>Adds one Rupture, replacing the one that ends first when there are already four.</summary>
     public void Add(double now, int percent, int timePassedPercent)

@@ -408,7 +408,7 @@ public static partial class Game
             || MeleeAttackRepeats(player, skill) != 0 || IsTotemSkill(player, skill))
             return false;
         var supported = SupportedSkill(player, skill);
-        // Vaal skills are not exertable unless the skill data itself marks them: vaal_skill_exertable (stat 14374)
+        // Vaal skills are not exertable unless the skill data itself marks them: vaal_skill_exertable (stat 14375)
         // is carried only by Vaal Ground Slam and its mercenary variant (Vaal Smite is NeverExertable above).
         if (skills.IsVaal(effect) && supported.Stats.GetValueOrDefault(Stat.VaalSkillExertable) == 0)
             return false;

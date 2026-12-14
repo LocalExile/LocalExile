@@ -24,9 +24,11 @@ public static partial class Game
     // Prepare without payment or a player action. The caller commits the primary cast's cost before release.
     internal static Action? PrepareTriggeredPayload(Player player, ProjectileSession session, ushort id,
         (int X, int Y) aim, Func<bool> current, (int X, int Y)? brandOrigin = null, SpawnedMonster? brandedTarget = null,
-        uint triggerTarget = 0, bool allowDead = false, bool triggerbotsMayReplaceOrigin = false,
+        uint triggerTarget = 0, bool allowDead = false, bool damageTaken = false, bool triggerbotsMayReplaceOrigin = false,
         TriggerSourceFamily family = TriggerSourceFamily.Spell, TriggerPayloadOptions? options = null)
     {
+        // damageTaken is retained for out-of-tree caller compatibility; CDWT self-buffs now resolve through the
+        // SelfBuff/RighteousFire routes and their family validation rather than a separate early branch.
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
         if (skill.Name is null) return null;
@@ -217,12 +219,20 @@ public static partial class Game
         }
         if (effect == WitheringStepEffect)
         {
-            if (player.ProjectileRuntime is { Active: true } wsRuntime)
-                wsRuntime.AdvanceTo(Math.Max(wsRuntime.Runtime.Now, GameServer.Core.Projectiles.ProjectileRuntime.Time(now)));
+            double checkAt = Math.Max(now, ResourceEffectsTime(player));
             if (CharacterPlayerStats(player).GetValueOrDefault(Stat.YourMovementSkillsAreDisabled) != 0
-                || !CanUseWitheringStepLocked(player, now)) return null;
+                || !CanUseWitheringStepAt(player, checkAt)) return null;
             if (ctx.Family == TriggerSourceFamily.Automation)
-                return () => { if (ctx.Current()) StartWitheringStepLocked(player, ctx.SkillId, now); };
+                return () =>
+                {
+                    if (!ctx.Current()) return;
+                    double at = AreaTime(player);
+                    if (player.ProjectileRuntime is { Active: true } wsRuntime)
+                        wsRuntime.AdvanceTo(Math.Max(wsRuntime.Runtime.Now,
+                            GameServer.Core.Projectiles.ProjectileRuntime.Time(at)));
+                    if (!CanUseWitheringStepLocked(player, at)) return;
+                    StartWitheringStepLocked(player, ctx.SkillId, at);
+                };
             return () => ctx.Session.Enqueue(async () =>
             {
                 if (ctx.Current()) await CastSelfBuff(player, ctx.SkillId, gem.Effect);
