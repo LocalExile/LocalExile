@@ -736,7 +736,8 @@ public static partial class Game
                 out var lightningLuck, out var rollRange);
             var rolled = WithConditionalSupportDamageLocked(player, skillStats, !state.Spell, m,
                 GameEvents.WithOutgoingDamage(player, playerStats, m, baseRoll),
-                ProjectileWorldTime(player), immolateResolved: snap.SweepSpider is not null);
+                ProjectileWorldTime(player), immolateResolved: snap.SweepSpider is not null,
+            controlledBlaze: state.OwnerContact ? profile.Ignite.ControlledBlaze : null);
             double targetHitMore = hex is null ? 1
                 : Math.Max(0, 1 + state.SkillStat(global::Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d);
             if (targetHitMore != 1) rolled = rolled.Scale(targetHitMore);

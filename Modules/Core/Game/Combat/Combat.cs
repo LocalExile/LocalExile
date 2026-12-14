@@ -1237,9 +1237,10 @@ public static partial class Game
         NoteIgniteArt(player, skillId);
         var settings = IgniteWithTargetCondition(SupportedAilmentRowsFrom(inputs, hand, additionalIncreased),
             inputs, hand, get, additionalIncreased, player);
+        var skill = SupportedSkill(player, skillId);
         return WithOverheat(player, skillId,
-            WithIgniteSpread(WithControlledBlazeIgnite(player, settings, get), playerStats,
-                SupportedSkill(player, skillId).Stats, spell: false, hand));
+            WithIgniteSpread(WithControlledBlazeIgnite(settings, get, skillId, skill.Effect),
+                playerStats, skill.Stats, spell: false, hand));
     }
 
     static MonsterIgnites.Settings SupportedHandBleed(Player player, ushort skillId, bool spell, string hand,

@@ -64,13 +64,14 @@ public static partial class Game
 
     // Call in the area's frame, after the per-target outgoing damage hooks.
     public static DamagePacket WithConditionalSupportDamageLocked(Player player, IReadOnlyDictionary<uint, int>? skill,
-        bool attack, SpawnedMonster target, DamagePacket rolled, double now, bool immolateResolved = false)
+        bool attack, SpawnedMonster target, DamagePacket rolled, double now, bool immolateResolved = false,
+        MonsterIgnites.ControlledBlazeProfile? controlledBlaze = null)
     {
         int Get(uint name) => skill is not null && name is var k ? skill.GetValueOrDefault(k) : 0;
         bool fullLife = attack && Get(Stat.SupportDamageWhileOnFullLifePlusPctFinal) != 0
             && AttackSupportOnFullLife(player);
-        int recentIgnites = Get(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal) != 0
-            ? RecentlyIgnitedCount(player, now) : 0;
+        int recentIgnites = controlledBlaze is not null
+            ? ControlledBlazeIgnitesLocked(player, controlledBlaze, now)?.Count ?? 0 : 0;
         double more = ConditionalSupportMore(skill, attack, target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
             FlaskRecovery.LowLife(target.Life, target.MaxLife), fullLife,
             Lifetap.ActiveAt(player, now), target.Poisons.Stacks(now), powerCharges: StandardChargeCount(player, ChargeType.Power),
