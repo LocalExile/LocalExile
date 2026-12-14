@@ -365,7 +365,8 @@ public static class BlightTowers
             {
                 if (value == 0 || !ringIds.Contains(key)) continue;
                 merged ??= new Dictionary<uint, int>();
-                merged[key] = Math.Max(merged.GetValueOrDefault(key), value);
+                if (!merged.TryGetValue(key, out int current) || value > current)
+                    merged[key] = value;
             }
         }
         return merged ?? EmptyRingStats;
