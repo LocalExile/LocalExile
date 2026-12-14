@@ -251,7 +251,11 @@ public static partial class Game
             archers.Add(current);
             double factor = Math.Max(.01, 1 + Own(Stat.SupportMirageArcherAttackSpeedPlusPctFinal) / 100d);
             StartMirage(current, factor);
-            long Interval() => Math.Max(ProjectileRuntime.TickQuanta, ProjectileRuntime.Time(SupportedAttackSeconds(Player, current.Skill) / factor));
+            bool scourge = IsChannelledScourgeArrow(source.Effect);
+            int scourgeStages = scourge ? ScourgeMaxStages(source) : 0;
+            // The mirage releases Scourge Arrow after channelling all stages at its own attack speed.
+            long Interval() => Math.Max(ProjectileRuntime.TickQuanta,
+                ProjectileRuntime.Time(SupportedAttackSeconds(Player, current.Skill) / factor)) * Math.Max(1, scourgeStages);
             bool CanFire() => archers.Contains(current) && Runtime.Now < current.Expires && Player.PlayerLife != 0
                 && WeaponProfileFor(Player, activeSet: true).Bow
                 && SameTriggerSource(current.Source, SupportedSkill(Player, current.Skill));
@@ -309,8 +313,10 @@ public static partial class Game
                             {
                                 var use = CaptureGemProjectile(this.Player, this, current.Skill, gem, aim, crit,
                                     from: detachedFrom, fromMirage: true);
+                                var shot = (ProjectileOffense)use.Payload!;
+                                if (scourge) shot = ScourgeWithStages(shot, scourgeStages, scourgeStages);
                                 Runtime.Release(use with { Seed = ++seed, Profile = MirageDrawn(use.Profile, SkillArtVariation(Player, gem.Gem)),
-                                    Payload = MirageShot((ProjectileOffense)use.Payload!) });
+                                    Payload = MirageShot(shot) });
                             }
                         }
                     }

@@ -35,11 +35,22 @@ public static partial class Game
 
     static bool IsChannelledScourgeArrow(int effect) => Skills.EffectId(effect) is ScourgeEffect or ScourgeRoyaleEffect;
 
+    static int ScourgeMaxStages(SupportedGem source) =>
+        Math.Clamp(source.Stats.GetValueOrDefault(Stat.VirulentArrowMaximumNumberOfStacks), 0, 256);
+
+    static ProjectileOffense ScourgeWithStages(ProjectileOffense shot, int stages, int maxStages)
+    {
+        int StageStat(uint key) => shot.SkillStats.GetValueOrDefault(key);
+        double more = Math.Max(0, 1 + StageStat(Stat.VirulentArrowDamagePlusPctFinalPerStage) * (double)stages / 100);
+        long pods = (long)stages + (stages == maxStages ? StageStat(Stat.VirulentArrowAdditionalSporesAtMaxStages) : 0);
+        return shot.ScaleDamage(more) with { ScourgePods = (int)Math.Clamp(pods, 0, 256) };
+    }
+
     sealed class ScourgeChannel(SupportedGem source, ushort skill, int generation, int action,
         int epoch, ushort sequence, (int X, int Y) aim)
     {
         public int Stages;
-        public int MaxStages { get; } = Math.Clamp(source.Stats.GetValueOrDefault(Stat.VirulentArrowMaximumNumberOfStacks), 0, 256);
+        public int MaxStages { get; } = ScourgeMaxStages(source);
         public (int X, int Y) Aim = aim;
         public SupportedGem Source { get; } = source;
         public ushort Skill { get; } = skill;
@@ -115,11 +126,7 @@ public static partial class Game
                 () =>
                 {
                     var use = CaptureGemProjectile(player, session, channel.Skill, gem, channel.Aim, critical, channel.Sequence);
-                    var shot = (ProjectileOffense)use.Payload!;
-                    int StageStat(uint key) => shot.SkillStats.GetValueOrDefault(key);
-                    double more = Math.Max(0, 1 + StageStat(Stat.VirulentArrowDamagePlusPctFinalPerStage) * (double)channel.Stages / 100);
-                    long pods = (long)channel.Stages + (channel.Stages == channel.MaxStages ? StageStat(Stat.VirulentArrowAdditionalSporesAtMaxStages) : 0);
-                    return use with { Payload = shot.ScaleDamage(more) with { ScourgePods = (int)Math.Clamp(pods, 0, 256) } };
+                    return use with { Payload = ScourgeWithStages((ProjectileOffense)use.Payload!, channel.Stages, channel.MaxStages) };
                 });
         }
     }
