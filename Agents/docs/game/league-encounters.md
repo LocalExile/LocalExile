@@ -617,7 +617,10 @@ The next field encounter draws a rank-one leader from the available unassigned m
 Reopening the same division supersedes its previous claim.
 QuestStates 445 supersedes “Execute the Leader” for an abandoned raid. A completed raid keeps its
 unopened rewards. Atlas invitations have no claim on Jun’s investigation.
-Caravan uses seed 3 instead of 1 (client and server tile hash 2924078193).
+Caravan keeps an existing seed-1 override. With both world updates applied in order, seed 1
+uses 980030625 (tile hash 3106971796). Seed 3 (2924078193) is used if the transportation
+update finds no earlier override. Exact generation still fails at (12,69) for 1 and (12,51)
+for 1549872458. Check the seed delivered to the client when replaying the Gateway retry.
 The generated arena is behind a local transition. Jun waits at the entrance. The caravan and lab
 have fixed escorts and scientists. Shore triggers start assassin and champion waves. Siege markers
 use the corresponding numbered spawners. The 55-cell activation range and one trigger per point are estimates.
