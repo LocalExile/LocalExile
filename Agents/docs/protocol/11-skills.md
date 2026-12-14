@@ -1907,6 +1907,10 @@ source size + target size + 2, even without a hit roll. The server uses that geo
 knockback-immunity guards and queued position update; native displacement speed is not reproduced.
 The `leap_slam_always_knockback_within_range` inner-circle argument reaches an empty default-client callback
 (`0x1419fdce0`, vtable +0x530), so it does not establish the server's complete forced-knockback policy.
+Server policy: a landing hit whose skill carries `leap_slam_always_knockback_within_range` forces knockback on every
+enemy hit inside the landing radius (the quality/area-scaled hit radius, with no chance roll), using the ordinary
+knockback immunity, distance, direction and native 0x1af presentation rules. The pre-hit occupancy displacement
+(`LeapSlamDisplaceOccupants`) stays separate and unchanged; Vaal Ground Slam does not carry the stat.
 Named movement-blocking regions and the native special-field landing gate also remain outside the server model.
 
 
