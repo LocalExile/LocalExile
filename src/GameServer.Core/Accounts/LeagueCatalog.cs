@@ -150,9 +150,13 @@ public sealed class LeagueCatalog
     /// user's changes to their module lists from <paramref name="moduleChanges"/> (<see cref="ChangeModules"/>) when it exists.
     /// <paramref name="modules"/> are the folders of modules, and <paramref name="mods"/> the folders of the mods that are on
     /// (<see cref="ModFolders.On"/>): a mod's <c>Leagues/</c> is read after <paramref name="folder"/>, and the leagues must
-    /// keep the limits both declare. <paramref name="disabled"/> is the user's file of leagues and modes turned off (<see cref="Disable"/>).</summary>
-    public static LeagueCatalog FromFolder(string folder, string? moduleChanges = null, IEnumerable<string>? modules = null, IReadOnlyList<string>? mods = null,
-        string? disabled = null)
+    /// keep the limits both declare.</summary>
+    public static LeagueCatalog FromFolder(string folder, string? moduleChanges = null, IEnumerable<string>? modules = null, IReadOnlyList<string>? mods = null) =>
+        FromFolder(folder, moduleChanges, modules, mods, null);
+
+    /// <summary>Load the folder with the user's file of leagues and modes turned off.</summary>
+    public static LeagueCatalog FromFolder(string folder, string? moduleChanges, IEnumerable<string>? modules, IReadOnlyList<string>? mods,
+        string? disabled)
     {
         var leagues = new List<League>();
         var errors = new List<string>();
