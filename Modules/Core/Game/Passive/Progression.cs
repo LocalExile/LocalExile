@@ -723,6 +723,10 @@ public static partial class Game
                     tattooEffect.Remove(node);
                 }
         }
+        TimelessJewelEngine.AlternateNode? AnointedAlternate(ushort node) =>
+            conquered.Contains(node) && timeless.Spec is { } spec && tree.Find(node) is { } passive
+                ? TimelessJewels.Alternate(passive, spec, node) : null;
+        Func<ushort, TimelessJewelEngine.AlternateNode?>? anointedAlternate = timeless.Spec is null ? null : AnointedAlternate;
         // A random tattoo's pick replaces its node's stats with the granted passive's. If that passive is also
         // allocated, its own node must not add the same stats a second time: the granted node keeps none. A granted
         // node a timeless jewel replaced has already lost its stats, and a node with its own tattoo was replaced by
@@ -1201,7 +1205,7 @@ public static partial class Game
             var grantedAttrs = GrantedPassiveAttributes(player, tree, allocated, forbidden, itemBonuses, extraGranted);
             var raw = ItemModStats.RawAttributes(itemBonuses, ItemsFor(player).Mods);
             foreach (var (name, value) in passiveAttributes) raw[name] = raw.GetValueOrDefault(name) + value;
-            AnointPassives.AddAttributes(items, catalog.Mods, tree, allocated, tattoos, raw, extraGranted);
+            AnointPassives.AddAttributes(items, catalog.Mods, tree, allocated, tattoos, raw, extraGranted, anointedAlternate);
             if (grantedAttrs is not null)
                 foreach (var (name, value) in grantedAttrs) raw[name] = raw.GetValueOrDefault(name) + value;
             // Independent equipment-count modifiers settle before comparisons that read those final attributes.
@@ -1210,7 +1214,7 @@ public static partial class Game
             {
                 var next = ItemModStats.RawAttributes(itemBonuses, ItemsFor(player).Mods, ConditionSubject(raw, items), Stats.Has);
                 foreach (var (name, value) in passiveAttributes) next[name] = next.GetValueOrDefault(name) + value;
-                AnointPassives.AddAttributes(items, catalog.Mods, tree, allocated, tattoos, next, extraGranted);
+                AnointPassives.AddAttributes(items, catalog.Mods, tree, allocated, tattoos, next, extraGranted, anointedAlternate);
                 if (grantedAttrs is not null)
                     foreach (var (name, value) in grantedAttrs) next[name] = next.GetValueOrDefault(name) + value;
                 bool same = raw.Count == next.Count && raw.All(p => next.TryGetValue(p.Key, out long value) && p.Value == value);
@@ -1318,7 +1322,8 @@ public static partial class Game
         // Keep the actual active equipment set before Kalandra's Touch reflection or Necromantic Aegis filtering
         // so influence thresholds (Bound By Destiny) count genuine equipped items without double-counting reflections.
         var equippedActive = active;
-        var anointedNodes = AnointPassives.Apply(equippedActive, catalog.Mods, tree, allocated, tattoos, passives, LeagueFor(player).HardMode);
+        var anointedNodes = AnointPassives.Apply(equippedActive, catalog.Mods, tree, allocated, tattoos, passives,
+            LeagueFor(player).HardMode, alternateFor: anointedAlternate);
         // Kalandra's Touch: the opposite active ring's modifiers once more (RingReflections).
         active = AbyssJewels.Sources(active.Concat(RingReflections(equipment, i => !inactive.Contains(i.Id), catalog.Mods)),
             catalog).ToArray();

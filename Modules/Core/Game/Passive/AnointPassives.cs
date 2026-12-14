@@ -30,17 +30,16 @@ public static class AnointPassives
         return granted ?? (IReadOnlyList<ushort>)[];
     }
 
-    /// <summary>The stats an anointed passive grants: if a non-runegraft, non-adjacency tattoo has replaced that
-    /// notable on the tree, the tattoo's stats apply instead of the original notable's (retail PoE / tattoos.md).</summary>
+    /// <summary>An anoint grants the current version of its passive, including tattoo and timeless jewel changes.</summary>
     public static IReadOnlyList<(uint Key, int Value)> StatsFor(ushort node, PassiveTree tree,
-        IReadOnlyDictionary<ushort, string> tattoos)
+        IReadOnlyDictionary<ushort, string> tattoos, TimelessJewelEngine.AlternateNode? alternate = null)
     {
         if (tree.Find(node) is not { } passive) return [];
-        if (tattoos.TryGetValue(node, out string? tattooName)
+        if (alternate is { Replaces: true }) return alternate.Stats;
+        var stats = tattoos.TryGetValue(node, out string? tattooName)
             && TattooCatalogue.Find(tattooName) is { IsRunegraft: false, RequiresAdjacent: <= 0, MaxAdjacent: <= 0 }
-            && TattooStats.For(tattooName) is { } tattooStats)
-            return tattooStats;
-        return passive.Stats;
+            && TattooStats.For(tattooName) is { } tattooStats ? tattooStats : passive.Stats;
+        return alternate is { Stats.Count: > 0 } ? [.. stats, .. alternate.Stats] : stats;
     }
 
     /// <summary>Adds attribute-input stats (<see cref="AttributeModifiers.IsInput"/>) from newly granted anointed
@@ -48,13 +47,14 @@ public static class AnointPassives
     /// <c>Progression.RawAttributes</c> so anointed attributes count toward item requirements without double-counting.</summary>
     public static void AddAttributes(IEnumerable<Item> activeItems, ModCatalog mods, PassiveTree tree,
         IReadOnlySet<ushort> allocated, IReadOnlyDictionary<ushort, string> tattoos, Dictionary<uint, long> rawAttributes,
-        IReadOnlySet<ushort>? excluded = null)
+        IReadOnlySet<ushort>? excluded = null, Func<ushort, TimelessJewelEngine.AlternateNode?>? alternateFor = null)
     {
         var granted = Granted(activeItems, mods, allocated, excluded);
         if (granted.Count == 0) return;
         for (int i = 0; i < granted.Count; i++)
         {
-            foreach (var (key, value) in StatsFor(granted[i], tree, tattoos))
+            ushort node = granted[i];
+            foreach (var (key, value) in StatsFor(node, tree, tattoos, alternateFor?.Invoke(node)))
                 if (AttributeModifiers.IsInput(key))
                     rawAttributes[key] = rawAttributes.GetValueOrDefault(key) + value;
         }
@@ -65,16 +65,21 @@ public static class AnointPassives
     /// granted node IDs.</summary>
     public static IReadOnlyList<ushort> Apply(IEnumerable<Item> activeItems, ModCatalog mods, PassiveTree tree,
         IReadOnlySet<ushort> allocated, IReadOnlyDictionary<ushort, string> tattoos,
-        Dictionary<uint, int> passives, bool hardMode = false, IReadOnlySet<ushort>? excluded = null)
+        Dictionary<uint, int> passives, bool hardMode = false, IReadOnlySet<ushort>? excluded = null,
+        Func<ushort, TimelessJewelEngine.AlternateNode?>? alternateFor = null)
     {
         var granted = Granted(activeItems, mods, allocated, excluded);
         if (granted.Count == 0) return granted;
+        HashSet<ushort>? replaced = null;
         for (int i = 0; i < granted.Count; i++)
         {
-            foreach (var (key, value) in StatsFor(granted[i], tree, tattoos))
+            ushort node = granted[i];
+            var alternate = alternateFor?.Invoke(node);
+            if (alternate is { Replaces: true }) (replaced ??= []).Add(node);
+            foreach (var (key, value) in StatsFor(node, tree, tattoos, alternate))
                 passives[key] = ActorScale.Add(key, passives.GetValueOrDefault(key), value);
         }
-        PassiveBuffAuras.WithSelfBuffs(passives, granted, hardMode);
+        PassiveBuffAuras.WithSelfBuffs(passives, replaced is null ? granted : granted.Where(node => !replaced.Contains(node)), hardMode);
         return granted;
     }
 
