@@ -35,12 +35,14 @@ public static partial class Game
                 && !IsInactive(player, equipped.Id)
                 && catalog.ByHash(equipped.Item.TypeHash) is { } type && catalog.Defences(type) is { } defences)
             {
-                var (a, e, s) = ItemDefences.Calculate(equipped.Item, defences, catalog.Mods);
+                var item = WithBoundModifierEffect(equipped.Item, type.Class,
+                    get?.Invoke(Stat.GlovesModEffectPlusPct) ?? 0, get?.Invoke(Stat.BootsModEffectPlusPct) ?? 0);
+                var (a, e, s) = ItemDefences.Calculate(item, defences, catalog.Mods);
                 int percent = row == PlayerInventories.BodyArmour
                     ? Math.Clamp(get?.Invoke(Stat.WardInsteadOfPctBodyArmourAndEvasion) ?? 0, 0, 100) : 0;
                 decimal armourWard = a * percent / 100m, evasionWard = e * percent / 100m;
                 decimal ward = armourWard + evasionWard
-                    + ItemDefences.Ward(equipped.Item, defences, catalog.Mods);
+                    + ItemDefences.Ward(item, defences, catalog.Mods);
                 yield return (row, (a - armourWard, e - evasionWard, s, ward));
             }
     }
@@ -69,7 +71,7 @@ public static partial class Game
         bool shieldExcluded = get(Stat.MinionsGetShieldStatsInsteadOfYou) != 0
             || get(Stat.GainNoDefencesFromEquippedShield) != 0;
         long life = 0;
-        foreach (var (row, defence) in EquippedArmourDefences(player))
+        foreach (var (row, defence) in EquippedArmourDefences(player, get))
             if (row != PlayerInventories.Offhand1 || !shieldExcluded)
                 life += (long)defence.EnergyShield * percent / 100;
         return ((int)Math.Min(int.MaxValue, life), 0);

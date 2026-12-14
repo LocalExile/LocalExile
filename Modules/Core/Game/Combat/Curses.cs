@@ -371,7 +371,7 @@ public static partial class Game
         {
             monster.Ailments.RefreshChillAndShock(now);
             RefreshGlacialCageChills(monster, now);
-            monster.Ignites.Refresh(now);
+            RefreshMonsterIgnitesLocked(monster, now);
         }
         if (newlyCursed && !fromPlacement && !aura && casterId is null)
         {
@@ -577,6 +577,10 @@ public static partial class Game
         if (curse.Count != 0) ApplyCurseDataLocked(owner, target, 0, effect, curse, now, false, casterStats, casterId: casterId);
     }
 
+    static readonly string[] RandomHitHexes = [.. CurseCatalog.All
+        .Where(entry => !entry.Value.Mark && entry.Value.Family is null && entry.Key != "Pacify")
+        .Select(entry => entry.Key)];
+
     static void CursesOnHitLocked(Player player, SpawnedMonster target, ushort sourceSkill, bool spell, double now,
         IReadOnlyDictionary<uint, int>? sourceStats, IReadOnlyDictionary<uint, int> hitStats,
         bool playerHit, bool ownHit, Random random, bool meleeStrike = false, bool allowSecondaryHextouch = false)
@@ -585,6 +589,10 @@ public static partial class Game
         if (target.Dead || target.Life == 0 || secondary && !allowSecondaryHextouch) return;
         if (!secondary && playerHit)
         {
+            int randomHex = hitStats.GetValueOrDefault(Stat.RandomCurseOnHitPctAgainstUncursedEnemies);
+            if (randomHex > 0 && (!target.HasCurses || !target.Curses.HasActive(now))
+                && RandomRolls.Chance(randomHex, 100, random))
+                ApplyItemCurseLocked(player, target, RandomHitHexes[random.Next(RandomHitHexes.Length)], 1, now, hitStats);
             TemporalChainsOnSuccessfulHitLocked(player, target, now, hitStats,
                 hitStats.GetValueOrDefault(Stat.CurseOnHitPctTemporalChains), random);
             ItemCursesOnHitLocked(player, target, hitStats, now, ownHit, random);

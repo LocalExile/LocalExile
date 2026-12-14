@@ -953,7 +953,7 @@ public static class UtilityFlasks
                 // pools' timing bucket. The pools already add it through Apply, and PassiveBonus reads the passives'
                 // own sources, so the stat does not count it twice.
                 Stat.AttackSpeedPlusPct => Stat.AttackSpeedPlusPct,
-                Stat.LifeRegenerationRatePerMinutePct => stat,   // consecrated ground (FlaskGrounds)
+                Stat.LifeRegenerationRatePerMinutePct or Stat.ManaRegenerationRatePlusPct => stat, // consecrated ground
                 // Quartz: the client's Pathfinding reads virtual_phase_through_objects (0x141ea3618: +0x52e "Phase Through
                 // Objects", which picks its blocker filter, 0x141e81e6c).
                 Stat.PhaseThroughObjects => Stat.VirtualPhaseThroughObjects,

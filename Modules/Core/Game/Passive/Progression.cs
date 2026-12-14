@@ -1291,7 +1291,7 @@ public static partial class Game
             (int Str, int Dex, int Int) Totals(IReadOnlyList<ItemModStats.Worn> active)
             {
                 var ids = active.Select(w => w.Id).ToHashSet();
-                var candidateItems = WithQuiverModifierEffect(AbyssJewels.Sources(active.Select(w => w.Item)
+                var candidateItems = WithWornModifierEffects(AbyssJewels.Sources(active.Select(w => w.Item)
                     .Concat(RingReflections(equipment, i => ids.Contains(i.Id), catalog.Mods)), catalog).ToArray(), catalog, passives);
                 var raw = RawAttributes(candidateItems, resolveForbidden);
                 int requirement = 0;
@@ -1324,7 +1324,7 @@ public static partial class Game
             catalog).ToArray();
         // The Bow Mastery's increased effect on the equipped quiver's own modifiers: scale the quiver in the copy
         // whose stats become the character's, before the raw attributes and the item sum read it.
-        active = WithQuiverModifierEffect(active, catalog, passives);
+        active = WithWornModifierEffects(active, catalog, passives);
         var itemBonuses = ItemBonuses(active);
         // Additional passives granted by active items or mod rules (deduplicated against the allocated tree, anointed
         // equipment passives, and Forbidden Flame/Flesh). Their attribute inputs already participated in ResolveEquipment
@@ -2705,12 +2705,14 @@ public static partial class Game
                 if (received.EffectId == AuraCatalog.TribunalAlly && received.SkillStats is { } stats)
                     foreach (var (key, value) in stats)
                         if (key == Stat.AdditionalBlockPct) tribunalBlock = Math.Max(tribunalBlock, value);
-        int totalAttack = (int)Math.Round(Math.Max(0, rawAttack + tribunalBlock) * blockFactor);
+        rawAttack += tribunalBlock;
+        int totalAttack = (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
         int totalSpell = (int)Math.Round(Math.Max(0, pools.SpellBlockChance + bastionSpellBlock) * blockFactor);
         pools = pools with
         {
             BlockChanceBase = shieldBlock,
             BlockChanceUncapped = Math.Max(0, totalAttack),
+            AttackBlockBeforeMultipliers = (rawAttack, blockFactor),
             AttackBlockAtMaximum = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0,
             SpellBlockAtMaximum = EquipmentInput(Stat.SpellBlockIsMaximumIfNotBlockedRecently) > 0,
             BlockChance = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0
@@ -2725,6 +2727,7 @@ public static partial class Game
             {
                 BlockChance = linkedBlock,
                 BlockChanceUncapped = linkedBlock,
+                AttackBlockBeforeMultipliers = null,
                 BlockChanceMax = sources.GetValueOrDefault(Stat.OverrideMaximumAttackBlockPctFromBulwarkLink),
                 AttackBlockAtMaximum = false,
             };

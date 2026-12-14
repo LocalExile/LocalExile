@@ -404,6 +404,15 @@ public static partial class Game
                     if (frenzy > 0) ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, frenzy, "banner"));
                 }
                 state.Valour = 0;
+                int valourPerFortification = Combined(Stat.BannerGrant1FortifyWhenPlacedPerXResourcesFromRunegraft);
+                if (valourPerFortification > 0 && valour >= valourPerFortification)
+                {
+                    var fortification = FortificationOf(player);
+                    fortification.Read(now);
+                    if (fortification.State.GrantExplicitStacks(now, (int)(valour / valourPerFortification),
+                        stats.GetValueOrDefault(FortificationState.DurationStat)))
+                        EnsureFortificationPools(player);
+                }
                 ShowValour(player, state);
                 AreaBanners.GetOrCreateValue(player.Instance)[id] = banner;
                 player.Area.Buffs.Set(player.Id, new(PlacedBannerBuffRow, player.Id, skill, U68: Buff.Seconds(duration)));

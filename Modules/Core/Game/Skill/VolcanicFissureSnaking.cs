@@ -12,7 +12,7 @@ public static partial class Game
 
     static void ScheduleSnakingFissureLocked(Player player, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, RetainedAreaAttack source,
-        (int X, int Y) from, (int X, int Y) aim, double now, ushort actionHash, ushort sequence, int repeat,
+        int? offCritical, bool ownSlam, (int X, int Y) from, (int X, int Y) aim, double now, ushort actionHash, ushort sequence, int repeat,
         double radiusMore, SkillCriticalRoll criticalRoll, RuthlessUse ruthlessUse, bool cryExerted, bool seismicExerted, int? rallyingDamage,
         VaalUseReservation? payment, IReadOnlyDictionary<uint, int> areaStats)
     {
@@ -203,6 +203,9 @@ public static partial class Game
                         criticalRoll, sequence, repeat + additional - remaining, more: 1, cryExerted, seismicExerted,
                         radiusMore, rallyingDamage, prepared: volley, arrived: true);
                 }
+                if (ownSlam && !first)
+                    TriggerSlamSupportLocked(player, skillId, source.Gem, source.Hand, source.Weapon, offCritical, end, time,
+                        Stat.SupportFissureTriggerFissureOnSlamSkillImpactChancePct, "TriggeredSupportFissure");
                 if (remaining > 0)
                     session.Runtime.Schedule(at + ProjectileRuntime.Time(SnakingFissureContinuation),
                         () => Continue(end, remaining - 1, lastBlast));

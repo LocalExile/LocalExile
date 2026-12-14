@@ -260,43 +260,18 @@ public static partial class Game
         }
     }
 
-    /// <summary>Selects existing links to replace when casting <paramref name="skillId"/> on <paramref name="target"/>,
-    /// respecting <c>link_to_X_additional_random_allies</c> to raise the concurrent link cap per skill.</summary>
+    /// <summary>A manual cast replaces the link on its target. Other targets keep their links.</summary>
     public static LinkSkills.Link[] LinksToReplaceForCastLocked(Player player, ushort skillId, uint target,
-        IReadOnlyDictionary<uint, int> playerStats)
-    {
-        int cap = 1 + Math.Max(0, playerStats.GetValueOrDefault(Stat.LinkToXAdditionalRandomAllies));
-        List<LinkSkills.Link>? replaced = null;
-        List<LinkSkills.Link>? sameSkill = null;
-        foreach (var existing in player.Links.All)
-        {
-            if (existing.Target == target)
-                (replaced ??= []).Add(existing);
-            else if (existing.SkillId == skillId)
-                (sameSkill ??= []).Add(existing);
-        }
-        if (sameSkill is not null && sameSkill.Count >= cap)
-        {
-            sameSkill.Sort(static (a, b) => a.StartedAt.CompareTo(b.StartedAt));
-            int excess = sameSkill.Count - (cap - 1);
-            for (int i = 0; i < excess; i++)
-                (replaced ??= []).Add(sameSkill[i]);
-        }
-        return replaced is null ? [] : [.. replaced];
-    }
+        IReadOnlyDictionary<uint, int> playerStats) =>
+        player.Links.On(target) is { } existing ? [existing] : [];
 
     /// <summary>Automatically links up to <c>link_to_X_additional_random_allies</c> additional eligible nearby allies
     /// (players, companions, or damageable minions) when casting a Link skill.</summary>
     public static void LinkAdditionalRandomAlliesLocked(Player player, ushort skillId, string effectId,
         SupportedGem gem, (ushort Source, ushort Target) rows, IReadOnlyDictionary<uint, int> playerStats,
-        double now, bool infinite, double seconds, bool paysLife, int costPerMinute, List<byte> bytes)
+        double now, bool infinite, double seconds, double lifePerMinute, int costPerMinute, List<byte> bytes)
     {
-        int cap = 1 + Math.Max(0, playerStats.GetValueOrDefault(Stat.LinkToXAdditionalRandomAllies));
-        if (cap <= 1) return;
-        int currentForSkill = 0;
-        foreach (var existing in player.Links.All)
-            if (existing.SkillId == skillId) currentForSkill++;
-        int remainingSlots = cap - currentForSkill;
+        int remainingSlots = playerStats.GetValueOrDefault(Stat.LinkToXAdditionalRandomAllies);
         if (remainingSlots <= 0) return;
 
         var here = player.Walk.Position(now);
@@ -378,7 +353,7 @@ public static partial class Game
                 SkillStats = gem.Stats, BreakGraceSeconds = grace, PlayerTarget = candidate.Peer,
                 StartedAt = now, Until = infinite ? double.PositiveInfinity : now + seconds,
                 HalfAt = infinite ? double.PositiveInfinity : now + seconds / 2,
-                ManaPerMinute = paysLife ? 0 : costPerMinute, LifePerMinute = paysLife ? costPerMinute : 0,
+                ManaPerMinute = costPerMinute - lifePerMinute, LifePerMinute = lifePerMinute,
                 LifePaidAt = now, ManaPaidAt = now, SourceBuff = player.NextBuff++, TargetBuff = player.NextBuff++,
                 SourceRow = rows.Source, TargetRow = rows.Target,
             };

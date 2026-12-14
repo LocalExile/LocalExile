@@ -259,6 +259,25 @@ public static partial class Game
         QueueVaalSoulPresentationLocked(player, "Vaal souls from a supported attack");
     }
 
+    static double? AdvancePassiveVaalSoulsLocked(Player player, double from, double now,
+        IReadOnlyDictionary<uint, int> stats, double? carry)
+    {
+        int perMinute = stats.GetValueOrDefault(Stat.VaalSoulsGainedPerMinute);
+        if (perMinute <= 0 || !player.VaalSouls.CanGain || player.PlayerLife == 0 || player.Closed
+            || player.VaalSoulsRetired || player.Paused || InTown(player) || InGracePeriod(player)
+            || player.VaalPreventionUntil > now || VaalImmortalCallActive(player, now)
+            || SoulGainPreventedByStats(stats))
+            return null;
+        if (carry is null) return 0;
+        double fromEligible = Math.Max(from, player.VaalPreventionUntil);
+        double accrued = carry.Value + Math.Max(0, now - fromEligible) * perMinute / 60;
+        double whole = Math.Floor(accrued + 1e-9);
+        bool gained = false;
+        for (double i = 0; i < whole && player.VaalSouls.Gain(); i++) gained = true;
+        if (gained) QueueVaalSoulPresentationLocked(player, "Vaal souls from passive gain");
+        return Math.Max(0, accrued - whole);
+    }
+
     static void QueueVaalSoulPresentationLocked(Player player, string label)
     {
         var queue = player.Minions.OutputQueue;

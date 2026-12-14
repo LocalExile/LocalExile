@@ -462,6 +462,17 @@ public static partial class Game
     // resistance and damage taken (MonsterDotTaken), the buff off when the last ignite ends, and kills, as Righteous
     // Fire's burn (BurnAround) commits them. They burn on while the player is dead (the kill then gives no experience,
     // MonsterKilled).
+    static void RefreshMonsterIgnitesLocked(SpawnedMonster monster, double now)
+    {
+        var ignites = monster.Ignites;
+        if (!ignites.IgnitedAt(now)) return;
+        if (MaimDotTaken.TryGetValue(monster, out var maim) && maim.Overlaps(ignites.AccruedThrough, now))
+            foreach (double boundary in maim.Boundaries(ignites.AccruedThrough, now).Distinct().Order())
+                ignites.Accrue(boundary, MonsterDotTaken(monster, DamageType.Fire, Math.BitDecrement(boundary)));
+        ignites.Accrue(now, MonsterDotTaken(monster, DamageType.Fire, Math.BitDecrement(now)));
+        ignites.Refresh(now);
+    }
+
     public static Task BurnIgnited(Player player) =>
         TickStrongestDots(player, player.Area.ActiveIgniteMonsters, m => m.Ignites, (m, now) => MonsterDotTaken(m, DamageType.Fire, now),
             "burnt to death by ignite", DamageType.Fire, beforeAdvance: SettleBleedingBeforeIgniteExpiry);

@@ -22,6 +22,8 @@ public sealed class KillOnslaught
     public double Until = double.NegativeInfinity;
     public double SentUntil = double.NegativeInfinity;
     public ushort Buff;
+    double expiryRate = 1;
+    bool deadlineRetimed;
     // A refresh that moves the shown deadline by less than this keeps the client's buff: a hit every tick would
     // otherwise remove and re-add it every tick (#849 review follow-up).
     const double RepresentSeconds = 1;
@@ -67,9 +69,21 @@ public sealed class KillOnslaught
 
     public bool Gain(double now, double seconds)
     {
-        if (seconds <= 0 || now + seconds <= Until) return false;
-        Until = now + seconds;
+        if (seconds <= 0) return false;
+        double next = now + seconds / expiryRate;
+        if (next <= Until) return false;
+        Until = next;
         return true;
+    }
+
+    public bool SetExpiryRate(double now, double rate)
+    {
+        if (expiryRate == rate) return false;
+        double next = RecipientEffectTime.RetimedDeadline(Until, now, expiryRate, rate);
+        expiryRate = rate;
+        if (next == Until) return false;
+        Until = next;
+        return deadlineRetimed = true;
     }
 
     /// <summary>What the client is told at <paramref name="now"/>, marked as told: the buff to remove (0 for none), the
@@ -84,7 +98,8 @@ public sealed class KillOnslaught
         bool show = double.IsFinite(until) && !hidden;
         bool applied = double.IsFinite(until);
         bool remove = Buff != 0 && !show;
-        bool add = show && (Buff == 0 || until - SentUntil >= RepresentSeconds);
+        bool add = show && (Buff == 0 || deadlineRetimed || until - SentUntil >= RepresentSeconds);
+        deadlineRetimed = false;
         if (!remove && !add && applied == Applied) return null;
         var change = (Buff, add ? until - now : (double?)null, applied != Applied);
         Buff = 0;
@@ -104,6 +119,8 @@ public static partial class Game
         var rules = ItemEffectRules.Enabled ? ItemEffectRules.For(player) : null;
         var rolls = rules is not null ? rules.OnslaughtRolls(get) : KillOnslaught.From(get);
         var onslaught = KillOnslaughtOf(player);
+        if (onslaught.SetExpiryRate(AreaTime(player), RecipientEffectTime.Rate(1, get)))
+            MarkPlayerStats(player, PlayerStatStep.Onslaught);
         onslaught.Rolls = rolls;
         onslaught.HitMs = rules is not null ? rules.OnslaughtHitMs(get) : get(Stat.GainOnslaughtOnHitDurationMs);
         onslaught.TauntedKillMs = rules is not null ? rules.OnslaughtTauntedKillMs(get)

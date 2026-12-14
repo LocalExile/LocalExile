@@ -24,7 +24,7 @@ public static partial class Game
     public static double LifeRecoupOf(Func<uint, int> get, DamagePacket taken) =>
         LifeRecovery.NonLeechBlocked(get) ? 0 : UnscaledLifeRecoup(get, taken, 0) * RecoupRate(get, shield: false);
 
-    static double UnscaledLifeRecoup(Func<uint, int> get, DamagePacket taken, int additionalPct)
+    static double UnscaledLifeRecoup(Func<uint, int> get, DamagePacket taken, long additionalPct)
     {
         double life = taken.MinTotal * ((long)get(Stat.DamageTakenGoesToLifeOver4SecondsPct)
             + get(Stat.DamageTakenGoesToLifeManaEsOver4SecondsPct) + additionalPct);
@@ -128,7 +128,7 @@ public static partial class Game
 
     // A hit the player took (after block, mitigation and Fortification), in the area's frame: its recoup starts.
     public static void RecoupHitLocked(Player player, DamagePacket taken, double now,
-        IReadOnlyDictionary<uint, int> stats, bool suppressed = false)
+        IReadOnlyDictionary<uint, int> stats, bool suppressed = false, bool critical = false)
     {
         if (player.Immune || player.PlayerLife == 0 || taken.IsZero) return;
         int Get(uint key) => stats.GetValueOrDefault(key);
@@ -142,7 +142,8 @@ public static partial class Game
             if (!(now >= removedAt && now - removedAt <= RecentEvents.WindowSeconds))
                 afterLeechFilled = 0;
         }
-        double lifeAmount = UnscaledLifeRecoup(Get, taken, whileFrozen + afterLeechFilled);
+        int fromCritical = critical ? Get(Stat.DamageTakenFromCriticalsRecoupedAsLifePct) : 0;
+        double lifeAmount = UnscaledLifeRecoup(Get, taken, (long)whileFrozen + afterLeechFilled + fromCritical);
         // Triple-pool recoup already contributes natively to Energy Shield below, so avoid mirroring it a second time.
         double tripleShare = taken.MinTotal * (long)Get(Stat.DamageTakenGoesToLifeManaEsOver4SecondsPct) / 100d;
         AddLifeRecoupLocked(player, Get, now, lifeAmount, Math.Max(0, lifeAmount - tripleShare));
