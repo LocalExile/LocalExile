@@ -200,7 +200,16 @@ static class HeistTrip
     static void Open(IModuleContext module, Player player, HeistContractPlan plan, Item item,
         IReadOnlyDictionary<uint, int> stats, string token, int signing, string paid, bool opening)
     {
-        if (Layout(plan) is not var (plugin, area)) return;
+        if (Layout(plan) is not var (plugin, area))
+        {
+            // The layout went away since the caller's check (a module reload): end the retired signing as a failed build does.
+            _ = AreaFrames.Start(async () =>
+            {
+                await HeistTravel.Abandon(player, signing);
+                await HeistSignature.Refund(player, token, "That Heist layout is unavailable.");
+            });
+            return;
+        }
         var state = plan.State();
         var mods = new MapMods(stats) { MapRarity = item.Rarity, Corrupted = item.Corrupted };
         var generate = Prepare(player, plan, mods, plugin, state);
