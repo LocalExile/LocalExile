@@ -80,7 +80,7 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   ([Legion](../docs/game/legion.md)). Client checks cover scarab inputs, breakouts, drops and crystal redemption.
   Earlier logs show Lioneye's volleys and fire circle and Aukuna's thrusts. Party visuals still need verification.
   The Enshrouding Crystals drop from the Generals in maps (no Domain roll); the 3% General gem chance is ESTIMATED.
-- **Start:** close the crystal panel on direct transfers, calibrate power and rarity weights, then
+- **Start:** check crystal dismissal on controllers, calibrate power and rarity weights, then
   faction-vs-faction fighting and Domain rewards. Verify Legion sequences in parties and tune the estimated
   Imperial Banner bonuses against retail.
 - **Done when:** the monoliths, scarabs, Domain and crystals match the real client.
