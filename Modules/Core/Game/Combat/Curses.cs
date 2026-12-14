@@ -735,7 +735,8 @@ public static partial class Game
             ApplyCurseLocked(player, target, skill, now, false, gem, playerStats, 0, 1, fromPlacement: fromPlacement);
             return;
         }
-        ApplyCurseTargetsLocked(player, skill, gem, curse, aim, targetId, now, playerStats, cascadeFrom: cascadeFrom);
+        ApplyCurseTargetsLocked(player, skill, gem, curse, aim, targetId, now, playerStats,
+            cascadeFrom: cascadeFrom, fromPlacement: fromPlacement);
     }
 
     static void ApplyCurseTargetsLocked(Player player, ushort skill, SupportedGem gem, CurseCatalog.Definition curse,

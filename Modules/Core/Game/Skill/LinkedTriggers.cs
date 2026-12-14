@@ -216,14 +216,14 @@ public static partial class Game
             double rate = 0;
             void StoreReadyAt(double value) =>
                 state.ReadyAt[CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level)] = value;
+            var actionToken = new TriggeredActionToken();
             var release = PrepareTriggeredPayload(player, session, spell.Skill, aim, Current, origin,
                 triggerbotsMayReplaceOrigin: spellFlag == Stat.TriggerOnTriggerLinkTargetHit,
                 options: new()
                 {
+                    ActionToken = actionToken,
                     FrostblinkRecovery = bonus =>
-                    {
-                        if (bonus > 0) StoreReadyAt(TriggeredReadyAt(now, milliseconds, rate, reset: false, bonus));
-                    },
+                        StoreReadyAt(TriggeredReadyAt(now, milliseconds, rate, reset: false, bonus)),
                 });
             if (release is null) continue;
             if (gem.Supports.FirstOrDefault(s => SupportHas(s, spellFlag)
@@ -247,6 +247,7 @@ public static partial class Game
                 bool lockstep = player.Connection.LockstepClient;
                 ushort sequence = NextLockstepSequence(player);
                 if (!lockstep) sequence &= 0x7fff;
+                actionToken.Bind(sequence);
                 session.World(player.Id, InstanceProtocol.InstantAction(player.Id, spell.Skill, aim.X, aim.Y,
                     sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true),
                     $"0x01ce {family} triggers skill 0x{spell.Skill:x4} at {aim}");

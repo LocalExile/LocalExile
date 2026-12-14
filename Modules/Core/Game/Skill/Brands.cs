@@ -2014,10 +2014,12 @@ public static partial class Game
                 {
                     FrostblinkRecovery = bonus =>
                     {
-                        if (bonus <= 0) return;
                         if (ticket is { } use)
-                            FinishFrostblinkCooldown(player, spellSkillId, use, bonus);
-                        else if (brandCdMs > 0)
+                        {
+                            ApplyFrostblinkCooldownRecovery(player, spellSkillId, use, bonus);
+                            return;
+                        }
+                        if (brandCdMs > 0)
                             StoreBrandReadyAt(TriggeredReadyAt(now, (int)Math.Min(int.MaxValue, brandCdMs), brandRate,
                                 reset: false, bonus));
                     },

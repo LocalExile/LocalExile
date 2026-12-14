@@ -452,6 +452,7 @@ public static partial class Game
                 return false;
             VaalUseReservation? vaal = null;
             double? vaalAttackDeadline = null;
+            bool vaalPlacedProxy = false, vaalPlacedMine = false, vaalTotemProxy = false;
             if (skillId is ushort requested && GemSkillEffects(player)
                 .Any(g => g.Id == requested && SkillsFor(player).VaalBudget(g.Effect, g.Level) is not null))
             {
@@ -462,20 +463,10 @@ public static partial class Game
                 if (reserve)
                 {
                     var kind = PlacedKind(SupportedSkill(player, requested));
-                    bool proxyPlaced = kind.Trap && Supports.Of(effect)?.Types.Contains(32) != true
-                        || kind.Mine && Supports.Of(effect)?.Types.Contains(35) != true;
-                    if (vaal != null && proxyPlaced)
-                    {
-                        // Each placed proxy is created with one skill use's worth of souls and spends it once.
-                        vaal = PlanVaalPlacedProxy(player, vaal, kind.Mine);
-                        if (vaal is null) return false;
-                    }
-                    else if (vaal != null && IsTotemSkill(player, requested))
-                    {
-                        // Each totem proxy likewise needs its own stored use; place what the souls can pay for.
-                        vaal = PlanVaalTotemProxy(player, requested, vaal);
-                        if (vaal is null) return false;
-                    }
+                    // Intrinsic Vaal traps/mines are placed too: each placed copy spends one stored Vaal use.
+                    vaalPlacedProxy = vaal != null && (kind.Trap || kind.Mine);
+                    vaalPlacedMine = kind.Mine;
+                    vaalTotemProxy = vaal != null && !vaalPlacedProxy && IsTotemSkill(player, requested);
                     if (vaal is null) return false;
                     var world = player.RampageWorld;
                     if (!player.OwnedCombatWorker.Bind(player, CombatLifetime!, world.SourceOwner, world, out long generation))
@@ -512,6 +503,19 @@ public static partial class Game
             ushort? payer = reserve && vaal is null && skillId is ushort candidate && PaysOnUse(player, candidate, effect)
                 ? candidate : null;
             if (payer is ushort paying && !CanPaySkillCost(player, paying)) return false;
+            // Placed/totem Vaal proxy counts roll RNG only after every non-mutating admission gate above has passed.
+            if (reserve && vaal is not null && vaalPlacedProxy)
+            {
+                // Each placed proxy (including intrinsic Vaal traps/mines) is created with one stored use's souls.
+                vaal = PlanVaalPlacedProxy(player, vaal, vaalPlacedMine);
+                if (vaal is null) return false;
+            }
+            else if (reserve && vaal is not null && vaalTotemProxy)
+            {
+                // Each totem proxy likewise needs its own stored use; place what the souls can pay for.
+                vaal = PlanVaalTotemProxy(player, vaal.Skill, vaal);
+                if (vaal is null) return false;
+            }
             if (plan is { } cooldown)
             {
                 double now = cooldownAt ?? AreaTime(player);

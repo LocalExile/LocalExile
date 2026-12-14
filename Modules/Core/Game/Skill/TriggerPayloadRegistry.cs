@@ -97,9 +97,19 @@ public static partial class Game
         public TriggerPayloadOptions Options = DefaultTriggerPayloadOptions;
     }
 
+    public sealed class TriggeredActionToken
+    {
+        public ushort Sequence;
+        public bool HasAction;
+        public void Bind(ushort sequence) { Sequence = sequence; HasAction = true; }
+    }
+
     public sealed record TriggerPayloadOptions
     {
         public static readonly TriggerPayloadOptions Default = new();
+        public TriggeredActionToken? ActionToken { get; init; }
+        public Func<SkillCriticalRoll>? CriticalRollFactory { get; init; }
+        public Action<bool>? ReleaseCompleted { get; init; }
         public SpawnedMonster? CurseTarget { get; init; }
         public bool CurseFromPlacement { get; init; }
         public (int X, int Y)? CurseCascadeFrom { get; init; }
@@ -144,8 +154,9 @@ public static partial class Game
     //  - WarcryItem (Eternal Apple): UniqueSocketedWarcryTriggered + exactly one Triggered support + warcry;
     //  - Hextouch/MarkOnHit: linked curse/mark support stats; Hextouch = non-mark curses, MarkOnHit = marks only;
     //  - ItemGrant (worn/implicit item triggers and item-support triggers): one Triggered support must satisfy the
-    //    Spell rules; without one, the effect must be a worn/implicit grant whose client row is Triggerable or
-    //    InbuiltTrigger/Triggered, not placed/totem/Vaal/Retaliation.
+    //    Spell rules for spells or the item-trigger checks for attacks; without one, the effect must be a worn/implicit
+    //    grant whose client row is Triggerable or InbuiltTrigger/Triggered, not placed/totem/Vaal/Retaliation/Channel/
+    //    reservation. A Trigger/ItemGrant matrix representative must carry its trigger support/stat or WornGrant.
     // Route coverage: every Spell route is also tagged SpellOrItem because an item trigger support can release any
     // Triggerable spell route; non-spell families use only their tagged routes (Automation/Autoexertion/WarcryItem,
     // bow routes, Hextouch/MarkOnHit curse). Worn triggers use the explicit ItemGrant-tagged payload route.
@@ -339,9 +350,25 @@ public static partial class Game
         return null;
     }
 
+    static string? ValidateItemSupportTriggerSource(Player player, ushort skillId, SupportedGem gem, SkillCatalog skills)
+    {
+        if (!IsTriggerableByData(gem.Effect))
+            return Supports.Of(gem.Effect)?.Types.Contains(ActiveSkillTypeDisallowTriggerSupports) == true
+                ? "client data excludes trigger supports for this skill (DisallowTriggerSupports)"
+                : "client data does not mark this skill Triggerable";
+        if (Supports.Of(gem.Effect)?.Types.Contains(ActiveSkillTypeChannel) == true)
+            return "channelled skills cannot be triggered by trigger supports";
+        if (PlacedKind(gem) is not (false, false)) return "trap/mine-placed skills cannot be triggered";
+        if (HasTriggerReservation(player, skillId, gem, skills))
+            return "reservation skills cannot be triggered by trigger supports";
+        if (skills.VaalBudget(gem.Effect, gem.Level) is not null) return "Vaal skills cannot be triggered (data: VaalBudget)";
+        return null;
+    }
+
     static string? ValidateTriggerPayloadSource(Player player, ushort skillId, SupportedGem gem, SkillCatalog skills,
         string effect, TriggerSourceFamily family)
     {
+        if (skills.IsRetaliation(gem.Effect)) return "retaliation skills cannot be triggered";
         switch (family)
         {
             case TriggerSourceFamily.Spell:
@@ -436,12 +463,19 @@ public static partial class Game
                     return "totem-deployed skills have no trigger payload executor (client data: SummonsTotem)";
                 int triggeredSupports = gem.Supports.Count(s => s.Effect.Added.Contains(ActiveSkillTypeTriggered));
                 if (triggeredSupports > 1) return "this trigger payload needs exactly one Triggered support";
-                if (triggeredSupports == 1) return ValidateSpellTriggerSource(player, skillId, gem, skills);
+                if (triggeredSupports == 1)
+                    return skills.IsSpell(gem.Effect) && !skills.IsAttack(gem.Effect)
+                        ? ValidateSpellTriggerSource(player, skillId, gem, skills)
+                        : ValidateItemSupportTriggerSource(player, skillId, gem, skills);
                 if (gem.WornGrant is null)
                     return "item-triggered payload requires a worn or implicit grant or a Triggered support";
                 if (!IsTriggerableByData(gem.Effect) && !HasInbuiltTriggerType(gem.Effect))
                     return "client data does not mark this skill Triggerable";
                 if (PlacedKind(gem) is not (false, false)) return "trap/mine-placed skills cannot be triggered";
+                if (Supports.Of(gem.Effect)?.Types.Contains(ActiveSkillTypeChannel) == true)
+                    return "channelled skills cannot be triggered by trigger supports";
+                if (HasTriggerReservation(player, skillId, gem, skills))
+                    return "reservation skills cannot be triggered by trigger supports";
                 return null;
             }
             default:

@@ -99,7 +99,7 @@ public static partial class Game
             {
                 FrostblinkRecovery = bonus =>
                 {
-                    if (ticket is { } use) FinishFrostblinkCooldown(player, skillId, use, bonus);
+                    if (ticket is { } use) ApplyFrostblinkCooldownRecovery(player, skillId, use, bonus);
                 },
             });
             if (release is null || !TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { },

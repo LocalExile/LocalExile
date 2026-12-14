@@ -275,10 +275,12 @@ public static partial class Game
                     bool Current() => session.Active && CurrentGameRules && !player.Paused && !player.Closed
                         && !player.LeavingArea && player.PendingTransfer is null && player.PlayerLife > 0
                         && SameTriggerSource(linkedGem, SupportedSkill(player, linkedId));
+                    if (!Current()) continue;
 
                     var (hitFactor, ailmentFactor) = SnipeStageMultipliers(snipeSupported.Stats, stages, linkedGem.Stats);
                     double dotFactor = SnipeTriggeredDamageFactor(linkedGem.Stats);
                     bool arrowRain = ArrowRain(SkillsFor(player).EffectId(linkedGem.Effect));
+                    bool released = false;
                     var options = new TriggerPayloadOptions
                     {
                         WrapTriggerbots = false,
@@ -286,6 +288,9 @@ public static partial class Game
                         UseSacrifice = false,
                         ImmediateProjectileRelease = !arrowRain,
                         ArrowRainPodDamageFactor = dotFactor,
+                        // Capture the critical roll inside release so the RNG order stays after payment/cooldown.
+                        CriticalRollFactory = () => CaptureSkillCriticalRoll(player, linkedId),
+                        ReleaseCompleted = ok => released = ok,
                         OffenseTransform = arrowRain
                             ? shot => ScaleSnipeOffense(shot, hitFactor, ailmentFactor)
                             : shot => ScaleSnipeOffense(shot, hitFactor, ailmentFactor, dotFactor)
@@ -293,7 +298,7 @@ public static partial class Game
                     };
                     var release = PrepareTriggeredPayload(player, session, linkedId, aim, Current, options: options,
                         family: TriggerSourceFamily.SnipeAttack);
-                    if (release is null) continue;
+                    if (release is null || !Current()) continue;
                     if (!PayMana(player, linkedId, out uint mana, out uint life, 100, triggered: true)) continue;
                     if (mana > 0 || life > 0) { paidAnyCost = true; totalLifeCost += life; }
 
@@ -303,6 +308,7 @@ public static partial class Game
                         support is null ? 50 : SkillsFor(player).CooldownMs(support.Gem.Effect, support.Gem.Level));
                     triggers.ReadyAt[linkedGem.Effect] = now + SingleUseCooldown.EffectiveSeconds(cooldownMs, 1.0, uses: 1);
                     release();
+                    if (!released) continue;
                     fired++;
                     RecordPaidBowAttackLocked(player, linkedId, linkedGem, mana, aim);
                 }

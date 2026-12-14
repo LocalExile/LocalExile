@@ -394,9 +394,7 @@ public static partial class Game
             options: new()
             {
                 FrostblinkRecovery = bonus =>
-                {
-                    if (bonus > 0) StoreReadyAt(TriggeredReadyAt(now, milliseconds, rate, reset, bonus));
-                },
+                    StoreReadyAt(TriggeredReadyAt(now, milliseconds, rate, reset, bonus)),
             });
         if (release is null || !PayMana(player, skillId, out uint mana, out uint life, 100, triggered: true, allowDead: allowDead)) return false;
         var playerStats = CharacterPlayerStats(player);
@@ -508,11 +506,8 @@ public static partial class Game
                 var release = PrepareTriggeredPayload(player, session, spellId, aim, Current, options: new()
                 {
                     FrostblinkRecovery = bonus =>
-                    {
-                        if (bonus > 0)
-                            state.ReadyAt[CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level)] =
-                                TriggeredReadyAt(now, cdMs, rate, reset: false, bonus);
-                    },
+                        state.ReadyAt[CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level)] =
+                            TriggeredReadyAt(now, cdMs, rate, reset: false, bonus),
                 });
                 if (release is null) continue;
 

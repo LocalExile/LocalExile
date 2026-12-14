@@ -84,8 +84,8 @@ public static partial class Game
 
     static void TriggerEnduranceLossWarcryLocked(Player player, double now)
     {
-        if (!CurrentGameRules || player.Closed || player.LeavingArea || player.PendingTransfer is not null
-            || player.Paused || player.PlayerLife == 0 || InTown(player)) return;
+        if (!CurrentGameWork || !CurrentGameRules || player.Closed || player.LeavingArea
+            || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player)) return;
         var session = ProjectilesFor(player);
         if (!session.Active) return;
         var shield = ItemsOf(player).Items(PlayerInventories.Offhand1).FirstOrDefault();
@@ -489,13 +489,15 @@ public static partial class Game
             if (!Current() || GemSkillInstanceDisabled(player, spell.Gem.Effect, spell.Skill, triggered: true) is not null
                 || CooldownForSkill(player, spell.Skill) is not { } cooldown) return false;
             CooldownUseTicket? ticket = null;
+            var actionToken = new TriggeredActionToken();
             var release = PrepareTriggeredPayload(player, session, spell.Skill, aim, Current, triggerTarget: targetId,
                 family: family,
                 options: new()
                 {
+                    ActionToken = actionToken,
                     FrostblinkRecovery = bonus =>
                     {
-                        if (ticket is { } use) FinishFrostblinkCooldown(player, spell.Skill, use, bonus);
+                        if (ticket is { } use) ApplyFrostblinkCooldownRecovery(player, spell.Skill, use, bonus);
                     },
                 });
             if (release is null || !TryBeginCooldownUseCore(player, spell.Gem.Effect, cooldown, instant: true, () => { },
@@ -508,6 +510,7 @@ public static partial class Game
             {
                 ushort sequence = NextLockstepSequence(player);
                 if (!lockstep) sequence &= 0x7fff;
+                actionToken.Bind(sequence);
                 session.World(player.Id, InstanceProtocol.InstantAction(player.Id, spell.Skill, aim.X, aim.Y,
                     sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true),
                     $"0x01ce {label} triggers skill 0x{spell.Skill:x4} at {aim}");

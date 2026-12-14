@@ -16,8 +16,10 @@ public static partial class Game
 
     // Legacy availability wrapper used by the capability profile (no skill instance): resolve through the gem's
     // inferred trigger family and the same source validation as the release path.
+    // Capability-matrix representatives must carry the gem's actual trigger support/stat (or a synthetic WornGrant
+    // for item-grant worn effects); a bare gem with no trigger support/WornGrant intentionally has no ItemGrant route.
     public static bool TriggerPayloadAvailable(Player player, SupportedGem gem) =>
-        TriggerPayloadExecutableForGem(player, 0, gem);
+        !SkillsFor(player).IsRetaliation(gem.Effect) && TriggerPayloadExecutableForGem(player, 0, gem);
 
     // Prepare without payment or a player action. The caller commits the primary cast's cost before release.
     internal static Action? PrepareTriggeredPayload(Player player, ProjectileSession session, ushort id,
@@ -104,7 +106,8 @@ public static partial class Game
                 QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel);
                 LoyaltyTravelSkillTriggered(player);
             }
-            // IceDash's nearby-enemy cooldown recovery belongs to the trigger source's cooldown ledger/ticket.
+            // IceDash's nearby-enemy recovery belongs to the trigger source's cooldown ledger/ticket. It is always
+            // invoked (zero included) so ticket/ledger state synchronizes uniformly; triggerbot wrapping gates it once.
             ctx.Options.FrostblinkRecovery?.Invoke(
                 FrostblinkRecoveryBonus(player, ctx.SkillId, gem.Effect, origin, landing));
             ctx.Session.Enqueue(async () =>
@@ -134,10 +137,12 @@ public static partial class Game
             if (!TryResolveFlameDashDestination(player, ctx.SkillId, departure, targetAim, out var to)) return;
             if (await CommitTravelLanding(player, to, ctx.Current) is not { } from) return;
             RecordFlameDashTravelUse(player, gem, ctx.SkillId, to, AreaTime(player));
-            ushort sequence = TriggeredActionSequence(player);
             RegisterFlameDashGround(player, ctx.SkillId, gem, from, to, ProjectileWorldTime(player));
-            EmitFlameDashGroundSegment(player, ctx.Session, ctx.SkillId, gem, from, to, sequence,
-                $"0x02c8 triggered Flame Dash burning ground ({from.X}, {from.Y}) -> ({to.X}, {to.Y})");
+            // 0x02c8 only updates the client's current action: emit it with the driver's 0x01ce sequence, and skip
+            // the segment record for trigger sources that announce no matching action record.
+            if (ctx.Options.ActionToken is { HasAction: true } action)
+                EmitFlameDashGroundSegment(player, ctx.Session, ctx.SkillId, gem, from, to, action.Sequence,
+                    $"0x02c8 triggered Flame Dash burning ground ({from.X}, {from.Y}) -> ({to.X}, {to.Y})");
             await AreaSkillHit(player, ctx.SkillId, ctx.Skill, from, to, immediate: true,
                 criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: ctx.Current);
         });
@@ -174,12 +179,20 @@ public static partial class Game
 
     static Action? PrepareArrowRainRoute(TriggerPayloadContext ctx)
     {
-        var critical = CaptureSkillCriticalRoll(ctx.Player, ctx.SkillId);
+        SkillCriticalRoll? captured = ctx.Options.CriticalRollFactory is null
+            ? CaptureSkillCriticalRoll(ctx.Player, ctx.SkillId) : null;
         return () =>
         {
-            if (ctx.Current()) ReleaseArrowRain(ctx.Session, ctx.SkillId, ctx.Skill, ctx.Aim, critical, 0,
+            if (!ctx.Current())
+            {
+                ctx.Options.ReleaseCompleted?.Invoke(false);
+                return;
+            }
+            var critical = ctx.Options.CriticalRollFactory is { } factory ? factory() : captured!;
+            ReleaseArrowRain(ctx.Session, ctx.SkillId, ctx.Skill, ctx.Aim, critical, 0,
                 transform: ctx.Options.OffenseTransform,
                 podDamageFactor: ctx.Options.ArrowRainPodDamageFactor);
+            ctx.Options.ReleaseCompleted?.Invoke(true);
         };
     }
 
@@ -394,10 +407,12 @@ public static partial class Game
     {
         var sacrifice = ctx.Options.UseSacrifice
             ? new SacrificeUse(ctx.Player, ctx.SkillId, ctx.Skill.Effect, ctx.Skill.Gem, triggered: true) : null;
-        var critical = CaptureSkillCriticalRoll(ctx.Player, ctx.SkillId);
+        SkillCriticalRoll? captured = ctx.Options.CriticalRollFactory is null
+            ? CaptureSkillCriticalRoll(ctx.Player, ctx.SkillId) : null;
         bool Valid() => ctx.Current() && (sacrifice is null || sacrifice.Current);
         ProjectileUse? Build()
         {
+            var critical = ctx.Options.CriticalRollFactory is { } factory ? factory() : captured!;
             var use = CaptureGemProjectile(ctx.Player, ctx.Session, ctx.SkillId, ctx.Skill, ctx.Aim, critical,
                 from: ctx.BrandOrigin, sacrifice: sacrifice);
             if (ctx.Options.ClientDrawnVolley)
@@ -418,8 +433,17 @@ public static partial class Game
         if (ctx.Options.ImmediateProjectileRelease)
             return () =>
             {
-                if (!Valid()) return;
-                if (Build() is { } use) ctx.Session.ReleaseNow(use);
+                if (!Valid())
+                {
+                    ctx.Options.ReleaseCompleted?.Invoke(false);
+                    return;
+                }
+                if (Build() is { } use)
+                {
+                    ctx.Session.ReleaseNow(use);
+                    ctx.Options.ReleaseCompleted?.Invoke(true);
+                }
+                else ctx.Options.ReleaseCompleted?.Invoke(false);
             };
         return () => ctx.Session.Schedule(ctx.Session.Runtime.Now, Valid, Build);
     }

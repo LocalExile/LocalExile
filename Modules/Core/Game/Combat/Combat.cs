@@ -2426,9 +2426,9 @@ public static partial class Game
         FinishFrostblinkCooldown(player, skillId, blink,
             FrostblinkRecoveryBonus(player, skillId, blink.Effect, from, to));
 
-    // Applies IceDash's nearby-enemy recovery percentage to the cooldown ticket and defers the native refresh
-    // (including the zero-bonus case, so trigger-ticket paths match the manual/Automation ticket behavior).
-    static void FinishFrostblinkCooldown(Player player, ushort skillId, CooldownUseTicket blink, int recoveryBonus)
+    // Applies IceDash's nearby-enemy recovery percentage to the cooldown ticket. Zero bonus is still applied so
+    // ticket-backed trigger paths keep the same SkillReadyAt synchronization as manual/Automation Frostblink.
+    static void ApplyFrostblinkCooldownRecovery(Player player, ushort skillId, CooldownUseTicket blink, int recoveryBonus)
     {
         if (blink is { CooldownReset: false, State: { } cooldown })
         {
@@ -2436,6 +2436,13 @@ public static partial class Game
             cooldown.ApplyUseRecoveryBonus(now, blink.UseVersion, recoveryBonus);
             player.SkillReadyAt[CooldownKey(player, blink.Effect, skillId)] = now + cooldown.RemainingSeconds;
         }
+    }
+
+    // Manual instant/Automation Frostblink: apply the recovery and defer the native refresh until the delimiter
+    // frame has passed. Triggered ticket callers already own one refresh, so they use ApplyFrostblinkCooldownRecovery.
+    static void FinishFrostblinkCooldown(Player player, ushort skillId, CooldownUseTicket blink, int recoveryBonus)
+    {
+        ApplyFrostblinkCooldownRecovery(player, skillId, blink, recoveryBonus);
         DeferFrostblinkRefresh(player, blink);
     }
 
