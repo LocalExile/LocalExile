@@ -16,10 +16,15 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Predictive rain can outlast mana exhaustion.
 
 - Verify passive summon retirement on refund and competing spectral companion sources at the family limit.
-- **Skill synergy follow-ups:** live-verify unified trigger payloads, proxy execution and temporary-aura propagation;
-  add complete Vaal non-minion proxy executors and movement-skill proxy semantics; finish direct-release parity for
-  Hextouch, Mark on Hit, Snipe, Vixen's Entrapment and Eternal Apple; verify triggered Flame Dash ground-segment
-  packets and Frostblink cooldown recovery live; record the Infernal Cry wave-delay policy decision.
+- **Skill synergy follow-ups:** live-verify trigger release paths (Hextouch, Mark on Hit, Vixen's Entrapment, Eternal
+  Apple, Snipe, triggered/socketed Flame Dash 0x02c8 and Frostblink recovery), Vaal/movement proxy packets and
+  temporary-aura party propagation; add dedicated Vaal projectile special-shape proxy wrappers (Vaal Fireball,
+  Spark, Lightning Arrow, Power Siphon), Withering Step spell-totem Elusive/Phasing proxy state, Earthbreaker Vaal
+  slam recipes, and checks for proxy corpse/Cremation/Dark Bargain behavior; record Infernal Cry wave-delay policy.
+- **Execution-context audit:** keep `scripts/re/execution_context_audit.py` at zero unexplained gaps when new skills,
+  supports, Vaal/movement proxies or refusal policies land; live-verify the new proxy/trigger packet recipes.
+- **Trigger cleanup:** route trap hexes, Lioneye's Paws and Triggered Starfall through the registry and deduplicate
+  capability lists across SkillExecutionContexts and PlacedSkills.
 - **Fidelity queue:** rank the 55 approximation/parity caveats by support/synergy impact, then player-facing
   damage/geometry/timing, then art polish.
 

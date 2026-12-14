@@ -868,10 +868,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   Static places a finite orb for self-casts, damage triggers and mines and uses the same hit interval.
 - Frost Bomb variants use their crystal duration and pulse or detonation behavior.
   Forthcoming scales hits and damaging ailments independently by duration, including traps, mines and totems.
-- Detonate Dead and Volatile Dead use eligible corpses and their timed effects across supported cast and proxy paths.
-- Direct, totem, trap, mine and trigger casts share execution-context capability checks; unsupported proxy combinations
-  refuse before cost/cooldown. Totems run Firestorm/Icestorm, Desecrate, Offerings, Cremation, Affliction,
-  Detonate Dead and Dark Bargain; traps/mines run Cremation, Affliction, Flame Surge and Dark Bargain.
+- Detonate Dead variants share one 60-cell corpse walk across direct, trap/mine and spell-totem casts; Vaal's
+  22-corpse chain is one-shot per spell-totem proxy; Cremation proxies use caster snapshots, Volcano needs no corpse.
+- Direct, totem, trap, mine and trigger casts share execution-context capability checks and one profile; unsupported
+  proxy combinations refuse before cost/cooldown. Vaal Arc, Ice Nova, Storm Call, Firestorm, Detonate Dead, Rain of
+  Arrows, Flameblast, Blight, Cold Snap and Lightning Warp execute through totem/trap/mine proxy recipes; Flame Dash,
+  Frostblink/Wintry Blast, Lightning Warp, Blink Arrow and Mirror Arrow execute through movement proxy recipes.
+- Dark Bargain traps/mines use the one-point device life policy; placed Flame Surge applies its burning-hit and
+  burning-ground mechanics; Brandsurge is refused in trap/mine/totem proxies. Execution-context audit
+  (`scripts/re/execution_context_audit.py`) covers 561 active effects across nine contexts with 0 unexplained gaps.
 - Cremation variants place finite geysers and resolve their corpse and impact effects.
 - Unearth pierces along its flight and creates a usable Bone Archer corpse at the landing.
 - Corpse Walk creates ordinary or eligible Spectral Corpses with elapsed walking while its item grant is equipped.
@@ -881,6 +886,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Automation/Autoexertion, bow triggers, Spellslinger, brand and linked sources; unsupported routes refuse explicitly.
   Cold Snap, base Frostblink, Flame Dash, Phase Run, Withering Step, Ambush, Detonate Mines, Corrupting Fever,
   Berserk, Righteous Fire variants, Blood Rage, Exsanguinate of Transmission and Dark Bargain trigger through it.
+  Hextouch, Mark on Hit, Vixen's Entrapment, Eternal Apple, Snipe and socketed Flame Dash share registry releases;
+  triggered/socketed Flame Dash emits the 0x02c8 ground segment and triggered Frostblink applies cooldown recovery.
 - Lightning Conduit protects Shock within the cast area until contact, scales its hit with the target's Shock, and
   consumes that Shock on hit. Conduit of the Heavens selects up to its own target limit.
 - Shock Nova releases a ring and a larger nova, including when cast by a totem, trap or mine. The ring applies the
