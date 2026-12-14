@@ -188,11 +188,13 @@ public static partial class Game
             }
             return false;
         }
-        // A flee walk is not cut short. A minion or temporary ally keeps its own target policy.
+        // A flee walk is not cut short. A minion or temporary ally keeps its own target policy, and so does a
+        // friendly fighter (a Heist rogue, Einhar): it pursues no player, and its fight with a monster near its
+        // leader must not end every tick it trails the player by more than its aggro range.
         // Retail leash: break pursuit when the player (and any targetable ordinary totem) pulls beyond
         // MonsterLeashRange OR when an ordinary monster is dragged beyond 2 × AggroRange from its SpawnAnchor,
         // then walk back to SpawnAnchor.
-        if (!(decoy is null && m.Aggro && !m.Fleeing && !player.Minions.Owns(id) && !m.TemporarilyAllied
+        if (!(decoy is null && m.Hostile && m.Aggro && !m.Fleeing && !player.Minions.Owns(id) && !m.TemporarilyAllied
             && ((MonsterCanTargetOrdinaryTotem(m)
                     ? Math.Min(distance, ClosestLivingTotemDistanceLocked(player, (mx, my), now))
                     : distance) > MonsterLeashRange(m)
