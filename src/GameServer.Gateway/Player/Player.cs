@@ -751,6 +751,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // independent time plain Maim does not refresh; shown with its own maimed buff.
     public double MaimedUntil = double.NegativeInfinity, MaimShownUntil;
     public double DebilitatedUntil = double.NegativeInfinity;
+    public double MaledictedUntil = double.NegativeInfinity;
     public uint DebilitateSource;
     public double MaimedPhysicalTakenUntil = double.NegativeInfinity;
     public ushort MaimBuff;

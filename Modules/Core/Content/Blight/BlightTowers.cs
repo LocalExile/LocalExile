@@ -33,7 +33,7 @@ public static class BlightTowers
     public const string BrittleStatsKey = "blight_brittle";
     public const string SapStatsKey = "blight_sap";
     public const string ScorchStatsKey = "blight_scorch";
-    public const string MaledictionStatsKey = "blight_malediction";
+    const string ScoutMaledictionStatsKey = "blight_scout_malediction";
 
     // BuffDefinitions rows from BlightTowerAuras & BuffDefinitions.sql (3.29.3c).
     public const ushort EmpoweringBuffRow = 1406;    // blight_tower_aura_buff_towers
@@ -85,8 +85,8 @@ public static class BlightTowers
     static readonly IReadOnlyDictionary<uint, int> ScorchDebuffStats =
         new Dictionary<uint, int> { [Stat.BaseResistAllElementsPct] = -20 };
 
-    static readonly IReadOnlyDictionary<uint, int> MaledictionDebuffStats =
-        new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPct] = 10, [Stat.DamagePlusPct] = -10 };
+    static readonly IReadOnlyDictionary<uint, int> ScoutMaledictionStats =
+        new Dictionary<uint, int> { [Stat.MaledictionOnHit] = 1 };
 
     static readonly Func<uint, int> ZeroStats = static _ => 0;
     static readonly IReadOnlyDictionary<uint, int> EmptyRingStats = new Dictionary<uint, int>();
@@ -559,7 +559,7 @@ public static class BlightTowers
             // Minion towers: summon a full squad only when every previously summoned minion is dead.
             if (TryGetMinionSpec(tower.Id, out string minionVarietyId, out int baseMinionCount))
             {
-                await StepMinionTower(player, d, spot, tower, minionVarietyId, baseMinionCount, empower, ringStats, atlasTowerMore * mapTowerMore, living, now, update);
+                await StepMinionTower(player, d, spot, tower, minionVarietyId, baseMinionCount, empower, ringStats, atlasTowerMore * mapTowerMore, now, update);
                 continue;
             }
 
@@ -1139,8 +1139,7 @@ public static class BlightTowers
         m.Ailments.WithoutDamage(kind, seconds, now, ZeroStats, s => m.Effects[s], area: 1, stated: magnitude);
 
     static async Task StepMinionTower(Player player, Defence d, Spot spot, BlightTables.Tower tower,
-        string minionVarietyId, int baseCount, int empower, IReadOnlyDictionary<uint, int> ringStats, double moreDamageFactor,
-        List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> living, double now,
+        string minionVarietyId, int baseCount, int empower, IReadOnlyDictionary<uint, int> ringStats, double moreDamageFactor, double now,
         Func<Player, uint, Func<byte[]>, string, Task> update)
     {
         bool isScout = tower.Id == "FlyingMinionTower";
@@ -1192,43 +1191,6 @@ public static class BlightTowers
             }
         }
 
-        // Scout Malediction ring anoint (12347) & Sentinel life leech ring anoint (12348) while minions are alive.
-        if (aliveMinions.Count > 0)
-        {
-            if (isScout && ringStats.GetValueOrDefault(Stat.BlightScoutTowerMinionsInflictMalediction) > 0)
-            {
-                foreach (uint mid in aliveMinions)
-                {
-                    if (!player.Area.Monsters.TryGetValue(mid, out var mm)) continue;
-                    var mp = mm.Walk.Position(now);
-                    foreach (var enemy in living)
-                        if (Dist(mp.X, mp.Y, enemy.Pos.X, enemy.Pos.Y) <= 22.0)
-                            ApplyTimedControl(d, enemy.Id, enemy.M, MaledictionStatsKey, now + 4.0, MaledictionDebuffStats);
-                }
-            }
-            if (isSentinel && ringStats.GetValueOrDefault(Stat.BlightSentinelTowerMinionsLifeLeechPct) > 0)
-            {
-                List<(uint Id, uint Life)>? healed = null;
-                using (ProjectileMutation(player))
-                {
-                    foreach (uint mid in aliveMinions)
-                        if (player.Area.Monsters.TryGetValue(mid, out var mm) && !mm.Dead && mm.Life > 0 && mm.Life < mm.MaxLife)
-                        {
-                            uint nextLife = Math.Min(mm.MaxLife, mm.Life + Math.Max(1u, mm.MaxLife / 20));
-                            if (nextLife != mm.Life)
-                            {
-                                mm.Life = nextLife;
-                                (healed ??= []).Add((mid, nextLife));
-                            }
-                        }
-                }
-                if (healed is not null)
-                    foreach (var (mid, life) in healed)
-                        await update(player, mid, () => InstanceProtocol.LifeUpdate(mid, life),
-                            $"0x01c5 Blight Sentinel minion 0x{mid:x} leech heal");
-            }
-        }
-
         if (!needSpawn) return;
         if (Monsters.Find(minionVarietyId) is not { Supported: true } variety) return;
 
@@ -1273,6 +1235,8 @@ public static class BlightTowers
                     m.NoRewards = true;
                     m.BlightTowerDamageMore = moreDamageFactor;
                     if (minionTempStats.Count > 0) m.SetTemporaryStats("blight_tower_minion", minionTempStats);
+                    if (grantsMalediction) m.SetTemporaryStats(ScoutMaledictionStatsKey, ScoutMaledictionStats);
+                    if (sentinelLeech > 0) m.SetTemporaryStats(SentinelLeechStatsKey, LeechStats());
                 });
             if (id != 0) spawned.Add(id);
         }
@@ -1337,7 +1301,6 @@ public static class BlightTowers
             m.RemoveTemporaryStats(BrittleStatsKey);
             m.RemoveTemporaryStats(SapStatsKey);
             m.RemoveTemporaryStats(ScorchStatsKey);
-            m.RemoveTemporaryStats(MaledictionStatsKey);
         }
     }
 
