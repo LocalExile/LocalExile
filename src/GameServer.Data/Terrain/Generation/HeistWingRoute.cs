@@ -178,11 +178,12 @@ public sealed record HeistWingRoute(int Intro, bool Flipped, IReadOnlyList<Heist
 
         // 0x141f42720 fits job rooms to equal-sized neutral placements. Unused room
         // requirements join the job doors; 0x141f425b0 picks among unassigned connections.
+        // A job without its doors turns them into rooms only when it rolled a room too.
         void Obstacles(ref TinyMt random, ClientRow[] rooms, List<Room> path, ClientRow[] doors,
             int roomCount, int doorCount, string column)
         {
             var table = ClientTables.Table("HeistRooms");
-            if (!doors.Any(d => Has(d.IntOrNull(column))))
+            if (roomCount > 0 && !doors.Any(d => Has(d.IntOrNull(column))))
             {
                 roomCount += doorCount;
                 doorCount = 0;
