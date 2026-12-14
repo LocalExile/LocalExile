@@ -27,7 +27,7 @@ public static partial class Game
     // Prepare without payment or a player action. The caller commits the primary cast's cost before release.
     internal static Action? PrepareTriggeredPayload(Player player, ProjectileSession session, ushort id,
         (int X, int Y) aim, Func<bool> current, (int X, int Y)? brandOrigin = null, SpawnedMonster? brandedTarget = null,
-        uint triggerTarget = 0, bool allowDead = false, bool damageTaken = false, bool triggerbotsMayReplaceOrigin = false,
+        uint triggerTarget = 0, bool allowDead = false, bool triggerbotsMayReplaceOrigin = false,
         TriggerSourceFamily family = TriggerSourceFamily.Spell)
     {
         var gem = SupportedSkill(player, id);
@@ -35,9 +35,7 @@ public static partial class Game
         if (skill.Name is null) return null;
         var resolution = ResolveTriggerPayload(player, id, gem, family);
         if (!resolution.Available || resolution.Route?.Prepare is null) return null;
-        if (resolution.Kind is not (TriggerPayloadKind.SelfBuff or TriggerPayloadKind.RighteousFire
-            or TriggerPayloadKind.JunBloodRageGrant or TriggerPayloadKind.ZoneSpell or TriggerPayloadKind.ArrowRain)
-            && (brandOrigin is null || triggerbotsMayReplaceOrigin)
+        if (resolution.Route.WrapTriggerbots && (brandOrigin is null || triggerbotsMayReplaceOrigin)
             && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget,
                 out var botRelease, allowDead, family))
             return botRelease;
@@ -51,7 +49,6 @@ public static partial class Game
             Aim = aim,
             Current = current,
             Family = family,
-            PreparedAt = AreaTime(player),
             BrandOrigin = brandOrigin,
             BrandedTarget = brandedTarget,
             PreferredTarget = triggerTarget != 0 ? triggerTarget : brandedTarget?.ObjectId ?? 0,

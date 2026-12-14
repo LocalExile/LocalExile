@@ -34,9 +34,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DB = ROOT / "data" / "client.db"
 
-# Item classes (ItemClasses row index) used by WeaponIdentity.Allows.
-ONE_HAND_MELEE_ROWS = set()
-
 # Explicit reasons for stats with no C# reader.  These are NOT behavioural gaps:
 # display/client presentation or compatibility/tag/PvP metadata.
 NON_BEHAVIOURAL = {
@@ -93,21 +90,21 @@ NON_BEHAVIOURAL = {
     "base_damage_not_from_skill_user": ("compatibility", "General's Cry damage-owner attribution handled in MirageWarriors effect-id path"),
 }
 
-# Behavioural gaps: no reader and no explicit non-behavioural reason.
-# name -> (subsystem, note)
+# Regression detectors: these stats had no reader before Workstream 2. If a future change removes
+# their consumer the audit reports them again; name -> (subsystem, note).
 BEHAVIOURAL_GAPS = {
-    "support_remote_mine_2_base_mine_duration": ("area", "High-Impact Mine duration override not read; PlacedSkills reads BaseMineDuration only"),
-    "support_locus_mine_base_mine_duration": ("area", "Locus Mine duration override not read; PlacedSkills reads BaseMineDuration only"),
-    "terrain_arrow_attachment_chance_reduction_+%": ("traversal", "Rain/arrow terrain attachment chance reduction not consumed (geometry approximation)"),
-    "prismatic_burst_unchosen_type_damage_-100%_final": ("damage", "Prismatic Burst unchosen-type penalty not read"),
-    "totem_targets_ignoring_action_distance": ("minion", "Earthbreaker totem target distance rule not read"),
-    "living_lightning_number_of_minions_to_spawn": ("minion", "Living Lightning spawn count not read; LivingLightningDefinition uses BaseNumberOfLivingLightningAllowed"),
-    "minion_targeting_use_parent_location": ("minion", "Hiveborn companion minion targeting not read"),
-    "number_of_warcries_exerting_this_action": ("trigger", "General's Cry exerting-warcry count stat not read"),
-    "trigger_effect_group_on_block": ("trigger", "Item-granted block-trigger support stat not read; BlockTriggers path has no stat consumer"),
-    "unique_spells_triggered_on_shocked_kill": ("trigger", "SocketedKillSpells dispatches by EffectId, stat not read"),
-    "gain_onslaught_ms_on_skill_use": ("aura/buff", "Item-granted golem support onslaught duration not read"),
-    "support_rupture_bleeding_time_passed_+%_final": ("ailments/DoT", "RuptureBuffs.cs hardcodes 25% per stack instead of reading stat"),
+    "support_remote_mine_2_base_mine_duration": ("area", "High-Impact Mine base mine duration override"),
+    "support_locus_mine_base_mine_duration": ("area", "Locus Mine base mine duration override"),
+    "terrain_arrow_attachment_chance_reduction_+%": ("traversal", "Arrow terrain attachment chance reduction"),
+    "prismatic_burst_unchosen_type_damage_-100%_final": ("damage", "Prismatic Burst unchosen-type penalty"),
+    "totem_targets_ignoring_action_distance": ("minion", "Earthbreaker totem target distance rule"),
+    "living_lightning_number_of_minions_to_spawn": ("minion", "Living Lightning spawn count"),
+    "minion_targeting_use_parent_location": ("minion", "Hiveborn companion minion targeting location"),
+    "number_of_warcries_exerting_this_action": ("trigger", "General's Cry exerting-warcry count"),
+    "trigger_effect_group_on_block": ("trigger", "Item-granted block-trigger support stat"),
+    "unique_spells_triggered_on_shocked_kill": ("trigger", "Item-granted shocked-kill trigger stat"),
+    "gain_onslaught_ms_on_skill_use": ("aura/buff", "Item-granted golem support onslaught duration"),
+    "support_rupture_bleeding_time_passed_+%_final": ("ailments/DoT", "Rupture bleed-speed time-passed stat"),
 }
 
 # Dynamic readers: stats built by interpolation (Stat.Of($\"...\")) not caught by literal scan.
@@ -265,13 +262,6 @@ def effect_stats(t, pl_by_set, effect):
     return out
 
 
-def stat_identifier(name):
-    words = re.split(r"_+", name.replace("+", "_Plus_").replace("%", "_Pct_").replace("-", "_Minus_"))
-    text = "".join(w[:1].upper() + w[1:] for w in words if w)
-    text = re.sub(r"[^A-Za-z0-9]", "", text)
-    return "_" + text if not text or text[0].isdigit() else text
-
-
 def strip_comments(state, line):
     out = []; i = 0; n = len(line); in_block = state; in_str = False
     while i < n:
@@ -375,9 +365,8 @@ def matches(expression, types, empty):
     return any(stack)
 
 
-def weapon_allows(allowed, actual_class, all_one_hand_melee=False):
-    return (not allowed or (actual_class is not None and actual_class in allowed)
-            or (all_one_hand_melee and any(x in ONE_HAND_MELEE_ROWS for x in allowed)))
+def weapon_allows(allowed, actual_class):
+    return not allowed or (actual_class is not None and actual_class in allowed)
 
 
 def compatible(support, types, minion_types, weapon=None):

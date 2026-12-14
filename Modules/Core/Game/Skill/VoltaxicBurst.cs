@@ -27,7 +27,8 @@ public static partial class Game
     }
 
     internal sealed record VoltaxicBurstMark(ProjectileSession Owner, double Until, int Radius, int LifePercent,
-        IReadOnlyDictionary<uint, int> Stats, IReadOnlyList<GemSupports.Applied> Supports);
+        IReadOnlyDictionary<uint, int> Stats, IReadOnlyList<GemSupports.Applied> Supports,
+        ushort SkillId = 0, int Effect = -1, int BaseCriticalChance = 0);
 
     internal sealed record VoltaxicBurstDeath(VoltaxicBurstMark Mark, uint Entity, SpawnedMonster Corpse,
         (int X, int Y) At, long Time);
@@ -157,14 +158,17 @@ public static partial class Game
         }
     }
 
-    static void MarkVoltaxicBurstHit(Player player, uint monsterId, int effect, IReadOnlyDictionary<uint, int> own,
+    static void MarkVoltaxicBurstHit(Player player, uint monsterId, ushort skillId, int effect, IReadOnlyDictionary<uint, int> own,
         IReadOnlyList<GemSupports.Applied> supports, double now, int radius)
     {
         int percent = own.GetValueOrDefault(Stat.CorpseExplosionMonsterLifePctLightning);
         if (percent <= 0 || !player.Area.Monsters.TryGetValue(monsterId, out var monster)) return;
         var session = ProjectilesFor(player);
         if (!session.Active) return;
-        VoltaxicBurstMarks.AddOrUpdate(monster, new(session, now + VoltaxicBurstDebuffSeconds, radius, percent, own, supports));
+        var supported = skillId == 0 ? null : SupportedSkill(player, skillId);
+        int baseCrit = effect >= 0 ? SkillsFor(player).SpellCritChance(effect, supported?.Level ?? 1) ?? 0 : 0;
+        VoltaxicBurstMarks.AddOrUpdate(monster, new(session, now + VoltaxicBurstDebuffSeconds, radius, percent, own, supports,
+            skillId, effect, baseCrit));
     }
 
     /// <summary>Queues Voltaxic Burst's corpse explosion when an enemy killed by or shortly after its hit dies.</summary>
@@ -214,7 +218,7 @@ public static partial class Game
                     sequence: sequence, repeat: repeat, damageMore: damageMore, radiusOverride: radius,
                     criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: current, brandedTarget: brandedTarget,
                     hitAndAilmentMore: beidatMore * stackMore,
-                    onHit: id => MarkVoltaxicBurstHit(Player, id, gem.Effect, liveSource.Stats, liveSource.Supports,
+                    onHit: id => MarkVoltaxicBurstHit(Player, id, gem.Id, gem.Effect, liveSource.Stats, liveSource.Supports,
                         ProjectileWorldTime(Player), radius)));
             });
         }
@@ -244,7 +248,7 @@ public static partial class Game
                 double now = ProjectileWorldTime(Player);
                 TotemNovaLocked(Player, this, totem, centre, radius, sequence, damageMore: stackMore,
                     ailmentDamageMore: stackMore,
-                    onHit: id => MarkVoltaxicBurstHit(Player, id, gem.Effect, spell.Stats, spell.Supports, now, radius));
+                    onHit: id => MarkVoltaxicBurstHit(Player, id, totem.SkillId, gem.Effect, spell.Stats, spell.Supports, now, radius));
             });
         }
 
@@ -271,7 +275,7 @@ public static partial class Game
                 var supports = SupportedSkill(Player, placed.Skill).Supports;
                 PlacedAreaDamageLocked(Player, placed, centre, radius, now, totalMore, currentSkill: true,
                     spellDamage: true, spatialSpell: true,
-                    onHit: id => MarkVoltaxicBurstHit(Player, id, placed.Effect, placed.Own, supports, now, radius),
+                    onHit: id => MarkVoltaxicBurstHit(Player, id, placed.Skill, placed.Effect, placed.Own, supports, now, radius),
                     ailmentDamageMore: totalMore);
             });
         }
@@ -306,7 +310,8 @@ public static partial class Game
                 basis, damage.Resolve, stats,
                 Penetration.Of(stats, Stats, attack: false, skill: mark.Stats),
                 StatValue(Stat.CannotPenetrateOrIgnoreElementalResistances), "Voltaxic Burst",
-                conversion: conversion);
+                source: mark.SkillId == 0 ? null : new(mark.Effect, stats, mark.Stats, true, mark.SkillId),
+                conversion: conversion, baseCriticalChance: mark.BaseCriticalChance);
         }
     }
 }

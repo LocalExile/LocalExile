@@ -86,7 +86,6 @@ public static partial class Game
         public required (int X, int Y) Aim;
         public required Func<bool> Current;
         public required TriggerSourceFamily Family;
-        public required double PreparedAt;
         public (int X, int Y)? BrandOrigin;
         public SpawnedMonster? BrandedTarget;
         public uint PreferredTarget;
@@ -405,7 +404,8 @@ public static partial class Game
         if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.ManaforgedAttack)) return true;
         if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.MaloneyAttack)) return true;
         if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.SnipeAttack)) return true;
-        return TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.WarcryItem);
+        if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.WarcryItem)) return true;
+        return TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.ItemGrant);
     }
 
     internal static string? TriggerPayloadExclusionReason(Player player, ushort skillId, SupportedGem gem)

@@ -1376,7 +1376,7 @@ public static partial class Game
         bool ruin = effect == TrarthanBargain;
         bool voltaxicBurst = IsVoltaxicBurst(effect);
         bool zone = effect is FrostShieldEffect or SigilOfPowerEffect;
-        bool darkBargain = IsDarkBargain(player, placed.Effect) || effect == "DarkPactAltY";
+        bool darkBargain = IsDarkBargain(player, placed.Effect);
         bool cremation = CremationEffect(effect);
         bool affliction = IsAfflictionEffect(effect);
         bool flameSurge = effect is "FlameSurge" or "FlameSurgeAltX";
@@ -1426,6 +1426,7 @@ public static partial class Game
             else if (darkBargain)
             {
                 if (!Current()) return;
+                // A placed device has one life and cannot sacrifice its last point; skeleton blasts still use the owner's.
                 var (blasts, self, _) = DarkBargainPrepare(player, placed.Own, placed.At, placed.At, now, 1, 1);
                 double selfMore = self ? DarkBargainSelfMore(placed.Own) : 1;
                 var critical = CaptureSkillCriticalRoll(player, placed.Skill);
@@ -1455,6 +1456,7 @@ public static partial class Game
             }
             else if (flameSurge)
             {
+                if (!Current()) return;
                 int reach = SkillRadius(player, 30 + placed.Own.GetValueOrDefault(Stat.ActiveSkillBaseAreaLengthPlus),
                     placed.Own, spell: true, placed.Effect);
                 var direction = GroundSlamWave.Direction(placed.At, aim);

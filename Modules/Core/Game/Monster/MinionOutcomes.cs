@@ -141,7 +141,7 @@ public static partial class Game
         SetStats(player, victimId, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
         if (monster.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(monster, now);
         SpreadPestilentStrike(player, victimId, monster, now);
-        if (SpreadContagionLocked(player, victimId, monster, ProjectileWorldTime(player)) is { } contagion)
+        if (SpreadContagionLocked(player, victimId, monster, now) is { } contagion)
             ProjectilesFor(player).EnqueueLater(() => ShowContagionSpread(player, contagion.At, contagion.Radius, contagion.Ao));
         RememberCursedCorpse(player, victimId, monster);
         QueueInfernalBlowDeath(monster, now);

@@ -137,7 +137,7 @@ public static partial class Game
         payload[Stat.SkillIsNonPathing] = 1;
         if (IsRighteousFireTotem(SkillsFor(player).EffectId(gem.Effect)))
             payload[Stat.ActiveSkillAreaOfEffectRadius] = RighteousFireTotemRadius(player, gem);
-        else if (IsDarkBargain(player, gem.Effect) || SkillsFor(player).EffectId(gem.Effect) == "DarkPactAltY")
+        else if (IsDarkBargain(player, gem.Effect))
             payload[Stat.ActiveSkillAreaOfEffectRadius] = SkillRadius(player, gem.Stats, spell: true, gem.Effect);
         else if (SpellTotemNova(player, gem.Effect) || IsVortex(SkillsFor(player).EffectId(gem.Effect))
             || IsGroundBladeBlast(SkillsFor(player).EffectId(gem.Effect))
@@ -529,7 +529,7 @@ public static partial class Game
             var golem = GolemData.Find(effect);
             bool nova = SpellTotemNova(player, gem.Effect);
             bool zone = effect is FrostShieldEffect or SigilOfPowerEffect;
-            bool darkBargain = IsDarkBargain(player, gem.Effect) || effect == "DarkPactAltY";
+            bool darkBargain = IsDarkBargain(player, gem.Effect);
             bool desecrate = IsDesecrateEffect(effect);
             bool detonateDead = DetonateDeadEffect(effect);
             bool affliction = IsAfflictionEffect(effect);
@@ -694,7 +694,7 @@ public static partial class Game
                 bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
                 var aimAt = aim;
                 session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
-                    session.Enqueue(() => Desecrate(player, totem.SkillId, aimAt, Current, triggered: true)));
+                    session.Enqueue(() => Desecrate(player, totem.SkillId, aimAt, Current, triggered: true, totem: true)));
                 continue;
             }
             if (cremation)
@@ -730,7 +730,10 @@ public static partial class Game
                     bool scavenging = effect == "DetonateDeadAltX";
                     bool chaining = effect == "DetonateDeadAltY";
                     bool vaal = effect == "VaalDetonateDead";
-                    int limit = vaal ? 22 : chaining ? 8 : 1;
+                    int limit = vaal ? 22 : chaining ? 8
+                        : effect == "DetonateDead"
+                            ? session.DetonateDeadCorpseCount(spell.Stats, TotemCasterStats(CharacterPlayerStats(player)))
+                            : 1;
                     int index = 0;
                     Detonate();
                     void Detonate()
@@ -1210,19 +1213,6 @@ public static partial class Game
                     _ => ClientDrawnVolley(player, session, totem.SkillId, gem,
                         CaptureGemProjectile(player, session, totem.SkillId, gem, ReleaseAim(),
                             CaptureSkillCriticalRoll(player, totem.SkillId), sequence, totem: totem), sequence, 0));
-                continue;
-            }
-            if (!UsesProjectileRuntime(gem.Effect) && !SkillsFor(player).IsAttack(gem.Effect)
-                && SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality).CanHit)
-            {
-                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
-                var own = SupportedSkill(player, totem.SkillId).Stats;
-                var centre = SkillsFor(player).IsNova(gem.Effect) ? SpellCentre(player, gem.Effect, totem.At, aim) : aim;
-                int hitRadius = SkillRadius(player, own, spell: true, gem.Effect);
-                session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
-                {
-                    if (Current()) TotemNovaLocked(player, session, totem, centre, hitRadius, sequence);
-                });
                 continue;
             }
             long releaseAt = ProjectileRuntime.Time(totem.NextCast);

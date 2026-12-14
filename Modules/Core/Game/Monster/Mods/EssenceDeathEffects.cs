@@ -308,7 +308,7 @@ public static partial class Game
         var at = insect.Walk.Position(AreaTime(player));
         insect.Life = 0;
         insect.Dead = true;
-        if (SpreadContagionLocked(player, id, insect, ProjectileWorldTime(player)) is { } contagion)
+        if (SpreadContagionLocked(player, id, insect, AreaTime(player)) is { } contagion)
             ProjectilesFor(player).EnqueueLater(() => ShowContagionSpread(player, contagion.At, contagion.Radius, contagion.Ao));
         insect.DeathSkillsTriggered = true;
         insect.NoRewards = true; // self-destruction has no killer and earns no kill rewards

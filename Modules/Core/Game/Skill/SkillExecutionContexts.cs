@@ -133,13 +133,13 @@ public static partial class Game
             || skills.HasType(effect, "Link") || skills.HasType(effect, "Blessing") || skills.HasType(effect, "Banner")
             || skills.HasType(effect, "Stance") || skills.IsRetaliation(effect)) return false;
         if (Supports.Of(effect)?.Types.Contains(47) == true && !IsChannelledSpellTotemEffect(player, effect)
-            && !IsStormbind(player, effect)) return false;
+            && !IsStormbind(player, effect) && effectId != WitherEffect && !IsWinterOrb(effect)) return false;
         if (skills.IsVaal(effect) && IsUnsupportedVaalEffectId(effectId, totem: true)) return false;
         return TriggerSummonSpellForEffect(player, effect)
             || GolemData.Find(effectId) is not null
             || TotemSummonEffect(player, effectId) is not null
             || IsDesecrateEffect(effectId) || IsOfferingEffect(effectId) || IsAfflictionEffect(effectId)
-            || IsDarkBargain(player, effect) || effectId is "DarkPactAltY" or TrarthanBargain
+            || IsDarkBargain(player, effect) || effectId == TrarthanBargain
             || IsFallingStorm(player, effect) || CremationEffect(effectId)
             || DetonateDeadEffect(effectId) || VolatileDeadEffect(effectId)
             || CurseCatalog.All.ContainsKey(effectId) || IsContagionEffect(effectId)
@@ -160,8 +160,7 @@ public static partial class Game
             || effectId is ManabondEffect or IcestormEffect or "StormCall" or "StormCallAltX"
             || IsVortex(effectId) || IsColdSnap(effectId)
             || IsVoltaxicBurst(effectId) || IsFrostWall(effectId) || effectId == StormCascadeEffect
-            || UsesProjectileRuntime(effect) && ResolveProjectileDefinition(effect) is not null
-            || (!UsesProjectileRuntime(effect) && SkillHitPlan.ForSkill(skills, effect, 1).CanHit);
+            || UsesProjectileRuntime(effect) && ResolveProjectileDefinition(effect) is not null;
     }
 
     // Variant of TriggerSummonSpell for effect-only callers (SpellTotemEffect has no skill instance).
@@ -214,7 +213,8 @@ public static partial class Game
         if (skills.IsWarcry(effect)) return "warcry skills have no spell-totem executor";
         if (skills.IsRetaliation(effect)) return "retaliation skills have no spell-totem executor";
         if (IsSelfBuffProxyUnsupported(player, gem)) return "self-buff skills have no spell-totem executor";
-        if (skills.IsChannelled(effect) && !IsChannelledSpellTotemEffect(player, effect) && !IsStormbind(player, effect))
+        if (skills.IsChannelled(effect) && !IsChannelledSpellTotemEffect(player, effect) && !IsStormbind(player, effect)
+            && id != WitherEffect && !IsWinterOrb(effect))
             return "this channelled skill has no spell-totem executor";
         if (SpellTotemExecutorEffect(player, effect)) return null;
         return "this skill has no spell-totem executor";
@@ -253,7 +253,7 @@ public static partial class Game
         bool utility = TriggerSummonSpell(player, gem) || GolemData.Find(id) is not null
             || IsDesecrateEffect(id) || MinionUtility(id) || IsOfferingEffect(id)
             || CurseCatalog.All.ContainsKey(id) || IsContagionEffect(id) || IsBaneEffect(id)
-            || IsAfflictionEffect(id) || IsDarkBargain(player, effect) || id is TrarthanBargain
+            || IsAfflictionEffect(id) || IsDarkBargain(player, effect) || id == TrarthanBargain
             || IsBrandSkill(player, effect) || IsTotemBrandEffect(id) || IsBrandRecall(player, effect)
             || IsBladefallTrarthus(gem.Effect) || VolatileDeadEffect(id) || DetonateDeadEffect(id)
             || CremationEffect(id) || IsFallingStorm(player, effect) || IsStormCall(id)
@@ -266,7 +266,10 @@ public static partial class Game
 
     /// <summary>The full capability profile for one resolved skill instance. Data flags come from client skill types
     /// and support-added types; Executable flags require a real server delivery recipe for that context.</summary>
-    public static SkillExecutionProfile SkillExecutionProfileOf(Player player, SupportedGem gem)
+    public static SkillExecutionProfile SkillExecutionProfileOf(Player player, SupportedGem gem) =>
+        SkillExecutionProfileOf(player, gem, 0);
+
+    static SkillExecutionProfile SkillExecutionProfileOf(Player player, SupportedGem gem, ushort skillId)
     {
         var skills = SkillsFor(player);
         int effect = gem.Effect;
@@ -311,8 +314,10 @@ public static partial class Game
         if (triggerData)
         {
             data |= SkillExecutionCaps.Trigger;
-            if (id is not null && IsTriggerableByData(effect) && TriggerPayloadAvailable(player, gem))
-                executable |= SkillExecutionCaps.Trigger;
+            bool triggerExecutable = skillId != 0
+                ? TriggerPayloadExecutableForGem(player, skillId, gem)
+                : id is not null && IsTriggerableByData(effect) && TriggerPayloadAvailable(player, gem);
+            if (triggerExecutable) executable |= SkillExecutionCaps.Trigger;
             else triggerRefusal = "this trigger payload has no server executor";
         }
         if (SkillHasType(gem, 64) || skills.IsBrand(effect))
@@ -350,7 +355,7 @@ public static partial class Game
         bool totemContext = gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0;
         var kind = PlacedKind(gem);
         if (!totemContext && !kind.Trap && !kind.Mine) return null;
-        var profile = SkillExecutionProfileOf(player, gem);
+        var profile = SkillExecutionProfileOf(player, gem, skillId);
         if (profile.Has(profile.Data, SkillExecutionCaps.Totem) && !profile.Executes(SkillExecutionContext.Totem))
             return profile.TotemRefusal ?? "this skill has no spell-totem executor";
         if (profile.Has(profile.Data, SkillExecutionCaps.Trap) && !profile.Executes(SkillExecutionContext.Trap))

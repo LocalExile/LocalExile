@@ -97,7 +97,7 @@ public static partial class Game
             });
         }
 
-        int DetonateDeadCorpseCount(IReadOnlyDictionary<uint, int> skill, IReadOnlyDictionary<uint, int> caster)
+        internal int DetonateDeadCorpseCount(IReadOnlyDictionary<uint, int> skill, IReadOnlyDictionary<uint, int> caster)
         {
             const uint key = Stat.DetonateDeadPctChanceToDetonateAdditionalCorpse;
             int chance = (int)Math.Clamp((long)skill.GetValueOrDefault(key) + caster.GetValueOrDefault(key), 0, 100);

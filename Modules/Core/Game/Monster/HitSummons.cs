@@ -174,6 +174,11 @@ public static partial class Game
             int copies = livingLightning
                 ? Math.Max(1, GolemStat(LivingLightningGem(player, gem).Stats, Stat.LivingLightningNumberOfMinionsToSpawn))
                 : 1;
+            if (livingLightning)
+            {
+                int room = Math.Max(0, limit - alive.Length);
+                copies = Math.Min(copies, Math.Max(1, room));
+            }
             for (int copy = 0; copy < copies && Current(); copy++)
             {
                 uint id = await SummonFighterCore(player, request.Source, definition,

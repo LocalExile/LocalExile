@@ -1657,7 +1657,8 @@ public static partial class Game
                 if (!ReferenceEquals(other, target)
                     && player.Area.Monsters.GetValueOrDefault(otherId) == other
                     && other is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
-                    && BrandMonsterMarks.TryGetValue(other, out var sourceMark) && sourceMark.PenanceEnergy > 0)
+                    && BrandMonsterMarks.TryGetValue(other, out var sourceMark) && sourceMark.PenanceEnergy > 0
+                    && ReferenceEquals(sourceMark.SpreadSource, brand))
                     sources.Add((otherId, other, other.Walk.Position(now)));
 
             var claimed = new HashSet<uint>();

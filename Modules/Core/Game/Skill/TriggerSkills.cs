@@ -379,7 +379,7 @@ public static partial class Game
         if (!current() || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now, sharedLinkedReady: !isolatedImposed)
             || imposed is not null && now < imposed.GetValueOrDefault(triggerKey)) return false;
         var release = PrepareTriggeredPayload(player, session, skillId, aim, current, triggerTarget: triggerTarget,
-            allowDead: allowDead, damageTaken: support?.Effect.Id == DamageTakenTriggerSupport, family: family);
+            allowDead: allowDead, family: family);
         if (release is null || !PayMana(player, skillId, out uint mana, out uint life, 100, triggered: true, allowDead: allowDead)) return false;
         var playerStats = CharacterPlayerStats(player);
         int milliseconds = TriggeredSpellCooldownMilliseconds(player, skillId, gem,

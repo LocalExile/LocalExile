@@ -8,7 +8,10 @@ public sealed class MonsterRuptures
     public const int Maximum = 4;
     public const double Seconds = 3;
 
-    public sealed record Rupture(long Id, double Until, int Percent, int TimePassedPercent);
+    public sealed record Rupture(long Id, double Until, int Percent, int TimePassedPercent)
+    {
+        public Rupture(long Id, double Until, int Percent) : this(Id, Until, Percent, 0) { }
+    }
     readonly List<Rupture> active = [];
     long nextId;
     double expiryRate = 1;
@@ -57,6 +60,9 @@ public sealed class MonsterRuptures
         for (int i = 0; i < active.Count; i++) sum += active[i].TimePassedPercent;
         return sum;
     }
+
+    /// <summary>Compatibility overload for callers without Rupture Support time-passed scaling.</summary>
+    public void Add(double now, int percent) => Add(now, percent, 0);
 
     /// <summary>Adds one Rupture, replacing the one that ends first when there are already four.</summary>
     public void Add(double now, int percent, int timePassedPercent)

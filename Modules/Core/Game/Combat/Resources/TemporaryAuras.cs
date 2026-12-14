@@ -52,6 +52,9 @@ public static partial class Game
         (Stat.BaseImmuneToShock, Stat.ImmuneToShock),
     ];
 
+    static readonly Dictionary<uint, uint[]> TemporaryAuraFlagTargets =
+        TemporaryAuraFlagStats.GroupBy(p => p.Source).ToDictionary(g => g.Key, g => g.Select(p => p.Target).ToArray());
+
     internal static bool IsBlessing(SupportedGem skill) => IsBlessingSkill(skill)
         && GolemStat(skill.Stats, Stat.SupportAuraDurationBaseBuffDuration) > 0;
 
@@ -275,9 +278,9 @@ public static partial class Game
         foreach (var aura in auras)
         {
             if (!aura.AffectsSelf || !IsTemporaryAuraEffect(aura.EffectId)) continue;
-            var source = TemporaryAuraEffectStats(aura);
-            foreach (var (from, to) in TemporaryAuraFlagStats)
-                if (source.FirstOrDefault(s => s.Item1 == from).Item2 != 0) stats[to] = 1;
+            foreach (var (stat, value) in TemporaryAuraEffectStats(aura))
+                if (value != 0 && TemporaryAuraFlagTargets.TryGetValue(stat, out var targets))
+                    foreach (uint target in targets) stats[target] = 1;
         }
     }
 
