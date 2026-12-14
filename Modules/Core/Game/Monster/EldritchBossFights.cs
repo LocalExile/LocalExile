@@ -40,7 +40,11 @@ internal sealed class InfiniteHungerFight(uint id, SpawnedMonster boss, Player p
     (int X, int Y) escapeAt;
     uint escapeFx;
     (int X, int Y)? returnAt;
+    readonly HashSet<Player> inMire = [];
     const string MirePortal = "Metadata/Terrain/EndGame/MapAtlasPrimordial/PrimordialBoss1/Objects/SideArenaPortal";
+
+    // Called by AtlasBossFight.Unbind under lock (players).
+    protected override void OnUnbound(Player player) => inMire.Remove(player);
 
     // The generated side room has a one-way exit. Put the party on connected ground away from that exit.
     bool FindMire(Player player, out (int X, int Y) landing)
@@ -53,18 +57,20 @@ internal sealed class InfiniteHungerFight(uint id, SpawnedMonster boss, Player p
         if (portal?.TeleportTo is not { } home) return false;
         var exit = (X: portal.GridX, Y: portal.GridY);
         var goal = layout.Validated(exit);
+        var back = layout.Validated(home);
         bool Open(int x, int y) => layout.WalkableFor(x, y, 0) && !player.Barrier.Contains((x, y));
         for (int i = 0; i < 8; i++)
         {
             double angle = Math.Tau * i / 8;
             var start = layout.Validated((exit.X + (int)(Math.Cos(angle) * 34), exit.Y + (int)(Math.Sin(angle) * 34)));
-            if (Distance(start, exit) is < 24 or > 54 || !Open(start.X, start.Y)) continue;
+            if (Distance(start, exit) is < 24 or > 54 || Distance(start, exit) >= Distance(start, back)
+                || !Open(start.X, start.Y)) continue;
             var path = ClientPathfinder.FindPath(start, goal, Open, layout.GridW, layout.GridH, maxRange: 5,
                 limit: ClientPathfinder.SearchLimit.Expansions1000);
             if (path.Count == 0 || Distance(path[^1], exit) > 8) continue;
             landing = start;
             escapeAt = exit;
-            returnAt = layout.Validated(home);
+            returnAt = back;
             return true;
         }
         return false;
@@ -72,11 +78,17 @@ internal sealed class InfiniteHungerFight(uint id, SpawnedMonster boss, Player p
 
     static async Task CrossMire(Player peer, (int X, int Y) at)
     {
+        if (peer.Closed || peer.LeavingArea) return;
+        Interlocked.Increment(ref peer.ActionCount);
         using (ProjectileMutation(peer))
             peer.Walk.Teleport(at.X, at.Y, ProjectileWorldTime(peer));
-        await SendWorldRecord(peer, peer.Id,
-            InstanceProtocol.Teleport(peer.Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ),
-            $"[InfiniteHunger] Drowning Mire transfer to {at}");
+        try
+        {
+            await SendWorldRecord(peer, peer.Id,
+                InstanceProtocol.Teleport(peer.Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ),
+                $"[InfiniteHunger] Drowning Mire transfer to {at}");
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
     }
 
     protected override async Task Ticks(Player player, double now)
@@ -179,10 +191,17 @@ internal sealed class InfiniteHungerFight(uint id, SpawnedMonster boss, Player p
         if (FindMire(player, out var landing))
         {
             centre = escapeAt;
-            foreach (var peer in Watchers()) await CrossMire(peer, landing);
+            lock (players) inMire.Clear();
+            foreach (var peer in Watchers())
+            {
+                if (peer.Closed || peer.LeavingArea) continue;
+                await CrossMire(peer, landing);
+                if (!peer.Closed && !peer.LeavingArea) lock (players) inMire.Add(peer);
+            }
         }
         else
         {
+            lock (players) inMire.Clear();
             // A fight spawned without the authored side room keeps its in-place escape vortex.
             double dir = AreaRng(player).NextDouble() * Math.Tau;
             escapeAt = player.Layout.Near((centre.X + (int)(Math.Cos(dir) * 34), centre.Y + (int)(Math.Sin(dir) * 34)));
@@ -206,16 +225,21 @@ internal sealed class InfiniteHungerFight(uint id, SpawnedMonster boss, Player p
         // Check if any player reached the escape vortex to return immediately.
         var players = Watchers();
         if (players.Length == 0) return;
+        bool InSideRoom(Player peer) => returnAt is { } home
+            && Distance(peer.Walk.Position(now), escapeAt) < Distance(peer.Walk.Position(now), home);
+        bool WasInMire(Player peer) { lock (this.players) return inMire.Contains(peer); }
         bool escaped = players.Any(p => Distance(p.Walk.Position(now), escapeAt) <= 8
-            || returnAt is { } back && Distance(p.Walk.Position(now), back) <= 8);
-        if (escaped || now >= mireEnds)
+            || returnAt is not null && WasInMire(p) && !InSideRoom(p));
+        bool emptySideRoom = returnAt is not null && !players.Any(InSideRoom);
+        if (escaped || emptySideRoom || now >= mireEnds)
         {
             submerged = false;
             if (returnAt is { } home)
                 foreach (var peer in players)
-                    if (Distance(peer.Walk.Position(now), escapeAt) < Distance(peer.Walk.Position(now), home))
+                    if (InSideRoom(peer))
                         await CrossMire(peer, home);
             returnAt = null;
+            lock (this.players) inMire.Clear();
             await RemoveEffect(escapeFx);
             escapeFx = 0;
             await ClearDrowningDebuffs();
@@ -235,6 +259,7 @@ internal sealed class InfiniteHungerFight(uint id, SpawnedMonster boss, Player p
             var tick = mireDot with { Damage = mireDot.Damage.Scale(0.25) };
             foreach (var peer in players)
             {
+                if (returnAt is not null && !InSideRoom(peer)) continue;
                 var st = AtlasBosses.EffectsOf(peer);
                 st.HungerDrowningStacks = Math.Min(20, st.HungerDrowningStacks + 1);
                 // Drowning is the pre-submerge visual. Sending it here crashes 3.29.3d on the first tick.
@@ -261,12 +286,22 @@ internal sealed class InfiniteHungerFight(uint id, SpawnedMonster boss, Player p
     protected override async Task OnIntermissionAborted(Player player)
     {
         submerged = false;
+        returnAt = null;
+        lock (players) inMire.Clear();
         await RemoveEffect(escapeFx);
         escapeFx = 0;
         await ClearDrowningDebuffs();
     }
 
-    protected override Task OnCleanup(Player player) => ClearDrowningDebuffs();
+    protected override Task OnCleanup(Player player)
+    {
+        submerged = false;
+        returnAt = null;
+        lock (players) inMire.Clear();
+        return ClearDrowningDebuffs();
+    }
+
+    protected override void OnStop() { lock (players) inMire.Clear(); }
 }
 
 /// <summary>

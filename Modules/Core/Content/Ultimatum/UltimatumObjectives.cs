@@ -157,8 +157,13 @@ public sealed partial class UltimatumModule
             if (view.Npc == 0 && live.Run.Current == UltimatumRun.Stage.Claimed && live.Run.Completed == live.Run.Limit
                 && Npcs.Find(UltimatumTables.Trialmaster) is { Supported: true } host)
             {
-                var at = p.Layout.Near((live.X + 16, live.Y));
-                view.Npc = await SpawnNpc(p, host with { StateMachine = NpcStates(host, live) }, at.X, at.Y, 0);
+                lock (p.Npcs)
+                    view.Npc = p.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
+                if (view.Npc == 0)
+                {
+                    var at = p.Layout.Near((live.X + 16, live.Y));
+                    view.Npc = await SpawnNpc(p, host with { StateMachine = NpcStates(host, live) }, at.X, at.Y, 0);
+                }
             }
             return;
         }
