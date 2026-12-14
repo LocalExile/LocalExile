@@ -103,21 +103,6 @@ public static partial class Game
             }
         }
 
-        // Starlight Chalice: "Inflict Fire, Cold and Lightning Exposure on nearby Enemies on use": Exposure's default
-        // -10% for its default 4 s, as the player inflicts it (cannot_inflict_exposure, extra and minimum stats).
-        if (local.GetValueOrDefault(Stat.LocalFlaskInflictFireColdLightningExposureOnNearbyEnemiesOnUse) != 0)
-        {
-            var at = player.Walk.Position(now);
-            foreach (var (_, m) in player.Area.MonstersNear(at, FlaskNearbyRadius))
-            {
-                if (!m.Hostile || m.Dead || m.Life == 0 || Dist(at, m.Walk.Position(now)) > FlaskNearbyRadius
-                    || m.Effects[Stat.ImmuneToExposure] > 0) continue;
-                for (int i = 0; i < ExposureTypes.Length; i++)
-                    if (InflictedExposure(character, ExposureTypes[i], DefaultExposure) is < 0 and var magnitude)
-                        Expose(m, i, magnitude, now);
-            }
-        }
-
         if (local.GetValueOrDefault(Stat.LocalUniqueRemoveLifeAndRegenEsFromRemovedLife) != 0 && player.PlayerLife > 1)
         {
             uint removed = player.PlayerLife - 1;
