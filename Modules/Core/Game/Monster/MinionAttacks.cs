@@ -194,11 +194,11 @@ public static partial class Game
         if (supported is not null && beast is not null)
         {
             ailmentFactor = MeatShieldDamage(player, beast.Own, t, now);
-            int powerCharges = BeastPowerChargeCount(player, id, m, now);
+            int powerCharges = BeastChargeCount(player, id, m, now, ChargeType.Power);
             double conditional = ConditionalSupportMore(beast.Own, attack: !a.Spell,
                 chilled: t.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
                 lowLife: FlaskRecovery.LowLife(t.Life, t.MaxLife), fullLife: m.Life >= m.MaxLife, lifetap: false,
-                poisonStacks: t.Poisons.Stacks(now), powerCharges: powerCharges, enduranceCharges: 0);
+                poisonStacks: t.Poisons.Stacks(now), powerCharges: powerCharges, enduranceCharges: BeastChargeCount(player, id, m, now, ChargeType.Endurance));
             critical = CanCritTarget(t, effects.Stats, now) && GolemCriticalStrike(supported, m.Mods, random.Next(10_000),
                 additionalIncrease: MinionPowerChargeCritIncrease * powerCharges + IcicleMineCriticalChance(t, now),
                 additionalChance: t.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] + BrittleCriticalChance(t, now));
@@ -274,6 +274,19 @@ public static partial class Game
         bool knockedBack = false;
         if (supported is not null && beast is not null)
         {
+            if (melee && player.Beasts.Active is { } active && active.Id == id && ReferenceEquals(active.Monster, m))
+            {
+                // The support is linked to the summon, not the monster's native attack.
+                var summon = SupportedSkill(player, active.SourceSkill).Stats;
+                int gain = GolemStat(summon, Stat.GainEnduranceChargeOnMeleeStun) != 0 ? 100
+                    : GolemStat(summon, Stat.GainEnduranceChargeOnMeleeStunPct);
+                if (gain > 0)
+                    stun = stun with { OnStun = () =>
+                    {
+                        if (ReferenceEquals(player.Beasts.Active, active) && !m.Dead && RandomRolls.Chance(gain, 100, random))
+                            GrantBeastChargeLocked(player, active, ChargeType.Endurance, 1, now);
+                    } };
+            }
             PhantasmsOnHitLocked(player, t, beast.Source, now, random, beast);
             if (feedingFrenzy && (t.Life < lifeBefore || shieldBefore > 0 && MonsterEnergyShieldOf(t).Current < shieldBefore))
                 FeedingFrenzyOnHitLocked(player, beast, now);
