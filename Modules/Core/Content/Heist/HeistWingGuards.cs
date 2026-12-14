@@ -420,10 +420,19 @@ static partial class HeistWingGuards
         await HeistJobs.Tick(player);
         if (player.Frames.MemberCount == 1)
         {
-            if (player.PlayerLife > 0 && HeistTrip.WingAt(player) is { } wing)
+            if (player.PlayerLife == 0) return;
+            if (HeistTrip.WingAt(player) is { } wing)
             {
                 ObserveWing(player, wing.WingIndex);
                 await FollowCrew(player, player, wing, dt);
+            }
+            else if (LastWing(player, run) is { } left)
+            {
+                // The escape route leads out of the wing into the entrance (or a
+                // Grand Heist's bypass hall). The crew of the last wing comes
+                // along: a rogue far away is put beside the player, then follows.
+                foreach (byte hired in Watch(player, left).Following)
+                    await FollowRogue(player, player, CompanionId(player, left, hired), false);
             }
             return;
         }
@@ -774,6 +783,10 @@ static partial class HeistWingGuards
         foreach (var (id, observed) in duty.Observers)
             if (duty.Observers.TryRemove(id, out _)) observed.Token.Dispose();
     }
+
+    static HeistContractPlan? LastWing(Player player, HeistContractPlan run) =>
+        ObservedWing.TryGetValue(player.Instance, out var last) && last.Value >= 0
+            ? run.Wings.FirstOrDefault(w => w.WingIndex == last.Value) : null;
 
     // Moving to another wing ends the last one's observers.
     static void ObserveWing(Player player, int wing)
