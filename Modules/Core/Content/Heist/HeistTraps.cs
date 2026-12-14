@@ -1,7 +1,10 @@
 using System.Globalization;
+using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
+using GameServer.Data.Ggpk;
+using GameServer.Data.Terrain;
 using GameServer.Data.Terrain.Generation;
 
 namespace GameServer.Modules.Heist;
@@ -51,6 +54,29 @@ static partial class HeistHazards
         var shape = ClientTables.Table("GeometryAttack").By("Id")[catalog.BehaviourVariation(catalog.EffectRow(name))].Single();
         return shape.Int("__col4") == 3 ? shape.Int("__col7") / 2d : shape.Int("__col6");
     }
+
+    // Disarm_Landmine.ot animates landmine_orange.ao; its detonate clip's contact
+    // event is when the explosion lands.
+    static readonly Lazy<double> MineContact = new(() =>
+    {
+        const string ao = "metadata/effects/spells/monsters_effects/league_heist/landmine/landmine_orange.ao";
+        try
+        {
+            if (!File.Exists(GamePack.DefaultFile) || GamePack.Default.TryRead(ao) is not { } bytes) return 0;
+            string text = TerrainText.Decode(bytes);
+            int start = text.IndexOf("animations = '", StringComparison.Ordinal);
+            if (start < 0) return 0;
+            start += "animations = '".Length;
+            using var json = JsonDocument.Parse(text[start..text.IndexOf('\'', start)]);
+            foreach (var clip in json.RootElement.EnumerateArray())
+                if (clip.GetProperty("name").GetString() == "detonate")
+                    foreach (var e in clip.GetProperty("events").EnumerateArray())
+                        if (e.GetProperty("name").GetString() == "contact") return e.GetProperty("time").GetDouble();
+        }
+        catch (IOException) { }
+        catch (JsonException) { }
+        return 0;
+    });
 
     sealed class Trap(Site site, MonsterAttack attack, byte level, Placement? end)
     {
@@ -178,8 +204,7 @@ static partial class HeistHazards
                         {
                             if (!SteppedOn(site) || !instance.SetState(trap.Spent)) continue;
                             trap.Triggered = true;
-                            // The placed mine's detonate clip contacts at 45 ms.
-                            trap.Contact = now + .045021;
+                            trap.Contact = now + MineContact.Value;
                             instance.ContentState[trap.Spent] = trap.Contact.ToString("R", CultureInfo.InvariantCulture);
                             await SendWorldRecord(p, site.Id, InstanceProtocol.ActionStarted(site.Id, site.Tile.X, site.Tile.Y,
                                 site.Tile.X, site.Tile.Y, SkillId, trap.Source.NextSequence(), p.MonsterOrderFlags),
