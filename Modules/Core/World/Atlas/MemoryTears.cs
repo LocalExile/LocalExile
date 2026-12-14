@@ -145,6 +145,7 @@ public static partial class MemoryTears
     static readonly Dictionary<int, AtlasProgress.Node[]> Neighbours = [];
     static Dictionary<string, MemoryLineTypeInfo> _typesById = new(StringComparer.OrdinalIgnoreCase);
     static Dictionary<int, MemoryLineTypeInfo> _typesByCurrencyRow = [];
+    static Dictionary<(int Type, int Step), int> _densityByTypeAndStep = [];
     static Dictionary<string, AreaInfo> _areasById = new(StringComparer.OrdinalIgnoreCase);
 
     static readonly string[] MemoryEncounterAreas =
@@ -347,7 +348,22 @@ public static partial class MemoryTears
                 if (currencyRow is int cr) byCurrency[cr] = info;
             }
         }
+        var densityByTypeAndStep = new Dictionary<(int Type, int Step), int>();
+        if (ClientTables.Has("MemoryLineModifiers"))
+        {
+            foreach (var row in ClientTables.Table("MemoryLineModifiers"))
+            {
+                if (row.IntOrNull("MemoryLineType") is not int type || type < 0
+                    || row.IntOrNull("__col1") is not int step || step < 0) continue;
+                int[] statRows = [.. row.Ints("Stats")];
+                int[] values = [.. row.Ints("StatValues")];
+                for (int i = 0; i < Math.Min(statRows.Length, values.Length); i++)
+                    if (statRows[i] == (int)Stat.MapZanaInfluenceDoodadDensity - 1)
+                        densityByTypeAndStep[(type, step)] = values[i];
+            }
+        }
         _typesById = byId;
+        _densityByTypeAndStep = densityByTypeAndStep;
         _typesByCurrencyRow = byCurrency;
         LoadMemoryAltarMods();
     }
@@ -692,6 +708,12 @@ public static partial class MemoryTears
         {
             foreach (var (statKey, statVal) in typeInfo.Stats)
                 extraStats[statKey] = extraStats.GetValueOrDefault(statKey) + statVal;
+
+            if (_densityByTypeAndStep.TryGetValue((typeInfo.Row, active.CurrentStepIndex), out var density))
+                extraStats[Stat.MapZanaInfluenceDoodadDensity] = density;
+        }
+        foreach (var reward in active.AltarRewards ?? [])
+            extraStats[reward.Stat] = extraStats.GetValueOrDefault(reward.Stat) + reward.Value;
 
         var mods = new MapMods(extraStats) { Implicit = extraStats, MapRarity = ItemRarity.Rare };
         request.Opening = new MapDevice.Opening(area, mods)
