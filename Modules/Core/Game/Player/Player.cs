@@ -1505,8 +1505,13 @@ public static partial class Game
             double bloodRage = BloodRageDegen(player);
             double physicalRate = player.Degens.Physical;
             if (bloodRage > 0)
-                physicalRate -= bloodRage * Math.Clamp(PlayerDamageReduction(player, stats).Physical,
+            {
+                stats ??= CharacterPlayerStats(player);
+                double takenBloodRage = bloodRage * BloodRageTakenFactor(player, stats, now);
+                physicalRate += takenBloodRage - bloodRage;
+                physicalRate -= takenBloodRage * Math.Clamp(PlayerDamageReduction(player, stats).Physical,
                     0, DamageModel.DamageReductionCap) / 100d;
+            }
             physicalTrapCarry += physicalRate * DegenSeconds(GuardDamageOverTime(player, DamageType.Physical), lethe, recoveryFrom, now)
                 * trapTakenFactor;
         }
