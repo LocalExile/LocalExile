@@ -425,17 +425,22 @@ public static partial class Game
 
     // A saved own kit, rebuilt in its saved order: each entry keeps the actor skill id the client was told
     // (0x4000 + its place in the kit), including continuation-only ones (saved as ~effect) between chosen ones.
-    // An entry the rebuilt kit lacks, and every continuation, is the effect's plain attack, as the owner built it.
+    // The kit comes from the module that built it (MonsterKitHooks.OwnedKit), so its own shaping survives; any entry,
+    // continuations included, matches by effect. Without one it is rebuilt from the bare effects, and an entry the
+    // rebuilt kit lacks, and every continuation, is the effect's plain attack.
     static IReadOnlyList<MonsterKitSkill> OwnedKit(Player player, MonsterCatalog.Variety variety, byte level, IReadOnlyList<int> effects)
     {
-        List<MonsterKitSkill> rebuilt = [.. BossKits.KitFromEffects(player, variety, level, [.. effects.Where(e => e >= 0)])];
+        var owned = MonsterKitHooks.HasOwnedKitProviders ? MonsterKitHooks.OwnedKit(player, variety, level, effects) : null;
+        List<MonsterKitSkill> rebuilt = owned is not null ? [.. owned]
+            : [.. BossKits.KitFromEffects(player, variety, level, [.. effects.Where(e => e >= 0)])];
         var all = new MonsterKitSkill[effects.Count];
         for (int i = 0; i < effects.Count; i++)
         {
             bool continuation = effects[i] < 0;
             int effect = continuation ? ~effects[i] : effects[i];
             ushort id = (ushort)(0x4000 + i);
-            int at = continuation ? -1 : rebuilt.FindIndex(k => k.Effect == effect && !k.ContinuationOnly);
+            int at = owned is not null ? rebuilt.FindIndex(k => k.Effect == effect)
+                : continuation ? -1 : rebuilt.FindIndex(k => k.Effect == effect && !k.ContinuationOnly);
             MonsterKitSkill skill;
             if (at >= 0) { skill = rebuilt[at]; rebuilt.RemoveAt(at); }
             else skill = new(effect, BossKits.ApplyNativeConversion(BossKits.AttackFor(player, variety, level, effect, id))
