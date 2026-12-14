@@ -501,7 +501,7 @@ public static partial class MapStrongboxes
     /// <summary>Plans the map's guarded Vaal Vessels (Chests 2337, Strongboxes row 31; the Vaal Temple's implicit 13962
     /// <c>map_vaal_temple_spawn_additional_vaal_vessels</c> = 10): one box per stat point, placed on walkable cells apart
     /// from the Ambush roll (the vessel's own SpawnWeight is 0), 30 cells clear of the boxes already planned. The box's own
-    /// mods 7970 (the guards: three normal packs; its Vaal side-area boss, 15761, is not summoned) and 13163
+    /// mods 7970 (a Vaal side-area boss and three normal guard packs) and 13163
     /// (<c>dropped_items_are_corrupted</c>) come with its type, so the box is corrupted. A Rollable type (the Exquisite
     /// vessel, Strongboxes row 32) also rolls a rarity and explicit mods (ChestSupporterVaal*, Mods 36630-36636, weight
     /// only on tag 1074 vaal_empowered); stat 19385 also comes from Valdo's supporter Mods 36637 (value 10). Positions,
