@@ -1403,6 +1403,13 @@ public static partial class Game
                 more *= Math.Max(0, 1 + GolemStat(shot.SkillStats, Stat.TriggerBrandSupportHitDamagePlusPctFinalVsBrandedEnemy) / 100.0);
             if (!shot.Spell && shot.FarShot) more *= WardBreakEffects.FarShot(contact.Projectile.Distance);
             if (!shot.Spell && shot.PointBlank) more *= WardBreakEffects.PointBlank(contact.Projectile.Distance);
+            if (shot.FarArrowHitMorePct != 0 && projectileContact && shot.DirectAttackContact && shot.ProjectileAttack != false)
+            {
+                var use = contact.Projectile.Use;
+                bool close = ownHit ? InCloseRange(Player, target, at) : TargetAccuracy.InCloseRange(
+                    ((Actor(use.Emitter, contact.At)?.Position(contact.At) ?? use.Origin) - Vector(target.Walk.Position(at))).Length);
+                if (!close) more *= Math.Max(0, 1 + shot.FarArrowHitMorePct / 100d);
+            }
             more *= deadeyeFarShotMore;
             if (shot.ShatteringSteelAmmoHitBonus > 0)
                 more *= 1 + shot.ShatteringSteelAmmoHitBonus * Math.Clamp((70 - contact.Projectile.Distance) / 60, 0, 1);

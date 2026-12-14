@@ -788,6 +788,9 @@ public static partial class Game
             CloseArrowHitMorePct = projectileAttack && firesArrows
                 && hitInputs is { WieldingBow: true, Secondary: false }
                 ? Get(Stat.UniqueChinSolCloseRangeBowDamagePlusPctFinal) : 0,
+            FarArrowHitMorePct = projectileAttack && firesArrows
+                && hitInputs is { WieldingBow: true, Secondary: false }
+                ? Get(Stat.UniqueFoulbornChinSolNotCloseRangeBowDamagePlusPctFinal) : 0,
             FinalSpellRepeat = spell && repeat > 0 && repeatsLeft == 0,
             DirectAttackContact = hitInputs is { Attack: true, Secondary: false },
             Secondary = hitInputs?.Secondary == true,

@@ -152,6 +152,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     public GameServer.Core.Projectiles.ProjectileActorKey? ExcludedTarget { get; init; }
     public bool FarShot { get; init; }
     public bool PointBlank { get; init; }
+    internal int FarArrowHitMorePct { get; init; }
     public double ReturnMultiplier { get; init; } = 1;
     public int DamageMorePerGroundBounce { get; init; }
     public int DamageMoreAfterPierce { get; init; }
