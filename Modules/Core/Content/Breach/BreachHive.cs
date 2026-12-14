@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -201,7 +202,7 @@ public sealed class BreachHive
         [JsonIgnore] internal List<Item> HeldLoot { get; } = [];
         /// <summary>Per cell: whether the area's arrival walks to it (<see cref="ReachOf"/>).</summary>
         [JsonIgnore] internal bool[]? Reach;
-        [JsonIgnore] internal HashSet<uint> AllMonsterIds { get; } = [];
+        [JsonIgnore] internal ConcurrentDictionary<uint, byte> AllMonsterIds { get; } = new();
         [JsonIgnore] internal HashSet<uint> SpottedPlayers { get; } = [];
         [JsonIgnore] internal HashSet<uint> CentreSpottedPlayers { get; } = [];
         [JsonIgnore] internal Dictionary<uint, uint> WildAilithByPlayer { get; } = [];
@@ -210,17 +211,19 @@ public sealed class BreachHive
 
     readonly ConditionalWeakTable<InstanceState, HiveState> _hives = new();
     readonly JsonSerializerOptions _json = new() { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
+    volatile bool _unloaded;
 
-    public void Clear() => _hives.Clear();
+    public void Clear() { _unloaded = true; _hives.Clear(); }
 
     public HiveState? Of(InstanceState instance)
     {
+        if (_unloaded) return null;
         if (_hives.TryGetValue(instance, out var known)) return known;
         if (!instance.ContentState.TryGetValue(StateKey, out var text)) return null;
         return _hives.GetValue(instance, _ =>
         {
             var restored = JsonSerializer.Deserialize<HiveState>(text, _json) ?? new();
-            foreach (uint id in restored.Monsters) restored.AllMonsterIds.Add(id);
+            foreach (uint id in restored.Monsters) restored.AllMonsterIds.TryAdd(id, 0);
             return restored;
         });
     }
@@ -228,8 +231,10 @@ public sealed class BreachHive
     public bool IsActivePause(Player player) =>
         player.Instance is { } instance && _hives.TryGetValue(instance, out var hive) && hive.Phase == PhaseRunning;
 
-    void Save(InstanceState instance, HiveState hive) =>
-        instance.ContentState[StateKey] = JsonSerializer.Serialize(hive, _json);
+    void Save(InstanceState instance, HiveState hive)
+    {
+        if (!_unloaded) instance.ContentState[StateKey] = JsonSerializer.Serialize(hive, _json);
+    }
 
     static BreachAtlas AtlasOf(Player player, HiveState hive) => hive.Atlas ??= BreachAtlas.From(player);
 
@@ -931,8 +936,8 @@ public sealed class BreachHive
 
     public Task OnMonsterKilled(MonsterKill kill)
     {
-        if (kill.Player.Instance is not { } instance || Of(instance) is not { } hive
-            || !hive.AllMonsterIds.Contains(kill.Monster.ObjectId)) return Task.CompletedTask;
+        if (_unloaded || kill.Player.Instance is not { } instance || Of(instance) is not { } hive
+            || !hive.AllMonsterIds.ContainsKey(kill.Monster.ObjectId)) return Task.CompletedTask;
         return CreditDeath(kill, instance, hive, indirect: false);
     }
 
@@ -942,14 +947,17 @@ public sealed class BreachHive
         await hive.Gate.WaitAsync();
         try
         {
-            if (player.Instance != instance || !_hives.TryGetValue(instance, out var current) || current != hive
-                || hive.Phase is PhaseSucceeded or PhaseFailed || !hive.AllMonsterIds.Contains(kill.Monster.ObjectId)
-                || !hive.CreditedDeaths.Add(kill.Monster.ObjectId)) return;
+            if (_unloaded || !_hives.TryGetValue(instance, out var current) || current != hive
+                || hive.Phase is PhaseSucceeded or PhaseFailed || !hive.AllMonsterIds.ContainsKey(kill.Monster.ObjectId)) return;
+            var actor = ReferenceEquals(player.Instance, instance) && Current(player)
+                ? player
+                : instance.PlayersExcept(0).FirstOrDefault(p => ReferenceEquals(p.Instance, instance) && Current(p));
+            if (actor is null || !hive.CreditedDeaths.Add(kill.Monster.ObjectId)) return;
             if (indirect) hive.IndirectKills++;
-            ScheduleCorpseRemoval(player, kill.Monster.ObjectId);
+            ScheduleCorpseRemoval(actor, kill.Monster.ObjectId);
             hive.Kills++;
             if (hive.Phase == PhaseRunning) hive.WaveKills++;
-            var atlas = AtlasOf(player, hive);
+            var atlas = AtlasOf(actor, hive);
             int baseBlood = kill.Monster.Rarity switch
             {
                 MonsterRarity.Unique => 45,
@@ -958,12 +966,12 @@ public sealed class BreachHive
                 _ => 2,
             };
             // Banked, not paid: the run's Hiveblood and Wombgifts come only with a successful defence.
-            hive.PendingHiveblood += atlas.ScaleHiveblood(player, baseBlood, hive.BrokenSpawners, hive.EnragedWave);
-            var rng = AreaRng(player);
+            hive.PendingHiveblood += atlas.ScaleHiveblood(actor, baseBlood, hive.BrokenSpawners, hive.EnragedWave);
+            var rng = AreaRng(actor);
             double giftChance = (kill.Monster.Rarity == MonsterRarity.Rare ? 0.16 : kill.Monster.Rarity == MonsterRarity.Magic ? 0.03 : 0.004)
                 * atlas.WombgiftChanceFactor(hive.BrokenSpawners, enragedBonus: hive.EnragedWave);
             if (rng.NextDouble() < Math.Min(0.95, giftChance))
-                hive.PendingWombgifts.Add(atlas.RollWombgiftBaseId(player, rng));
+                hive.PendingWombgifts.Add(atlas.RollWombgiftBaseId(actor, rng));
             Save(instance, hive);
         }
         finally { hive.Gate.Release(); }
@@ -1010,7 +1018,7 @@ public sealed class BreachHive
                     alone: false, extraMods: extra, bulk: true, shape: o => WithMinimapIcon(risen, o), owned: (_, m) => m.Aggro = true);
                 if (id == 0) continue;
                 hive.Monsters.Add(id);
-                hive.AllMonsterIds.Add(id);
+                hive.AllMonsterIds.TryAdd(id, 0);
                 hive.WaveSpawned++;
                 if (runner.Area.Monsters.TryGetValue(id, out var mon))
                 {
@@ -1495,7 +1503,7 @@ public sealed class BreachHive
     public void OnDrops(DropRoll drop)
     {
         if (drop.Player.Instance is not { } instance || Of(instance) is not { Phase: PhaseRunning } hive) return;
-        if (!hive.AllMonsterIds.Contains(drop.Monster.ObjectId)) return;
+        if (!hive.AllMonsterIds.ContainsKey(drop.Monster.ObjectId)) return;
         drop.AddTransform(drops =>
         {
             lock (hive.HeldLoot) hive.HeldLoot.AddRange(drops.Select(d => d.Item));
@@ -1853,7 +1861,7 @@ public sealed class BreachHive
     }
 
     /// <summary>Removes the encounter's living monsters from the area (a failed defense) and forgets their ids.</summary>
-    internal static async Task ClearMonsters(Player runner, List<uint> monsters, HashSet<uint> allIds)
+    internal static async Task ClearMonsters(Player runner, List<uint> monsters, ConcurrentDictionary<uint, byte> allIds)
     {
         var area = runner.Area;
         using (HoldMonstersRemaining(runner))

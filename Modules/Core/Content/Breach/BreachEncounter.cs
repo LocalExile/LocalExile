@@ -48,23 +48,23 @@ public sealed class BreachWorldHost
     /// <summary>The loaded module's host, for dev and test mods (gm commands) that act on a running encounter.</summary>
     public static BreachWorldHost? Current { get; private set; }
 
-    // Owned projectile kills can skip MonsterKilled. Capture the victim before shatter removes it,
-    // then credit it outside the combat lock through the same gate and death set as a direct kill.
+    // Indirect kills (owned projectiles, totems, traps, mines, minions) skip MonsterKilled. Capture the victim before
+    // shatter removes it, then credit it outside the combat lock through the same gate and death set as a direct kill.
     internal void OnIndirectKill(KillContext kill)
     {
-        if (kill.PlayerKill || kill.Player.Instance is not { } instance) return;
+        if (Current != this || kill.PlayerKill || kill.Player.Instance is not { } instance) return;
         uint id = kill.Monster.ObjectId;
-        if (Unstable.Of(instance) is { } encounter && encounter.AllMonsterIds.Contains(id))
+        if (Unstable.Of(instance) is { } encounter && encounter.AllMonsterIds.ContainsKey(id))
         {
             var death = new MonsterKill(kill.Player, ModMonster(kill.Monster, kill.At));
             kill.Later(() => Unstable.CreditDeath(death, instance, encounter, indirect: true));
         }
-        else if (Hives.Of(instance) is { } hive && hive.AllMonsterIds.Contains(id))
+        else if (Hives.Of(instance) is { } hive && hive.AllMonsterIds.ContainsKey(id))
         {
             var death = new MonsterKill(kill.Player, ModMonster(kill.Monster, kill.At));
             kill.Later(() => Hives.CreditDeath(death, instance, hive, indirect: true));
         }
-        else if (Fortresses.Of(instance) is { } fortress && fortress.AllMonsterIds.Contains(id))
+        else if (Fortresses.Of(instance) is { } fortress && fortress.AllMonsterIds.ContainsKey(id))
         {
             var death = new MonsterKill(kill.Player, ModMonster(kill.Monster, kill.At));
             kill.Later(() => Fortresses.CreditDeath(death, instance, fortress, indirect: true));
@@ -281,7 +281,7 @@ public sealed class BreachEncounter
         /// <summary>The cells a Breach's wave may stand on: reachable from its cell. Not kept: learnt again after a reload.</summary>
         [JsonIgnore] internal Dictionary<byte, bool[]?> Reach { get; } = [];
         [JsonIgnore] internal BreachAtlas? Atlas;
-        [JsonIgnore] internal HashSet<uint> AllMonsterIds { get; } = [];
+        [JsonIgnore] internal ConcurrentDictionary<uint, byte> AllMonsterIds { get; } = new();
     }
 
     readonly ConditionalWeakTable<InstanceState, Encounter> encounters = new();
@@ -320,6 +320,7 @@ public sealed class BreachEncounter
     /// <summary>The instance's Breaches, or null when it placed none.</summary>
     public Encounter? Of(InstanceState instance)
     {
+        if (unloaded) return null;
         if (encounters.TryGetValue(instance, out var known)) return known;
         if (!instance.ContentState.TryGetValue(StateKey, out var text)) return null;
         return encounters.GetValue(instance, _ =>
@@ -327,7 +328,7 @@ public sealed class BreachEncounter
             var restored = JsonSerializer.Deserialize<Encounter>(text, serialization) ?? new();
             foreach (var b in restored.Breaches)
             {
-                foreach (uint id in b.Monsters) restored.AllMonsterIds.Add(id);
+                foreach (uint id in b.Monsters) restored.AllMonsterIds.TryAdd(id, 0);
                 FromMainSave(b);
                 if (b.SavedLoot is { } saved)
                 {
@@ -641,8 +642,8 @@ public sealed class BreachEncounter
 
     public Task OnMonsterKilled(MonsterKill kill)
     {
-        if (kill.Player.Instance is not { } instance || Of(instance) is not { } encounter
-            || !encounter.AllMonsterIds.Contains(kill.Monster.ObjectId)) return Task.CompletedTask;
+        if (unloaded || kill.Player.Instance is not { } instance || Of(instance) is not { } encounter
+            || !encounter.AllMonsterIds.ContainsKey(kill.Monster.ObjectId)) return Task.CompletedTask;
         return CreditDeath(kill, instance, encounter, indirect: false);
     }
 
@@ -652,14 +653,18 @@ public sealed class BreachEncounter
         await encounter.Gate.WaitAsync();
         try
         {
-            if (unloaded || player.Instance != instance) return;
+            if (unloaded || !encounters.TryGetValue(instance, out var current) || current != encounter) return;
+            var actor = ReferenceEquals(player.Instance, instance) && Current(player)
+                ? player
+                : instance.PlayersExcept(0).FirstOrDefault(p => ReferenceEquals(p.Instance, instance) && Current(p));
+            if (actor is null) return;
             var breach = encounter.Breaches.FirstOrDefault(b => b.Open && !b.Gone && !b.CompletionAwarded && b.Monsters.Contains(kill.Monster.ObjectId));
             if (breach is null || !breach.CreditedDeaths.Add(kill.Monster.ObjectId)) return;
             if (indirect) breach.IndirectKills++;
-            var atlas = AtlasOf(player, encounter);
+            var atlas = AtlasOf(actor, encounter);
             int experience = Monsters.Find(kill.Monster.VarietyId)?.ExperienceMultiplier ?? 100;
-            await CreditKill(player, breach, kill.Monster.Rarity, experience, (kill.Monster.X, kill.Monster.Y), atlas);
-            Save(instance, encounter);
+            try { await CreditKill(actor, breach, kill.Monster.Rarity, experience, (kill.Monster.X, kill.Monster.Y), atlas); }
+            finally { Save(instance, encounter); }
         }
         finally { encounter.Gate.Release(); }
     }
@@ -711,7 +716,7 @@ public sealed class BreachEncounter
     public void OnDrops(DropRoll drop)
     {
         if (drop.Player.Instance is not { } instance || Of(instance) is not { } encounter) return;
-        if (!encounter.AllMonsterIds.Contains(drop.Monster.ObjectId)) return;
+        if (!encounter.AllMonsterIds.ContainsKey(drop.Monster.ObjectId)) return;
         var atlas = AtlasOf(drop.Player, encounter);
         if (atlas.BrequelMonsterRarityPct != 0)
             drop.Rarity *= Math.Max(0.25, 1.0 + atlas.BrequelMonsterRarityPct / 100.0);
@@ -817,7 +822,7 @@ public sealed class BreachEncounter
     public void OnExperience(ExperienceGain gain)
     {
         if (gain.Player.Instance is not { } instance || Of(instance) is not { } encounter) return;
-        if (!encounter.AllMonsterIds.Contains(gain.Monster.ObjectId)) return;
+        if (!encounter.AllMonsterIds.ContainsKey(gain.Monster.ObjectId)) return;
         var atlas = AtlasOf(gain.Player, encounter);
         if (atlas.MonsterGrantedExperiencePct != 0)
             gain.Experience = (uint)Math.Max(1, Math.Round(gain.Experience * Math.Max(0.25, 1.0 + atlas.MonsterGrantedExperiencePct / 100.0)));
@@ -1155,7 +1160,7 @@ public sealed class BreachEncounter
                 if (id == 0) continue;
                 breach.Monsters.Add(id);
                 breach.FinalMonsters.Add(id);
-                encounter.AllMonsterIds.Add(id);
+                encounter.AllMonsterIds.TryAdd(id, 0);
             }
         }
     }
@@ -1323,7 +1328,7 @@ public sealed class BreachEncounter
     /// on the outward-moving <see cref="WaveBand"/> around the Breach that its cell walks to. The members are created
     /// transitioned: every Breach variety inherits BrequelMonster.ot, whose create_untransitioned removes collision and rendering.
     /// </summary>
-    static async Task SpawnWave(Player runner, List<Player> members, Encounter encounter, Breach breach, BreachAtlas atlas, double now)
+    async Task SpawnWave(Player runner, List<Player> members, Encounter encounter, Breach breach, BreachAtlas atlas, double now)
     {
         if (breach.TouchedAt is not { } touched || BreachTables.Packs.Count == 0) return;
         double age = (now - touched) * atlas.TimeSpeedFactor;
@@ -1336,12 +1341,15 @@ public sealed class BreachEncounter
         var layout = runner.Layout;
         if (!encounter.Reach.TryGetValue(breach.Index, out var reach) && layout.Walkable is { } walkable)
             encounter.Reach[breach.Index] = reach = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (breach.X, breach.Y));
+        double waveReach = WaveReach * Math.Min(1.0, atlas.EffectiveMaxRadius / BreachRulesets.FullRadius);
+        double activeReach = Math.Max(atlas.EffectiveMaxRadius, waveReach);
         // The outer band reaches 320 cells. Packs created outside every player's wake zone can sleep
-        // through the entire encounter. Use the same constraint for the anchor and each scattered member.
+        // through the entire encounter. Keep players within the hand's wake zone or active wave reach,
+        // and require each pack anchor and scattered member to land inside a participating player's wake zone.
         var players = members.Where(m => m.PlayerLife > 0 && m.Area == runner.Area)
             .Select(m => m.Walk.Position(now))
             .Where(p => global::Game.InWakeZone((breach.X, breach.Y), p)
-                || double.Hypot(p.X - breach.X, p.Y - breach.Y) <= atlas.EffectiveMaxRadius).ToArray();
+                || double.Hypot(p.X - breach.X, p.Y - breach.Y) <= activeReach).ToArray();
         if (players.Length == 0) return;
         bool Open(int x, int y)
         {
@@ -1354,10 +1362,10 @@ public sealed class BreachEncounter
         byte level = AreaLevel(runner);
         var extra = atlas.BuildMonsterMods(level, isBoss: false, breachesOpened: breach.OpenedOrder, enraged: breach.State == Enraged);
         int budget = MaxWavePerTick;
-        var (inner, outer) = WaveBand(age, WaveReach * Math.Min(1.0, atlas.EffectiveMaxRadius / BreachRulesets.FullRadius));
+        var (inner, outer) = WaveBand(age, waveReach);
         using (HoldMonstersRemaining(runner))
         {
-            while (breach.Spawned < due && budget > 0)
+            while (!unloaded && Current(runner) && breach.Spawned < due && budget > 0)
             {
                 var rng = new Random(unchecked((int)(runner.Seed * 0x9e3779b1u ^ (uint)(breach.Index * 7919) ^ (uint)(breach.Packs * 104729))));
                 breach.Packs++;
@@ -1390,18 +1398,19 @@ public sealed class BreachEncounter
                 budget -= Math.Max(1, spawns.Count);
                 foreach (var spawn in spawns)
                 {
+                    if (unloaded || !Current(runner)) break;
                     if (Monsters.Find(spawn.Variety.ToString()) is not { Supported: true } variety) continue;
                     uint id = await SpawnMonster(runner, Risen(variety), level, spawn.Rarity, spawn.X, spawn.Y,
                         alone: false, extraMods: extra, bulk: true);
                     if (id == 0) continue;
                     breach.Spawned++;
                     breach.Monsters.Add(id);
-                    encounter.AllMonsterIds.Add(id);
+                    encounter.AllMonsterIds.TryAdd(id, 0);
                     if (runner.Area.Monsters.TryGetValue(id, out var monster)) monster.SummonerId = breach.Initiator;
                 }
             }
         }
-        await SendRemainingMonsters(runner);
+        if (!unloaded && Current(runner)) await SendRemainingMonsters(runner);
     }
 
     internal static MonsterCatalog.Variety Risen(MonsterCatalog.Variety variety) =>
@@ -1444,7 +1453,7 @@ public sealed class BreachEncounter
         {
             foreach (uint id in breach.Monsters)
             {
-                encounter.AllMonsterIds.Remove(id);
+                encounter.AllMonsterIds.TryRemove(id, out _);
                 bool dormant = false;
                 if (!area.Monsters.TryGetValue(id, out var monster))
                 {
