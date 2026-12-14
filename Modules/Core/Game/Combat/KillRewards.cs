@@ -421,7 +421,9 @@ public static partial class Game
                 if (drops[i].Item is { Rarity: ItemRarity.Magic, Identified: false } magic)
                     drops[i] = drops[i] with { Item = magic with { Identified = true } };
         ApplyMapDropTransforms(mapMods, player, drops, rng);
-        var stacked = ItemDrops.Stacked(drops);
+        var stacked = ItemDrops.Stacked(mapMods?.Get(Stat.MapNonUniqueEquipmentDropsAsSellPrice) > 0
+            ? EquipmentSellPriceDrops(player, drops)
+            : drops);
         if (!award || modded is null) return stacked;
         if (modded.HasPlacing)
         {
@@ -431,6 +433,25 @@ public static partial class Game
         }
         modded.Award();
         return stacked;
+    }
+
+    static IEnumerable<ItemDrops.Drop> EquipmentSellPriceDrops(Player player, List<ItemDrops.Drop> drops)
+    {
+        var catalog = ItemsFor(player);
+        foreach (var drop in drops)
+        {
+            // Each rolled item has its own sale price. Quoting the entire kill as a sale would trigger set recipes.
+            if (drop.Item.Rarity == ItemRarity.Unique || !ItemDrops.EquipmentClasses.Contains(drop.Type.Class)
+                || GameEvents.QuoteVendor(player, [new InventoryItem(1, 0, 0, drop.Item)]) is not { Error: null } quote)
+            {
+                yield return drop;
+                continue;
+            }
+
+            foreach (var reward in quote.Rewards)
+                if (catalog.ByHash(reward.TypeHash) is { Supported: true, Class: "StackableCurrency" } currency)
+                    yield return new ItemDrops.Drop(reward, currency);
+        }
     }
 
     static void FullyLinkDrops(List<ItemDrops.Drop> drops)
