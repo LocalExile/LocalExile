@@ -163,13 +163,17 @@ public sealed class HeistMissionController
     {
         var state = For(player, plan);
         float before, alert;
-        bool triggered, finished;
+        bool triggered, finished, early;
         int seconds;
         await state.Gate.WaitAsync();
         try
         {
             if (state.LockdownFinished || state.LockdownActive && !target) return;
             before = state.AlertLevel;
+            // Estimated: HeistAlertTriggeredEarly (11) is lockdown starting with
+            // no countdown (the target taken, or no grace period); a countdown
+            // started by the meter is HeistAlertTriggered (10).
+            early = !state.LockdownActive;
             float duration = target ? 0 : HeistCrew.Lockdown(player, plan);
             triggered = state.AddAlert(delta, duration);
             // Taking the target bypasses the grace period even during an existing countdown.
@@ -188,6 +192,8 @@ public sealed class HeistMissionController
             if (triggered || finished) await Timer(peer, seconds);
             if (finished || (int)(before * 4) != (int)(alert * 4)) await HeistAlertModifiers.Apply(peer, plan, state);
         });
+        if (triggered || finished && early)
+            await HeistJobs.SayCrew(player, plan, finished ? HeistJobs.AlarmEarlyLine : HeistJobs.AlarmLine);
         if ((triggered || finished) && LiveAreaPlayer(player, player.Instance) is { } runner)
         {
             if (finished) await Lockdown(runner, plan);
