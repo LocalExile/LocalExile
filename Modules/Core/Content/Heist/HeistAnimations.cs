@@ -34,11 +34,28 @@ static partial class HeistAnimations
     /// clip stretched to the skill's <paramref name="castMs"/>. Null when the rogue, the skill or the clip is unknown.</summary>
     public static (double Impact, double Length)? ImpactSeconds(string? rogue, string skill, int castMs)
     {
-        if (rogue is null || !Impacts.TryGetValue($"{Path.GetFileName(rogue.Replace('\\', '/'))}|{skill}", out var hit)
-            || ClipMs(rogue, hit.Clip) is not int clip || clip <= 0 || EventMs(rogue, hit.Clip, hit.Event) is not int at) return null;
-        double scale = castMs > 0 ? castMs / (double)clip : 1;
-        return (at * scale / 1000.0, clip * scale / 1000.0);
+        if (rogue is null || !Impacts.TryGetValue($"{Path.GetFileName(rogue.Replace('\\', '/'))}|{skill}", out var hit)) return null;
+        return EventSeconds(rogue, hit.Clip, hit.Event, castMs);
     }
+
+    /// <summary>When <paramref name="name"/> fires in the model's <paramref name="clip"/> and how long the clip plays
+    /// (s), stretched to <paramref name="castMs"/> (0 keeps the clip's own length). Null when either is unknown.</summary>
+    public static (double At, double Length)? EventSeconds(string? model, string clip, string name, int castMs)
+    {
+        if (ClipMs(model, clip) is not int ms || ms <= 0 || EventMs(model, clip, name) is not int at) return null;
+        double scale = castMs > 0 ? castMs / (double)ms : 1;
+        return (at * scale / 1000.0, ms * scale / 1000.0);
+    }
+
+    // Demolition (the user's retail check): the rogue sets the barrel down at its bomb_start_01's place_bomb, then
+    // shields itself with EGHeistDemolitionistBarrelDetonate (place_cover_01 in Tibbs' and Vinderi's .act), and the
+    // barrel blows up as the cover lands (its contact). The barrel's own explosion clip and how long its effect stays
+    // (explode_door.amd / explode_chest.amd "animate", 1000 ms) come from their rigs.
+    public const string PlaceClip = "bomb_start_01", PlaceEvent = "place_bomb", CoverClip = "place_cover_01", CoverEvent = "contact";
+    public const string DoorBlast = "Metadata/Particles/monster_effects/League_Heist/demolition/explode_door.ao",
+        ChestBlast = "Metadata/Particles/monster_effects/League_Heist/demolition/explode_chest.ao";
+    // How long an explosion's effect object stays before it is removed, past its clip (s; Estimated).
+    public const double BlastLinger = 1.0;
 
     static readonly ConcurrentDictionary<string, Dictionary<string, int>> Clips = new(StringComparer.OrdinalIgnoreCase);
 

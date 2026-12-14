@@ -89,6 +89,12 @@ static class HeistJobs
         public double? Swing;
         public double NextSwing = double.PositiveInfinity;
         public double Retry = double.PositiveInfinity;
+        // Demolition (job 3): the barrel the rogue sets down, when and where, and the stage after the arming
+        // (0 arming, 1 stepping aside, 2 shielded until the blast, 3 blown).
+        public uint Barrel;
+        public (int X, int Y) BarrelAt;
+        public double PlaceAt = double.PositiveInfinity, StageAt;
+        public int Stage;
     }
 
     // Walk retry pacing for a rogue on its way to a job (Estimated, our own
@@ -111,8 +117,10 @@ static class HeistJobs
 
     // Tibbs' smash, Isla/Vinderi/Huck's bridge mortar, Tullina/Karst's climbs
     // into a vent and Tullina's run through a laser grid.
+    // Detonator: Tibbs/Vinderi/Huck's shield before their barrel blows (Demolition).
     static readonly string[] OneShot = ["EAAHeistTibbsSmash", "MMSHeistEngineerBridgeMortar",
-        "EASHeistAgilityClimbUp", "EASHeistAgilityClimbInFloor", "EASTullinaFlippyFlip"];
+        "EASHeistAgilityClimbUp", "EASHeistAgilityClimbInFloor", "EASTullinaFlippyFlip", Detonator];
+    const string Detonator = "EGHeistDemolitionistBarrelDetonate";
 
     internal static bool IsJobSkill(int effect) =>
         Channel(effect) || ClientTables.TableOrNull("GrantedEffects")?.Row(effect)?.Text("Id") is { } id && OneShot.Contains(id);
@@ -466,6 +474,7 @@ static class HeistJobs
             if (!runner.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead)
             {
                 if (orders.TryRemove(id, out _) && order.Job == 4) await HeistBarriers.Working(runner, order.Target, false);
+                if (order.Barrel != 0 && order.Stage < 3) await SendWorldRemoval(p, order.Barrel, $"Heist barrel 0x{order.Barrel:x} goes with its rogue");
                 continue;
             }
             if (live && now < order.Progress.Ends)
@@ -476,6 +485,8 @@ static class HeistJobs
                     HeistWingGuards.Observe(p, order.Plan, id, ally);
                     await JobState(runner, id, ally, order.Job, order.Tier);
                     order.Bar = await Act(runner, id, ally, order, now);
+                    if (order.Job == 3) order.PlaceAt = now + (HeistAnimations.EventSeconds(ally.Variety?.AnimatedObject,
+                        HeistAnimations.PlaceClip, HeistAnimations.PlaceEvent, 0)?.At ?? PlaceFallback);
                     if (order.Job == 4) await HeistBarriers.Working(runner, order.Target, true);
                     await Say(p, order.Plan, order.Hired, id, JobEvent(p, order));
                 }
@@ -506,6 +517,7 @@ static class HeistJobs
                 // in the same tick and the follow cannot take it off the job.
                 if (ally.BusyUntil == order.BusyUntil && order.BusyUntil != order.Progress.Ends)
                     ally.BusyUntil = order.BusyUntil = order.Progress.Ends;
+                if (order.Job == 3 && order.Barrel == 0 && now >= order.PlaceAt) await PlaceBarrel(runner, ally, order);
                 // A job longer than one swing gets the swing again, back to back. The last swing lands as the
                 // job ends (Work.EndOnHit).
                 if (order.Swing is double length && now >= order.NextSwing && order.NextSwing < order.Progress.Ends)
@@ -514,6 +526,11 @@ static class HeistJobs
                     await Act(runner, id, ally, order, now);
                 }
                 continue;
+            }
+            if (order.Job == 3 && order.Watch && order.Stage < 3)
+            {
+                if (live && await Demolish(runner, id, ally, order, now)) continue;
+                if (!live && order.Barrel != 0) await SendWorldRemoval(p, order.Barrel, $"Heist barrel 0x{order.Barrel:x} is left unblown");
             }
             if (!orders.TryRemove(id, out _)) continue;
             if (ally.BusyUntil == order.BusyUntil)
@@ -567,6 +584,119 @@ static class HeistJobs
             order.Progress.EndOnHit(now, hit.Impact, hit.Length);
         }
         return sent && channel;
+    }
+
+    // Demolition, in retail's order (the user's retail check): the rogue sets a barrel down (HeistSetupBarrel's
+    // bomb_start_01 place_bomb), arms it for the job's time, steps aside, shields up (Detonator, place_cover_01 with
+    // the .act's shield_barrier effect), and the barrel and the door blow as the cover lands. Only then does the job
+    // complete, so the door or chest opens after the blast.
+    const string BarrelType = "Metadata/MiscellaneousObjects/Heist/DemolitionistBarrel";
+    // Estimated: cells the barrel stands before the rogue toward the target, and how far the rogue steps from it.
+    const int BarrelAhead = 3, StepAside = 12;
+    // Estimated: used only when the rogue's .ao lacks the event (s).
+    const double PlaceFallback = 0.7, CoverFallback = 1.0;
+    // DemolitionistBarrel.ot's Transitionable states: 1 arming (bomb_arming_01), 2 armed (idle_01, pulsing glow),
+    // 3 blown (open).
+    const byte BarrelArmed = 2, BarrelBlown = 3;
+
+    static async Task PlaceBarrel(Player runner, SpawnedMonster ally, Order order)
+    {
+        order.PlaceAt = double.PositiveInfinity;
+        if (QuestObjectTypes.Find(BarrelType) is not { } info || !QuestObject.CanSerialize(info.Components, true)) return;
+        var pos = ally.Walk.Position(AreaTime(runner));
+        int dx = order.X - pos.X, dy = order.Y - pos.Y;
+        double length = Math.Sqrt(dx * dx + dy * dy);
+        double ahead = Math.Min(BarrelAhead, length / 2);
+        (int X, int Y) at = length < 1 ? pos : ((int)Math.Round(pos.X + dx / length * ahead), (int)Math.Round(pos.Y + dy / length * ahead));
+        // A Positioned object at rotation θ faces (sin θ, -cos θ): the barrel faces the target.
+        var obj = new QuestObject(at.X, at.Y, info.Components, Rotation: length < 1 ? 0 : (float)Math.Atan2(dx, -dy));
+        uint barrel = runner.Instance.World.TakeObjectId();
+        if (await SendWorldCreate(runner, barrel, () => InstanceEntities.CreateObject(barrel, InstanceEntities.ObjectTypeHash(BarrelType), obj.Blob()),
+                $"0x02bb Heist barrel 0x{barrel:x} at ({at.X}, {at.Y}) for job {order.Job}", wake: true, awaitBirth: false))
+            (order.Barrel, order.BarrelAt) = (barrel, at);
+    }
+
+    static Task Barrel(Player runner, Order order, byte state) =>
+        order.Barrel == 0 || QuestObjectTypes.Find(BarrelType) is not { } info ? Task.CompletedTask
+            : SendWorldRecord(runner, order.Barrel, InstanceEntities.TransitionableUpdate(order.Barrel,
+                (byte)QuestObject.TransitionableIndex(info.Components), state), $"Heist barrel 0x{order.Barrel:x} state {state}");
+
+    // The stages after the arming. True while the rogue is still on it.
+    static async Task<bool> Demolish(Player runner, uint id, SpawnedMonster ally, Order order, double now)
+    {
+        (int X, int Y) site = order.Barrel != 0 ? order.BarrelAt : (order.X, order.Y);
+        switch (order.Stage)
+        {
+            case 0:
+                if (order.Barrel == 0 && double.IsFinite(order.PlaceAt)) await PlaceBarrel(runner, ally, order);
+                if (order.Bar) await SendWorldRecord(runner, id, InstanceProtocol.ActionEnded(id), $"Heist rogue 0x{id:x} has armed its barrel");
+                order.Bar = false;
+                await Barrel(runner, order, BarrelArmed);
+                ally.BusyUntil = order.BusyUntil = double.PositiveInfinity;
+                order.Stage = 1;
+                order.StageAt = now;
+                if (Aside(ally, site, now) is { } walk)
+                {
+                    order.StageAt = walk.Arrives;
+                    await SendWorldRecord(runner, id, () => InstanceProtocol.ActionStarted(id, walk.From.X, walk.From.Y,
+                        walk.To.X, walk.To.Y, 0x2909, 0xffff, order.Leader.MonsterOrderFlags), $"Heist rogue 0x{id:x} steps away from its barrel");
+                }
+                return true;
+            case 1:
+                if (now < order.StageAt) return true;
+                order.Stage = 2;
+                order.StageAt = now;
+                foreach (var (effect, skill) in ally.SkillIds)
+                {
+                    if (SkillsFor(order.Leader).EffectId(effect) != Detonator) continue;
+                    var pos = ally.Walk.Position(now);
+                    if (await SendWorldRecord(runner, id, () => InstanceProtocol.ActionStarted(id, pos.X, pos.Y, site.X, site.Y,
+                            skill, ally.NextSequence(), 0x0800, order.Barrel != 0 ? order.Barrel : order.Target),
+                            $"Heist rogue 0x{id:x} shields from its barrel"))
+                        order.StageAt = now + (HeistAnimations.EventSeconds(ally.Variety?.AnimatedObject, HeistAnimations.CoverClip,
+                            HeistAnimations.CoverEvent, SkillsFor(order.Leader).CastTimeMs(effect))?.At ?? CoverFallback);
+                    break;
+                }
+                return true;
+            case 2:
+                if (now < order.StageAt) return true;
+                order.Stage = 3;
+                await Barrel(runner, order, BarrelBlown);
+                // A chest's work carries no states: its blast is the chest one.
+                string ao = order.States is null ? HeistAnimations.ChestBlast : HeistAnimations.DoorBlast;
+                uint blast = runner.Instance.World.TakeObjectId();
+                var blob = new EffectObject(site.X, site.Y, ao) { Flags0 = EffectObject.FixedRotation }.Blob();
+                if (await SendWorldCreate(runner, blast, () => InstanceEntities.CreateObject(blast, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
+                        $"0x02bb Heist barrel blast 0x{blast:x} at ({site.X}, {site.Y})", wake: true, awaitBirth: false))
+                {
+                    var instance = runner.Instance;
+                    SendAfter(runner, (HeistAnimations.ClipMs(ao, "animate") ?? 1000) / 1000.0 + HeistAnimations.BlastLinger, async () =>
+                    {
+                        if (runner.Instance == instance && !runner.Closed && !runner.LeavingArea) await SendWorldRemoval(runner, blast, null);
+                    });
+                }
+                return false;
+        }
+        return false;
+    }
+
+    // A floor cell StepAside cells from the barrel, to the side of the rogue's line to it before straight back.
+    static ((int X, int Y) From, (int X, int Y) To, double Arrives)? Aside(SpawnedMonster ally, (int X, int Y) site, double now)
+    {
+        var from = ally.Walk.Position(now);
+        double ax = from.X - site.X, ay = from.Y - site.Y, length = Math.Sqrt(ax * ax + ay * ay);
+        if (length < 1) (ax, ay, length) = (1, 0, 1);
+        double away = Math.Atan2(ay / length, ax / length);
+        foreach (double turn in (double[])[Math.PI / 3, -Math.PI / 3, Math.PI / 2, -Math.PI / 2, 0])
+        {
+            var goal = ((int)Math.Round(site.X + StepAside * Math.Cos(away + turn)), (int)Math.Round(site.Y + StepAside * Math.Sin(away + turn)));
+            if (!ally.Walk.Floor(goal.Item1, goal.Item2)) continue;
+            var (_, to, arrives) = ally.Walk.Approach(goal.Item1, goal.Item2, 1, now);
+            if (ally.Walk.Floor(to.X, to.Y) && Math.Abs(to.X - goal.Item1) <= 2 && Math.Abs(to.Y - goal.Item2) <= 2) return (from, to, arrives);
+        }
+        // Every try above started a walk: the rogue stays put instead.
+        ally.Walk.Cancel(now);
+        return null;
     }
 
     // A hot reload discards completion delegates. Release the job animation
