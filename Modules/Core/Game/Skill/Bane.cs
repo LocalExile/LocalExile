@@ -67,7 +67,7 @@ public static partial class Game
         double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.DarkRitualDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPctWithSpells);
-        double more = ChaosAreaSpellDotMore(player, PlayerStat, Own, now);
+        double more = ChaosAreaSpellDotMore(player, PlayerStat, Own, now, areaDamage: false);
         double dps = DamageStats.Prohibited(DamageType.Chaos, Get) ? 0 : baseDps * Math.Max(0, 1 + increased / 100d)
             * more * Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
                 + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d)

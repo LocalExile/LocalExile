@@ -39,10 +39,11 @@ static partial class Game
         Stat.SupportDivineCryDamagePlusPctFinal,
     ];
 
-    static double ChaosAreaSpellDotMore(Player player, Func<uint, int> caster, Func<uint, int> own, double now)
+    static double ChaosAreaSpellDotMore(Player player, Func<uint, int> caster, Func<uint, int> own, double now, bool areaDamage = true)
     {
         double more = Math.Max(0, 1 + own(Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal) / 100d);
         foreach (uint key in ChaosAreaDotSupportMore)
+            if (areaDamage || key != Stat.SupportAreaConcentrateAreaDamagePlusPctFinal)
                 more *= Math.Max(0, 1 + own(key) / 100d);
         if (own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
             more *= PlayerHitDamage.SpellDamageMore(caster, DamageTypeHistory.Chaos);
