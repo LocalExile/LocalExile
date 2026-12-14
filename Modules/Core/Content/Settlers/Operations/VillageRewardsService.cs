@@ -187,11 +187,16 @@ public sealed class VillageRewardsService(IOperationsHost host)
         if (!CanAct(player)) return true;
         if (!_sessions.TryGetValue(player, out var session)) return true;
 
-        // Atomically claim entry BEFORE modifying player inventory so duplicate clicks cannot dupe.
+        // PageIndex addresses the list sent in 09/0a, not a manager-1 inventory ID.
         RewardEntry? entry;
         lock (session.Gate)
         {
-            if (!session.ByItemId.Remove(cmd.ItemId, out entry)) return true;
+            if (cmd.PageIndex >= session.PageInventoryIds.Count
+                || !session.ByItemId.TryGetValue(cmd.ItemId, out entry)
+                || entry.PageInventoryId != session.PageInventoryIds[(int)cmd.PageIndex]
+                || !_sessions.TryGetValue(player, out var current) || current != session
+                || VillageStore.ScopeOf(player) != (session.Account, session.League)) return true;
+            session.ByItemId.Remove(cmd.ItemId);
         }
 
         var items = ItemsOf(player);
