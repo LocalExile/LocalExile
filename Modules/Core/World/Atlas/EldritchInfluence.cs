@@ -121,16 +121,6 @@ public static class EldritchInfluence
     public const string CleansingBossArea = "MapWorldsPrimordialBoss3";         // Absence of Patience and Wisdom
     public const string TangleBossArea = "MapWorldsPrimordialBoss4";            // Absence of Symmetry and Harmony
 
-    // Guaranteed Atlas encounters bypass the random league gate. These arenas have no
-    // ordinary guard packs. Filter only passive bonuses, before invitation mods are added.
-    internal static void FilterArenaEncounters(string areaId, Dictionary<uint, int> atlas)
-    {
-        if (areaId is not (TangleMiniBossArea or CleansingMiniBossArea or CleansingBossArea or TangleBossArea))
-            return;
-        atlas.Remove(Stat.MapNumExtraStrongboxes);
-        atlas.Remove(Stat.MapSpawnExtraTormentSpirits);
-    }
-
     public const string InfiniteHungerVariety = "Metadata/Monsters/AtlasInvaders/DoomMonsters/DoomBoss_";
     public const string BlackStarVariety = "Metadata/Monsters/AtlasInvaders/BlackStarMonsters/BlackStarBoss";
     public const string EaterOfWorldsVariety = "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss";

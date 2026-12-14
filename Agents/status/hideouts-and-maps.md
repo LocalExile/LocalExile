@@ -182,7 +182,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Partly working
 
 - Abyssal Depths uses interactive ladders in both directions. A live return to Park showed one entrance on re-entry.
-  The four Eldritch boss arenas filter guaranteed Atlas strongboxes and spirits. Mirage projectile kills now
+  Dedicated boss arenas filter guaranteed Atlas strongboxes and spirits. Mirage projectile kills now
   reach effects that accept kills by the player's proxies.
 
 - On entry, the map device drops expired runs before showing portals to owners or guests (live check pending).
