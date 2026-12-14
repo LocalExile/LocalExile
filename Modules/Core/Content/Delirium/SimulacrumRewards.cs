@@ -111,7 +111,11 @@ public sealed partial class DeliriumModule
         for (int i = 0; i < bosses; i++)
             if (exclusive.Length > 0 && random.NextDouble() < uniqueChance
                 && rolls.Drops.PickUnique(exclusive, random) is { } definition && rolls.Uniques.Create(definition, random) is { } reward)
-                result.Add(reward with { ItemLevel = rolls.Level });
+                result.Add(reward with
+                {
+                    ItemLevel = rolls.Level,
+                    Identified = reward.Identified && rolls.Catalog.ByHash(reward.TypeHash)?.Class != "Jewel",
+                });
         // A cluster jewel is part of each wave's Delirium rewards, with its own native enchantments and rolled affixes.
         var clusters = rolls.All.Where(t => t.Cluster is not null).ToArray();
         if (clusters.Length > 0)
