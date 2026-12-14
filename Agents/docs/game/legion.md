@@ -236,5 +236,6 @@ The ruleset `LegionRules` (Rulesets 94) is added via `0x1f` (and via `GameEvents
   weights, so multiple mapped implicits have equal chances.
 - Checked on 3.29.3d with two Goldrims in separate slots, a new Domain, repeated clicks and pickup. The empty
   crystal gives a hint when there is no eligible item. Native Insert or clicking the ground closes
-  the panel. A direct transfer with the panel open can leave an empty client panel until a ground click.
+  the panel. After an accepted direct transfer, the server uses the Unveiling UI's exclusive panel
+  reset just before handoff. The client may briefly show that UI. No unveiling session is created.
   Leaving returns uncommitted items to the bag when they fit. Otherwise they stay in the same slot for pickup.
