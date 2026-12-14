@@ -54,6 +54,9 @@ sealed class SpecialNodes(TerrainCache files, LevelRandom rng, List<string> note
     /// <summary>Called as each relaxation starts (the trace's "relax" graph snapshot).</summary>
     public Action? BeforeRelax;
 
+    /// <summary>The extra room pool of the tile graph (its oversize rows get an injector room), null for none.</summary>
+    public ExtraRoomPool? Pool;
+
     const int GraphOrientation = 0;
 
     EdgeType Type(GraphEdge e) => files.Edge(e.Type) ?? throw new FileNotFoundException(e.Type);
@@ -64,7 +67,7 @@ sealed class SpecialNodes(TerrainCache files, LevelRandom rng, List<string> note
         foreach (var n in graph.Nodes) Classify(n);
         foreach (var n in Tagged)
             Placed.Add(Place(n) ?? throw new InvalidOperationException($"Could not tilise the special node at ({n.X}, {n.Y}) with type \"{n.Tag}\""));
-        // 0x142128680: rooms the room set marks as required. None of the ported room sets has any.
+        InjectRooms();
         foreach (var n in Virtual)
         {
             if (Place(n) is { } p) Placed.Add(p);
@@ -73,6 +76,58 @@ sealed class SpecialNodes(TerrainCache files, LevelRandom rng, List<string> note
         notes.Add("special nodes: " + string.Join("; ", Placed));
         Relax(Placed, all: true);
         foreach (var p in Placed) Tilise(p);
+    }
+
+    /// <summary><c>0x142128680</c>: with "room_injector" rooms in the room set (+0x190) that name a tag (text after a
+    /// '_', list entry +9) and rows in the pool, per oversize row (+0x61, pool order) the size its first room needs (the
+    /// larger of its width and height in tiles, +0x138 / +0x139). Each such injector room at least that big, in room
+    /// set order, against each tagged placement so far whose node has the injector's tag: the orientations in which
+    /// the injector's key equals the placement's on size, edge types, grounds and heights (not the edge points). Only
+    /// the smallest size with any match is kept; <c>Next(count)</c> picks one, <c>Next(840)</c> its orientation, and
+    /// the placement takes the injector room, that orientation and its turned key. The row stays in the pool. Every
+    /// tile graph runs this (called from <c>0x142128ed0</c> with no +0x92 test, unlike the dungeon layout's
+    /// <c>0x142108750</c>). No other test was seen there: none on a room set line's weight or orientations, none that
+    /// a placement was already taken (a second oversize row can turn the same one again), none of the injector's edge
+    /// points against the map.</summary>
+    void InjectRooms()
+    {
+        if (Pool is not { } pool || pool.Rows.Count == 0) return;
+        var injectors = rooms.Rooms.Where(r => r.Tag.StartsWith(DungeonLayout.RoomInjector, StringComparison.Ordinal))
+            .Select(r => (Room: r, Onto: DungeonLayout.InjectorTarget(r.Tag)))
+            .Where(i => !string.IsNullOrEmpty(i.Onto))
+            .Select(i => (i.Room, Size: DungeonLayout.InjectorSize(i.Room.Tag), i.Onto)).ToList();
+        if (injectors.Count == 0) return;
+        foreach (var row in pool.Rows.Where(r => r.Oversize))
+        {
+            // The size comes from the row's room, so a missing room file stops the level before any match (what the
+            // client does then is not known).
+            if (row.Rooms.Count == 0) throw new InvalidDataException($"{row.Name} has no extra room");
+            var fort = files.Room(row.Rooms[0]) ?? throw new FileNotFoundException(row.Rooms[0]);
+            int need = Math.Max(fort.Width, fort.Height);
+            int best = int.MaxValue;
+            var group = new List<(RoomDef Room, int Mask, NodePlacement At)>();
+            foreach (var (room, size, onto) in injectors)
+            {
+                if (size < need || size > best) continue;
+                foreach (var p in Placed.Where(p => p.Node.Tag == onto))
+                {
+                    int mask = 0;
+                    for (int o = 0; o < 8; o++)
+                        if (SameShape(room.Key.Rotate(o), p.Key)) mask |= 1 << o;
+                    if (mask == 0) continue;
+                    if (size < best) (best, group) = (size, []);
+                    group.Add((room, mask, p));
+                }
+            }
+            if (group.Count == 0) { notes.Add($"room injector for {row.Name}: none matches"); continue; }
+            var (r, m, at) = group[(int)rng.Next((uint)group.Count)];
+            int code = LevelRandom.OrientationFromMask((byte)m, rng.Next(840u));
+            (at.Path, at.Room, at.Tile, at.Orientation, at.Key) = (r.Path, r, null, code, r.Key.Rotate(code));
+            notes.Add($"room injector for {row.Name}: {at}");
+        }
+
+        static bool SameShape(TileKey a, TileKey b) => a.Width == b.Width && a.Height == b.Height &&
+            a.Edges.AsSpan().SequenceEqual(b.Edges) && a.Grounds.AsSpan().SequenceEqual(b.Grounds) && a.Heights.AsSpan().SequenceEqual(b.Heights);
     }
 
     /// <summary><c>0x142129270</c>: every plain node (the list has grown since) not on the border with its one edge
@@ -1206,12 +1261,17 @@ sealed class RoomSetIndex
 
     readonly Dictionary<string, List<Variant>> _byTag = new(StringComparer.Ordinal);
 
+    /// <summary>The room set's rooms in line order, one per line whatever its weight or orientations (for the injector
+    /// rooms).</summary>
+    public readonly List<RoomDef> Rooms = [];
+
     public RoomSetIndex(TerrainCache files, string roomSetPath)
     {
         // The lines as a tile list's (0x142a16cb0: weight, path, orientation words); only the orientations a line allows.
         foreach (var (weight, path, mask) in files.TileList(roomSetPath))
         {
             if (files.Room(path) is not { } room) continue;
+            Rooms.Add(room);
             if (!_byTag.TryGetValue(room.Tag, out var list)) _byTag[room.Tag] = list = [];
             for (int o = 0; o < 8; o++)
                 if ((mask & 1 << o) != 0) list.Add(new Variant(room, o, room.Key.Rotate(o).Edges, weight));

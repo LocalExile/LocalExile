@@ -164,7 +164,8 @@ after its Vaal side area pick, so a VaalSideArea row added there is shared too) 
 `Next(+0x140)` falls below the remainder, and +0x140 drops by the weight. The layout's mission rooms take the rows
 (§3c2 "Mission rooms"); `0x141d8e950` removes a row (and counts the share down). In a `.tgr` subgraph
 (`0x1420460e0`) the share is spread after the preparation and only the area unique rooms take rows (`0x14211bc90`,
-parent record 0 only, the share as given; the special nodes take none; the shrines `0x14211c5c0` go by +0x148 for any
+parent record 0 only, the share as given; the special nodes take none, but may turn a tagged room into an
+injector room for an oversize row, `0x142128680`; the shrines `0x14211c5c0` go by +0x148 for any
 record). Both graph types remove the temporary VaalSideArea row without counting it after layout
 (`0x1420441c9`, `0x142046d66`) and clear +0xa if that row is among the placed rooms (+0x60).
 Direct replacements record the row at `0x142109c7e` and mission tiles at `0x1420f69b9`, when the room is tilised.
@@ -400,8 +401,13 @@ shrinks the overlay exclusion of rooms whose own overlap (`.arm` header after ve
   `Next(its rooms)`; the rooms under it leave the list (from the highest index; the level is the lowest's), the
   cells are rebuilt (`0x142104860`) and the room is placed there (`0x142105080`: accessible, kind 8, door type
   rooms.et). No spot either: the room does not place (the numbered lists go on to their next room). `1_3_18_1`
-  seed 1060677158: `room_7_1_boss.arm` 2 × 2 over two rooms, matches. Not ported: injector rooms, room data +9 /
-  +0x13a and `0x142108750` (oversize rows into telepad injector rooms).
+  seed 1060677158: `room_7_1_boss.arm` 2 × 2 over two rooms, matches. Oversize rows go into injector rooms
+  (`0x142108750`, `DungeonLayout.InjectOversize`). Not ported: room data +9 / +0x13a.
+  Tile graphs: `0x142128680` (after the tagged nodes) turns a tagged placement whose key a `room_injector<size>_<tag>`
+  room of the room set (+0x190) matches in some orientation into the smallest such injector at least as big as the
+  oversize row's first room: `Next(matches)` then `Next(840)` for the orientation, in every tile graph record (no +0x92 test).
+  `SpecialNodes.InjectRooms`; Beach Map with the fort (stat 8609 = 1, level 68), client tile hashes equal on seeds
+  1712197533, 588990207, 905636589, 1397741128 and 591717030.
 - **Shrine rooms** (`0x142109d90`, `DungeonLayout.ShrineRooms`): with shrines rolled (pool +0x148), as many tries as
   the count: the room set's "shrine" rooms (+0x118) of the layout's unit size, any orientation, go to `0x142105a40`;
   a placed room with a shrine object (room data +0x70, taken to be a `Metadata/Shrines/Shrine` object in the `.arm`)
@@ -714,7 +720,8 @@ entries, tile hash 1294234863, all 4 134 draws up to the doodads, every room of 
   Graveyard and its Cave are not compared yet, nor The Coast's grids, doodads and transitions; The Ship Graveyard's
   seed 1 at 59 stops on mismatching ground types, so a replacement seed is played.
 - Not ported: turned subgraphs (orientation ≠ 0), the pool's
-  rows in a `.tgr` subgraph's special nodes, sub-area records beside a `.tgr` primary (§3), and the rest of
+  rows in a `.tgr` subgraph's special nodes (but for the injector rooms, `0x142128680`),
+  sub-area records beside a `.tgr` primary (§3), and the rest of
   `0x14204c040` (oversize-feature / telepad-injector records).
 
 ## 3c4. Deepwater encounters: the DeepwaterPlugin (`DeepwaterGeneration.cs`)

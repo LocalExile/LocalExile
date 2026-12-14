@@ -403,7 +403,7 @@ sealed class DungeonLayout(TerrainCache files, LevelRandom rng, List<string> not
         }
     }
 
-    const string RoomInjector = "room_injector";
+    internal const string RoomInjector = "room_injector";
 
     // 0x142108750 reserves space using the room_injector list (+0x190 in 0x141ffd1b0).
     // The first arm sets the required size. Try each fitting size in ascending order,
@@ -411,7 +411,7 @@ sealed class DungeonLayout(TerrainCache files, LevelRandom rng, List<string> not
     void InjectOversize()
     {
         var groups = roomSet.All.Where(r => r.Tag.StartsWith(RoomInjector, StringComparison.Ordinal))
-            .GroupBy(r => int.Parse(r.Tag[RoomInjector.Length..].Split('_')[0]))
+            .GroupBy(r => InjectorSize(r.Tag))
             .OrderBy(g => g.Key).ToList();
         if (groups.Count == 0) return;
         foreach (var row in pool!.Rows.Where(r => r.Oversize))
@@ -425,11 +425,24 @@ sealed class DungeonLayout(TerrainCache files, LevelRandom rng, List<string> not
     }
 
     // 0x142105a40: an injector with a suffix can only replace a single room of that tag.
-    static string? InjectorTarget(DungeonRoom room)
+    static string? InjectorTarget(DungeonRoom room) => InjectorTarget(room.Tag);
+
+    // Nothing after the '_' is an empty target: the dungeon keeps it as before, the tile graph has no room for it.
+    internal static string? InjectorTarget(string tag)
     {
-        if (!room.Tag.StartsWith(RoomInjector, StringComparison.Ordinal)) return null;
-        int at = room.Tag.IndexOf('_', RoomInjector.Length);
-        return at < 0 ? null : room.Tag[(at + 1)..];
+        if (!tag.StartsWith(RoomInjector, StringComparison.Ordinal)) return null;
+        int at = tag.IndexOf('_', RoomInjector.Length);
+        return at < 0 ? null : tag[(at + 1)..];
+    }
+
+    /// <summary><c>0x141ffbad0</c>: wcstoul of the digits after <see cref="RoomInjector"/>, kept as a byte (no digits
+    /// is 0; wcstoul saturates, so a long run of digits is 0xff; its leading blanks and sign are not read here).</summary>
+    internal static int InjectorSize(string tag)
+    {
+        ulong n = 0;
+        for (int i = RoomInjector.Length; i < tag.Length && char.IsAsciiDigit(tag[i]); i++)
+            n = Math.Min(n * 10 + (ulong)(tag[i] - '0'), uint.MaxValue);
+        return (int)(n & 0xff);
     }
 
     /// <summary><c>0x142108a70</c>: the pool's rows (not oversize) while the subgraph's share lasts. A row's room (one of

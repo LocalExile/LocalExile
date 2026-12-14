@@ -297,6 +297,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   fort's walls stop the player. Nothing sets the job stat yet (#1877).
   Elder Guardian and Conqueror maps add their arena as a secondary record (live check for an Elder map, offline
   for Conqueror; [011](../docs/re/011-level-generation.md)).
+  fort's walls stop the player. On tile-graph maps the fort goes into a room injector room (`0x142128680`): Beach Map's
+  tile hash equals the client's on 5 seeds (#2194; the other tile-graph maps are not compared).
   The Allflame encounter areas (DeepwaterEncounter, DeepwaterEncounterVoyage) are built from the terrain plugin state
   0x1d sends, or the client's default 2 × 2 grid without one ([011](../docs/re/011-level-generation.md) §3c4).
   Verified live (3.29.3d, 2026-11-18): the client's tile hash equals the port's for a one-room chart and a 3 × 3
