@@ -67,7 +67,17 @@ public static class BlightTowers
 
     // Cached Temporal slow stat dictionaries + per-monster applied zone-aura state so SetTemporaryStats only runs on change.
     static readonly ConcurrentDictionary<int, IReadOnlyDictionary<uint, int>> TemporalStatsBySlow = new();
-    sealed class MonsterZoneAuraState { public GameArea? Area; public int SmotheringTier = -1; public int SmotheringKey; public int TemporalSlow; public bool Invigorated; }
+    sealed class MonsterZoneAuraState
+    {
+        public GameArea? Area;
+        public int SmotheringTier = -1;
+        public int SmotheringKey;
+        public int TemporalSlow;
+        public int TemporalFullSlow;
+        public double TemporalDecaySeconds;
+        public double? TemporalExitAt;
+        public bool Invigorated;
+    }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpawnedMonster, MonsterZoneAuraState> MonsterZoneAuras = new();
 
     static readonly IReadOnlyDictionary<uint, int> ImmobilizedStats =
@@ -526,7 +536,7 @@ public static class BlightTowers
         if (finished.Count == 0)
         {
             await UpdatePlayerAuras(player, [], [], finished, ringStats, members);
-            await ClearZoneDebuffs(player, d, living, update);
+            await ClearZoneDebuffs(player, d, living, now, update);
             return;
         }
 
@@ -541,7 +551,7 @@ public static class BlightTowers
         var smotheringTowers = finished.Where(x => x.Tower.Id == "WeakenEnemiesTower").ToList();
         bool invigoration = areaStats.GetValueOrDefault(Stat.MapBlightEmpoweringTowersAndUpgradesEnhanceEnemies) > 0;
         var invigorationTowers = invigoration ? finished.Where(x => IsEmpoweringOrUpgrade(x.Tower.Id)).ToList() : [];
-        await UpdateEnemyZoneAuras(player, d, living, finished, smotheringTowers, temporalTowers, invigorationTowers, ringStats, update);
+        await UpdateEnemyZoneAuras(player, d, living, finished, smotheringTowers, temporalTowers, invigorationTowers, ringStats, now, update);
 
         // 4. Tower-wide damage multipliers: Sepia Oil, Cassia's Pride (+300% more from AtlasKeystoneCassiasPride or explicit stat),
         // Sturdy Construction (+% damage taken by Blight monsters), and Distinct Archetype Ring Anoint (Archetype >= 0 includes Fireball = 0!).
@@ -1317,6 +1327,7 @@ public static class BlightTowers
         foreach (uint id in monsterIds)
         {
             if (!player.Area.Monsters.TryGetValue(id, out var m)) continue;
+            MonsterZoneAuras.Remove(m);
             m.RemoveTemporaryStats(SmotheringStatsKey);
             m.RemoveTemporaryStats(TemporalStatsKey);
             m.RemoveTemporaryStats(PetrifiedStatsKey);
@@ -1471,7 +1482,7 @@ public static class BlightTowers
         List<(Spot Spot, BlightTables.Tower Tower)> smotheringTowers,
         List<(Spot Spot, BlightTables.Tower Tower)> temporalTowers,
         List<(Spot Spot, BlightTables.Tower Tower)> invigorationTowers,
-        IReadOnlyDictionary<uint, int> ringStats,
+        IReadOnlyDictionary<uint, int> ringStats, double now,
         Func<Player, uint, Func<byte[]>, string, Task> update)
     {
         double smothMult = Math.Max(0.25, 1.0 + ringStats.GetValueOrDefault(Stat.BlightSmotheringTowerBuffEffectPlusPct) / 100.0);
@@ -1479,6 +1490,9 @@ public static class BlightTowers
         int smothExtraMs = ringStats.GetValueOrDefault(Stat.BlightSmotheringTowerGrantMovementSpeedPlusPct);
         int smothAilment = ringStats.GetValueOrDefault(Stat.BlightSmotheringTowerFreezeShockIgnitePct);
         double tempMult = Math.Max(0.25, 1.0 + ringStats.GetValueOrDefault(Stat.BlightTemporalTowerBuffEffectPlusPct) / 100.0);
+        // GrantedEffectStatSets[10736–10739] give a four-second Temporal Anomaly. The anoint modifies decay rate.
+        double decayRate = Math.Max(0.01, 1.0 + ringStats.GetValueOrDefault(Stat.BlightTemporalTowerTickSpeedPlusPct) / 100.0);
+        double decaySeconds = 4.0 / decayRate;
         int smothKey = HashCode.Combine(smothMult, smothExtraDmg, smothExtraMs, smothAilment);
         IReadOnlyDictionary<uint, int>?[]? smothByTier = null;
 
@@ -1497,8 +1511,10 @@ public static class BlightTowers
             }
 
             // Temporal Tower aura (ineffective against Physical-type lanes or unaffected_by_temporal_tower; capped below 100% so enemies crawl rather than deadlock).
+            MonsterZoneAuras.TryGetValue(m, out var state);
+            bool canBeSlowed = (temporalTowers.Count > 0 || state?.TemporalFullSlow > 0) && CanApplyTemporalSlow(d, lane, m);
             int wantTemporalSlow = 0;
-            if (temporalTowers.Count > 0 && !IsImmune(d, lane, m, TowerFamily.Physical) && m.Effects[Stat.UnaffectedByTemporalTower] == 0)
+            if (canBeSlowed && temporalTowers.Count > 0)
             {
                 int bestTemporal = -1;
                 foreach (var (s, t) in temporalTowers)
@@ -1529,7 +1545,7 @@ public static class BlightTowers
                 }
             }
 
-            if (!MonsterZoneAuras.TryGetValue(m, out var state))
+            if (state is null)
             {
                 if (bestSmother < 0 && wantTemporalSlow == 0 && !coveredByInvig) continue;
                 state = MonsterZoneAuras.GetValue(m, _ => new MonsterZoneAuraState());
@@ -1566,17 +1582,7 @@ public static class BlightTowers
                 else m.RemoveTemporaryStats(SmotheringStatsKey);
             }
 
-            if (state.TemporalSlow != wantTemporalSlow)
-            {
-                state.TemporalSlow = wantTemporalSlow;
-                if (wantTemporalSlow > 0)
-                {
-                    var tempStats = TemporalStatsBySlow.GetOrAdd(wantTemporalSlow,
-                        static slow => new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = slow });
-                    m.SetTemporaryStats(TemporalStatsKey, tempStats);
-                }
-                else m.RemoveTemporaryStats(TemporalStatsKey);
-            }
+            ApplyTemporalSlow(m, state, wantTemporalSlow, canBeSlowed, decaySeconds, now);
 
             if (coveredByInvig && !state.Invigorated)
             {
@@ -1600,18 +1606,51 @@ public static class BlightTowers
         }
     }
 
-    static async Task ClearZoneDebuffs(Player player, Defence d, List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> living,
-        Func<Player, uint, Func<byte[]>, string, Task> update)
+    static bool CanApplyTemporalSlow(Defence d, int lane, SpawnedMonster monster) =>
+        !IsImmune(d, lane, monster, TowerFamily.Physical) && monster.Effects[Stat.UnaffectedByTemporalTower] == 0;
+
+    static void ApplyTemporalSlow(SpawnedMonster monster, MonsterZoneAuraState state, int slow, bool canBeSlowed,
+        double decaySeconds, double now)
     {
-        foreach (var (id, _, m, _) in living)
+        if (slow > 0)
+        {
+            state.TemporalFullSlow = slow;
+            state.TemporalDecaySeconds = decaySeconds;
+            state.TemporalExitAt = null;
+        }
+        else if (canBeSlowed && state.TemporalFullSlow > 0)
+        {
+            double exitAt = state.TemporalExitAt ??= now;
+            double elapsed = now - exitAt;
+            if (elapsed < state.TemporalDecaySeconds)
+                slow = (int)Math.Ceiling(state.TemporalFullSlow * (1 - elapsed / state.TemporalDecaySeconds));
+            else state.TemporalFullSlow = 0;
+        }
+        else state.TemporalFullSlow = 0;
+
+        if (state.TemporalSlow == slow) return;
+        state.TemporalSlow = slow;
+        if (slow > 0)
+        {
+            var stats = TemporalStatsBySlow.GetOrAdd(slow,
+                static value => new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = value });
+            monster.SetTemporaryStats(TemporalStatsKey, stats);
+        }
+        else monster.RemoveTemporaryStats(TemporalStatsKey);
+    }
+
+    static async Task ClearZoneDebuffs(Player player, Defence d, List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> living,
+        double now, Func<Player, uint, Func<byte[]>, string, Task> update)
+    {
+        foreach (var (id, lane, m, _) in living)
         {
             if (MonsterZoneAuras.TryGetValue(m, out var state))
             {
                 if (state.SmotheringTier >= 0) m.RemoveTemporaryStats(SmotheringStatsKey);
-                if (state.TemporalSlow > 0) m.RemoveTemporaryStats(TemporalStatsKey);
+                if (state.TemporalFullSlow > 0)
+                    ApplyTemporalSlow(m, state, 0, CanApplyTemporalSlow(d, lane, m), decaySeconds: 0, now);
                 if (state.Invigorated) m.RemoveTemporaryStats(InvigorationStatsKey);
                 state.SmotheringTier = -1;
-                state.TemporalSlow = 0;
                 state.Invigorated = false;
             }
             ushort prev = 0;
