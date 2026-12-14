@@ -1000,7 +1000,8 @@ public static partial class Game
         }
         // Retail PoE 3.29: minion and golem attacks always hit and ignore evasion.
         var effects = g.Monster.Mods.Effects;
-        blocked = MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now, supported.Stats);
+        blocked = MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now, supported.Stats,
+            attacker: null, projectile: projectile);
         double shieldLeechDamage = MinionShieldLeechDamageFactor(g, a);
         if (shieldLeechDamage != 1) a = MinionDamageScale(a, shieldLeechDamage, shieldLeechDamage);
         double doedre = currentPlayer.TryGetValue(Stat.DoedreAuraDamagePlusPctFinal, out int penalty)
