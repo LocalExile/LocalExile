@@ -139,6 +139,8 @@ public sealed class PlayerElementalAilments
             double next = double.PositiveInfinity;
             foreach (var e in effects)
                 next = Math.Min(next, e.From > now ? e.From : e.Until > now ? e.Until : double.PositiveInfinity);
+            foreach (double end in actionStops.Values)
+                if (end > now) next = Math.Min(next, end);
             return double.IsFinite(next) ? next : null;
         }
     }
@@ -155,10 +157,20 @@ public sealed class PlayerElementalAilments
             carry = 0;
             latestIgniteStart = double.NegativeInfinity;
             latestShockStart = double.NegativeInfinity;
-            had |= actionStops.Count > 0;
-            actionStops.Clear();
         }
         if (had) Changed?.Invoke();
+    }
+
+    /// <summary>Releases every <see cref="HoldActionStop"/> hold. <see cref="Clear"/> keeps them: removing ailments
+    /// does not end a stop that is not one; leaving the area or dying does.</summary>
+    public void ReleaseActionStops()
+    {
+        lock (effects)
+        {
+            if (actionStops.Count == 0) return;
+            actionStops.Clear();
+        }
+        Changed?.Invoke();
     }
 
     public bool IsProtected(Kind kind, double now)
@@ -296,7 +308,9 @@ public sealed class PlayerElementalAilments
         double freeze = Math.Max(stop, unaffectedByFreeze ? 0 : Magnitude(Kind.Freeze, now) * freezeEffect),
             chill = unaffectedByChill || immune[(int)Kind.Chill]
                 ? 0 : Math.Max(IsProtected(Kind.Chill, now) ? 0 : Math.Clamp(groundChill, 0, 30), Magnitude(Kind.Chill, now));
-        double change = (chillReversed && freeze <= 0 ? chill : -Math.Max(freeze, chillReversed ? 0 : chill)) - statReduction;
+        // A hold stops every action whatever else is in the bucket: increased action speed does not lift it, only the floor.
+        double change = stop > 0 ? -stop
+            : (chillReversed && freeze <= 0 ? chill : -Math.Max(freeze, chillReversed ? 0 : chill)) - statReduction;
         double code = Math.Min(actionCeiling, Math.Max(actionFloor, 1 + change / 100));
         return !Quantities.HasOverrides ? code
             : Quantities.OfDouble("player_ailment_action_factor", code, s_playerAilmentActionFactorInputs,
