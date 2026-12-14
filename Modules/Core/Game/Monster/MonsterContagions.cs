@@ -71,7 +71,8 @@ static partial class Game
         double perSecond = Get(Stat.BaseChaosDamageToDealPerMinute) / 60.0;
         if (DamageStats.Prohibited(DamageType.Chaos, Get)) perSecond = 0;
         double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.AreaDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
-            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct);
+            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct)
+            + Get(Stat.DamageOverTimePlusPctWithSpells);
         var placed = PlacedKind(gem);
         if (placed.Trap || placed.Mine)
             increased += (double)Get(placed.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
@@ -82,7 +83,8 @@ static partial class Game
             more *= Math.Max(0, 1 + Own(Stat.SupportTotemDamagePlusPctFinal) / 100d)
                 * Math.Max(0, 1 + Own(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d);
         }
-        double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100.0;
+        double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
+                + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100.0;
         double dps = perSecond * Math.Max(0, 1 + increased / 100.0) * more * Math.Max(0, multiplier)
             * GhorrDotMore(player, skillId) * Game.SupportedDotMore(DamageType.Chaos, Get, lifetap: false);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own);

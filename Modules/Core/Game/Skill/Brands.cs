@@ -1710,7 +1710,7 @@ public static partial class Game
 
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ColdDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ColdDamageOverTimePlusPct) + Get(Stat.AreaDamagePlusPct)
-            + Get(Stat.SigilDamagePlusPct) + Get(Stat.WinterBrandDamagePlusPct)
+            + Get(Stat.SigilDamagePlusPct) + Get(Stat.WinterBrandDamagePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells)
             + (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? DamageStats.SpellIncrease(Get) : 0);
         double more = WintertideDotSupportMore.Aggregate(
             DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)),
@@ -1741,7 +1741,8 @@ public static partial class Game
             more *= Math.Max(0, 1 + eo / 100.0);
         int perStage = Math.Max(0, GolemStat(gem.Stats, Stat.ImmolationBrandBurnDamagePlusPctFinalPerStage));
         more *= 1.0 + Math.Max(0, stages) * perStage / 100.0;
-        double dotMult = Math.Max(0, 1.0 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ColdDotMultiplierPlus)) / 100.0);
+        double dotMult = Math.Max(0, 1.0 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ColdDotMultiplierPlus)
+            + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100.0);
         double dps = baseDps * Math.Max(0, 1 + increased / 100.0) * more * dotMult
             * Game.SupportedDotMore(DamageType.Cold, Get, lifetap: false);
         return new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Cold, dps, 1)).DamagePerSecond;

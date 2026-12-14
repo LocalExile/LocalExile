@@ -69,10 +69,12 @@ public static partial class Game
         if (basis <= 0 || DamageStats.Prohibited(DamageType.Cold, get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ColdDamagePlusPct) + get(Stat.ElementalDamagePlusPct)
             + get(Stat.DamageOverTimePlusPct) + get(Stat.ColdDamageOverTimePlusPct) + get(Stat.AreaDamagePlusPct)
+            + get(Stat.DamageOverTimePlusPctWithSpells)
             + (get(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? DamageStats.SpellIncrease(get) : 0);
         double more = WintertideDotSupportMore.Aggregate(1.0, (factor, name) =>
             factor * Math.Max(0, 1 + BrandStat(skill, name) / 100d));
-        double dotMultiplier = Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ColdDotMultiplierPlus)) / 100d);
+        double dotMultiplier = Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ColdDotMultiplierPlus)
+            + get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d);
         return basis * Math.Max(0, 1 + increased / 100d) * more * dotMultiplier
             * DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal))
             * Game.SupportedDotMore(DamageType.Cold, get, lifetap: false);
