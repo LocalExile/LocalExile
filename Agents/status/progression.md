@@ -117,6 +117,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Paladin (not checked live). Docs: [Paladin](../docs/game/paladin.md).
 - Polytheist (not checked live). Docs: [Polytheist](../docs/game/polytheist.md).
 - Surfcaster (not checked live). Docs: [Surfcaster](../docs/game/surfcaster.md).
+- Blind Prophet, Architect of Chaos, Servant of Arakaali, Wildspeaker, Bog Shaman, Herald, Daughter of Oshabi,
+  Puppeteer and Scavenger (not checked live). Docs: [notes](../docs/game/phrecia-remaining-classes.md).
 - Phrecia ascendancies: the mod `phreciaascendancies` (LocalExile-Mods), Harbinger, Forest Tracking and family gem levels.
   Docs: [Phrecia modules](../docs/game/phrecia-modules.md), [Harbinger](../docs/game/harbinger.md),
   [ascendancies](../docs/game/ascendancies.md).
