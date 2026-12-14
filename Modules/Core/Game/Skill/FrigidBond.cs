@@ -46,7 +46,8 @@ public static partial class Game
             if (dps > 0)
             {
                 var damage = FrigidBondDamage.GetOrCreateValue(monster);
-                damage.SetExpiryRate(time, monster.RecipientDebuffRate);
+                if (damage.ExpiryRate != monster.RecipientDebuffRate)
+                    damage.SetExpiryRate(time, monster.RecipientDebuffRate);
                 damage.Renew(time, dps, seconds, source);
                 FrigidBondTargets.GetOrCreateValue(player.Area).Add(id);
             }
@@ -61,6 +62,12 @@ public static partial class Game
             RecordGlacialCageAuraChill(monster, player.Id, source, time, chill?.Until ?? time,
                 Get(Stat.PermanentDamagePlusPctPerSecondOfChill));
         }
+    }
+
+    static void RetimeFrigidBondDamage(SpawnedMonster monster, double now, double rate)
+    {
+        if (FrigidBondDamage.TryGetValue(monster, out var damage))
+            damage.SetExpiryRate(now, rate);
     }
 
     static double ColdSpellDamageOverTime(IReadOnlyDictionary<uint, int> skill, Func<uint, int> get)
