@@ -415,11 +415,12 @@ public static partial class Game
         var from = g.Monster.Walk.Position(now); var a = MinionSupportAction(player, g, pending);
         g.Pending = pending = pending with { Ability = a };
         var clock = new ActionTimeClock(now, rate);
-        var timing = new GolemActionClock(pending.Generation, clock, a.Attack.Seconds);
+        double seconds = MonsterBuffedSkillSeconds(g.Monster, a.Attack, a.Attack.Seconds);
+        var timing = new GolemActionClock(pending.Generation, clock, seconds);
         GolemActionClocks.AddOrUpdate(g, timing);
         pending.Started = true;
-        pending.At = clock.Deadline(a.Attack.Seconds * a.Contact);
-        g.Monster.BusyUntil = clock.Deadline(a.Attack.Seconds);
+        pending.At = clock.Deadline(seconds * a.Contact);
+        g.Monster.BusyUntil = clock.Deadline(seconds);
         g.Monster.Walk.Order(from.X, from.Y, now);
         if (a.Effect is 349 or 2563)
         {
@@ -448,7 +449,8 @@ public static partial class Game
             ? InstanceProtocol.InstantAction(id, a.Skill, pending.Aim.X, pending.Aim.Y)
             : InstanceProtocol.ActionStarted(id, from.X, from.Y, pending.Aim.X, pending.Aim.Y, a.Skill,
                 0xffff, player.MonsterOrderFlags, targetObjectId: pending.Target == 0 ? null : pending.Target);
-        return [InstanceEntities.PlayerSkillsChange(id, GolemNativeSkills(player, g.Monster.Level, [a]), []), action];
+        var presented = seconds == a.Attack.Seconds ? a : a with { Attack = a.Attack with { Seconds = seconds } };
+        return [InstanceEntities.PlayerSkillsChange(id, GolemNativeSkills(player, g.Monster.Level, [presented]), []), action];
     }
 
     static void UpdateGolemActionLocked(Player player, GolemState.Golem g, double now, double rate)

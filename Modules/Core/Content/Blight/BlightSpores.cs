@@ -21,6 +21,7 @@ public static class BlightSpores
     public const double FungalGroundDurationSeconds = 5.0;
     public const int FungalGroundKillRadius = 22;
     public const int FungalExplosionRadius = 22;
+    const string MinionSpeedKey = "blight_spore_minion_speed";
     public const string SporeSlowKey = "blight_spore_enemy_slow";
     public const string FungalGroundEnemyKey = "blight_fungal_ground_enemy";
 
@@ -190,6 +191,7 @@ public static class BlightSpores
                 foreach (var m in set)
                 {
                     if (MonsterDebuffs.TryGetValue(m, out var state)) state.Mask = 0;
+                    m.RemoveTemporaryStats(MinionSpeedKey);
                     m.RemoveTemporaryStats(SporeSlowKey);
                     m.RemoveTemporaryStats(FungalGroundEnemyKey);
                 }
@@ -343,7 +345,9 @@ public static class BlightSpores
                     if (liveSpores[i].Aura.AffectsEnemies) { anyEnemySpore = true; break; }
             }
             bool anyEnemyFungal = fungalZones is { Count: > 0 };
-            if (!anyEnemySpore && !anyEnemyFungal)
+            var speed = liveSpores?.FirstOrDefault(sp => sp.Aura.Row == 0);
+            var speedStats = speed is null ? null : SporeStatsFor(speed.Aura);
+            if (!anyEnemySpore && !anyEnemyFungal && speed is null)
             {
                 ClearTrackedMonsterDebuffs(player);
                 return;
@@ -354,6 +358,23 @@ public static class BlightSpores
             {
                 foreach (var (_, m) in player.Area.Monsters)
                 {
+                    if (m.AlliedMinion && m.OwnerId is not null)
+                    {
+                        var at = m.Walk.Position(now);
+                        bool covered = !m.Dead && m.Life > 0 && speedStats is not null
+                            && liveSpores!.Any(sp => sp.Aura.Row == 0 && global::Game.Dist(at, (sp.X, sp.Y)) <= sp.Aura.Radius);
+                        if (covered != m.TemporaryStats.ContainsKey(MinionSpeedKey))
+                        {
+                            if (covered) m.SetTemporaryStats(MinionSpeedKey, speedStats!);
+                            else m.RemoveTemporaryStats(MinionSpeedKey);
+                            lock (tracked)
+                            {
+                                if (covered) tracked.Add(m);
+                                else tracked.Remove(m);
+                            }
+                        }
+                        continue;
+                    }
                     if (!m.Hostile || m.Dead || m.Life == 0)
                     {
                         if (MonsterDebuffs.TryGetValue(m, out var deadState) && deadState.Mask != 0)
@@ -480,6 +501,7 @@ public static class BlightSpores
             {
                 foreach (var m in snapshot)
                 {
+                    m.RemoveTemporaryStats(MinionSpeedKey);
                     m.RemoveTemporaryStats(SporeSlowKey);
                     m.RemoveTemporaryStats(FungalGroundEnemyKey);
                 }
