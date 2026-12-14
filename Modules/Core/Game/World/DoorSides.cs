@@ -22,17 +22,30 @@ static class DoorSides
 
     /// <summary>Whether a closed door stands between the player at <paramref name="playerAt"/> and the cell
     /// <paramref name="at"/>: reachable on foot with the doors open, not with them closed.</summary>
-    public static bool Separated(Player player, (int X, int Y) playerAt, (int X, int Y) at)
+    public static bool Separated(Player player, (int X, int Y) playerAt, (int X, int Y) at) =>
+        Sides(player, playerAt) is { } snap && snap.Side(at) == Behind;
+
+    /// <summary>Whether a closed door stands between the cells <paramref name="a"/> and <paramref name="b"/> as the
+    /// player at <paramref name="playerAt"/> sees them: one on the player's side, the other behind the door (a monster
+    /// and the player's ally, such as a rogue working at the door).</summary>
+    public static bool Apart(Player player, (int X, int Y) playerAt, (int X, int Y) a, (int X, int Y) b)
+    {
+        if (Sides(player, playerAt) is not { } snap) return false;
+        byte sa = snap.Side(a), sb = snap.Side(b);
+        return sa != sb && sa != Unreached && sb != Unreached;
+    }
+
+    static Snapshot? Sides(Player player, (int X, int Y) playerAt)
     {
         var barrier = player.SightBarrier;
-        if (barrier.Count == 0 || player.Layout is not { } layout) return false;
+        if (barrier.Count == 0 || player.Layout is not { } layout) return null;
         if (!Cache.TryGetValue(player, out var snap) || !ReferenceEquals(snap.Barrier, barrier) || !ReferenceEquals(snap.Layout, layout)
             || snap.Side(playerAt) != Near && Open(layout, barrier, playerAt))
         {
             snap = Fill(layout, barrier, playerAt);
             Cache.AddOrUpdate(player, snap);
         }
-        return snap.Side(at) == Behind;
+        return snap;
     }
 
     static bool Open(AreaLayout layout, IReadOnlySet<(int X, int Y)> barrier, (int X, int Y) at) =>
