@@ -1404,6 +1404,8 @@ public static partial class Game
             var lifetime = CombatLifetime;
             bool Current()
             {
+                // PlacedSkillsTick removes dead/closing owners' devices (see the PlayerLife == 0 retire branch), so
+                // deferred source-bound payloads use the same liveness gate and never fire after the owner dies.
                 if (!ReferenceEquals(lifetime, CombatLifetime) || player.Closed || player.LeavingArea || player.PlayerLife == 0
                     || !player.GemSourceLifetimes.IsCurrent(source)) return false;
                 var supported = SupportedSkill(player, placed.Skill);

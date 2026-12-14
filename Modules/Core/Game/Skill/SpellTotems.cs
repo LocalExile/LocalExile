@@ -601,8 +601,17 @@ public static partial class Game
                     TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
                 continue;
             }
-            if ((formation is null && target.Monster is null && summon is null && golem is null && !zone
-                    && !desecrate && !detonateDead && !darkBargain && !affliction && !cremation && !fallingStorm)
+            // Targetless casts need a real state: Desecrate creates corpses anywhere; Detonate Dead and Cremation need
+            // a usable corpse; Affliction needs an eligible allied minion. Dark Bargain and Firestorm fall back to
+            // the ordinary enemy-target guard so a totem never drains itself or casts into empty air out of combat.
+            bool afflictionState = affliction
+                && AfflictionTargetsMinionLocked(player, supported, totem.At, now);
+            bool corpseState = detonateDead && TotemDetonateDeadCorpseNearLocked(player, totem.At, effect, range, now)
+                || cremation && PlacedCremationCorpseNearLocked(player, totem.At, now);
+            bool stateReady = (!affliction || afflictionState) && (!(detonateDead || cremation) || corpseState);
+            bool targetless = desecrate || affliction && afflictionState || (detonateDead || cremation) && corpseState;
+            if (!stateReady
+                || (formation is null && target.Monster is null && summon is null && golem is null && !zone && !targetless)
                 || TotemCastSeconds(player, totem, now) is not double seconds)
             {
                 if (nativeChannel) StopTotemChannel(player, totem, bytes);
@@ -694,7 +703,8 @@ public static partial class Game
                 bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
                 var aimAt = aim;
                 session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
-                    session.Enqueue(() => Desecrate(player, totem.SkillId, aimAt, Current, triggered: true, totem: true)));
+                    session.Enqueue(() => Desecrate(player, totem.SkillId, aimAt, Current, triggered: true, totem: true,
+                        casterAt: totem.At)));
                 continue;
             }
             if (cremation)
@@ -726,11 +736,9 @@ public static partial class Game
                 session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
                 {
                     if (!Current()) return;
-                    double contactNow = ProjectileWorldTime(player);
                     bool scavenging = effect == "DetonateDeadAltX";
                     bool chaining = effect == "DetonateDeadAltY";
-                    bool vaal = effect == "VaalDetonateDead";
-                    int limit = vaal ? 22 : chaining ? 8
+                    int limit = chaining ? 8
                         : effect == "DetonateDead"
                             ? session.DetonateDeadCorpseCount(spell.Stats, TotemCasterStats(CharacterPlayerStats(player)))
                             : 1;
@@ -739,6 +747,7 @@ public static partial class Game
                     void Detonate()
                     {
                         if (!Current()) return;
+                        double contactNow = ProjectileWorldTime(player);
                         var corpse = player.Area.SyncDeadMonsters()
                             .Where(p => DetonateDeadUsable(p.Monster, effect) && Dist(p.Monster.Walk.Position(contactNow), totem.At) <= range)
                             .OrderBy(p => Dist(p.Monster.Walk.Position(contactNow), totem.At)).ThenBy(p => p.Id)
@@ -751,7 +760,7 @@ public static partial class Game
                         session.ApplyCorpseExplosion(totem.SkillId, found.Monster.MaxLife, at, radius, contactNow, totem: true, more: totemMore);
                         index++;
                         if (index >= limit) return;
-                        if (chaining || vaal)
+                        if (chaining)
                             session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(.12 + .05 * index), Current, Detonate);
                         else Detonate();
                     }

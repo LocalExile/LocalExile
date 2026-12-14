@@ -30,6 +30,9 @@ public static partial class Game
         WarcryItem = 1 << 6,
         Hextouch = 1 << 7,
         MarkOnHit = 1 << 8,
+        ItemGrant = 1 << 9,
+        // Item grants can release any Triggerable spell route plus explicit worn/implicit grant routes.
+        SpellOrItem = Spell | ItemGrant,
     }
 
     internal enum TriggerPayloadKind
@@ -125,104 +128,105 @@ public static partial class Game
     //  - Hextouch/Mark on Hit: curse/mark support stats on the linked curse gem.
     static readonly TriggerPayloadRoute[] TriggerPayloadRoutes =
     [
-        new("jun-blood-rage", TriggerPayloadKind.JunBloodRageGrant, TriggerPayloadSources.Spell,
+        new("jun-blood-rage", TriggerPayloadKind.JunBloodRageGrant, TriggerPayloadSources.SpellOrItem,
             l => l.Gem.WornGrant is { EffectId: JunBloodRageEffect },
             PrepareJunBloodRageRoute,
             Excluded: l => l.Gem.Supports.Any(s => s.Effect.Added.Any(t => t is 25 or 32 or 35 or 36))
                 ? "item-granted Blood Rage cannot be linked with these supports" : null,
             WrapTriggerbots: false),
-        new("wintry-blast", TriggerPayloadKind.WintryBlast, TriggerPayloadSources.Spell,
-            l => l.Effect == "FrostblinkAltX", PrepareWintryBlastRoute),
-        new("frostblink", TriggerPayloadKind.Frostblink, TriggerPayloadSources.Spell | TriggerPayloadSources.Automation,
-            l => IsFrostblinkEffect(l.Effect), PrepareFrostblinkRoute),
-        new("flame-dash", TriggerPayloadKind.FlameDash, TriggerPayloadSources.Spell,
-            l => IsFlameDashEffect(l.Effect), PrepareFlameDashRoute),
-        new("ambush", TriggerPayloadKind.Ambush, TriggerPayloadSources.Spell,
-            l => l.Effect == AmbushEffect, PrepareAmbushRoute),
-        new("lightning-warp", TriggerPayloadKind.LightningWarp, TriggerPayloadSources.Spell,
-            l => IsRegularLightningWarp(l.Effect), PrepareLightningWarpRoute),
-        new("bodyswap", TriggerPayloadKind.Bodyswap, TriggerPayloadSources.Spell,
-            l => l.Effect is CorpseBodyswapEffect or BodyswapTriggeredEffect, PrepareBodyswapRoute),
-        new("bodyswap-sacrifice", TriggerPayloadKind.BodyswapSacrifice, TriggerPayloadSources.Spell,
-            l => l.Effect == BodyswapSacrificeEffect, PrepareBodyswapSacrificeRoute),
+        new("wintry-blast", TriggerPayloadKind.WintryBlast, TriggerPayloadSources.SpellOrItem,
+            l => l.Effect == "FrostblinkAltX", PrepareWintryBlastRoute, WrapTriggerbots: false),
+        new("frostblink", TriggerPayloadKind.Frostblink, TriggerPayloadSources.SpellOrItem | TriggerPayloadSources.Automation,
+            l => IsFrostblinkEffect(l.Effect), PrepareFrostblinkRoute, WrapTriggerbots: false),
+        new("flame-dash", TriggerPayloadKind.FlameDash, TriggerPayloadSources.SpellOrItem,
+            l => IsFlameDashEffect(l.Effect), PrepareFlameDashRoute, WrapTriggerbots: false),
+        new("ambush", TriggerPayloadKind.Ambush, TriggerPayloadSources.SpellOrItem,
+            l => l.Effect == AmbushEffect, PrepareAmbushRoute, WrapTriggerbots: false),
+        new("lightning-warp", TriggerPayloadKind.LightningWarp, TriggerPayloadSources.SpellOrItem,
+            l => IsRegularLightningWarp(l.Effect), PrepareLightningWarpRoute, WrapTriggerbots: false),
+        new("bodyswap", TriggerPayloadKind.Bodyswap, TriggerPayloadSources.SpellOrItem,
+            l => l.Effect is CorpseBodyswapEffect or BodyswapTriggeredEffect, PrepareBodyswapRoute, WrapTriggerbots: false),
+        new("bodyswap-sacrifice", TriggerPayloadKind.BodyswapSacrifice, TriggerPayloadSources.SpellOrItem,
+            l => l.Effect == BodyswapSacrificeEffect, PrepareBodyswapSacrificeRoute, WrapTriggerbots: false),
         new("crucible-clone-arrow", TriggerPayloadKind.CrucibleCloneArrow,
-            TriggerPayloadSources.Spell | TriggerPayloadSources.Manaforged | TriggerPayloadSources.Maloney,
-            l => l.Effect is MirrorArrowTriggeredEffect or BlinkArrowTriggeredEffect, PrepareCrucibleCloneArrowRoute),
-        new("crucible-stance-swap", TriggerPayloadKind.CrucibleStanceSwap, TriggerPayloadSources.Spell,
-            l => l.Effect == BloodSandTriggeredEffect, PrepareCrucibleStanceSwapRoute),
-        new("crucible-bone-corpses", TriggerPayloadKind.CrucibleBoneCorpses, TriggerPayloadSources.Spell,
+            TriggerPayloadSources.SpellOrItem | TriggerPayloadSources.Manaforged | TriggerPayloadSources.Maloney,
+            l => l.Effect is MirrorArrowTriggeredEffect or BlinkArrowTriggeredEffect, PrepareCrucibleCloneArrowRoute,
+            WrapTriggerbots: false),
+        new("crucible-stance-swap", TriggerPayloadKind.CrucibleStanceSwap, TriggerPayloadSources.SpellOrItem,
+            l => l.Effect == BloodSandTriggeredEffect, PrepareCrucibleStanceSwapRoute, WrapTriggerbots: false),
+        new("crucible-bone-corpses", TriggerPayloadKind.CrucibleBoneCorpses, TriggerPayloadSources.SpellOrItem,
             l => l.Effect == BoneCorpsesTriggeredEffect, PrepareCrucibleBoneCorpsesRoute),
-        new("arrow-rain", TriggerPayloadKind.ArrowRain, TriggerPayloadSources.Spell | TriggerPayloadSources.BowAttack,
+        new("arrow-rain", TriggerPayloadKind.ArrowRain, TriggerPayloadSources.SpellOrItem | TriggerPayloadSources.BowAttack,
             l => TriggeredArrowRain(l.Effect), PrepareArrowRainRoute, WrapTriggerbots: false),
-        new("zone-spell", TriggerPayloadKind.ZoneSpell, TriggerPayloadSources.Spell,
+        new("zone-spell", TriggerPayloadKind.ZoneSpell, TriggerPayloadSources.SpellOrItem,
             l => l.Effect is FrostShieldEffect or SigilOfPowerEffect && l.Gem.Stats.GetValueOrDefault(Stat.IsTotem) == 0,
             PrepareZoneSpellRoute, WrapTriggerbots: false),
-        new("self-buff", TriggerPayloadKind.SelfBuff, TriggerPayloadSources.Spell | TriggerPayloadSources.Automation,
+        new("self-buff", TriggerPayloadKind.SelfBuff, TriggerPayloadSources.SpellOrItem | TriggerPayloadSources.Automation,
             l => IsTriggerSelfBuffEffect(l.Effect), PrepareSelfBuffRoute, WrapTriggerbots: false),
-        new("righteous-fire", TriggerPayloadKind.RighteousFire, TriggerPayloadSources.Spell | TriggerPayloadSources.Automation,
+        new("righteous-fire", TriggerPayloadKind.RighteousFire, TriggerPayloadSources.SpellOrItem | TriggerPayloadSources.Automation,
             l => IsRighteousFireEffect(l.Effect), PrepareRighteousFireRoute, WrapTriggerbots: false),
-        new("guard", TriggerPayloadKind.Guard, TriggerPayloadSources.Spell | TriggerPayloadSources.Automation,
-            l => TriggerGuardSpell(l.Player, l.Gem), PrepareGuardRoute),
+        new("guard", TriggerPayloadKind.Guard, TriggerPayloadSources.SpellOrItem | TriggerPayloadSources.Automation,
+            l => TriggerGuardSpell(l.Player, l.Gem), PrepareGuardRoute, WrapTriggerbots: false),
         new("mine-detonation", TriggerPayloadKind.MineDetonation,
-            TriggerPayloadSources.Spell | TriggerPayloadSources.Automation,
-            l => IsMineDetonation(l.Effect), PrepareMineDetonationRoute),
+            TriggerPayloadSources.SpellOrItem | TriggerPayloadSources.Automation,
+            l => IsMineDetonation(l.Effect), PrepareMineDetonationRoute, WrapTriggerbots: false),
         new("brand-recall", TriggerPayloadKind.BrandRecall,
-            TriggerPayloadSources.Spell | TriggerPayloadSources.Automation,
+            TriggerPayloadSources.SpellOrItem | TriggerPayloadSources.Automation,
             l => IsBrandRecall(l.Player, l.Gem.Effect), PrepareBrandRecallRoute),
         new("warcry", TriggerPayloadKind.Warcry, TriggerPayloadSources.Autoexertion | TriggerPayloadSources.WarcryItem,
-            l => SkillsFor(l.Player).IsWarcry(l.Gem.Effect), PrepareWarcryRoute),
+            l => SkillsFor(l.Player).IsWarcry(l.Gem.Effect), PrepareWarcryRoute, WrapTriggerbots: false),
         new("banner", TriggerPayloadKind.Banner, TriggerPayloadSources.Automation,
-            l => BannerAuraRow(l.Effect) != 0, PrepareBannerRoute),
+            l => BannerAuraRow(l.Effect) != 0, PrepareBannerRoute, WrapTriggerbots: false),
         new("bladefall-trarthus", TriggerPayloadKind.Bladefall, TriggerPayloadSources.Automation,
-            l => IsBladefallTrarthus(l.Gem.Effect), PrepareBladefallRoute),
-        new("brand", TriggerPayloadKind.Brand, TriggerPayloadSources.Spell,
+            l => IsBladefallTrarthus(l.Gem.Effect), PrepareBladefallRoute, WrapTriggerbots: false),
+        new("brand", TriggerPayloadKind.Brand, TriggerPayloadSources.SpellOrItem,
             l => TriggerBrandSpell(l.Player, l.Gem.Effect), PrepareBrandRoute),
-        new("chaos-debuff", TriggerPayloadKind.ChaosDebuff, TriggerPayloadSources.Spell,
+        new("chaos-debuff", TriggerPayloadKind.ChaosDebuff, TriggerPayloadSources.SpellOrItem,
             l => TriggerChaosDebuff(l.Effect), PrepareChaosDebuffRoute),
         new("curse", TriggerPayloadKind.Curse,
-            TriggerPayloadSources.Spell | TriggerPayloadSources.Hextouch | TriggerPayloadSources.MarkOnHit,
+            TriggerPayloadSources.SpellOrItem | TriggerPayloadSources.Hextouch | TriggerPayloadSources.MarkOnHit,
             l => CurseCatalog.All.ContainsKey(l.Effect ?? ""), PrepareCurseRoute),
         new("summon", TriggerPayloadKind.Summon,
-            TriggerPayloadSources.Spell | TriggerPayloadSources.Manaforged | TriggerPayloadSources.Maloney,
+            TriggerPayloadSources.SpellOrItem | TriggerPayloadSources.Manaforged | TriggerPayloadSources.Maloney,
             l => TriggerSummonSpell(l.Player, l.Gem), PrepareSummonRoute),
         new("minion-utility", TriggerPayloadKind.MinionUtility,
-            TriggerPayloadSources.Spell | TriggerPayloadSources.Automation,
+            TriggerPayloadSources.SpellOrItem | TriggerPayloadSources.Automation,
             l => MinionUtility(l.Effect), PrepareMinionUtilityRoute),
-        new("portal", TriggerPayloadKind.Portal, TriggerPayloadSources.Spell,
+        new("portal", TriggerPayloadKind.Portal, TriggerPayloadSources.SpellOrItem,
             l => l.Effect == "Portal", PreparePortalRoute),
-        new("consecrate-grant", TriggerPayloadKind.ConsecrateGrant, TriggerPayloadSources.Spell,
+        new("consecrate-grant", TriggerPayloadKind.ConsecrateGrant, TriggerPayloadSources.SpellOrItem,
             l => l.Gem.WornGrant is { } grant && IsConsecrateGrant(grant), PrepareConsecrateRoute),
-        new("timed-area", TriggerPayloadKind.TimedArea, TriggerPayloadSources.Spell,
+        new("timed-area", TriggerPayloadKind.TimedArea, TriggerPayloadSources.SpellOrItem,
             l => TimedAreaSpellEffect(l.Effect) && l.Effect is not ("VaalDetonateDead" or VaalBladeVortexEffect),
             PrepareTimedAreaRoute),
-        new("placed-arc", TriggerPayloadKind.PlacedArc, TriggerPayloadSources.Spell,
+        new("placed-arc", TriggerPayloadKind.PlacedArc, TriggerPayloadSources.SpellOrItem,
             l => PlacedArcPayload(l.Effect), PreparePlacedArcRoute),
-        new("storm-call", TriggerPayloadKind.StormCall, TriggerPayloadSources.Spell,
+        new("storm-call", TriggerPayloadKind.StormCall, TriggerPayloadSources.SpellOrItem,
             l => IsStormCall(l.Effect) && SkillHitPlan.ForSkill(SkillsFor(l.Player), l.Gem.Effect, l.Gem.Level, l.Gem.Quality).CanHit,
             PrepareStormCallRoute),
-        new("falling-storm", TriggerPayloadKind.FallingStorm, TriggerPayloadSources.Spell,
+        new("falling-storm", TriggerPayloadKind.FallingStorm, TriggerPayloadSources.SpellOrItem,
             l => IsFallingStorm(l.Player, l.Gem.Effect)
                 && SkillHitPlan.ForSkill(SkillsFor(l.Player), l.Gem.Effect, l.Gem.Level, l.Gem.Quality).CanHit,
             PrepareFallingStormRoute),
         new("projectile", TriggerPayloadKind.Projectile,
-            TriggerPayloadSources.Spell | TriggerPayloadSources.BowAttack,
+            TriggerPayloadSources.SpellOrItem | TriggerPayloadSources.BowAttack,
             l => UsesProjectileRuntime(l.Gem.Effect) && ResolveProjectileDefinition(l.Gem.Effect) is not null
                 && SkillHitPlan.ForSkill(SkillsFor(l.Player), l.Gem.Effect, l.Gem.Level, l.Gem.Quality).CanHit,
             PrepareProjectileRoute),
-        new("spatial-spell", TriggerPayloadKind.SpatialSpell, TriggerPayloadSources.Spell,
+        new("spatial-spell", TriggerPayloadKind.SpatialSpell, TriggerPayloadSources.SpellOrItem,
             l => SpatialSpellEffect(l.Effect)
                 && SkillHitPlan.ForSkill(SkillsFor(l.Player), l.Gem.Effect, l.Gem.Level, l.Gem.Quality).CanHit,
             PrepareSpatialRoute),
-        new("dark-bargain", TriggerPayloadKind.DarkBargain, TriggerPayloadSources.Spell,
+        new("dark-bargain", TriggerPayloadKind.DarkBargain, TriggerPayloadSources.SpellOrItem,
             l => IsDarkBargain(l.Player, l.Gem.Effect)
                 && SkillHitPlan.ForSkill(SkillsFor(l.Player), l.Gem.Effect, l.Gem.Level, l.Gem.Quality).CanHit,
             PrepareDarkBargainRoute),
-        new("affliction", TriggerPayloadKind.Affliction, TriggerPayloadSources.Spell,
+        new("affliction", TriggerPayloadKind.Affliction, TriggerPayloadSources.SpellOrItem,
             l => IsAfflictionEffect(l.Effect), PrepareAfflictionRoute),
-        new("blood-spell", TriggerPayloadKind.HitSpell, TriggerPayloadSources.Spell,
+        new("blood-spell", TriggerPayloadKind.HitSpell, TriggerPayloadSources.SpellOrItem,
             l => IsBloodSpell(l.Effect), PrepareHitSpellRoute),
-        new("hit-spell", TriggerPayloadKind.HitSpell, TriggerPayloadSources.Spell,
-            l => !UsesProjectileRuntime(l.Gem.Effect)
+        new("hit-spell", TriggerPayloadKind.HitSpell, TriggerPayloadSources.SpellOrItem,
+            l => TriggerAreaSpell(l.Player, l.Gem)
                 && SkillHitPlan.ForSkill(SkillsFor(l.Player), l.Gem.Effect, l.Gem.Level, l.Gem.Quality).CanHit,
             PrepareHitSpellRoute),
     ];
@@ -232,6 +236,24 @@ public static partial class Game
 
     internal static bool IsFrostblinkEffect(string? effect) =>
         effect is "Frostblink" or "FrostblinkHardMode" or "FrostblinkAltY" or "FrostblinkRoyale";
+
+    // Explicit area-hit spell allowlist: the trigger area executor (AreaSkillHit / AreaHitPipeline) can only be used
+    // by these payload families; every other area spell needs a dedicated route instead of a generic hit fallback.
+    internal static bool TriggerAreaSpell(Player player, SupportedGem gem)
+    {
+        string? effect = SkillsFor(player).EffectId(gem.Effect);
+        return effect is "IceNova" or "IceNovaAltX" or "IceNovaAltY" or IceNovaTriggeredEffect or "BladeBlastAltY"
+            || ConsumesConduitShock(effect) || IsBloodSpell(effect) || IsHexblastEffect(effect) || IsDischarge(effect)
+            || IsAbsolutionHitSpell(player, gem.Effect) || IsColdSnap(effect);
+    }
+
+    // Travel payloads are refused for trigger supports unless the registry has a dedicated travel release recipe.
+    static bool TriggerTravelPayloadAllowed(string? effect) =>
+        IsRegularLightningWarp(effect) || IsFrostblinkEffect(effect) || effect == "FrostblinkAltX"
+        || IsFlameDashEffect(effect) || effect == AmbushEffect
+        || effect is CorpseBodyswapEffect or BodyswapTriggeredEffect or BodyswapSacrificeEffect
+        || effect is BlinkArrowTriggeredEffect or MirrorArrowTriggeredEffect
+        || effect is "PhaseRun" or "PhaseRunRoyale" or WitheringStepEffect;
 
     static TriggerPayloadSources SourceFlag(TriggerSourceFamily family) => family switch
     {
@@ -244,6 +266,7 @@ public static partial class Game
         TriggerSourceFamily.WarcryItem => TriggerPayloadSources.WarcryItem,
         TriggerSourceFamily.Hextouch => TriggerPayloadSources.Hextouch,
         TriggerSourceFamily.MarkOnHit => TriggerPayloadSources.MarkOnHit,
+        TriggerSourceFamily.ItemGrant => TriggerPayloadSources.ItemGrant,
         _ => TriggerPayloadSources.None,
     };
 
@@ -257,10 +280,11 @@ public static partial class Game
         if (failure is not null) return new(null, TriggerPayloadKind.None, failure);
         var lookup = new TriggerPayloadLookup(player, skillId, gem, effect);
         var source = SourceFlag(family);
-        bool anySource = family == TriggerSourceFamily.ItemGrant;
+        if (source == TriggerPayloadSources.None)
+            return new(null, TriggerPayloadKind.None, $"unsupported trigger source {family}");
         foreach (var route in TriggerPayloadRoutes)
         {
-            if (!anySource && (route.Sources & source) == 0 || !route.Matches(lookup)) continue;
+            if ((route.Sources & source) == 0 || !route.Matches(lookup)) continue;
             if (route.Excluded?.Invoke(lookup) is { } excluded)
                 return new(null, TriggerPayloadKind.None, excluded);
             return new(route, route.Kind, null);
@@ -278,32 +302,68 @@ public static partial class Game
             $"no server trigger payload executor for effect '{effect}' in this trigger family");
     }
 
+    static bool HasTriggerReservation(Player player, ushort skillId, SupportedGem gem, SkillCatalog skills)
+    {
+        if (skillId != 0) return SupportedReservation(player, skillId) is not null;
+        if (skills.Reservation(gem.Effect, gem.Level) is not null) return true;
+        return CurseCatalog.Hex(skills.EffectId(gem.Effect) ?? "")
+            && gem.Supports.Any(s => IsBlasphemySupport(s.Effect.Id));
+    }
+
+    static string? ValidateSpellTriggerSource(Player player, ushort skillId, SupportedGem gem, SkillCatalog skills,
+        string effect)
+    {
+        if (!skills.IsSpell(gem.Effect) || skills.IsAttack(gem.Effect))
+            return "only spells can use spell trigger supports";
+        if (skills.HasType(gem.Effect, "SummonsTotem"))
+            return "totem-deployed skills have no trigger payload executor (client data: SummonsTotem)";
+        if (skills.IsVaal(gem.Effect))
+            return "Vaal skills cannot be triggered (client data: Vaal)";
+        if (!IsTriggerableByData(gem.Effect))
+            return Supports.Of(gem.Effect)?.Types.Contains(ActiveSkillTypeDisallowTriggerSupports) == true
+                ? "client data excludes trigger supports for this skill (DisallowTriggerSupports)"
+                : "client data does not mark this skill Triggerable";
+        if (skills.IsRetaliation(gem.Effect)) return "retaliation skills cannot be triggered";
+        if (Supports.Of(gem.Effect)?.Types.Contains(ActiveSkillTypeChannel) == true)
+            return "channelled skills cannot be triggered by trigger supports";
+        if (PlacedKind(gem) is not (false, false)) return "trap/mine-placed skills cannot be triggered";
+        if (gem.Supports.Count(s => s.Effect.Added.Contains(ActiveSkillTypeTriggered)) != 1)
+            return "this trigger payload needs exactly one Triggered support";
+        if (HasTriggerReservation(player, skillId, gem, skills))
+            return "reservation skills cannot be triggered by trigger supports";
+        if (skills.VaalBudget(gem.Effect, gem.Level) is not null) return "Vaal skills cannot be triggered (data: VaalBudget)";
+        if (skills.IsTravel(gem.Effect) && !TriggerTravelPayloadAllowed(effect)
+            && !(FocusTriggerSupport(gem) is not null && IsTriggerSelfBuffEffect(effect)))
+            return "travel skills cannot be triggered without a dedicated travel payload route";
+        return null;
+    }
+
+    static string? ValidateItemSupportTriggerSource(Player player, ushort skillId, SupportedGem gem, SkillCatalog skills,
+        string effect)
+    {
+        if (!IsTriggerableByData(gem.Effect))
+            return Supports.Of(gem.Effect)?.Types.Contains(ActiveSkillTypeDisallowTriggerSupports) == true
+                ? "client data excludes trigger supports for this skill (DisallowTriggerSupports)"
+                : "client data does not mark this skill Triggerable";
+        if (Supports.Of(gem.Effect)?.Types.Contains(ActiveSkillTypeChannel) == true)
+            return "channelled skills cannot be triggered by trigger supports";
+        if (PlacedKind(gem) is not (false, false)) return "trap/mine-placed skills cannot be triggered";
+        if (HasTriggerReservation(player, skillId, gem, skills))
+            return "reservation skills cannot be triggered by trigger supports";
+        if (skills.VaalBudget(gem.Effect, gem.Level) is not null) return "Vaal skills cannot be triggered (data: VaalBudget)";
+        if (skills.IsTravel(gem.Effect) && !TriggerTravelPayloadAllowed(effect))
+            return "travel skills cannot be triggered without a dedicated travel payload route";
+        return null;
+    }
+
     static string? ValidateTriggerPayloadSource(Player player, ushort skillId, SupportedGem gem, SkillCatalog skills,
         string effect, TriggerSourceFamily family)
     {
+        if (skills.IsRetaliation(gem.Effect)) return "retaliation skills cannot be triggered";
         switch (family)
         {
             case TriggerSourceFamily.Spell:
-                if (!skills.IsSpell(gem.Effect) || skills.IsAttack(gem.Effect))
-                    return "only spells can use spell trigger supports";
-                if (skills.HasType(gem.Effect, "SummonsTotem"))
-                    return "totem-deployed skills have no trigger payload executor (client data: SummonsTotem)";
-                if (skills.IsVaal(gem.Effect))
-                    return "Vaal skills cannot be triggered (client data: Vaal)";
-                if (!IsTriggerableByData(gem.Effect))
-                    return Supports.Of(gem.Effect)?.Types.Contains(ActiveSkillTypeDisallowTriggerSupports) == true
-                        ? "client data excludes trigger supports for this skill (DisallowTriggerSupports)"
-                        : "client data does not mark this skill Triggerable";
-                if (skills.IsRetaliation(gem.Effect)) return "retaliation skills cannot be triggered";
-                if (Supports.Of(gem.Effect)?.Types.Contains(ActiveSkillTypeChannel) == true)
-                    return "channelled skills cannot be triggered by trigger supports";
-                if (PlacedKind(gem) is not (false, false)) return "trap/mine-placed skills cannot be triggered";
-                if (gem.Supports.Count(s => s.Effect.Added.Contains(ActiveSkillTypeTriggered)) != 1)
-                    return "this trigger payload needs exactly one Triggered support";
-                if (SupportedReservation(player, skillId) is not null)
-                    return "reservation skills cannot be triggered by trigger supports";
-                if (skills.VaalBudget(gem.Effect, gem.Level) is not null) return "Vaal skills cannot be triggered (data: VaalBudget)";
-                return null;
+                return ValidateSpellTriggerSource(player, skillId, gem, skills, effect);
             case TriggerSourceFamily.Automation:
                 if (CooldownTriggerSupport(gem)?.Effect.Id != AutomationSupport)
                     return "Automation is not linked to this skill";
@@ -384,10 +444,38 @@ public static partial class Game
                     return "Mark on Hit support is not linked to this mark";
                 return null;
             case TriggerSourceFamily.ItemGrant:
-                // Worn/implicit item triggers own their trigger; the payload still needs a registered release route.
-                if (skills.IsRetaliation(gem.Effect)) return "retaliation skills cannot be triggered";
+            {
+                // Worn/implicit item triggers own their trigger; item trigger supports follow the spell/attack gate.
                 if (skills.IsVaal(gem.Effect)) return "Vaal skills cannot be triggered (client data: Vaal)";
+                if (skills.VaalBudget(gem.Effect, gem.Level) is not null)
+                    return "Vaal skills cannot be triggered (data: VaalBudget)";
+                if (skills.HasType(gem.Effect, "SummonsTotem"))
+                    return "totem-deployed skills have no trigger payload executor (client data: SummonsTotem)";
+                int triggeredSupports = gem.Supports.Count(s => s.Effect.Added.Contains(ActiveSkillTypeTriggered));
+                if (triggeredSupports > 1) return "this trigger payload needs exactly one Triggered support";
+                if (triggeredSupports == 1)
+                {
+                    if (skills.IsSpell(gem.Effect) && !skills.IsAttack(gem.Effect))
+                        return ValidateSpellTriggerSource(player, skillId, gem, skills, effect);
+                    if (skills.IsAttack(gem.Effect) && (MaloneySupport(gem) is not null
+                        || gem.Stats.GetValueOrDefault(Stat.SupportManaforgedArrowsManaCostPctThreshold) > 0
+                        || GolemStat(gem.Stats, Stat.SkillTriggeredBySnipe) != 0))
+                        return ValidateItemSupportTriggerSource(player, skillId, gem, skills, effect);
+                    return "item-triggered skills require a spell trigger support or a linked item attack trigger";
+                }
+                if (gem.WornGrant is null && !gem.Granted)
+                    return "item-triggered payload requires a worn or implicit grant or a Triggered support";
+                if (!IsTriggerableByData(gem.Effect) && !HasInbuiltTriggerType(gem.Effect))
+                    return "client data does not mark this skill Triggerable";
+                if (PlacedKind(gem) is not (false, false)) return "trap/mine-placed skills cannot be triggered";
+                if (Supports.Of(gem.Effect)?.Types.Contains(ActiveSkillTypeChannel) == true)
+                    return "channelled skills cannot be triggered by trigger supports";
+                if (HasTriggerReservation(player, skillId, gem, skills))
+                    return "reservation skills cannot be triggered by trigger supports";
+                if (skills.IsTravel(gem.Effect) && !TriggerTravelPayloadAllowed(effect))
+                    return "travel skills cannot be triggered without a dedicated travel payload route";
                 return null;
+            }
             default:
                 return $"unsupported trigger source {family}";
         }
@@ -396,8 +484,26 @@ public static partial class Game
     internal static bool TriggerPayloadExecutable(Player player, ushort skillId, SupportedGem gem,
         TriggerSourceFamily family) => ResolveTriggerPayload(player, skillId, gem, family).Available;
 
+    // The source family implied by the gem's own trigger support/stat, when one names it. Generic trigger supports
+    // (CWDT, CoC, CwC, Spellslinger, block, unique supports) keep the Spell/ItemGrant validation path.
+    static TriggerSourceFamily? TriggerSourceFamilyOfGem(SupportedGem gem)
+    {
+        if (CooldownTriggerSupport(gem) is { } cooldown)
+            return cooldown.Effect.Id == AutoexertionSupport ? TriggerSourceFamily.Autoexertion : TriggerSourceFamily.Automation;
+        if (GolemStat(gem.Stats, Stat.SkillTriggeredBySnipe) != 0) return TriggerSourceFamily.SnipeAttack;
+        if (gem.Stats.GetValueOrDefault(Stat.SupportManaforgedArrowsManaCostPctThreshold) > 0)
+            return TriggerSourceFamily.ManaforgedAttack;
+        if (MaloneySupport(gem) is not null) return TriggerSourceFamily.MaloneyAttack;
+        if (GolemStat(gem.Stats, Stat.UniqueSocketedWarcryTriggered) != 0) return TriggerSourceFamily.WarcryItem;
+        if (GolemStat(gem.Stats, Stat.CurseTriggeredByHextouch) != 0) return TriggerSourceFamily.Hextouch;
+        if (GolemStat(gem.Stats, Stat.TriggerOnAttackHitAgainstRareOrUnique) != 0) return TriggerSourceFamily.MarkOnHit;
+        return null;
+    }
+
     internal static bool TriggerPayloadExecutableForGem(Player player, ushort skillId, SupportedGem gem)
     {
+        if (TriggerSourceFamilyOfGem(gem) is { } family)
+            return TriggerPayloadExecutable(player, skillId, gem, family);
         if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.Spell)) return true;
         if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.Automation)) return true;
         if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.Autoexertion)) return true;
@@ -405,22 +511,20 @@ public static partial class Game
         if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.MaloneyAttack)) return true;
         if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.SnipeAttack)) return true;
         if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.WarcryItem)) return true;
+        if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.Hextouch)) return true;
+        if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.MarkOnHit)) return true;
         return TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.ItemGrant);
     }
 
     internal static string? TriggerPayloadExclusionReason(Player player, ushort skillId, SupportedGem gem)
     {
-        if (CooldownTriggerSupport(gem) is { } cooldown)
-            return ResolveTriggerPayload(player, skillId, gem,
-                cooldown.Effect.Id == AutoexertionSupport ? TriggerSourceFamily.Autoexertion : TriggerSourceFamily.Automation).Reason;
-        if (GolemStat(gem.Stats, Stat.SkillTriggeredBySnipe) != 0)
-            return ResolveTriggerPayload(player, skillId, gem, TriggerSourceFamily.SnipeAttack).Reason;
-        if (gem.Stats.GetValueOrDefault(Stat.SupportManaforgedArrowsManaCostPctThreshold) > 0)
-            return ResolveTriggerPayload(player, skillId, gem, TriggerSourceFamily.ManaforgedAttack).Reason;
-        if (MaloneySupport(gem) is not null)
-            return ResolveTriggerPayload(player, skillId, gem, TriggerSourceFamily.MaloneyAttack).Reason;
-        if (GolemStat(gem.Stats, Stat.UniqueSocketedWarcryTriggered) != 0)
-            return ResolveTriggerPayload(player, skillId, gem, TriggerSourceFamily.WarcryItem).Reason;
+        if (TriggerSourceFamilyOfGem(gem) is { } family)
+            return ResolveTriggerPayload(player, skillId, gem, family).Reason;
+        if (ResolveTriggerPayload(player, skillId, gem, TriggerSourceFamily.Spell) is { Reason: { } spellReason }
+            && spellReason is not "this trigger payload needs exactly one Triggered support")
+            return spellReason;
+        if (ResolveTriggerPayload(player, skillId, gem, TriggerSourceFamily.ItemGrant) is { Reason: { } itemReason })
+            return itemReason;
         return ResolveTriggerPayload(player, skillId, gem, TriggerSourceFamily.Spell).Reason;
     }
 }

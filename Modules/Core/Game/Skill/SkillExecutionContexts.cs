@@ -135,8 +135,7 @@ public static partial class Game
         if (Supports.Of(effect)?.Types.Contains(47) == true && !IsChannelledSpellTotemEffect(player, effect)
             && !IsStormbind(player, effect) && effectId != WitherEffect && !IsWinterOrb(effect)) return false;
         if (skills.IsVaal(effect) && IsUnsupportedVaalEffectId(effectId, totem: true)) return false;
-        return TriggerSummonSpellForEffect(player, effect)
-            || GolemData.Find(effectId) is not null
+        return GolemData.Find(effectId) is not null
             || TotemSummonEffect(player, effectId) is not null
             || IsDesecrateEffect(effectId) || IsOfferingEffect(effectId) || IsAfflictionEffect(effectId)
             || IsDarkBargain(player, effect) || effectId == TrarthanBargain
@@ -159,13 +158,9 @@ public static partial class Game
             || IsLightningConduit(effectId) || IsBloodSpell(effectId)
             || effectId is ManabondEffect or IcestormEffect or "StormCall" or "StormCallAltX"
             || IsVortex(effectId) || IsColdSnap(effectId)
-            || IsVoltaxicBurst(effectId) || IsFrostWall(effectId) || effectId == StormCascadeEffect
+            || IsVoltaxicBurst(effectId) || IsFrostWall(effectId)
             || UsesProjectileRuntime(effect) && ResolveProjectileDefinition(effect) is not null;
     }
-
-    // Variant of TriggerSummonSpell for effect-only callers (SpellTotemEffect has no skill instance).
-    static bool TriggerSummonSpellForEffect(Player player, int effect) =>
-        SummonData.Find(SkillsFor(player).EffectId(effect)) is not null;
 
     static SummonCatalog.Definition? TotemSummonEffect(Player player, string effectId) =>
         SummonData.Find(effectId) is { Family: not "Clone", Id: not "AnimateWeaponAltX" } summon ? summon : null;
@@ -232,8 +227,10 @@ public static partial class Game
             return "This Vaal minion skill has no executor for the linked proxy";
         if (IsUnsupportedVaalProxy(player, gem, totem: false)) return $"this Vaal skill has no {kind} executor";
         if (id is StormCascadeEffect or "StormCascade") return "this item-triggered cascade has no " + kind + " executor";
-        if (IsProxyMovementEffect(player, gem)) return $"travel skills have no {kind} executor";
-        if (skills.IsAura(effect) || skills.HasType(effect, "Aura")) return $"aura skills have no {kind} executor";
+        bool intrinsicPlaced = Supports.Of(effect)?.Types.Contains(mine ? 35 : 32) == true;
+        if (!intrinsicPlaced && IsProxyMovementEffect(player, gem)) return $"travel skills have no {kind} executor";
+        if (!intrinsicPlaced && (skills.IsAura(effect) || skills.HasType(effect, "Aura")))
+            return $"aura skills have no {kind} executor";
         if (skills.IsGuard(effect) || skills.HasType(effect, "Guard")) return $"guard skills have no {kind} executor";
         if (skills.HasType(effect, "Link")) return $"link skills have no {kind} executor";
         if (skills.HasType(effect, "Blessing")) return $"blessings have no {kind} executor";
@@ -247,7 +244,7 @@ public static partial class Game
             || TotemAuras.ContainsKey(id))
             return $"totem skills have no {kind} executor";
         if (skills.IsChannelled(effect) && !IsChannelledSpellTotemEffect(player, effect)
-            && !IsStormbind(player, effect) && !IsWinterOrb(effect))
+            && !IsStormbind(player, effect) && !IsWinterOrb(effect) && id != WitherEffect)
             return $"this channelled skill has no {kind} executor";
         bool hit = SkillHitPlan.ForSkill(skills, effect, 1).CanHit;
         bool utility = TriggerSummonSpell(player, gem) || GolemData.Find(id) is not null
@@ -257,7 +254,8 @@ public static partial class Game
             || IsBrandSkill(player, effect) || IsTotemBrandEffect(id) || IsBrandRecall(player, effect)
             || IsBladefallTrarthus(gem.Effect) || VolatileDeadEffect(id) || DetonateDeadEffect(id)
             || CremationEffect(id) || IsFallingStorm(player, effect) || IsStormCall(id)
-            || ArcProxyEffect(id) || PlacedUtilityPayload(id) || UsesProjectileRuntime(effect);
+            || ArcProxyEffect(id) || PlacedUtilityPayload(id) || UsesProjectileRuntime(effect)
+            || id == SmokeMineEffect;
         if (!hit && !utility) return $"this skill has no {kind} executor";
         return null;
     }
@@ -316,9 +314,10 @@ public static partial class Game
             data |= SkillExecutionCaps.Trigger;
             bool triggerExecutable = skillId != 0
                 ? TriggerPayloadExecutableForGem(player, skillId, gem)
-                : id is not null && IsTriggerableByData(effect) && TriggerPayloadAvailable(player, gem);
+                : id is not null && TriggerPayloadAvailable(player, gem);
             if (triggerExecutable) executable |= SkillExecutionCaps.Trigger;
-            else triggerRefusal = "this trigger payload has no server executor";
+            else triggerRefusal = (id is not null ? TriggerPayloadExclusionReason(player, skillId, gem) : null)
+                ?? "this trigger payload has no server executor";
         }
         if (SkillHasType(gem, 64) || skills.IsBrand(effect))
         {

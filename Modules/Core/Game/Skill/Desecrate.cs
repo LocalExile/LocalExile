@@ -9,7 +9,8 @@ public static partial class Game
     static bool IsDesecrateEffect(string? effect) => effect is "Desecrate" or "DesecrateRoyale";
 
     public static async Task<bool> Desecrate(Player player,
-        ushort source, (int X, int Y) aim, Func<bool> current, bool triggered = false, bool totem = false)
+        ushort source, (int X, int Y) aim, Func<bool> current, bool triggered = false, bool totem = false,
+        (int X, int Y)? casterAt = null)
     {
         var gem = SupportedSkill(player, source);
         var areas = new List<(int X, int Y)> { aim };
@@ -25,7 +26,8 @@ public static partial class Game
         using (ProjectileMutation(player))
         {
             if (!Current() || !SameTriggerSource(gem, SupportedSkill(player, source))) return false;
-            var origin = player.Walk.Position(ProjectileWorldTime(player));
+            // A spell-totem proxy originates its cascade from the totem, not the owner.
+            var origin = totem && casterAt is { } proxy ? proxy : player.Walk.Position(ProjectileWorldTime(player));
             int radius = SkillRadius(player, 20, gem.Stats, spell: true, gem.Effect);
             areas.AddRange(SpellCascadeAreas(player, gem.Effect, gem.Stats, origin, aim, radius));
             if (!triggered && CastingBeidatSpell(player, source) is { ExtraAreas: > 0 } beidat)

@@ -13,23 +13,19 @@ public static partial class Game
         effect is "FleshOffering" or "BoneOffering" or "SpiritOffering" or BloodOfferingEffect
         || IsContagionEffect(effect) || CurseCatalog.All.ContainsKey(effect ?? "");
 
-    public static bool TriggerPayloadAvailable(Player player, SupportedGem gem)
-    {
-        if (SkillsFor(player).IsRetaliation(gem.Effect)) return false;
-        string? effect = SkillsFor(player).EffectId(gem.Effect);
-        if (effect is null) return false;
-        var lookup = new TriggerPayloadLookup(player, 0, gem, effect);
-        foreach (var route in TriggerPayloadRoutes)
-            if (route.Matches(lookup) && route.Excluded?.Invoke(lookup) is null) return true;
-        return false;
-    }
+    // Legacy availability wrapper used by the public capability profile (no skill instance): resolve through the gem's
+    // inferred trigger family and the same source validation as the release path, never a permissive route scan.
+    public static bool TriggerPayloadAvailable(Player player, SupportedGem gem) =>
+        !SkillsFor(player).IsRetaliation(gem.Effect) && TriggerPayloadExecutableForGem(player, 0, gem);
 
     // Prepare without payment or a player action. The caller commits the primary cast's cost before release.
     internal static Action? PrepareTriggeredPayload(Player player, ProjectileSession session, ushort id,
         (int X, int Y) aim, Func<bool> current, (int X, int Y)? brandOrigin = null, SpawnedMonster? brandedTarget = null,
-        uint triggerTarget = 0, bool allowDead = false, bool triggerbotsMayReplaceOrigin = false,
+        uint triggerTarget = 0, bool allowDead = false, bool damageTaken = false, bool triggerbotsMayReplaceOrigin = false,
         TriggerSourceFamily family = TriggerSourceFamily.Spell)
     {
+        // damageTaken is retained for out-of-tree caller compatibility; CDWT self-buffs now resolve through the
+        // SelfBuff/RighteousFire routes and their family validation rather than a separate early branch.
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
         if (skill.Name is null) return null;
@@ -202,12 +198,20 @@ public static partial class Game
         }
         if (effect == WitheringStepEffect)
         {
-            if (player.ProjectileRuntime is { Active: true } wsRuntime)
-                wsRuntime.AdvanceTo(Math.Max(wsRuntime.Runtime.Now, GameServer.Core.Projectiles.ProjectileRuntime.Time(now)));
+            double checkAt = Math.Max(now, ResourceEffectsTime(player));
             if (CharacterPlayerStats(player).GetValueOrDefault(Stat.YourMovementSkillsAreDisabled) != 0
-                || !CanUseWitheringStepLocked(player, now)) return null;
+                || !CanUseWitheringStepAt(player, checkAt)) return null;
             if (ctx.Family == TriggerSourceFamily.Automation)
-                return () => { if (ctx.Current()) StartWitheringStepLocked(player, ctx.SkillId, now); };
+                return () =>
+                {
+                    if (!ctx.Current()) return;
+                    double at = AreaTime(player);
+                    if (player.ProjectileRuntime is { Active: true } wsRuntime)
+                        wsRuntime.AdvanceTo(Math.Max(wsRuntime.Runtime.Now,
+                            GameServer.Core.Projectiles.ProjectileRuntime.Time(at)));
+                    if (!CanUseWitheringStepLocked(player, at)) return;
+                    StartWitheringStepLocked(player, ctx.SkillId, at);
+                };
             return () => ctx.Session.Enqueue(async () =>
             {
                 if (ctx.Current()) await CastSelfBuff(player, ctx.SkillId, gem.Effect);
