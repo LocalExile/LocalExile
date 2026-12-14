@@ -102,7 +102,10 @@ public static partial class Game
             var to = t.Walk.Position(now);
             double d = Dist(to, at);
             bool prey = stats is not null && IsPrey(player, stats, targetId, t, now);
-            if (!prey && (d >= nearest || d > range || !m.TemporarilyAllied && Dist(to, playerAt) > ownerRange)) continue;
+            if (m.AlliedCombatAnchor is { } anchor && Dist(to, anchor.At) > anchor.Radius) continue;
+            bool outside = m.AlliedCombatAnchor is null
+                && (d > range || !m.TemporarilyAllied && Dist(to, playerAt) > ownerRange);
+            if (!prey && (d >= nearest || outside)) continue;
             nearest = d;
             best = new(targetId, t, to, false, default);
             if (prey) break;
@@ -171,7 +174,9 @@ public static partial class Game
             || !ReferenceEquals(self, m) || t.Dead || t.Life == 0 || !t.Hostile
             || !player.Area.Monsters.TryGetValue(targetId, out var current) || !ReferenceEquals(current, t)) return null;
         var at = m.Walk.Position(now);
-        if (checkReach && Dist(at, t.Walk.Position(now)) > MinionReach(a, t) + 2) return null;
+        var targetAt = t.Walk.Position(now);
+        if (m.AlliedCombatAnchor is { } anchor && Dist(targetAt, anchor.At) > anchor.Radius) return null;
+        if (checkReach && Dist(at, targetAt) > MinionReach(a, t) + 2) return null;
         if (m.TemporarilyAllied && !a.Spell && !a.Secondary && !TauntPreventsAttackEvasion(player, t, now))
         {
             int hitAccuracy = accuracy ?? m.Mods.Effects.Accuracy(Monsters.BaseAccuracy(m.Level) ?? 0);

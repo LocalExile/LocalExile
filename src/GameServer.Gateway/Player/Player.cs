@@ -512,6 +512,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// them": your modifiers do not apply), so it carries no <c>is_player_minion</c> stat, takes no minion modifier, is
     /// not in <see cref="PlayerMinions"/> and counts towards no minion limit.</summary>
     public bool AlliedFighter;
+    /// <summary>Optional target boundary for an allied fighter stationed at an encounter object.</summary>
+    public ((int X, int Y) At, double Radius)? AlliedCombatAnchor;
     /// <summary>An allied companion bound to a player (distinct from summoned minions and shrine allies).</summary>
     public bool IsAlliedCompanion;
     /// <summary>True when this allied companion is a permanent follower (eligible for permanent-companion passives and links).</summary>

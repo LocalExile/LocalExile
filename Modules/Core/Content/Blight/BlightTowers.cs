@@ -1231,6 +1231,7 @@ public static class BlightTowers
             : isSentinel ? 0
             : empower + ringStats.GetValueOrDefault(Stat.BlightSummoningTowerMinionsSummonedPlus);
         int count = Math.Max(1, baseCount + extraCount);
+        var engagement = (At: (spot.X, spot.Y), Radius: EffectiveRadius(tower, empower, ringStats));
 
         bool needSpawn = false;
         lock (d)
@@ -1242,6 +1243,7 @@ public static class BlightTowers
                     spot.Minions.RemoveAt(i);
                 else
                 {
+                    mm.AlliedCombatAnchor = engagement;
                     if (isScout && grantsMalediction != mm.TemporaryStats.ContainsKey(ScoutMaledictionStatsKey))
                     {
                         if (grantsMalediction) mm.SetTemporaryStats(ScoutMaledictionStatsKey, ScoutMaledictionStats);
@@ -1308,6 +1310,7 @@ public static class BlightTowers
                 owned: (_, m) =>
                 {
                     m.AlliedFighter = true;
+                    m.AlliedCombatAnchor = engagement;
                     m.Aggro = true;
                     m.NoRewards = true;
                     m.BlightTowerDamageMore = moreDamageFactor;
