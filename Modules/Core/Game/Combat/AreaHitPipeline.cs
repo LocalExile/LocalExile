@@ -450,8 +450,8 @@ public static partial class Game
             double now = ProjectileWorldTime(player);
             if (!state.Current() || state.Sacrifice is { Current: false }) return false;
             if (state.HolyPath) CreateConsecratedPathGroundLocked(player, state.Centre, state.SkillStats, now);
-            if (state.EffectId == VaalReapEffect && context.Repeat == 0)
-                ReleasePlayerVaalReapLocked(player, state.AdmittedGem, skillId, state.Centre, state.Radius, state.DamageMore, now);
+            if (state.EffectId == VaalReapEffect)
+                ReleasePlayerVaalReapLocked(player, state.AdmittedGem, skillId, state.Centre, state.Radius, state.DamageMore, now, firstUse: context.Repeat == 0);
             if (state.EffectId == VaalDoubleStrikeEffect && overlay.RetainedAttack is null
                 && context.TriggeredCurrent is null && state.PaidVaal is { Executed: true })
                 QueueVaalDoubleLocked(player, skillId, state.AdmittedGem, state.From);
