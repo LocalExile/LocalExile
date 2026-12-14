@@ -672,7 +672,9 @@ public static partial class Game
             }
             var session = ProjectilesFor(player);
             ushort sequence = ++totem.Sequence;
-            totem.NextCast = now + seconds;
+            int scourgeStages = totem.Ballista && IsChannelledScourgeArrow(gem.Effect)
+                ? ScourgeMaxStages(SupportedSkill(player, totem.SkillId)) : 0;
+            totem.NextCast = now + seconds * Math.Max(1, scourgeStages);
             bool arc = ArcProxyEffect(effect);
             bool hexblast = IsHexblastEffect(effect);
             bool shockNova = ShockNovaEffect(effect);
@@ -1155,6 +1157,11 @@ public static partial class Game
                         CaptureSkillCriticalRoll(player, totem.SkillId), sequence, totem: totem);
                     if (formation is not null)
                         use = use with { Profile = use.Profile with { Range = 3 * Dist(totem.At, aim) } };
+                    if (scourgeStages > 0)
+                    {
+                        session.World(totem.Id, InstanceProtocol.ChannelFinished(totem.Id, sequence));
+                        use = use with { Payload = ScourgeWithStages((ProjectileOffense)use.Payload!, scourgeStages, scourgeStages) };
+                    }
                     return ClientDrawnVolley(player, session, totem.SkillId, gem, use, sequence, 0);
                 }, released: formation is null ? null : () => totem.Until = Math.Min(totem.Until, AreaTime(player)));
         }
