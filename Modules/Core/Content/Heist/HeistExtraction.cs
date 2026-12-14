@@ -289,6 +289,10 @@ static class HeistExtraction
                 if (owner && plan.Quest is not null) await HeistQuest.Complete(p, plan);
             }
             await HeistProgress.SendState(p, progress, "Heist wing complete");
+            // HeistExitContract (19) has loud lines only: the escape with the
+            // target. The rogue speaks at the entrance; the wing's alarm keeps
+            // the loud set.
+            if (owner) await HeistJobs.SayCrew(p, plan, HeistJobs.ExitLine);
         }
         return complete;
     }
