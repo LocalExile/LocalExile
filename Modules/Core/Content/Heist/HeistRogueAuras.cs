@@ -10,7 +10,14 @@ static partial class HeistWingGuards
     sealed record Support(byte Rogue, EquipmentAura? Aura, CombatReady? Huck)
     {
         public double CastAt;
+        // The allied fighters holding this cast's Combat-Ready, and until when.
+        public double BuffedUntil;
+        public List<uint> Buffed = [];
     }
+
+    // A string owner stays the same object across a module reload, so a reload
+    // cannot leave a buff behind that nothing removes.
+    const string CombatReadyOwner = "Heist.CombatReady";
 
     // The weapon suffix is exclusive. Resolve the signed crew's level, not the
     // level a monster of this area would have chosen for its innate abilities.
@@ -80,11 +87,13 @@ static partial class HeistWingGuards
         // and the buff lands at the end of its cast time. Keep the cooldown on
         // the actor so a module reload cannot grant a free cast.
         if (support.Huck is not { } ready) return;
+        if (support.BuffedUntil > 0 && now >= support.BuffedUntil) EndCombatReady(player, support);
         if (support.CastAt > 0)
         {
             if (now < support.CastAt) return;
             support.CastAt = 0;
             GrantCombatReady(player, ally.Walk.Position(now), ready, wing, now);
+            BuffAllies(player, ally.Walk.Position(now), ready, support, now);
             return;
         }
         if (now < ally.KitReadyAt.GetValueOrDefault(ready.Effect) || now < ally.BusyUntil || !ally.Aggro
@@ -100,8 +109,35 @@ static partial class HeistWingGuards
             ally.NextSequence(), player.MonsterOrderFlags), $"Heist Huck 0x{id:x} casts Combat-Ready with skill 0x{skill:x}");
     }
 
+    // The allied fighters near Huck (the rogues, Huck himself) take the same stats
+    // as an area stat buff: their temporary stats, so the ally hit path adds the
+    // damage and the monster walk the movement speed. Their attack and cast
+    // speed is not applied: an ally's swing time is fixed in its kit.
+    static void BuffAllies(Player player, (int X, int Y) at, CombatReady ready, Support support, double now)
+    {
+        EndCombatReady(player, support);
+        var stats = new Dictionary<uint, int>();
+        foreach (var (key, value) in ready.Buff.Stats) stats[key] = value;
+        foreach (var (id, m) in player.Area.Monsters)
+        {
+            if (!m.AlliedFighter || m.Dead || m.Hostile) continue;
+            var pos = m.Walk.Position(now);
+            int dx = pos.X - at.X, dy = pos.Y - at.Y;
+            if (dx * dx + dy * dy > AuraCatalog.BaseRadius * AuraCatalog.BaseRadius) continue;
+            player.Area.SetStatBuff(new(id), CombatReadyOwner, stats);
+            support.Buffed.Add(id);
+        }
+        support.BuffedUntil = support.Buffed.Count > 0 ? now + ready.Duration : 0;
+    }
+
+    static void EndCombatReady(Player player, Support support)
+    {
+        foreach (uint id in support.Buffed) player.Area.RemoveStatBuff(new(id), CombatReadyOwner);
+        support.Buffed.Clear();
+        support.BuffedUntil = 0;
+    }
+
     // Radius: the skill's stat set has none (Estimated: the aura base radius).
-    // Players only: allied monsters' hits do not read buff stats yet.
     static void GrantCombatReady(Player player, (int X, int Y) at, CombatReady ready, int? wing, double now)
     {
         foreach (var peer in player.Frames.Players())

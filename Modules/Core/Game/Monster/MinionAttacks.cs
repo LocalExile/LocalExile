@@ -41,12 +41,21 @@ public static partial class Game
     static DamagePacket EquippedAllyHit(Player player, SpawnedMonster source, MonsterAttack attack,
         IReadOnlyDictionary<uint, int> gear, DamagePacket hit, SpawnedMonster target, double now, Random random, out bool critical)
     {
-        int increased = gear.GetValueOrDefault(Stat.DamagePlusPct);
+        // The equipment is one of the ally's temporary sources; the others (a
+        // buff put on it, AreaStatBuffs) add their increases too. Allies hold
+        // one or two sources, so this stays a short loop with no allocation.
+        int Increased(uint stat)
+        {
+            int sum = 0;
+            foreach (var stats in source.TemporaryStats.Values) sum += stats.GetValueOrDefault(stat);
+            return sum;
+        }
+        int increased = Increased(Stat.DamagePlusPct);
         if (!attack.Secondary)
-            increased += gear.GetValueOrDefault(attack.Spell ? Stat.SpellDamagePlusPct
+            increased += Increased(attack.Spell ? Stat.SpellDamagePlusPct
                 : attack.Projectile is not null || attack.Ranged ? Stat.ProjectileAttackDamagePlusPct : Stat.MeleeDamagePlusPct);
         if (target.MaxLife > 0 && target.Life >= target.MaxLife)
-            increased += gear.GetValueOrDefault(Stat.DamageVsEnemiesOnFullLifePlusPct);
+            increased += Increased(Stat.DamageVsEnemiesOnFullLifePlusPct);
         if (increased != 0) hit = hit.Scale(Math.Max(0, 1 + increased / 100d));
         if (target.Rarity == MonsterRarity.Unique && gear.TryGetValue(Stat.MasterDamagePlusPctFinalVsUniqueMonsters, out int final))
             hit = hit.Scale(Math.Max(0, 1 + final / 100d));
