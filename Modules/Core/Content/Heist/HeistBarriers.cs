@@ -198,6 +198,16 @@ static class HeistBarriers
         Areas.TryGetValue(p.Instance, out var area) && area.Sites.TryGetValue(id, out var site)
         && !p.Instance.HasState(site.Key) ? UpdateSeal(p, site, active ? 1 : 0) : Task.CompletedTask;
 
+    // A rogue's ram (HeistJobs.Ram) runs through the doorway: the client drops a charge whose line meets a closed
+    // door, so the doorway frees as the charge starts, and the door still breaks (its smash) as the rogue reaches it.
+    public static async Task<bool> FreeDoorway(Player p, uint id)
+    {
+        if (!Areas.TryGetValue(p.Instance, out var area) || !area.Sites.TryGetValue(id, out var site)
+            || !site.Blocks || p.Instance.HasState(site.Key)) return false;
+        await Blockage(p, site, false, leaves: false);
+        return true;
+    }
+
     public static async Task Show(Player p, HeistContractPlan plan, bool alarm)
     {
         var instance = p.Instance;

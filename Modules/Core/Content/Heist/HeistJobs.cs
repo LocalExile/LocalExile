@@ -60,6 +60,9 @@ static class HeistJobs
         // the job ends with the clip, never before it, or the rogue's next order cuts the clip short.
         public void EndAfter(double until) => Ends = Math.Max(Ends, until);
 
+        // A one-off blow that opens the object (a ram): the job ends on it, whatever its own time.
+        public void EndAt(double at) => Ends = at;
+
         public bool Next(out uint attacker) => hits.TryDequeue(out attacker);
 
         public void Lose(double now) => Ends = Math.Min(Ends + Setback, now + duration);
@@ -79,6 +82,10 @@ static class HeistJobs
         public readonly Work Progress = work;
         public readonly Func<Player, Task> Complete = complete;
         public double BusyUntil;
+        // A ram's run, which goes on past the job's end (Ram).
+        public double RunsUntil;
+        // Front is a ram's run-up spot (RunUp): the rogue walks only there, never up to the door.
+        public bool RunUp;
         public bool Complained;
         // The job is under way: the wing's hit observer (HeistWingGuards.Observe) sets it back.
         public bool Watch;
@@ -122,8 +129,9 @@ static class HeistJobs
     // Tibbs' smash, Isla/Vinderi/Huck's bridge mortar, Tullina/Karst's climbs
     // into a vent and Tullina's run through a laser grid.
     // Detonator: Tibbs/Vinderi/Huck's shield before their barrel blows (Demolition).
+    // DoorSmash: Tibbs/Huck's ram through a strength door.
     static readonly string[] OneShot = ["EAAHeistTibbsSmash", "MMSHeistEngineerBridgeMortar",
-        "EASHeistAgilityClimbUp", "EASHeistAgilityClimbInFloor", "EASTullinaFlippyFlip", Detonator];
+        "EASHeistAgilityClimbUp", "EASHeistAgilityClimbInFloor", "EASTullinaFlippyFlip", Detonator, DoorSmash];
     const string Detonator = "EGHeistDemolitionistBarrelDetonate";
 
     internal static bool IsJobSkill(int effect) =>
@@ -150,11 +158,10 @@ static class HeistJobs
     // JobArt alone.
     // Estimated: no client column links a lock type to a skill. BruteForceSmash
     // (Strength_SmashMarker) takes Tibbs' ground slam, read from the name.
-    // BruteForceCharge (Door_NPCStrength) takes Tibbs' punch: its door is not
-    // pickable (Door_NPCStrength.ot extends Door_NPCBase, not
-    // Door_NPCPickableBase, so it has no heist_pick_time or pickable), and the
-    // client's HeistLockPick action plays nothing on it. The door plays smash
-    // as it opens. The HeistDoorSmash charge would move the rogue untracked.
+    // BruteForceCharge (Door_NPCStrength) takes HeistDoorSmash, the only
+    // charge both Tibbs and Huck own (Ram); a rogue without it punches. Its
+    // door is not pickable (Door_NPCStrength.ot extends Door_NPCBase, not
+    // Door_NPCPickableBase), so HeistLockPick plays nothing on it.
     // Blowtorch's drill state: 0 (engineer door) the blowtorch, 1 (vault
     // dial) the drill, 2 (turret panel) the laser, the last one a guess.
     // A vent entrance (Agility, ventin_npccatburglar.ot) animates by its
@@ -178,9 +185,10 @@ static class HeistJobs
             2 => ["HeistEngineerLaser", "HeistEngineerLaserArt5"],
             _ => ["HeistEngineerBlowtorch"],
         },
-        // Brute force on a strength door: retail's Tibbs punches the door, which then explodes (the user's
-        // retail check). The punch is his HeistTibbsMelee2 (KitArt). Huck has no punch, so he keeps the slam.
-        1 => ["HeistTibbsMelee2", "EAAHeistTibbsSmash"],
+        // Brute force on a strength door: the rogue rams through it (the user's retail check). Tibbs and Huck
+        // both own HeistDoorSmash (MonsterVarieties), a NewNewShieldCharge whose charge_start_01/charge_01/
+        // charge_end_01 clips are in both rigs. A rogue without it punches (Tibbs' HeistTibbsMelee2) or slams.
+        1 => [DoorSmash, "HeistTibbsMelee2", "EAAHeistTibbsSmash"],
         11 => ["EAAHeistTibbsSmash"],
         12 => ["HeistLockPickSlideDoor", "HeistLockPickSlideDoorArt3"],
         13 => ["MMSHeistEngineerBridgeMortar"],
@@ -364,6 +372,8 @@ static class HeistJobs
                 order.Size = p.StationaryInteractionSize(target);
                 order.Stand = p.Walk.Position(now);
                 order.Front = states is null ? Front(p, target, order.Size) : null;
+                if (SkillsFor(p).EffectId(JobSkill(p, ally, job, states).Effect) == DoorSmash)
+                    order.RunUp = (order.Front = RunUp(p, ally, target, order) ?? order.Front) is not null;
                 return Approach(p, id, ally, order, now);
             }, $"Heist rogue {hired} takes job {job} at ({x}, {y}) for {seconds:0.###}s");
         }
@@ -390,10 +400,36 @@ static class HeistJobs
         (int X, int Y) to = from;
         double arrives = now;
         bool there = false;
+        if (order.RunUp && order.Front is { } spot && Behind(ally, spot, (order.X, order.Y)) is { } back)
+        {
+            // Retail's rogue walks past his run-up spot and steps back onto it, so he stands facing the door
+            // for the charge's wind-up (the user's retail video). The step back is the last walk he is sent.
+            (_, to, arrives) = ally.Walk.Approach(back.X, back.Y, 0, now);
+            if (to == back && Math.Abs(from.X - back.X) <= 1 && Math.Abs(from.Y - back.Y) <= 1)
+            {
+                (_, to, arrives) = ally.Walk.Approach(spot.X, spot.Y, 0, now);
+                if (to == spot)
+                {
+                    order.Progress.Start(Math.Max(now, arrives));
+                    ally.BusyUntil = order.BusyUntil = order.Progress.Ends;
+                    return InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, 0x2909, 0xffff, p.MonsterOrderFlags);
+                }
+            }
+            order.Retry = Math.Max(arrives, now + RetrySeconds);
+            return InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, 0x2909, 0xffff, p.MonsterOrderFlags);
+        }
         if (order.Front is { } front)
         {
             (_, to, arrives) = ally.Walk.Approach(front.X, front.Y, 1, now);
             there = ally.Walk.Floor(to.X, to.Y) && Math.Abs(to.X - front.X) <= 1 && Math.Abs(to.Y - front.Y) <= 1;
+            // A walk to the run-up cut short goes on from where it ends at the next try. Falling back to the door
+            // walked the server's rogue elsewhere than the walk the client was sent, so the client put him there
+            // (the user's live check: he teleported to the run-up).
+            if (!there && order.RunUp)
+            {
+                order.Retry = Math.Max(arrives, now + RetrySeconds);
+                return InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, 0x2909, 0xffff, p.MonsterOrderFlags);
+            }
         }
         if (!there)
         {
@@ -443,6 +479,43 @@ static class HeistJobs
             int reach = Math.Max(size, 1) + FrontGap;
             var front = ((int)Math.Round(x + reach * Math.Sin(rotation)), (int)Math.Round(y - reach * Math.Cos(rotation)));
             return p.Walk.Floor(front.Item1, front.Item2) ? front : null;
+        }
+        return null;
+    }
+
+    // Estimated: the ram starts from a run-up (the user's retail video: about 20 steps in front of the door, then the rogue
+    // charges through it): RunUp cells beyond the door's body on the player's side, along the door's facing
+    // ((sin θ, -cos θ) as Front), with floor all the way to the door. Shorter when the room has no such floor.
+    const int RunUpCells = 20, RunUpLeast = 6;
+
+    static (int X, int Y)? RunUp(Player p, SpawnedMonster ally, uint target, Order order)
+    {
+        (double X, double Y) axis = (order.Stand.X - order.X, order.Stand.Y - order.Y);
+        foreach (var (id, _, blob) in p.Area.Objects.SnapshotCreates())
+        {
+            if (id != target || blob.Length < 14 || blob[1] != 0) continue;
+            float rotation = BinaryPrimitives.ReadSingleLittleEndian(blob.AsSpan(10));
+            if (!float.IsFinite(rotation)) break;
+            (double X, double Y) facing = (Math.Sin(rotation), -Math.Cos(rotation));
+            double side = facing.X * axis.X + facing.Y * axis.Y;
+            if (Math.Abs(side) > 1e-6) axis = side > 0 ? facing : (-facing.X, -facing.Y);
+            break;
+        }
+        double length = Math.Sqrt(axis.X * axis.X + axis.Y * axis.Y);
+        if (length < 1e-6) return null;
+        axis = (axis.X / length, axis.Y / length);
+        int body = Math.Max(order.Size, 1);
+        for (int run = RunUpCells; run >= RunUpLeast; run -= 2)
+        {
+            (int X, int Y) cell = ((int)Math.Round(order.X + axis.X * (body + run)), (int)Math.Round(order.Y + axis.Y * (body + run)));
+            if (!ally.Walk.Floor(cell.X, cell.Y)) continue;
+            int clear = 0;
+            foreach (var step in ClientPathfinder.Line(cell, (order.X, order.Y)))
+            {
+                if (p.Barrier.Contains(step) || !ally.Walk.Floor(step.X, step.Y)) break;
+                clear++;
+            }
+            if (clear >= run) return cell;
         }
         return null;
     }
@@ -519,8 +592,8 @@ static class HeistJobs
                     }
                 // Synced after the hits, so a setback reaches the rogue's busy time
                 // in the same tick and the follow cannot take it off the job.
-                if (ally.BusyUntil == order.BusyUntil && order.BusyUntil != order.Progress.Ends)
-                    ally.BusyUntil = order.BusyUntil = order.Progress.Ends;
+                if (ally.BusyUntil == order.BusyUntil && order.BusyUntil != Math.Max(order.Progress.Ends, order.RunsUntil))
+                    ally.BusyUntil = order.BusyUntil = Math.Max(order.Progress.Ends, order.RunsUntil);
                 if (order.Job == 3 && order.Barrel == 0 && now >= order.PlaceAt) await PlaceBarrel(runner, ally, order);
                 // A job longer than one swing gets the swing again, back to back. The last swing lands as the
                 // job ends (Work.EndOnHit).
@@ -540,7 +613,7 @@ static class HeistJobs
             if (ally.BusyUntil == order.BusyUntil)
             {
                 ally.Aggro = true;
-                ally.BusyUntil = 0;
+                ally.BusyUntil = order.RunsUntil > now ? order.RunsUntil : 0;
             }
             // A single-clip skill ends by itself; ending it would cut a clip
             // longer than the job (Tibbs' 2170 ms smash on a 500 ms marker).
@@ -575,6 +648,7 @@ static class HeistJobs
             await SendWorldRecord(runner, id, InstanceEntities.SkillStatsUpdate(id, skill, 0,
                 [(Stat.SkillArtVariation, art)]), $"Heist rogue 0x{id:x} skill 0x{skill:x} art {art}");
         var pos = ally.Walk.Position(now);
+        if (SkillsFor(order.Leader).EffectId(effect) == DoorSmash) return await Ram(runner, id, ally, order, skill, pos, now);
         bool sent = await SendWorldRecord(runner, id, () => InstanceProtocol.ActionStarted(id, pos.X, pos.Y,
             order.X, order.Y, skill, ally.NextSequence(), 0x0800, order.Target),
             $"Heist rogue 0x{id:x} works job {order.Job} with skill 0x{skill:x}");
@@ -590,6 +664,81 @@ static class HeistJobs
         else if (sent && !channel && order.Swing is null)
             order.Progress.EndAfter(now + SkillsFor(order.Leader).CastTimeMs(effect) / 1000d);
         return sent && channel;
+    }
+
+    const string DoorSmash = "HeistDoorSmash";
+    // A lockstep client starts a monster's charge this much after its order (s; MonsterSkills.ChargeStartDelay).
+    const double RamStartDelay = .085;
+
+    // How far the ram runs on past the door's centre (cells; the user's retail check: the rogue runs through it).
+    const int RamThrough = 8;
+
+    // The ram (NewNewShieldCharge): the client runs the charge as a walk at the rogue's movement speed and drops a
+    // charge whose straight line meets terrain or a closed door (MonsterSkills.Charge). So the doorway frees as the
+    // charge starts and the rogue runs through it; the job ends, and the door breaks, as he reaches the door.
+    // Without a free doorway (or floor past it) he stops at its face.
+    // Cells the rogue walks past his run-up spot before stepping back onto it facing the door (Estimated).
+    const int StepBack = 3;
+
+    static (int X, int Y)? Behind(SpawnedMonster ally, (int X, int Y) spot, (int X, int Y) door)
+    {
+        double dx = spot.X - door.X, dy = spot.Y - door.Y, length = Math.Sqrt(dx * dx + dy * dy);
+        if (length < 1e-6) return null;
+        (int X, int Y) back = ((int)Math.Round(spot.X + dx / length * StepBack), (int)Math.Round(spot.Y + dy / length * StepBack));
+        foreach (var cell in ClientPathfinder.Line(spot, back))
+            if (!ally.Walk.Floor(cell.X, cell.Y)) return null;
+        return back;
+    }
+
+    // The charge's wind-up (the .act's ChargeStart, charge_start_01) plays standing before the run, as in retail;
+    // NewNewShieldCharge alone starts running at once. Animation.dat row 111 is ChargeStart.
+    const byte ChargeStartAnimation = 111;
+    const double WindUpFallback = 2.0, WindUpSlack = .05;
+
+    static async Task<bool> Ram(Player runner, uint id, SpawnedMonster ally, Order order, ushort skill, (int X, int Y) pos, double now)
+    {
+        (int X, int Y) door = (order.X, order.Y);
+        double toDoor = Math.Sqrt((door.X - pos.X) * (door.X - pos.X) + (door.Y - pos.Y) * (door.Y - pos.Y));
+        bool through = toDoor >= 1 && await HeistBarriers.FreeDoorway(runner, order.Target);
+        (int X, int Y) aim = door;
+        if (through)
+        {
+            double scale = (toDoor + RamThrough) / toDoor;
+            aim = ((int)Math.Round(pos.X + (door.X - pos.X) * scale), (int)Math.Round(pos.Y + (door.Y - pos.Y) * scale));
+        }
+        var stop = pos;
+        foreach (var cell in ClientPathfinder.Line(pos, aim))
+        {
+            if (cell == pos) continue;
+            if (runner.Barrier.Contains(cell) || !ally.Walk.Floor(cell.X, cell.Y)) break;
+            stop = cell;
+        }
+        if (stop == pos)
+        {
+            Console.WriteLine($"[gateway] Heist rogue 0x{id:x} has no run to job {order.Job} from ({pos.X}, {pos.Y})");
+            order.Progress.EndAt(now);
+            return false;
+        }
+        double windUp = (HeistAnimations.ClipMs(ally.Variety?.AnimatedObject, "charge_start_01") ?? WindUpFallback * 1000) / 1000.0;
+        bool sent = await SendWorldRecord(runner, id, () => InstanceProtocol.ActorAnimation(id, (float)windUp, ChargeStartAnimation),
+            $"Heist rogue 0x{id:x} winds up job {order.Job} for {windUp:0.##}s");
+        if (!sent) return false;
+        windUp += WindUpSlack;
+        SendAfter(runner, windUp, () => SendWorldRecord(runner, id, () => InstanceProtocol.ActionStarted(id, pos.X, pos.Y,
+            stop.X, stop.Y, skill, ally.NextSequence(), 0x0800),
+            $"Heist rogue 0x{id:x} rams job {order.Job} with skill 0x{skill:x} from ({pos.X}, {pos.Y}) to ({stop.X}, {stop.Y})"
+            + (through ? ", through the doorway" : "")));
+        double runsFrom = now + windUp + (runner.Connection.LockstepClient ? RamStartDelay : 0);
+        ally.Walk.Charge(stop.X, stop.Y, Math.Max(Math.Abs(stop.X - pos.X), Math.Abs(stop.Y - pos.Y)) + 1, runsFrom);
+        ally.Walk.ChargesThrough = true;
+        double arrives = Math.Max(ally.Walk.ArrivesAt, runsFrom);
+        double run = Math.Sqrt((stop.X - pos.X) * (stop.X - pos.X) + (stop.Y - pos.Y) * (stop.Y - pos.Y));
+        // The door breaks as the run reaches its face (its body's half-size before the centre), not at the run's end.
+        double hits = Math.Clamp((toDoor - Math.Max(order.Size, 1) / 2.0) / Math.Max(run, 1), 0, 1);
+        order.Progress.EndAt(runsFrom + (arrives - runsFrom) * hits);
+        // The job ends mid-run: the rogue stays busy (no follow walk cutting the charge) until the run is over.
+        order.RunsUntil = arrives;
+        return false;
     }
 
     // Demolition, in retail's order (the user's retail check): the rogue sets a barrel down (HeistSetupBarrel's
