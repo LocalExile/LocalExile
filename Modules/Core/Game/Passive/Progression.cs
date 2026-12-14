@@ -1506,7 +1506,12 @@ public static partial class Game
         bool everlasting = sources.GetValueOrDefault(Stat.KeystoneEverlastingSacrificeIfAtLeast6CorruptedItemsEquipped) != 0;
         bool sacrifice = sources.GetValueOrDefault(Stat.KeystoneSacrificeOfBloodIfAtLeast8CorruptedItemsEquipped) != 0;
         int perMagic = sources.GetValueOrDefault(Stat.DamagePlusPctPerEquippedMagicItem);
-        if (corruptedThreshold > 0 || shepherd || everlasting || sacrifice || perMagic != 0)
+        // The Architect of Chaos's Glimpse Chaos: life, Energy Shield and resistances per corrupted item.
+        int lifePerCorrupted = sources.GetValueOrDefault(Stat.MaximumLifePlusPctPerEquippedCorruptedItem);
+        int shieldPerCorrupted = sources.GetValueOrDefault(Stat.MaximumEsPlusPctPerEquippedCorruptedItem);
+        int resistPerCorrupted = sources.GetValueOrDefault(Stat.AllResistancesPctPerEquippedCorruptedItem);
+        if (corruptedThreshold > 0 || shepherd || everlasting || sacrifice || perMagic != 0
+            || lifePerCorrupted != 0 || shieldPerCorrupted != 0 || resistPerCorrupted != 0)
         {
             // Hidden Potential and corruption thresholds count physical slots by id, excluding passive
             // jewels, reflected modifiers, module-supplied items and a disabled third ring.
@@ -1530,6 +1535,15 @@ public static partial class Game
             }
             if (perMagic != 0 && magicWorn > 0)
                 sources[Stat.DamagePlusPct] = ActorScale.Saturate(sources.GetValueOrDefault(Stat.DamagePlusPct) + (long)magicWorn * perMagic);
+            void PerCorrupted(uint target, int per)
+            {
+                if (per != 0 && corruptedWorn > 0)
+                    sources[target] = ActorScale.Saturate(sources.GetValueOrDefault(target) + (long)corruptedWorn * per);
+            }
+            PerCorrupted(Stat.MaximumLifePlusPct, lifePerCorrupted);
+            PerCorrupted(Stat.MaximumEnergyShieldPlusPct, shieldPerCorrupted);
+            PerCorrupted(Stat.BaseResistAllElementsPct, resistPerCorrupted);
+            PerCorrupted(Stat.BaseChaosDamageResistancePct, resistPerCorrupted);
             if (shepherd && corruptedWorn >= 4) sources[Stat.KeystoneShepherdOfSouls] = 1;
             if (everlasting && corruptedWorn >= 6) sources[Stat.KeystoneEverlastingSacrifice] = 1;
             if (sacrifice && corruptedWorn >= 8) sources[Stat.KeystoneSacrificeOfBlood] = 1;
