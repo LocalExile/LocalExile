@@ -70,7 +70,7 @@ public sealed class PackCatalog
         /// (<see cref="MapBossOverride"/>).</summary>
         public IReadOnlySet<int> Absent { get; init; } = new HashSet<int>();
 
-        /// <summary>How much denser than the ordinary its scattered packs stand (the Labyrinth's: LabyrinthTrials.PackDensity; areas an official capture counted: CapturedDensity).</summary>
+        /// <summary>How much denser than the ordinary its scattered packs stand (the Labyrinth's: LabyrinthTrials.PackDensity; measured areas: GameHooks.AreaPackDensity).</summary>
         public double Density { get; init; } = 1;
 
         /// <summary>WorldAreas.Act for this area (1..10 for campaign areas, 0 otherwise).</summary>
@@ -114,10 +114,6 @@ public sealed class PackCatalog
     /// cut behind it run once per area rather than on every <see cref="For"/> call.</summary>
     readonly System.Collections.Concurrent.ConcurrentDictionary<int, IReadOnlyList<(Pack, int)>> _pools = new();
 
-    /// <summary>Areas whose monster count an official capture measured, as a factor on <see cref="AreaPopulation.CellsPerPack"/>'s
-    /// pack count (see 14-monster-packs.md §1). The Blood Aqueduct: ~605 monsters in an official run, ~191 at density 1.</summary>
-    static readonly IReadOnlyDictionary<string, double> CapturedDensity = new Dictionary<string, double>(StringComparer.Ordinal) { ["2_9_1"] = 3.2 };
-
     public AreaPacks? For(string areaId)
     {
         if (_data is not { } d) return null;
@@ -135,7 +131,7 @@ public sealed class PackCatalog
             if (pack < d.Packs.Count && d.Packs[pack].Entries.Count > 0 && !scattered.Any(s => s.Item1.Row == pack))
                 scattered.Add((d.Packs[pack], MapPackWeight));
         // A Labyrinth room area has no packs in the data: ours (LabyrinthTrials.RoomSetPacks), each row below 0.
-        double density = CapturedDensity.GetValueOrDefault(areaId, 1);
+        double density = 1;
         if (scattered.Count == 0 && LabyrinthTrials.RoomSetPacks(areaId) is { Count: > 0 } labyrinth)
         {
             density = LabyrinthTrials.PackDensity;

@@ -203,6 +203,7 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(Rules.CleanupGrantedSkillAurasOnUnload());
         module.Lifetime.Own(Rules.CleanupTimedBuffsOnUnload());
         module.Lifetime.Own(Rules.RegisterBuffRoutine("BloodRage", Rules.StartBloodRage));
+        GameHooks.AreaPackDensity.Add(module.Manifest.Id, CapturedPackDensity.Apply);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, global::Game.ReportPassiveRecovery);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, global::Game.RaiseAreaEnterRules);
         GameEvents.AreaGenerated.Add(module.Manifest.Id, global::Game.RaiseAreaMadeRules);
