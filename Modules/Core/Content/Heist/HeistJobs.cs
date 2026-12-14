@@ -91,10 +91,10 @@ static class HeistJobs
     // the client's bar and its hit setback.
     static bool Channel(int effect) => SkillCatalog.ActionTypeId(effect) == "HeistLockPick";
 
-    // Tibbs' smash, Isla/Vinderi/Huck's bridge mortar and Tullina/Karst's
-    // climbs into a vent.
+    // Tibbs' smash, Isla/Vinderi/Huck's bridge mortar, Tullina/Karst's climbs
+    // into a vent and Tullina's run through a laser grid.
     static readonly string[] OneShot = ["EAAHeistTibbsSmash", "MMSHeistEngineerBridgeMortar",
-        "EASHeistAgilityClimbUp", "EASHeistAgilityClimbInFloor"];
+        "EASHeistAgilityClimbUp", "EASHeistAgilityClimbInFloor", "EASTullinaFlippyFlip"];
 
     internal static bool IsJobSkill(int effect) =>
         Channel(effect) || ClientTables.TableOrNull("GrantedEffects")?.Row(effect)?.Text("Id") is { } id && OneShot.Contains(id);
@@ -126,10 +126,18 @@ static class HeistJobs
     // A vent entrance (Agility, ventin_npccatburglar.ot) animates by its
     // wall_vent state; the rogue plays the matching climb from its .act:
     // climb_in_vent_01 (Hide) into a wall vent, submerge_vent_ground_01
-    // (GlacialHammer) into a floor vent.
-    static string[]? LockArt(int type, int drill, int wallVent) => type switch
+    // (GlacialHammer) into a floor vent. An Agility door (Door_NPCCatburglar,
+    // no ventrance state) is a wall vent too: its tiles are
+    // thickwall_*catburglarin/out with npcdoorcatburglar.ao, so it takes the
+    // wall climb. A laser grid (AgilityLaserGridMarker, laser_grid state) takes
+    // Tullina's EASTullinaFlippyFlip (SpellProjectileChaos, lazer_ruckus_01).
+    // Without these both fell back to HeistLockPickGround, whose art 1
+    // (BarrageStart) Tullina's .act does not have, so nothing played.
+    static string[]? LockArt(int type, int drill, int wallVent, bool laser, bool door) => type switch
     {
         6 when wallVent >= 0 => [wallVent == 0 ? "EASHeistAgilityClimbInFloor" : "EASHeistAgilityClimbUp"],
+        6 when laser => ["EASTullinaFlippyFlip"],
+        6 when door => ["EASHeistAgilityClimbUp"],
         8 => drill switch
         {
             1 => ["HeistEngineerDrill", "HeistEngineerDrillArt4"],
@@ -146,13 +154,16 @@ static class HeistJobs
     {
         var skills = SkillsFor(p);
         int type = -1, drill = -1, wallVent = -1;
+        bool laser = false, door = false;
         if (target is { } states)
         {
             if (!states.TryGet("heist_lock_type", out type)) type = -1;
             if (!states.TryGet("drill", out drill)) drill = -1;
             if (!states.TryGet("ventrance", out _) || !states.TryGet("wall_vent", out wallVent)) wallVent = -1;
+            laser = states.TryGet("laser_grid", out _);
+            door = states.TryGet("heist_door", out _);
         }
-        foreach (string[]? art in (string[]?[])[LockArt(type, drill, wallVent), JobArt[job]])
+        foreach (string[]? art in (string[]?[])[LockArt(type, drill, wallVent, laser, door), JobArt[job]])
             foreach (string name in art ?? [])
                 foreach (var (effect, id) in ally.SkillIds)
                     if (skills.EffectId(effect) == name && IsJobSkill(effect)) return (id, Channel(effect));
