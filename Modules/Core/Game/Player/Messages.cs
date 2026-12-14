@@ -140,7 +140,8 @@ public static partial class Game
     static double HoldEndsWithin(Player player, double limit)
     {
         double now = AreaTime(player);
-        double left = Math.Max(player.HitRecovery.Until, player.ElementalAilments.FreezeUntil(now)) - now;
+        double held = player.ElementalAilments.ActionFactor(now) > 0 ? now : player.ElementalAilments.ActionHeldUntil(now);
+        double left = Math.Max(player.HitRecovery.Until, held) - now;
         return left <= limit ? Math.Max(left, 0) : 0;
     }
 
