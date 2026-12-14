@@ -890,14 +890,17 @@ public static partial class Game
             mods = mods with { Effects = bossEffects, AppliedSources = [.. mods.AppliedSources, "MapBossDifficulty"] };
         }
         int baseLife = Monsters.BaseLife(variety, level) ?? 100;
+        var soulPack = friendly ? null : UnionOfSoulsPackForSpawn(player, packId, rarity, mods.Effects);
+        int soulStacks = soulPack?.Deaths ?? 0;
         // Corpse damage that uses unscaled life keeps the spawn's solo value even if party membership changes.
         uint? lifeWithoutParty = null;
-        if (!friendly && PartyMonsterLife(player, rarity) is int party and > 0)
+        int party = friendly ? 0 : PartyMonsterLife(player, rarity);
+        if (party > 0)
         {
-            lifeWithoutParty = (uint)mods.Effects.MaxLife(baseLife, level);
+            lifeWithoutParty = UnionOfSoulsMaximum(mods.Effects, baseLife, level, soulStacks);
             mods = mods with { Effects = mods.Effects.Combine(new Dictionary<uint, int> { [Stat.MaximumLifePlusPct] = party }) };
         }
-        uint life = (uint)mods.Effects.MaxLife(baseLife, level);
+        uint life = UnionOfSoulsMaximum(mods.Effects, baseLife, level, soulStacks);
         if (ownedMaximumLife is uint ownLife) life = ownLife;
         // A part of its full life (Izaro's later Aspirant's Trials start with what the earlier ones left).
         if (lifePercent is int percent and < 100) damagedLife = Math.Max(1u, (uint)((ulong)life * (uint)Math.Max(0, percent) / 100));
@@ -1166,6 +1169,12 @@ public static partial class Game
         // The final maximum too: the client applies no modifier of its own (as for the player's maximum_life), so without it
         // the life bars kept the base maximum and a unique showed full until its life fell below it (live 2026-10-21).
         foreach (var stat in MonsterModClientStats(mods.Effects, life, baseLife).Concat(extraStats ?? [])) (stats ??= []).Add(stat);
+        if (soulStacks > 0)
+        {
+            stats ??= [];
+            stats.RemoveAll(stat => stat.Item1 == Stat.ActorScalePlusPct);
+            stats.Add((Stat.ActorScalePlusPct, UnionOfSoulsScale(mods.Effects, soulStacks)));
+        }
         bool sirusHomeArena = player.Layout.Id == Sirus.Area;
         if (DoedreSewers.IsBoss(variety) || sirusHomeArena && Sirus.IsActor(variety)) (stats ??= []).Add((Stat.HideMiniLifeBar, 1));
         uint hostileMaxEs = owned is null && !friendly ? ComputeMonsterMaxEnergyShield(variety, level, baseLife, life, mods.Effects) : 0;
@@ -1365,6 +1374,9 @@ public static partial class Game
             else
             {
                 player.Instance.World.MonsterOrigins[id] = new(type, monster, (ushort)variety.Row, level, rarity);
+                if (soulPack is not null
+                    && (player.Area.Monsters.GetValueOrDefault(id) ?? player.Area.DormantMonsters.GetValueOrDefault(id)) is { } packmate)
+                    RegisterUnionOfSoulsMember(player.Area, soulPack, id, packmate, baseLife, party);
             }
         }
         if (waits) WatchBuried(player);

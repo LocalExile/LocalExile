@@ -898,7 +898,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int AggroRange => aggroRange;
     public int StopRange => stopRange;
     public uint MaxLife { get; set; } = maxLife;
-    public uint? MaxLifeWithoutParty { get; init; }
+    public uint? MaxLifeWithoutParty { get; set; }
     uint life = maxLife;
     /// <summary>Its life; a change goes to every client at the frame's end (AreaLife).</summary>
     public uint Life
