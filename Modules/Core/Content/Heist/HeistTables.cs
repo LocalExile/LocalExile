@@ -61,6 +61,13 @@ public static class HeistTables
     public static bool IsMissionArea(string areaId, ushort hash) =>
         MissionAreaIds.Contains(areaId) || MissionAreaHashes.Contains(hash);
 
+    // Each wing area's WorldAreas.ModsKeys stats, by area hash: every wing lists MapRevealedMap (map_minimap_revealed),
+    // so contract and blueprint wings start with the whole map revealed; the Rogue Harbour lists none.
+    static Dictionary<ushort, Dictionary<uint, int>> wingAreaStats = [];
+
+    /// <summary>The area stats a Heist wing area's own mods (WorldAreas.ModsKeys) give, or null for any other area.</summary>
+    public static IReadOnlyDictionary<uint, int>? WingAreaStats(ushort hash) => wingAreaStats.GetValueOrDefault(hash);
+
     public static void LoadGameData()
     {
         var rogues = new List<RogueInfo>(InstanceHeist.RogueCount);
@@ -143,6 +150,8 @@ public static class HeistTables
         var bpAreas = new List<BlueprintAreaInfo>();
         var seenBpBases = new HashSet<int>();
         var worldAreas = ClientTables.TableOrEmpty("WorldAreas");
+        var mods = ClientTables.TableOrEmpty("Mods");
+        var wingStats = new Dictionary<ushort, Dictionary<uint, int>>();
         foreach (var ha in ClientTables.TableOrEmpty("HeistAreas"))
         {
             int bpBase = ha.IntOrNull("Blueprint_BaseItemTypesKey") ?? -1;
@@ -155,11 +164,19 @@ public static class HeistTables
                     var wa = worldAreas[waRow];
                     if (wa.Text("Id") is { Length: > 0 } id) areaIds.Add(id);
                     areaHashes.Add((ushort)wa.Int("HASH16"));
+                    var stats = new Dictionary<uint, int>();
+                    foreach (int modRow in wa.Ints("ModsKeys"))
+                        if (modRow >= 0 && modRow < mods.Count)
+                            for (int i = 1; i <= 6; i++)
+                                if (mods[modRow].IntOrNull($"StatsKey{i}") is int stat && stat >= 0)
+                                    stats[(uint)stat + 1] = stats.GetValueOrDefault((uint)stat + 1) + (mods[modRow].IntOrNull($"Stat{i}Min") ?? 0);
+                    if (stats.Count > 0) wingStats[(ushort)wa.Int("HASH16")] = stats;
                 }
         }
         BlueprintAreas = [.. bpAreas];
         MissionAreaIds = areaIds;
         MissionAreaHashes = areaHashes;
+        wingAreaStats = wingStats;
         HeistLocker.LoadGameData();
     }
 

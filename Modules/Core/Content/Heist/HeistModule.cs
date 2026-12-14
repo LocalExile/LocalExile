@@ -178,6 +178,7 @@ public sealed partial class HeistModule : IModule
         // sending 0x027f. Without its NPC list the client crashes on selection.
         static byte Rule(string name) => checked((byte)ClientTables.Table("Rulesets").Single(r => r.Text("Id") == name).Index);
         byte hubRules = Rule("HeistHubRules"), contractRules = Rule("HeistContractRules");
+        InstanceEvents.AreaStats.Add(id, request => HeistTables.WingAreaStats(request.Area));
         GameEvents.EnterMessages.Add(id, p => HeistTables.IsRogueHarbour(p.Layout.Id)
             ? [("0x001f HeistHubRules", InstanceRulesets.Attach(hubRules))]
             : HeistTables.IsMissionArea(p.Layout.Id, p.Layout.Hash) && HeistTrip.Plan(MapRunOf(p)) is not null

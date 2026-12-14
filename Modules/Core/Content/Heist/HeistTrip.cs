@@ -123,7 +123,8 @@ static class HeistTrip
                 || plan.Area != area) return null;
             var state = plan.State();
             if (!LevelGenerator.ProvidesLayout(HeistTables.HeistPluginId, state)) return null;
-            uint seed = ServerLevels.PlayableSeed(area, plan.Seed, level, null, 60, [(plugin, state)], hardMode);
+            uint seed = ServerLevels.PlayableSeed(area, plan.Seed, level,
+                AreaTransitionCatalog.HashOf(area) is { } hash ? HeistTables.WingAreaStats(hash) : null, 60, [(plugin, state)], hardMode);
             if (!Ready(ServerLevels.For(area, seed, level), plan)) return null;
             var ticket = new Dictionary<string, string> { [StateKey] = Convert.ToHexString(state) };
             HeistCrew.Capture(p, plan, ticket);
@@ -143,6 +144,8 @@ static class HeistTrip
         // The league-wide flag and category are already frozen on the Harbour.
         if (player.Instance.KeptAreaStats?.GetValueOrDefault(Stat.MapDeepwaterLeague) is > 0 and var deepwater)
             stats[Stat.MapDeepwaterLeague] = deepwater;
+        if (AreaTransitionCatalog.HashOf(plan.Area) is { } hash && HeistTables.WingAreaStats(hash) is { } own)
+            foreach (var (stat, value) in own) stats[stat] = stats.GetValueOrDefault(stat) + value;
         int category = player.Instance.LeagueCategory(() => LeagueCategory.None);
         bool hardMode = LeagueFor(player).HardMode;
         return () =>
