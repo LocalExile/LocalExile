@@ -102,6 +102,9 @@ static partial class HeistHazards
         if (!active) state = state.Set("heist_locked", 0).Set("pickable", 0).Set("armed", 0)
             .Set("blocked", 0).Set("disarmed", cleared ? 1 : 0);
         if (!active && site.Name != "HeistPressurePlate") state = state.Set("active", 0);
+        // engineer_bridgemarker.ot plays construct.epk only on the change to add_epk 1: the finished job sends it, a
+        // re-created marker of a built bridge just carries it.
+        if (cleared && site.Name == "Engineer_BridgeMarker") state = state.Set("add_epk", 1);
         return state;
     }
 
