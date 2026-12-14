@@ -487,10 +487,10 @@ public static partial class Game
         }
         else if (BannerAuraRow(effect) != 0)
         {
-            if (!CanAutomateBanner(player, skillId)) return;
+            if (!CanUseBanner(player, skillId)) return;
             release = () => session.Enqueue(async () =>
             {
-                if (Current()) await ToggleBanner(player, skillId, Current, allowRemove: false);
+                if (Current()) await ToggleBanner(player, skillId, Current);
             });
         }
         else if (bladefall) release = null; // Activated synchronously after ticket admission.
