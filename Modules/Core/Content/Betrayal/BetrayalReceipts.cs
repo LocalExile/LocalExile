@@ -79,7 +79,6 @@ internal static class BetrayalReceipts
     }
 
     static List<Receipt> Load(string owner, string epoch) => Read(CharacterSaves.ModuleData(owner, SaveKey), epoch);
-    internal static List<Receipt> Load(string owner) => Load(owner, Epoch());
 
     static bool Change(string owner, string? league, string epoch, Func<List<Receipt>, bool> apply, bool pruneOtherLeague = true) =>
         CharacterSaves.ChangeModuleData(owner, SaveKey, old =>
@@ -136,13 +135,16 @@ internal static class BetrayalReceipts
     static void MarkHosted(Player player)
     {
         if (player.InstanceNumber == 0 || player.InstanceCreated == 0) return;
-        long now = Now;
-        var list = ReadHosted();
-        list.RemoveAll(h => now - h.At > MarkerMs
-            || (h.Instance == player.InstanceNumber && h.Created == player.InstanceCreated && h.Area == player.Layout.Id));
-        list.Add(new(player.InstanceNumber, player.InstanceCreated, player.Layout.Id, now));
-        if (list.Count > MaxHosted) list.RemoveRange(0, list.Count - MaxHosted);
-        Saves.Db.SetMeta(HostedKey, JsonSerializer.Serialize(list));
+        Saves.Atomically(() =>
+        {
+            long now = Now;
+            var list = ReadHosted();
+            list.RemoveAll(h => now - h.At > MarkerMs
+                || (h.Instance == player.InstanceNumber && h.Created == player.InstanceCreated && h.Area == player.Layout.Id));
+            list.Add(new(player.InstanceNumber, player.InstanceCreated, player.Layout.Id, now));
+            if (list.Count > MaxHosted) list.RemoveRange(0, list.Count - MaxHosted);
+            Saves.Db.SetMeta(HostedKey, JsonSerializer.Serialize(list));
+        });
     }
 
     static bool Held(string id) => Program.Instances.Snapshot().Any(s =>
@@ -264,7 +266,8 @@ internal static class BetrayalReceipts
     static Task Tell(Player player, string text) => Send(player, InstanceChat.ChatLine(text), $"0x0017 betrayal: {text}");
 
     static bool Ready(Player player, InstanceState instance) =>
-        !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance) && Investigation.InHub(player);
+        !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && !HardcoreProgressBlocked(player)
+        && ReferenceEquals(player.Instance, instance) && Investigation.InHub(player);
 
     // Drop any owed bargain items for one receipt: roll first, clear+flush atomically, then add privately to ground.
     static async Task<bool> DeliverDrops(Player player, InstanceState instance, string receiptId, string epoch)
@@ -404,7 +407,7 @@ internal static class BetrayalReceipts
             return false;
         }
         if (!state.TryRemove(new KeyValuePair<string, string>(key, raw))) return true;
-        if (Investigation.Reply(bytes, pending.Offer) is not { } choice || !Ready(player, instance) || player.PlayerLife == 0)
+        if (Investigation.Reply(bytes, pending.Offer) is not { } choice || !Ready(player, instance))
             return true;
         bool items = choice is >= Choice.UniqueItem and <= Choice.Scarabs;
         if (items && !GameEvents.AllowsLoot(player))

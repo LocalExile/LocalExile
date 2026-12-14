@@ -708,7 +708,7 @@ public sealed partial class BetrayalEncounter
             }
             catch when (!live.Reinforcement && plan.Raid == null)
             {
-                MarkFailed(player, NoActor);
+                MarkFailed(player, NoActor, markHosted: true);
                 throw;
             }
             if (run.Member != 0)
@@ -902,7 +902,7 @@ public sealed partial class BetrayalEncounter
         // cleanup sees the defeated stages while offers still wait for both.
         bool cleared = all.All(l => l.Run.Current >= BetrayalRun.Stage.Defeated);
         if (cleared && plan.Job == Job.Fortification) await ClearFort(player);
-        if (cleared && Owner(player) is { } owner) AdvanceBoard(owner, all);
+        if (cleared && !instance.ContentState.ContainsKey(FailedKey) && Owner(player) is { } owner) AdvanceBoard(owner, all);
         if ((plan.Raid == null || !live.Reinforcement) && (run.Choice == 0 || !player.Area.Objects.Has(run.Choice)))
         {
             // A direct create may be retained even if the write subsequently failed.
@@ -1083,8 +1083,8 @@ public sealed partial class BetrayalEncounter
             {
                 var dropper = Owner(player) ?? player;
                 if (!GameEvents.AllowsLoot(dropper)) break;
-                var placed = BetrayalRewards.Place(dropper, run, 1, fromChest: false, reward: due);
                 BetrayalReceipts.DropDelivered(player, run.Plan.Member.Row, due);
+                var placed = BetrayalRewards.Place(dropper, run, 1, fromChest: false, reward: due);
                 if (placed.Count > 0) await BetrayalRewards.Present(dropper, placed);
                 break;
             }
@@ -1101,7 +1101,7 @@ public sealed partial class BetrayalEncounter
         if (all.Any(l => l.Run.Plan.Raid != null)) return;
         var state = owner.Instance.ContentState;
         const string turn = "Betrayal.interrogation.turn";
-        if (state.ContainsKey(turn)) return;
+        if (state.ContainsKey(turn) || state.ContainsKey(FailedKey)) return;
         var text = state.GetValueOrDefault("Betrayal.interrogation.pending", "{}");
         // Before the term was saved, existing instances held a list of rows, all with Started = 0.
         var pending = text.StartsWith('[') ? (JsonSerializer.Deserialize<int[]>(text) ?? []).ToDictionary(r => r, _ => 0)
@@ -1109,6 +1109,7 @@ public sealed partial class BetrayalEncounter
         // The turn, hosted marker, and receipt flush in one transaction: neither survives a restart alone.
         Saves.Atomically(() =>
         {
+            if (state.ContainsKey(FailedKey)) return;
             if (!BetrayalBoard.RecordProgress(owner, all[0].Run.Level, all[0].Run.Plan.Job, b =>
                 BetrayalBoard.ClaimProgress(owner, turn) && b.Advance(pending,
                     all.Where(l => l.Run.Member != 0).Select(l => l.Run.Plan.Member.Row)))) return;
