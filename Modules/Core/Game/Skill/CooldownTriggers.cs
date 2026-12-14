@@ -521,6 +521,7 @@ public static partial class Game
             release = () =>
             {
                 if (landing != aim) player.Walk.TeleportForSkill(landing.X, landing.Y, now);
+                if (committedTicket is { } blink) FinishFrostblinkCooldown(player, skillId, blink, aim, landing);
                 RecordAcceptedGemUse(player, gem.Effect, landing, manualSkill: skillId, triggered: true);
                 if (SkillsFor(player).IsTravel(gem.Effect))
                 {
