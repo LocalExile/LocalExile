@@ -39,9 +39,12 @@ static partial class Game
         Stat.SupportDivineCryDamagePlusPctFinal,
     ];
 
-    static double ChaosAreaSpellDotMore(Player player, Func<uint, int> caster, Func<uint, int> own, double now)
+    static double ChaosAreaSpellDotMore(Player player, Func<uint, int> caster, Func<uint, int> own, double now, bool areaDamage = true)
     {
-        double more = ChaosAreaDotSupportMore.Aggregate(1d, (m, key) => m * Math.Max(0, 1 + own(key) / 100d));
+        double more = Math.Max(0, 1 + own(Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal) / 100d);
+        foreach (uint key in ChaosAreaDotSupportMore)
+            if (areaDamage || key != Stat.SupportAreaConcentrateAreaDamagePlusPctFinal)
+                more *= Math.Max(0, 1 + own(key) / 100d);
         if (own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
             more *= PlayerHitDamage.SpellDamageMore(caster, DamageTypeHistory.Chaos);
         return more * LifetapDamageOverTimeMore(player, now, own);
@@ -71,7 +74,8 @@ static partial class Game
         double perSecond = Get(Stat.BaseChaosDamageToDealPerMinute) / 60.0;
         if (DamageStats.Prohibited(DamageType.Chaos, Get)) perSecond = 0;
         double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.AreaDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
-            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct);
+            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct)
+            + Get(Stat.DamageOverTimePlusPctWithSpells);
         var placed = PlacedKind(gem);
         if (placed.Trap || placed.Mine)
             increased += (double)Get(placed.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
@@ -82,7 +86,8 @@ static partial class Game
             more *= Math.Max(0, 1 + Own(Stat.SupportTotemDamagePlusPctFinal) / 100d)
                 * Math.Max(0, 1 + Own(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d);
         }
-        double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100.0;
+        double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
+                + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100.0;
         double dps = perSecond * Math.Max(0, 1 + increased / 100.0) * more * Math.Max(0, multiplier)
             * GhorrDotMore(player, skillId) * Game.SupportedDotMore(DamageType.Chaos, Get, lifetap: false);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own);
@@ -123,11 +128,18 @@ static partial class Game
         foreach (var (_, m) in player.Area.Monsters)
             if (m.Hostile && !m.Dead && !m.Invulnerable && m.Life > 0 && m.OwnerId is null && Dist(m.Walk.Position(now), centre) <= radius)
             {
-                m.Contagion.Apply(now, cast);
+                ApplyRecipientChaosDebuff(m, m.Contagion, now, cast);
                 affected++;
             }
         Console.WriteLine($"[gateway] contagion: {affected} monster(s) within {radius} of ({centre.X}, {centre.Y}), " +
             $"{cast.DamagePerSecond:0.#}/s for {cast.Seconds:0.##} s");
+    }
+
+    static void ApplyRecipientChaosDebuff(SpawnedMonster monster, MonsterContagion effect, double now, MonsterContagion.Cast cast)
+    {
+        var recipient = monster.Effects;
+        effect.SetExpiryRate(now, RecipientEffectTime.Rate(2, stat => recipient[stat]));
+        effect.Apply(now, cast);
     }
 
     /// <summary>The art played where a Contagion spreads from: MiscAnimated <c>ContagionCast</c>, the cast's own circle,
@@ -243,7 +255,7 @@ static partial class Game
             if (!ReferenceEquals(other, source) && other is { Hostile: true, Dead: false, Invulnerable: false, Life: > 0, OwnerId: null }
                 && Dist(other.Walk.Position(now), at) <= cast.Radius)
             {
-                other.Contagion.Apply(now, next);
+                ApplyRecipientChaosDebuff(other, other.Contagion, now, next);
                 if (drain is not null) other.EssenceDrain.ApplySpread(now, drain);
                 SpreadBlightLocked(player.Area, source, otherId, other, now);
                 spread++;

@@ -38,6 +38,11 @@ public readonly record struct SpotView(uint Id, int X, int Y, int Row, int Raisi
 /// <summary>One active Meteor Tower burning ground zone created by the Burning Ground ring anoint.</summary>
 public readonly record struct BurningGroundZone(int X, int Y, double Until, int Dps, double NextTick);
 
+internal readonly record struct LightningStormZone(uint Tower, ushort ImpactSkill, int X, int Y, double Radius, double ImpactRadius,
+    double Until, double Interval, double NextStrike, int Damage, int TargetCount, int Shock, bool BypassesImmunity);
+
+internal readonly record struct PendingPetrification(double StartsAt, double Duration, int HitsToBreak, IReadOnlyDictionary<uint, int> Stats);
+
 internal sealed record SeismicCascade(int Count, double Interval, double Start, double Range, int Damage, double StunSeconds, string Source)
 {
     public int Fired { get; set; }
@@ -83,6 +88,8 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     public readonly Dictionary<(uint MonsterId, string Key), double> TimedControls = [];
     /// <summary>Remaining hits before Stone Gaze petrification breaks for each petrified monster.</summary>
     public readonly Dictionary<uint, int> PetrifyHitsLeft = [];
+    internal readonly Dictionary<uint, PendingPetrification> PendingPetrifications = [];
+    internal readonly List<LightningStormZone> LightningStorms = [];
     /// <summary>Active Meteor Tower Burning Ground zones.</summary>
     public readonly List<BurningGroundZone> BurningGrounds = [];
     internal readonly List<ShockGroundPatch> ShockGrounds = [];
@@ -471,6 +478,14 @@ public sealed class BlightEncounter
 
     // ---- The instance's defences, kept with the instance ----------------------------------------------------------------------
 
+    public void OnPlayerHit(Player player, uint targetId, SpawnedMonster target, double now)
+    {
+        if (!target.TemporaryStats.ContainsKey(BlightTowers.PetrifiedStatsKey) || Of(player) is not { } run) return;
+        lock (run.Gate)
+            foreach (var defence in run.Defences)
+                if (BlightTowers.RecordPetrifyHit(defence, targetId, target, now)) break;
+    }
+
     Run? Of(Player player)
     {
         if (player.Instance is not { } instance) return null;
@@ -785,6 +800,8 @@ public sealed class BlightEncounter
             {
                 if (emptyActionId == 0) emptyActionId = granted.Id;
             }
+            else if (effectId == "BlightTowerLightningStormTriggered")
+                Array.Fill(triggeredTierSkills, granted.Id);
             else if (effectId.Contains("FreezeProjectile", StringComparison.Ordinal)
                 || effectId.Contains("TowerFireball", StringComparison.Ordinal))
             {
@@ -806,7 +823,7 @@ public sealed class BlightEncounter
         }
         // Only keep EmptyActionSkillId for combo towers that actually dispatch a child triggered projectile (Fireball/Freezebolt),
         // not towers like LightningStormTower whose primary tiered skills (BlightTowerLightningStorm[_buff1..3]) fire directly.
-        if (triggeredTierSkills[0] == 0) emptyActionId = 0;
+        if (triggeredTierSkills[0] == 0 || variety.Id == "Metadata/Monsters/LeagueBlight/BlightTowerLightningStormRank4") emptyActionId = 0;
         return (skills, tierSkills, emptyActionId, triggeredTierSkills);
     }
 

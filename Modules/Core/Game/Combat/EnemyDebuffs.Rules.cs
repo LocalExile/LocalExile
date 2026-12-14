@@ -1342,7 +1342,7 @@ public static partial class Game
         Next(BlightHinder(m, now).Until);
         if (m.WitherHinders is { } hinders)
             foreach (var hinder in hinders) Next(hinder.Until);
-        Next(m.CoveredInAshUntil); Next(m.DebilitatedUntil);
+        Next(m.CoveredInAshUntil); Next(m.DebilitatedUntil); Next(m.MaledictedUntil);
         Next(m.CoveredInFrostUntil);
         foreach (double until in m.ExposureUntil) Next(until);
         foreach (var stack in m.Withered) Next(stack.Until);

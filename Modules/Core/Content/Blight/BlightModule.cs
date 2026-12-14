@@ -77,6 +77,7 @@ public sealed class BlightModule : IModule
             kill.Later(() => encounter.Killed(kill));
         }));
         module.Lifetime.Own(GameEvents.OutgoingDamage.Add(id, encounter.OnOutgoingDamage));
+        module.Lifetime.Own(GameEvents.PlayerHitMonster.Add(id, encounter.OnPlayerHit));
         module.Lifetime.Own(GameEvents.Drops.Add(id, encounter.OnDrops));
         module.Lifetime.Own(GameEvents.PlayerStatSources.Add(id, (player, stats) =>
         {
