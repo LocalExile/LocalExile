@@ -268,6 +268,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Signing takes the contract and its Markers; the portal stays across leaving the harbour and a relog.
   A wing starts with its map revealed. The alert bar keeps its level at the entrance and is hidden outside wings.
   Chests open in place and drop their loot at their model's drop_loot event.
+  Chest item counts, unidentified gear, gem quality and essence/oil stacks: Estimated from retail samples (not checked live).
 - Tier 17 Marked for Death follows rare/unique kills; monster impales detonate on the fifth stack (checked offline).
 - Map Delirium Mirror: native fog, reward bars, extra Atlas completion reward types, all five scarabs, Mania
   depth/counter growth, Paranoia types, Neuroses bosses/kill types, Delusions found-map enchants, shared reload/reentry

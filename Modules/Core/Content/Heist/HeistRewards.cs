@@ -377,9 +377,33 @@ static class HeistRewards
         if (count > 0) roll.Stacks.Add((coin.Id, count));
     }
 
+    // Estimated from retail samples (15 chests opened on 3.29, 2026-12): the client has no
+    // count column. A side chest gave 1-7 items of its kind; an essence or blight room
+    // 4-5 of its kind plus 1-4 unidentified gear; an equipment room 8 unidentified gear;
+    // a unique room 3+ uniques; a question-mark (Generic) room about 21 mixed drops.
+    // Hard-mode chests keep one roll (no samples).
+    static (int Themed, int Gear) ChestRolls(string kind, int? rewardRoom, bool hard, Random rng)
+    {
+        if (hard) return (1, 0);
+        if (rewardRoom is null) return (rng.Next(1, 8), 0);
+        return kind switch
+        {
+            "Generic" => (rng.Next(18, 25), 0),
+            "Armour" or "Weapon" or "Weapons" => (rng.Next(6, 10), 0),
+            _ => (rng.Next(3, 6), rng.Next(1, 5)),
+        };
+    }
+
+    static int Scaled(int rolls, int quantity, Random rng)
+    {
+        long scaled = (long)rolls * quantity;
+        return (int)(scaled / 100) + (rng.Next(100) < scaled % 100 ? 1 : 0);
+    }
+
     static List<Item> ChestLoot(Player p, HeistContractPlan plan, string kind, int? rewardRoom, Random rng)
     {
-        if (kind.StartsWith("HardMode", StringComparison.Ordinal)) kind = kind["HardMode".Length..];
+        bool hard = kind.StartsWith("HardMode", StringComparison.Ordinal);
+        if (hard) kind = kind["HardMode".Length..];
         int Get(uint stat) => HeistCrew.Bonus(p, plan, stat);
         int Combined(uint stat) => Get(stat) + HeistTrinket.Bonus(p, stat);
         if (rng.Next(100) < Get(Stat.MapHeistContractChestNoRewardsPctChance)) return [];
@@ -387,9 +411,19 @@ static class HeistRewards
         var map = MapRunOf(p)?.Mods ?? MapMods.None;
         int quantity = Math.Max(0, 100 + map.Quantity + Combined(Stat.HeistItemQuantityPlusPct));
         int rarity = map.Rarity + Combined(Stat.HeistItemRarityPlusPct);
-        int count = quantity / 100 + (rng.Next(100) < quantity % 100 ? 1 : 0);
+        var (themed, gear) = ChestRolls(kind, rewardRoom, hard, rng);
+        int count = Scaled(themed, quantity, rng);
         var loot = new List<Item>();
-        for (int i = 0; i < count; i++) Add(kind);
+        if (kind == "Generic" && rewardRoom.HasValue && !hard)
+        {
+            // The question-mark room rolls like any container, and its client implicit
+            // (DelveChestTwoAdditionalRareImplicit) adds up to two rare items.
+            foreach (var drop in DropsFor(p).Container(plan.AreaLevel, count, rarity, rng)) Keep(drop.Item);
+            const int extra = 2; // chest_drop_additional_rare_items_up_to, Mods row 8744
+            for (int i = rng.Next(extra + 1); i > 0; i--) Add(rng.Next(2) == 0 ? "Armour" : "Weapon");
+        }
+        else for (int i = 0; i < count; i++) Add(kind);
+        for (int i = Scaled(gear, quantity, rng); i > 0; i--) Add(rng.Next(2) == 0 ? "Armour" : "Weapon");
         if (rewardRoom.HasValue)
             foreach (string extra in HeistTrinket.ExtraRewards(p, rng)) Add(extra);
         if (rng.Next(100) < Get(Stat.ChanceForDoubleItemsFromHeistChestsPct)) loot.AddRange(loot);
@@ -406,7 +440,13 @@ static class HeistRewards
                 "Generic" => drops.Container(level, 1, rarity, rng).FirstOrDefault()?.Item,
                 _ => Roll(p, level, category, rng),
             };
-            selected ??= Currency(p, level, rng);
+            Keep(selected ?? Currency(p, level, rng));
+        }
+
+        void Keep(Item selected)
+        {
+            byte level = plan.AreaLevel;
+            var drops = DropsFor(p);
             if (selected.Rarity == ItemRarity.Rare && !selected.Corrupted
                 && rng.NextDouble() < ItemDrops.WithIncreasedRarity(ItemDrops.RarityChances(MonsterRarity.Rare), rarity).Unique
                 && ItemsFor(p).ByHash(selected.TypeHash) is { } type)
@@ -431,12 +471,30 @@ static class HeistRewards
                 _ => 0,
             };
             if (selected.Rarity == ItemRarity.Unique) chance += Get(Stat.HeistChestsDoubleUniquesPct);
+            selected = AsRetail(selected);
             bool duplicate = rng.Next(100) < chance;
             foreach (var item in HeistTrinket.Chest(p, selected, rng))
             {
                 loot.Add(item);
                 if (duplicate) loot.Add(item);
             }
+        }
+
+        // Estimated from retail samples: chest gear (Contraband) drops unidentified,
+        // gems at level 1 with 1-20% quality, essences in stacks of 1-2 and oils of 1-3.
+        Item AsRetail(Item item)
+        {
+            var type = ItemsFor(p).ByHash(item.TypeHash);
+            if (item.Rarity != ItemRarity.Normal && type is { Stackable: false } && ItemsFor(p).Gem(type) is null)
+                return item with { Identified = false };
+            if (type is not null && ItemsFor(p).Gem(type) is not null)
+                return item with { Quality = (byte)rng.Next(1, 21) };
+            if (type?.Tags.Contains("essence") == true || type?.Tags.Contains("mushrune") == true)
+            {
+                int most = type.Tags.Contains("essence") ? 2 : 3;
+                return item with { StackSize = (ushort)Math.Clamp(rng.Next(1, most + 1), 1, Math.Max(1, (int)type.MaxStack)) };
+            }
+            return item;
         }
     }
 
