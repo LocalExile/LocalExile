@@ -54,6 +54,7 @@ public static partial class Game
         stats = WithTriggerbotsStats(player, stats);
         stats = WithBarkskinStats(player, stats);
         stats = WithUnboundAvatarStats(player, stats);
+        stats = WithElementalAdaptationStats(player, stats);
         return WithShadeFormStats(player, WithRavenousStats(player, stats));
     }
 

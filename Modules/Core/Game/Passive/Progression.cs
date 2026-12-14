@@ -2460,15 +2460,22 @@ public static partial class Game
                     ? sources.GetValueOrDefault(Stat.LightRadiusPlusPct) : 0);
             return value;
         }
+        // The Herald's Future notables: defences while one of your own heralds is affecting you.
+        int WhileAffectedBy(string herald, uint key) => auras.Any(a => a.IsHerald && a.AffectsSelf
+            && a.ExternalEffectPct is null && AuraCatalog.Family(a.EffectId) == herald) ? EquipmentInput(key) : 0;
         bonus = bonus with
         {
             FireResistance = bonus.FireResistance + aura.FireResistance + extraCommanderRes,
             ColdResistance = bonus.ColdResistance + aura.ColdResistance + extraCommanderRes,
             LightningResistance = bonus.LightningResistance + aura.LightningResistance + extraCommanderRes,
-            ChaosResistance = bonus.ChaosResistance + aura.ChaosResistance + sentinelChaos,
-            FireMaxResistance = bonus.FireMaxResistance + aura.FireMaxResistance,
-            ColdMaxResistance = bonus.ColdMaxResistance + aura.ColdMaxResistance,
-            LightningMaxResistance = bonus.LightningMaxResistance + aura.LightningMaxResistance,
+            ChaosResistance = bonus.ChaosResistance + aura.ChaosResistance + sentinelChaos
+                + WhileAffectedBy("HeraldOfAgony", Stat.ChaosDamageResistancePctWhileAffectedByHeraldOfAgony),
+            FireMaxResistance = bonus.FireMaxResistance + aura.FireMaxResistance
+                + WhileAffectedBy("HeraldOfAsh", Stat.MaximumFireDamageResistancePctWhileAffectedByHeraldOfAsh),
+            ColdMaxResistance = bonus.ColdMaxResistance + aura.ColdMaxResistance
+                + WhileAffectedBy("HeraldOfIce", Stat.MaximumColdDamageResistancePctWhileAffectedByHeraldOfIce),
+            LightningMaxResistance = bonus.LightningMaxResistance + aura.LightningMaxResistance
+                + WhileAffectedBy("HeraldOfThunder", Stat.MaximumLightningDamageResistancePctWhileAffectedByHeraldOfThunder),
             ChaosMaxResistance = bonus.ChaosMaxResistance + aura.ChaosMaxResistance + player.FlaskGrounds.MaximumChaosResistance,
             Accuracy = AccuracyRating.Flat(activeWeapon, RawAccuracy),
             AccuracyPct = AccuracyRating.Increased(activeWeapon, RawAccuracy),

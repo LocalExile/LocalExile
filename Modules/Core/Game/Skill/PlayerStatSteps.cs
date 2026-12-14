@@ -397,6 +397,10 @@ public static partial class Game
                     && (a.IsHerald || skills.IsAura(a.Effect))).Select(a => a.EffectId).Distinct(StringComparer.Ordinal).Count();
                 AddTo(stats, Stat.DamagePlusPct, (long)damagePerAura * count);
             }
+            if (GetIn(stats, Stat.PhysicalDamageReductionPctWhileAffectedByHeraldOfPurity) is int purityReduction and not 0
+                && auras.Any(a => a.IsHerald && a.AffectsSelf && a.ExternalEffectPct is null
+                    && AuraCatalog.Family(a.EffectId) == "HeraldOfPurity"))
+                AddTo(stats, Stat.BaseAdditionalPhysicalDamageReductionPct, purityReduction);
             var minionAuras = SelectMinionAuras(player, player.Id, auras, player.Pools.AuraEffectPct);
             var personalAuras = WithHeraldScaledOwnAuras(auras.Where(a => a.AffectsSelf), SkillsFor(player), auraPerHerald, heralds);
             bool loneMessenger = GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0;
