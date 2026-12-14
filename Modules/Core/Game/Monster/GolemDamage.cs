@@ -278,6 +278,8 @@ public static partial class Game
                 * LabBootEnchantMechanics.TauntedEnemyAreaDamageFactor(player, source, attack, now, currentPlayer)
                 * SigilEnemyDamageFactor(player, source, now)
                 * PlaguebringerEnemyDamageFactorLocked(player, source, now));
+        if (!reflectedPhysical && source.ExcommunicatedUntil > now && !rolled[DamageType.Chaos].IsZero)
+            rolled = rolled.Select(static (type, range) => type == DamageType.Chaos ? default : range);
         if (!reflectedPhysical)
         {
             int fire = source.Ignites.ActivePhysicalConversion(now);
