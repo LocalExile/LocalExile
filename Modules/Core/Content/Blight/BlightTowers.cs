@@ -106,6 +106,7 @@ public static class BlightTowers
         new Dictionary<uint, int> { [Stat.MaledictionOnHit] = 1 };
 
     static readonly Func<uint, int> ZeroStats = static _ => 0;
+    static readonly Func<uint, int> TowerChillStats = static stat => stat == Stat.ElementalistChillMaximumMagnitudeOverride ? 100 : 0;
     static readonly IReadOnlyDictionary<uint, int> EmptyRingStats = new Dictionary<uint, int>();
 
     /// <summary>Tower family for a BlightTowers Id.</summary>
@@ -732,10 +733,11 @@ public static class BlightTowers
             case "ChillingTower3":
             {
                 int tier = tower.Id[^1] - '0';
-                // Tower chill states its own magnitude: 30/50/75% by tier, with the ring's effect increase.
+                // The tower's chill starts at 30/50/75% and its ring anoint scales that magnitude.
                 int maxTargets = (tier switch { 1 => 9, 2 => 12, _ => 15 }) + empower * 2;
                 int baseChill = tier switch { 1 => 30, 2 => 50, _ => 75 };
-                int chillPct = Math.Clamp((int)Math.Round(baseChill * (1.0 + ringStats.GetValueOrDefault(Stat.BlightChillingTowerChillEffectPlusPct) / 100.0)), 1, 75);
+                int chillPct = Math.Clamp((int)Math.Round(baseChill * (1.0 + ringStats.GetValueOrDefault(Stat.BlightChillingTowerChillEffectPlusPct) / 100.0),
+                    MidpointRounding.AwayFromZero), 0, 100);
                 double chillDur = (4.0 + empower) * Math.Max(0.25, 1.0 + ringStats.GetValueOrDefault(Stat.BlightChillingTowerDurationPlusPct) / 100.0);
                 int freezeMs = ringStats.GetValueOrDefault(Stat.BlightChillingTowerFreezeForMs);
                 for (int i = 0; i < Math.Min(maxTargets, inRange.Count); i++)
@@ -744,9 +746,10 @@ public static class BlightTowers
                     await HitBlightMonster(player, d, t.Id, t.M, EffectiveHit(damage, t.Immune), DamageType.Cold, now, tower.Name,
                         onContact: t.Immune ? null : _ =>
                         {
-                            t.M.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, chillDur, now,
-                                key => key == Stat.ElementalistChillMaximumMagnitudeOverride ? 75 : 0,
-                                key => t.M.Effects[key], area: 1, stated: chillPct);
+                            if (chillPct > 0)
+                                t.M.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, chillDur, now,
+                                    TowerChillStats,
+                                    key => t.M.Effects[key], area: 1, stated: chillPct);
                             if (freezeMs > 0) t.M.Ailments.Freeze(freezeMs / 1000.0, now, ZeroStats, s => t.M.Effects[s]);
                         });
                 }
