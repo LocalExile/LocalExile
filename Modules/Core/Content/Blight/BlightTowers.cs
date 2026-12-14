@@ -1553,7 +1553,12 @@ public static class BlightTowers
                         if (smothExtraMs != 0) dict[Stat.BaseMovementVelocityPlusPct] = (int)Math.Round(smothExtraMs * smothMult);
                         if (clampedTier >= 2) dict[Stat.BaseResistAllElementsPct] = (int)Math.Round(-20 * smothMult);
                         if (clampedTier >= 3) dict[Stat.ActionSpeedMinusPct] = (int)Math.Round(15 * smothMult);
-                        if (smothAilment > 0) dict[Stat.ChanceToBeFrozenShockedIgnitedPct] = smothAilment;
+                        if (smothAilment > 0)
+                        {
+                            dict[Stat.ChanceToBeFrozenPct] = smothAilment;
+                            dict[Stat.ChanceToBeShockedPct] = smothAilment;
+                            dict[Stat.ChanceToBeIgnitedPct] = smothAilment;
+                        }
                         sm = smothByTier[clampedTier] = dict;
                     }
                     m.SetTemporaryStats(SmotheringStatsKey, sm);
