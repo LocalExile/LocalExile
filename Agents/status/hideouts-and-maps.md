@@ -236,9 +236,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Smuggler's Caches in maps: area modifiers can add caches, scale Rogue Markers and Blueprint chances as caches open,
   and drop fully revealed Blueprints. Open caches stay open on re-entry.
 - Heist quest contracts (not checked live): after the Trial Run each cache drops one open quest contract (not one
-  held or completed, the preceding contract done first); a finished chain adds its unique finale to caches and to
-  reward-room chests in Heists and Grand Heists. Source poewiki; the reward-room rate is ESTIMATED (a tenth of the
-  unique weight per chest), as are equal weights between open chains.
+  held or completed, the preceding contract done first). A finished chain's unique finale drops from caches as a
+  separate low roll beside it, never inside a heist. The 4% finale rate per cache is ESTIMATED, as are equal weights
+  between open chains.
 - Rogue Harbour: NPCs and stashes at the room's cells; Heist screens open (0x34–0x36); a Rogue's Marker opens a portal;
   the dock Gondolier is its waypoint (World panel on click; waypoint arrivals land beside him). Leaving a heist
   through its exit (retail's Heist portal) lands outside the mission portal.

@@ -81,55 +81,48 @@ static partial class HeistQuest
         var items = ItemsFor(p);
         int level = Math.Clamp(MapRunOf(p) is { Area.Level: > 0 } run ? run.Area.Level : ServerLevels.AreaLevel(p.Layout.Id), 1, 100);
         var ground = p.Instance.Ground.All().Select(g => g.Item.Item.TypeHash).ToHashSet();
-        var candidates = new List<(ClientRow Quest, ItemCatalog.BaseType Type, double Weight)>();
+        var candidates = new List<(ClientRow Quest, ItemCatalog.BaseType Type)>();
+        var finales = new List<(ClientRow Quest, ItemCatalog.BaseType Type, double Weight)>();
         foreach (var q in ClientTables.Table("HeistQuestContracts"))
         {
             if (q.Index == 0 || !flags.Contains(q.Int("__col5"))
                 || items.Row(Contract(q).Int("BaseItemTypesKey")) is not { } type
                 || type.DropLevel > level || !Item.CanSerializeContract(type.Components)) continue;
-            bool unique = q.IntOrNull("WorldAreasKey") != null;
-            if (!unique && (flags.Contains(q.Int("__col4"))
+            // The chains are linear, so a finale's preceding flag covers its whole chain. Finales are repeatable
+            // and tradeable: holding or having completed one doesn't stop another.
+            if (q.IntOrNull("WorldAreasKey") != null)
+            {
+                finales.Add((q, type, DropsFor(p).UniqueWeight(Title(q).Text("Text")!)));
+                continue;
+            }
+            if (flags.Contains(q.Int("__col4"))
                 || p.Character.HasQuestFlag(Flag(q, "HaveQuest"))
                 || q.IntOrNull("HaveObjective") != null && p.Character.HasQuestFlag(Flag(q, "HaveObjective"))
-                || ground.Contains(type.Hash))) continue;
-            candidates.Add((q, type, unique ? DropsFor(p).UniqueWeight(Title(q).Text("Text")!) : 1));
+                || ground.Contains(type.Hash)) continue;
+            candidates.Add((q, type));
         }
-        // One eligible chain per cache, with the normal unique-weight miss when only
-        // finales remain. Relative story weights aren't published in HeistQuestContracts.
+        // One eligible chain per cache. Relative story weights aren't published in HeistQuestContracts.
         var random = AreaRng(p);
-        double roll = random.NextDouble() * Math.Max(1, candidates.Sum(c => c.Weight));
-        foreach (var candidate in candidates)
+        if (candidates.Count > 0)
         {
-            if ((roll -= candidate.Weight) >= 0) continue;
-            drops.Add(new(Roll(candidate.Quest, candidate.Type, level, random), candidate.Type));
+            var (quest, type) = candidates[random.Next(candidates.Count)];
+            drops.Add(new(Roll(quest, type, level, random), type));
+        }
+        // A finale is its own roll, beside the chain contract, among the open finales by their unique weights.
+        double total = finales.Sum(f => f.Weight);
+        if (total <= 0 || random.NextDouble() >= FinaleChance) return;
+        double roll = random.NextDouble() * total;
+        foreach (var finale in finales)
+        {
+            if ((roll -= finale.Weight) >= 0) continue;
+            drops.Add(new(Roll(finale.Quest, finale.Type, level, random), finale.Type));
             break;
         }
     }
 
-    // Estimated: retail's rate is unpublished. Each open finale is tried at a tenth of its Smuggler's Cache
-    // weight per reward-room chest, since a wing holds several of those chests.
-    const double RewardRoomShare = 0.1;
-
-    /// <summary>A unique finale from a reward-room chest (poewiki, 3.12.4b: "Reward Room Chests in Heists and Grand
-    /// Heists can now contain Unique Contracts", once that client's quest contracts are completed). The chains are
-    /// linear, so the finale's own preceding flag (__col5) covers the whole chain. Finales are repeatable and
-    /// tradeable: holding or having completed one doesn't stop another.</summary>
-    internal static Item? RewardRoomFinale(Player p, int level, Random random)
-    {
-        var flags = p.Character.LeagueQuestFlags;
-        if (!flags.Contains(TutorialComplete)) return null;
-        var items = ItemsFor(p);
-        double roll = random.NextDouble();
-        foreach (var q in ClientTables.Table("HeistQuestContracts"))
-        {
-            if (q.IntOrNull("WorldAreasKey") == null || !flags.Contains(q.Int("__col5"))
-                || items.Row(Contract(q).Int("BaseItemTypesKey")) is not { } type
-                || type.DropLevel > level || !Item.CanSerializeContract(type.Components)) continue;
-            if ((roll -= DropsFor(p).UniqueWeight(Title(q).Text("Text")!) * RewardRoomShare) < 0)
-                return Roll(q, type, level, random);
-        }
-        return null;
-    }
+    // Retail (the user's observation): the unique finale contracts drop from Smuggler's Caches at a low rate, not
+    // from chests inside a heist. Estimated: the rate itself is unknown, so one cache in twenty-five drops one.
+    const double FinaleChance = 0.04;
 
     static InventoryItem? Carried(Player p, int baseRow) =>
         ItemsFor(p).Row(baseRow) is { } type ? ItemsOf(p).Items(Bag).FirstOrDefault(i => i.Item.TypeHash == type.Hash) : null;
