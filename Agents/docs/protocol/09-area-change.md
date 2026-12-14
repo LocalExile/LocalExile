@@ -59,7 +59,8 @@ LoadingScreenOverrides row` (0 = the area's default). The handler notifies `+0x6
 `0x140dc70b0`), which shows the HUD `HUDChangingAreaMessage` banner (`ClientStrings` row 695, `"Entering {0}"`) and stores
 the override flag on `LoadingState+0x88a` **without** pushing the loading screen yet; it then calls `0x14214efe0`, which
 sends 0x2cd once (flag `+0xcd4a`) and flushes. An unknown hash is fatal. The row is 1-based: 1 is
-`LoadingScreenOverrides` row 0 (`Mirage`, titled `"Mirage of {0}"`). A transfer sets it with `PendingTransfer.LoadingScreen`.
+`LoadingScreenOverrides` row 0 (`Mirage`, titled `"Mirage of {0}"`). A transfer sets it with
+`PendingTransfer.LoadingScreen`.
 
 ### S→C 0x2b5 — cancel change area
 
@@ -137,6 +138,12 @@ keeps the ids of the last list it sent (`ChooserList`).
     side area entered from a map keeps the map alive however long the player stays in it, and the chooser's `TimeLeft`
     for it follows the holder's. A town is never held; a transfer with an `Instance` or another character's `Owner`
     holds nothing.
+  - A new instance can copy a live instance's level (`transfer` with `New` and `Seed`; `PendingTransfer.CopyOf` /
+    `InstanceCopy` on the Gateway): it takes the source's composed area stats, display stats, league category, terrain
+    plugin states and, without its own `Map`, its map run; `ExtraStats` are added to the area stats only (not to the
+    `LevelStats` its layout is generated from), so the layout is the same. The transfer fails and the player stays when
+    Auth gives no fresh non-town instance at that seed or the source has no composed area. A copy of a copy starts
+    from the first source's level stats and gets only its own extras.
 - **Auth** owns the registry and issues tickets (`InstanceDirectory`, control port 127.0.0.1:20495). Control ops:
   `resolve`, `list`, `transfer` (returns the new `Ticket`), `leave`, `set_level` (`Level`: saved to the account store and
   carried by the character's next tickets). A `leave` from an older ticket of a character whose latest ticket is in the

@@ -1683,16 +1683,17 @@ public static partial class Game
             await FailOnFrame(fail, restoreSession: hcDead, resumeVitals: hcDead).ConfigureAwait(false);
             return;
         }
-        // The new instance holds the one the player leaves only when Auth holds it too (Auth keeps both alike).
-        InstanceState? destination = holds && r.Holds != 0 && r.Holds == player.InstanceNumber && !r.IsTown
-            ? Program.Instances.Prepare(r.Instance, r.Created, soloOwner, holds: player.Instance) : null;
-        if (holds && destination?.Holds is null)
-            Console.WriteLine($"[gateway] {remote} transfer: instance {r.Instance} does not hold {player.InstanceNumber} (Auth holds {r.Holds})");
         // A copy fills the new instance before anyone can be sent to it: a new instance of the same area at the source's
         // seed, which has not composed its own area yet.
+        bool copyMismatch = copy is not null && (r.Area != t.Area || r.Seed != seed || r.IsTown);
+        // The new instance holds the one the player leaves only when Auth holds it too (Auth keeps both alike); a copy
+        // that will be refused creates no holder here.
+        InstanceState? destination = holds && r.Holds != 0 && r.Holds == player.InstanceNumber && !r.IsTown && !copyMismatch
+            ? Program.Instances.Prepare(r.Instance, r.Created, soloOwner, holds: player.Instance) : null;
+        if (holds && r.Holds != 0 && !copyMismatch && destination?.Holds is null)
+            Console.WriteLine($"[gateway] {remote} transfer: instance {r.Instance} does not hold {player.InstanceNumber} (Auth holds {r.Holds})");
         if (copy is not null
-            && (r.Area != t.Area || r.Seed != seed || r.IsTown
-                || !(destination ?? Program.Instances.Prepare(r.Instance, r.Created, soloOwner)).CopyAreaFrom(copy.Source, copy.ExtraStats)))
+            && (copyMismatch || !(destination ?? Program.Instances.Prepare(r.Instance, r.Created, soloOwner)).CopyAreaFrom(copy.Source, copy.ExtraStats)))
         {
             Console.WriteLine($"[gateway] {remote} transfer failed: instance {r.Instance} (area 0x{r.Area:x4}, seed {r.Seed}) cannot be a copy");
             Program.Instances.ClearPreparedLayoutIfEmpty(r.Instance, r.Created, soloOwner);
