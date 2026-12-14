@@ -708,6 +708,13 @@ public static partial class Game
     public static Task<uint> SpawnEncounterPackMonster(Player player, int packId, MonsterCatalog.Variety variety,
         byte level, int x, int y) =>
         SpawnPackMonster(packId, player, variety, level, MonsterRarity.Normal, x, y, alone: false, unrisen: false, bulk: true);
+
+    public static Task<uint> SpawnPossessedArchitect(Player player, MonsterCatalog.Variety variety,
+        byte level, int x, int y, MonsterModSet grip, MonsterModSet? rewards, int? icon) =>
+        SpawnPackMonster(0, player, variety, level, MonsterRarity.Unique, x, y, log: false, alone: false, bulk: true,
+            extraMods: rewards, extraStats: icon is int row ? [(Stat.MonsterMinimapIcon, row)] : null,
+            spawnAffixes: grip, owned: (id, monster) => MapTorment.RegisterSpawnedPossession(player, id, monster));
+
     static async Task<uint> SpawnPackMonster(int packId, Player player, MonsterCatalog.Variety variety,
         byte level, MonsterRarity rarity, int x, int y, string? name = null, bool friendly = false, bool log = true, uint? damagedLife = null,
         MonsterModSet? mods = null, bool alone = true, bool? unrisen = null, float rotation = 0,
@@ -733,7 +740,7 @@ public static partial class Game
         // unlike nonBlocking the client keeps the type's blocking, for a monster whose client action holds its collision.
         bool noBodyUntilReleased = false,
         IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null, Action<uint>? register = null,
-        bool dropsAreaCard = false, float visualScale = 1)
+        bool dropsAreaCard = false, float visualScale = 1, MonsterModSet? spawnAffixes = null)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
@@ -781,6 +788,8 @@ public static partial class Game
         bool freshMods = mods is null || revivedFrom is not null;
         if (mods is null || (revivedFrom is null && (!friendly || ownedSkills is null)))
             mods = MonsterModsFor(player, variety, level, rarity, mods, alone);
+        if (spawnAffixes is not null)
+            mods = mods with { Mods = [.. mods.Mods, .. spawnAffixes.Mods], Effects = mods.Effects.Plus(spawnAffixes.Effects) };
         // Passive species mods (ModsKeys + Special_ModsKeys + area-tier Part1/Part2/Endgame_ModsKeys) compose into
         // Effects once per monster (tracked by SpeciesApplied so SavedMonster re-entry never stacks them again).
         if (!friendly && MonsterSpeciesModsEnabled && !mods.SpeciesApplied)

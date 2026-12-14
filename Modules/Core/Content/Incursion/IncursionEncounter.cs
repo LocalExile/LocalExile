@@ -1028,6 +1028,7 @@ public sealed class IncursionEncounter
         int quantity = mods?.Get(Stat.MapIncursionItemQuantityPlusPct) ?? 0;
         MonsterModSet? rewards = quantity == 0 ? null : new([], [], new MonsterModEffects(
             new Dictionary<uint, int> { [Stat.BaseItemFoundQuantityPlusPct] = quantity }));
+        int architectPossessionChance = mods?.Get(Stat.MapIncursionArchitectsArePossessedChancePct) ?? 0;
         bool champions = new Random(run.Seed ^ 0x4348414d ^ run.Used * 7919).Next(100)
             < Math.Clamp(mods?.Get(Stat.MapIncursionAllMonsterPacksMagicAndAllowRareChancePct) ?? 0, 0, 100);
         int total = (int)Math.Clamp((long)rng.Next(IncursionTables.MonstersLo, IncursionTables.MonstersHi + 1)
@@ -1118,7 +1119,16 @@ public sealed class IncursionEncounter
         {
             async Task<uint> Spawn((MonsterCatalog.Variety Variety, MonsterRarity Rarity, (int X, int Y) Cell, bool Architect, int Row) m)
             {
-                uint id = await SpawnMonster(player, m.Variety, (byte)level, m.Rarity, m.Cell.X, m.Cell.Y,
+                MonsterModSet? grip = null;
+                if (m.Architect && architectPossessionChance > 0)
+                {
+                    var possession = new Random(run.Seed ^ 0x506f7373 ^ (run.Used + 1) * 7919 ^ m.Row);
+                    grip = MapTorment.RollArchitectPossession(player, (byte)level, architectPossessionChance, possession);
+                }
+                uint id = grip is not null
+                    ? await SpawnPossessedArchitect(player, m.Variety, (byte)level, m.Cell.X, m.Cell.Y, grip, rewards,
+                        pick is null ? null : IncursionTables.ArchitectIcon(pick, m.Row))
+                    : await SpawnMonster(player, m.Variety, (byte)level, m.Rarity, m.Cell.X, m.Cell.Y,
                     log: false, alone: false, bulk: true, extraMods: rewards,
                     extraStats: m.Architect && pick is not null && IncursionTables.ArchitectIcon(pick, m.Row) is int icon
                         ? [(Stat.MonsterMinimapIcon, icon)] : null);
