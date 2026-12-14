@@ -960,7 +960,7 @@ public static partial class Game
         ResolveGolemHitLocked(player, g, a, id, target, now, deliveryMore, projectile, fireOnlySplash, out _);
 
     static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
-        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash, out bool blocked)
+        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash, out bool blocked, double? projectileDistance = null)
     {
         blocked = false;
         if (InGracePeriod(player) || !GolemCurrent(player, g) || !CurrentGameWork || target.Dead || target.Invulnerable || !target.Hostile
@@ -1017,6 +1017,9 @@ public static partial class Game
             ailmentFactor *= Math.Max(0, 1 + lifeMore / 100d);
         ailmentFactor *= ControlledBlazeDamageFactor(supported.Stats, recentIgnites);
         double factor = ailmentFactor * SappedDamageFactor(g.Monster, now);
+        if (!a.Attack.Spell && !a.Attack.Secondary && projectileDistance is double distance
+            && (effects[Stat.KeystonePointBlank] != 0 || GolemStat(a.Stats, Stat.KeystonePointBlank) != 0))
+            factor *= WardBreakEffects.PointBlank(distance);
         if (supported.Stats.ContainsKey(Stat.SupportDamageWhileOnFullLifePlusPctFinal)
             || supported.Stats.ContainsKey(Stat.SupportDebilitateHitDamagePlusPctFinalPerPoisonStack)
             || supported.Stats.ContainsKey(Stat.SupportPowerChargeOnCritDamagePlusPctFinalPerPowerCharge)
@@ -1499,7 +1502,8 @@ public static partial class Game
             double at = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             double more = contact.Multiplier * (contact.Phase > 0 ? returnMore : 1);
             bool hit = ResolveGolemHitLocked(player, g, a, contact.Target.Id, victim, at, more, !contact.IsArea,
-                fireOnlySplash: false, out bool blocked);
+                fireOnlySplash: false, out bool blocked,
+                projectileDistance: contact.IsArea ? null : contact.Projectile.Distance);
             if (hit || blocked) s.Enqueue(() => PublishMinionOutcomes(player));
             return hit || blocked ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
         }) { Quiet = true, Presentation = presentation };
