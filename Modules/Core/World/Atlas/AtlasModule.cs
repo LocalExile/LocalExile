@@ -225,6 +225,8 @@ public sealed class AtlasModule : IModule
         GameEvents.Drops.Add(module.Manifest.Id, VoidstoneRewards.Equipment);
         // After VoidstoneRewards: the Orb of Intention's extra strands go on its strand drops too.
         GameEvents.Drops.Add(module.Manifest.Id, OriginatorStrandDrops.Equipment);
+        GameHooks.MapAtlas.Add(module.Manifest.Id, (_, map, _, stats) =>
+            EldritchInfluence.FilterArenaEncounters(map.Area.Id, stats));
         GameEvents.AreaPopulated.Add(module.Manifest.Id, EldritchInfluence.OnAreaPopulated);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, EldritchInfluence.OnPlayerEntered);
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, EldritchInfluence.AreaQuestFlags);
