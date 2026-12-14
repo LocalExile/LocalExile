@@ -2193,9 +2193,9 @@ public static partial class Game
         uint lifeBefore = m.Life;
         var cull = playerHit ? Cull.Of(playerStats, gem.Stats, critical, spell: true)
             : totem is not null ? Cull.Of(null, gem.Stats, critical, spell: true) with { RecoverLifePct = 0 }
-            : default;
+            : Cull.Of(inputs.Caster, gem.Stats, critical, spell: true) with { RecoverLifePct = 0 };
         if (ApplyMonsterHitCoreLocked(player, m, damage, null, null, allyAt: totem?.At ?? placement?.Device.At,
-                cull: cull, cullPlayer: totem is null ? playerStats : null,
+                cull: cull, cullPlayer: playerHit ? playerStats : null,
                 chaosDamage: chaosDamage, critical: critical, breakdown: mitigated)
             is not { } applied) return;
         if ((playerHit || totem is not null)
