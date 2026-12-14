@@ -74,6 +74,11 @@ public static class AstrolabesAndVaults
     const string HarvestApplicationKey = "atlas.harvestApplication";
     const string HarvestSettledKey = "atlas.harvestSettled";
     const string VaultCursorKey = "atlas.vaultCursor";
+    const string PendingVaultsKey = "atlas.pendingVaults";
+    static readonly ConditionalWeakTable<AccountStash, SemaphoreSlim> VaultGates = new();
+
+    static SemaphoreSlim VaultGate(Player player) =>
+        VaultGates.GetValue(PersonalStashOf(player), _ => new SemaphoreSlim(1));
 
     static Dictionary<string, MissionTypeInfo> _byAstrolabeId = new(StringComparer.OrdinalIgnoreCase);
     static Dictionary<byte, MissionTypeInfo> _byMissionRow = [];
@@ -228,6 +233,16 @@ public static class AstrolabesAndVaults
 
     public static void SaveShapedRegions(ISavedData data, IReadOnlyList<SavedShapedRegion> regions) =>
         data.Change(ShapedRegionsKey, _ => JsonSerializer.Serialize(regions));
+
+    static List<byte> PendingVaults(ISavedData data)
+    {
+        if (data.Get(PendingVaultsKey) is not { } json) return [];
+        try { return (JsonSerializer.Deserialize<List<byte>>(json) ?? []).FindAll(q => q < Vaults.Count); }
+        catch (JsonException) { return []; }
+    }
+
+    static void SavePendingVaults(ISavedData data, List<byte> quadrants) =>
+        data.Change(PendingVaultsKey, _ => JsonSerializer.Serialize(quadrants));
 
     public static IReadOnlyList<AtlasProgress.ShapedRegionWire> ShapedRegionsWire(ISavedData data)
     {
@@ -524,6 +539,19 @@ public static class AstrolabesAndVaults
                     regionCompleted = true;
                     completedQuadrant = regions[i].QuadrantId;
                     regions.RemoveAt(i);
+                    var pending = PendingVaults(data);
+                    pending.Add(completedQuadrant);
+                    SavePendingVaults(data, pending);
+                }
+                else
+                {
+                    if (harvest is { } completed)
+                    {
+                        var instances = region.CompletedHarvestInstances ?? [];
+                        instances.Add(completed.Instance);
+                        region = region with { CompletedHarvestInstances = instances };
+                    }
+                    regions[i] = AddShapedModifiers(region);
                 }
                 SaveShapedRegions(data, regions);
                 break;
@@ -531,8 +559,6 @@ public static class AstrolabesAndVaults
         });
 
         if (!regionUpdated) return;
-        await SendShapedRegions(player);
-
         if (regionCompleted)
         {
             var toSet = new List<int> { LqfVaultAvailable };
@@ -542,6 +568,7 @@ public static class AstrolabesAndVaults
             if (missing.Count > 0) await SetLeagueQuestFlags(player, missing);
             await PlayerOf(player).Tell($"Shaped Region (quadrant {completedQuadrant + 1}) completed! Speak to Eagon in your Hideout to open a Memory Vault.");
         }
+        await SendShapedRegions(player);
     }
 
     // ---- Eagon NPCTalk 3728 (Apply Astrolabe) & 3729 (Open Memory Vault) -----------------------------------------------
@@ -589,11 +616,17 @@ public static class AstrolabesAndVaults
 
     public static VaultDef SelectNextVault(Player player)
     {
+        var data = WorldOf(PlayerOf(player)).AccountData;
+        var pending = PendingVaults(data);
+        return pending.Count > 0 ? Vaults[pending[0]] : SelectLegacyVault(player, data);
+    }
+
+    static VaultDef SelectLegacyVault(Player player, ISavedData data)
+    {
         var lqfs = player.Character.LeagueQuestFlags;
         foreach (var vault in Vaults)
             if (!lqfs.Contains(vault.DialogueLqf) && !lqfs.Contains(vault.VisitedLqf))
                 return vault;
-        var data = WorldOf(PlayerOf(player)).AccountData;
         int cursor = int.TryParse(data.Get(VaultCursorKey), out int c) ? c : 0;
         var chosen = Vaults[Math.Abs(cursor) % Vaults.Count];
         data.Change(VaultCursorKey, _ => ((cursor + 1) % Vaults.Count).ToString());
@@ -602,12 +635,27 @@ public static class AstrolabesAndVaults
 
     public static async Task<VaultDef?> OpenNextMemoryVault(Player player)
     {
-        if (!player.Character.LeagueQuestFlags.Contains(LqfVaultAvailable))
+        var gate = VaultGate(player);
+        await gate.WaitAsync();
+        try { return await OpenPendingVault(player); }
+        finally { gate.Release(); }
+    }
+
+    static async Task<VaultDef?> OpenPendingVault(Player player)
+    {
+        var data = WorldOf(PlayerOf(player)).AccountData;
+        var pending = PendingVaults(data);
+        bool fromRegion = pending.Count > 0;
+        if (!fromRegion && !PersonalStashOf(player).LeagueQuestFlags.Contains(LqfVaultAvailable))
         {
             await PlayerOf(player).Tell("Complete a Shaped Region to unlock a Memory Vault first.");
             return null;
         }
-        var vault = SelectNextVault(player);
+        var vault = fromRegion ? Vaults[pending[0]] : SelectLegacyVault(player, data);
+        if (fromRegion && (MapDevice.OpenOf(CharacterName(player)) is { PortalsLeft: > 0 } map && map.Area.Id == vault.AreaId
+            || StandaloneVaultPortals.TryGetValue(player, out var standalone) && standalone.AreaId == vault.AreaId
+                && global::Game.HasCustomPortal(player, standalone.Id)))
+            return vault;
         if (!_vaultAreas.TryGetValue(vault.AreaId, out var areaInfo))
         {
             await PlayerOf(player).Tell($"Memory Vault area {vault.AreaId} is unavailable.");
