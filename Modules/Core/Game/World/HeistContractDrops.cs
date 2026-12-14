@@ -16,9 +16,12 @@ public sealed class HeistContractDrops
     public HeistContractDrops(Player player, int level)
         : this(Game.ItemsFor(player), level, player.Instance?.KeptAreaStats ?? Game.AreaLeagueStats(player)) { }
 
+    public HeistContractDrops(ItemCatalog catalog, int level, IReadOnlyDictionary<uint, int>? atlas)
+        : this(catalog, level, atlas, belowFloor: false) { }
+
     /// <param name="belowFloor">Below the lowest contract's drop level (48), offer the contracts of that lowest level
     /// instead of none. The contract still takes <paramref name="level"/> as its own.</param>
-    public HeistContractDrops(ItemCatalog catalog, int level, IReadOnlyDictionary<uint, int>? atlas, bool belowFloor = false)
+    public HeistContractDrops(ItemCatalog catalog, int level, IReadOnlyDictionary<uint, int>? atlas, bool belowFloor)
     {
         this.level = Math.Clamp(level, 1, 100);
         this.atlas = atlas;

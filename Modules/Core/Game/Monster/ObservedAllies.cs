@@ -16,6 +16,10 @@ public static partial class Game
     /// The callback runs synchronously at contact under the combat lock, with the attacker's id (0 when
     /// the client has no Actor for it) and the area seconds.
     /// A new registration for the same actor retires the preceding one.</summary>
+    public static IDisposable ObserveAllyHits(Player owner, uint id, SpawnedMonster ally, Action<double> contact) =>
+        ObserveAllyHits(owner, id, ally, (_, now) => contact(now));
+
+    /// <inheritdoc cref="ObserveAllyHits(Player, uint, SpawnedMonster, Action{double})"/>
     public static IDisposable ObserveAllyHits(Player owner, uint id, SpawnedMonster ally, Action<uint, double> contact)
     {
         var observers = AllyObserversByInstance.GetOrCreateValue(owner.Instance);
