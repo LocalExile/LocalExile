@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using GameServer.Core.World;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
@@ -173,50 +172,10 @@ static class HeistExtraction
     // The 3.29 contract UI compares the area with the character's reveal threshold (0x1404bea40).
     static int RevealLevel(int level) => Math.Clamp((int)(level * 1.142f - 12.9f), 0, 68);
 
-    // One gain per hired rogue: HeistNPCs row, HeistJobs row, XP gained, whether the job levelled up.
-    internal readonly record struct JobGain(byte Rogue, byte Job, uint Xp, bool LevelledUp);
-
-    /// <summary>S→C <c>0x0277</c> (case <c>0xcf</c>, reader <c>0x1421b51c0</c>): <c>u8 n</c>, then <c>n ×</c>
-    /// {<c>u8 HeistNPCs</c>, <c>u8 HeistJobs</c>, <c>u16 BE xp</c>, <c>u8 levelledUp</c>}. The client's listener
-    /// <c>0x14168ee50</c> prints ClientStrings 5396 for each entry and 5397 when the flag is set.</summary>
-    static byte[] JobGains(IReadOnlyList<JobGain> gains)
+    // Since 3.27 every unlocked rogue starts at max level, so a contract grants no rogue
+    // job XP and retail sends no 0x0277 job XP line (HeistProgress keeps the XP at max).
+    static void Grant(Player p, HeistContractPlan plan, HeistProgress.ProgressData data)
     {
-        int n = Math.Min(gains.Count, byte.MaxValue);
-        var buf = new byte[3 + n * 5];
-        BinaryPrimitives.WriteUInt16BigEndian(buf, 0x0277);
-        buf[2] = (byte)n;
-        for (int i = 0; i < n; i++)
-        {
-            var g = gains[i];
-            int o = 3 + i * 5;
-            buf[o] = g.Rogue;
-            buf[o + 1] = g.Job;
-            BinaryPrimitives.WriteUInt16BigEndian(buf.AsSpan(o + 2), (ushort)Math.Min(g.Xp, ushort.MaxValue));
-            buf[o + 4] = g.LevelledUp ? (byte)1 : (byte)0;
-        }
-        return buf;
-    }
-
-    static void Grant(Player p, HeistContractPlan plan, HeistProgress.ProgressData data, List<JobGain> gains)
-    {
-        var constants = ClientTables.Table("HeistConstants");
-        double xp = constants[0].Real("Value") * Math.Pow(constants[1].Real("Value"), plan.AreaLevel - 1)
-            + Math.Max(0, plan.AreaLevel - 67) * constants[2].Real("Value");
-        if (plan.Blueprint) xp *= constants[3].Real("Value");
-        if (!HeistTrip.IsOwner(p)) xp *= constants[4].Real("Value");
-        for (int i = 0; i < plan.Wing.Crew.Count; i++)
-        {
-            byte crew = plan.Wing.Crew[i], job = plan.Wing.Jobs[i].Row;
-            if (!HeistTables.TryFindRogueJobSlot(crew, job, out int slot, out byte max)) continue;
-            int index = crew * InstanceHeist.JobSlotsPerRogue + slot;
-            double gain = xp * Math.Max(0, 100 + HeistCrew.Bonus(p, plan, Stat.HeistContractNpcExperienceGainPlusPct, crew)
-                + HeistCrew.Bonus(p, plan, Stat.HeistContractNpcLockpickingExperienceGainPlusPct + job, crew)) / 100.0;
-            uint before = data.JobXp[index];
-            data.JobXp[index] = (uint)Math.Min(uint.MaxValue, before + Math.Floor(gain));
-            if (data.JobXp[index] == before) continue;
-            gains.Add(new(crew, job, data.JobXp[index] - before,
-                HeistTables.JobLevelFromXp(job, data.JobXp[index], max) > HeistTables.JobLevelFromXp(job, before, max)));
-        }
         if (plan.Blueprint || !HeistTrip.IsOwner(p)) return;
         data.CompletedContracts++;
         if (plan.AreaLevel < RevealLevel(Progression.LevelFor(p.Character.Experience, CharacterStats.LevelStarts))) return;
@@ -257,7 +216,6 @@ static class HeistExtraction
             List<string?> names = [];
             PlayerInventories.Stacking? change = null;
             HeistProgress.ProgressData? progress = null;
-            List<JobGain> gains = [];
             Saves.Atomically(() =>
             {
                 if (p.Instance != instance || p.PlayerLife == 0 || p.Closed || p.LeavingArea || instance.HasState(claim)) return;
@@ -303,7 +261,7 @@ static class HeistExtraction
                         names.Add(ItemsFor(p).ByHash(held.Item.TypeHash)?.Name);
                     }
                 }
-                progress = HeistProgress.Update(p, data => { gains.Clear(); Grant(p, plan, data, gains); });
+                progress = HeistProgress.Update(p, data => Grant(p, plan, data));
             });
             if (progress is null) continue;
             try
@@ -322,8 +280,6 @@ static class HeistExtraction
                 if (owner && plan.Quest is not null) await HeistQuest.Complete(p, plan);
             }
             await HeistProgress.SendState(p, progress, "Heist wing complete");
-            if (gains.Count > 0)
-                await PlayerOf(p).Send(JobGains(gains), $"0x0277 Heist job XP ({gains.Count} rogues)");
             // HeistExitContract (19) has loud lines only: the escape with the
             // target. The rogue speaks at the entrance; the wing's alarm keeps
             // the loud set.

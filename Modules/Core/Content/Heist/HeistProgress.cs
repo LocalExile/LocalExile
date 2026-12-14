@@ -34,6 +34,21 @@ public static class HeistProgress
                 Array.Copy(JobXp, next, Math.Min(JobXp.Length, expected));
                 JobXp = next;
             }
+            // Since 3.27 every rogue starts at max level; the client shows each job's level
+            // from this XP. Lifting older saves to the max threshold migrates them.
+            for (int rogue = 0; rogue < HeistTables.Rogues.Length && rogue < InstanceHeist.RogueCount; rogue++)
+            {
+                var info = HeistTables.Rogues[rogue];
+                for (int slot = 0; slot < info.Jobs.Length && slot < InstanceHeist.JobSlotsPerRogue; slot++)
+                {
+                    byte max = slot < info.MaxJobLevels.Length ? info.MaxJobLevels[slot] : (byte)5;
+                    if (HeistTables.XpThresholds.TryGetValue((info.Jobs[slot], max), out uint needed))
+                    {
+                        int index = rogue * InstanceHeist.JobSlotsPerRogue + slot;
+                        JobXp[index] = Math.Max(JobXp[index], needed);
+                    }
+                }
+            }
         }
     }
 
