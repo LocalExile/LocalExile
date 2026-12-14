@@ -330,6 +330,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   ground gold `WorldPopupIcon` (`entityId = 0`), vendor sale lock flags/`0x00b8`/`0x00c1` teardown, `0x00c0`
   flags (`0x04`/`0x08`/`0x20`/`0x40`) + `0x00bf` Map Device blocked-rect, Unique `FlavourText` HASH16, `SkillGem`
   `+0x40`, `WorldItem` `InteractionAction = 1`, and Mageblood `0x0263` `0x04b3`.
+- Harvest `0x0276`, `0x0072` source cell, Tainted full sockets, Runegraft refund. [13](../docs/protocol/13-items.md)
 
 ## Not working yet
 
