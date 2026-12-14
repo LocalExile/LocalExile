@@ -47,8 +47,10 @@ static partial class HeistWingGuards
         int effect = skills.EffectRow("HeistHuckGrantBuff");
         int duration = skills.EffectStats(effect, 1).FirstOrDefault(s => s.Item1 == Stat.BaseSkillEffectDuration).Item2;
         // The row names damage, attack, cast and movement speed but has no
-        // BuffTemplates values. These four magnitudes are estimates.
-        return new(effect, BuffWithValues("master_buff_huck", [20, 10, 10, 10]), duration / 1000d,
+        // BuffTemplates values, so the magnitudes are server-side. Estimated
+        // from poewiki ("Huck, the Soldier", "The Dutiful Soldier"): 100% damage,
+        // 25% attack and cast speed, 15% movement speed.
+        return new(effect, BuffWithValues("master_buff_huck", [100, 25, 25, 15]), duration / 1000d,
             skills.CastTimeMs(effect) / 1000d, skills.CooldownMs(effect, 1) / 1000d);
     }
 
