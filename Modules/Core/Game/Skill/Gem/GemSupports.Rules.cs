@@ -1244,6 +1244,13 @@ public static partial class Game
         {
             double factor = 1 + InherentAttackSpeedMore(profile, Get) / 100d;
             int skillSpeed = gem.Stats.GetValueOrDefault(raw) + TaggedAttackAndCastSpeedPct(skills, gem.Effect, Get);
+            if (profile.DualWield && !skills.RequiresShield(gem.Effect))
+            {
+                var selected = AttackWeaponProfile(profile, offHand ?? WeaponFor(player));
+                var actor = CharacterPlayerStats(player);
+                skillSpeed = ActorScale.Saturate((long)skillSpeed
+                    + AttackFamilySpeed(selected, Get) - AttackFamilySpeed(profile, actor.GetValueOrDefault));
+            }
             if (profile.Claw && IsDualStrike(skills.EffectId(gem.Effect)))
                 skillSpeed += Get(Stat.DualStrikeAttackSpeedPlusPctWhileWieldingClaw);
             if (offHand is not null && skills.RequiresShield(gem.Effect)
@@ -2074,8 +2081,12 @@ public static partial class Game
                 int rating = WeaponAccuracyFor(player, offHand, playerStats, gem.Stats, gem.Effect);
                 attackIncrease = AttackCriticalIncreaseForAccuracy(player.Pools, perAccuracy, rating);
             }
-            long increased = attackIncrease + extraIncrease
-                + AttackBaseCriticalStrike.IncreasedSum(weapon, name => Own(name))
+            var selected = skills.RequiresShield(gem.Effect) ? weapon : AttackWeaponProfile(weapon,
+                weaponCritical is null ? WeaponFor(player) : HandWeapon(player, AttackHand.Off));
+            long familyIncrease = selected == weapon ? 0 : AttackBaseCriticalStrike.IncreasedSum(selected, key => Player(key))
+                - AttackBaseCriticalStrike.IncreasedSum(weapon, key => Player(key));
+            long increased = attackIncrease + extraIncrease + familyIncrease
+                + AttackBaseCriticalStrike.IncreasedSum(selected, name => Own(name))
                 + (weaponCritical is null && !skills.RequiresShield(gem.Effect)
                     ? JewelRound5AttackCriticalChanceBonusPct(playerStats, AttackHand.Main) : 0);
             if (skills.IsProjectile(gem.Effect))
@@ -2252,7 +2263,14 @@ public static partial class Game
         if (attack && Sum(Stat.CriticalStrikeMultiplierPlusPctWithClawsDaggers) != 0)
             extra += ClawDaggerCriticalBonus(hitWeapon ?? WeaponFor(player), playerStats, gem.Stats);
         var activeHand = hand ?? (hitWeapon?.OffHand == true ? AttackHand.Off : AttackHand.Main);
-        extra += JewelRound5SkillCriticalMultiplierBonus(skills, gem.Effect, WeaponProfileFor(player, activeSet: true), activeHand,
+        var equipped = WeaponProfileFor(player, activeSet: true);
+        if (attack && equipped.DualWield && !skills.RequiresShield(gem.Effect))
+        {
+            var selected = AttackWeaponProfile(equipped, hitWeapon ?? HandWeapon(player, activeHand));
+            extra += AttackFamilyCriticalMultiplier(selected, playerStats.GetValueOrDefault)
+                - AttackFamilyCriticalMultiplier(equipped, playerStats.GetValueOrDefault);
+        }
+        extra += JewelRound5SkillCriticalMultiplierBonus(skills, gem.Effect, equipped, activeHand,
             k => ActorScale.Saturate(Sum(k)));
         return CriticalHitMultiplier((long)(attack ? AttackCriticalMultiplier(player, playerStats, gem.Effect, gem.Stats)
             : player.Pools.SpellCriticalStrikeMultiplier) + extra, playerStats, gem.Stats);

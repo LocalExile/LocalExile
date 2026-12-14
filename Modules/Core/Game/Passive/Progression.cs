@@ -2951,12 +2951,7 @@ public static partial class Game
             + (weapons.Unarmed ? Get(Stat.UnarmedMeleeAttackSpeedPlusPct) : 0)
             + (weapons.Shield ? Get(Stat.AttackSpeedPlusPctWhileHoldingShield) + Get(Stat.ShieldAttackSpeedPlusPct) : 0)
             + (weapons.DualWield ? Get(Stat.AttackSpeedWhileDualWieldingPlusPct) : 0)
-            + (weapons.Axe ? Get(Stat.AxeAttackSpeedPlusPct) : 0)
-            + (weapons.Sword ? Get(Stat.SwordAttackSpeedPlusPct) : 0)
-            + (weapons.Mace ? Get(Stat.MaceAttackSpeedPlusPct) : 0)
-            + (weapons.Claw ? Get(Stat.ClawAttackSpeedPlusPct) : 0)
-            + (weapons.Dagger ? Get(Stat.DaggerAttackSpeedPlusPct) : 0)
-            + (weapons.Wand ? Get(Stat.WandAttackSpeedPlusPct) : 0)
+            + ActorScale.Saturate(AttackFamilySpeed(weapons, Get))
             + (weapons.Bow ? Get(Stat.BowAttackSpeedPlusPct) : 0)
             + (weapons.Staff ? Get(Stat.StaffAttackSpeedPlusPct) : 0);
         int castSpeedAsAttack = Get(Stat.UniqueHelmetCastSpeedPlusPctAppliesToAttackSpeedAtPctOfOriginalValue);
@@ -2978,12 +2973,7 @@ public static partial class Game
             + (weapons.OneHandMelee ? Get(Stat.OneHandedMeleeCriticalStrikeMultiplierPlus) : 0)
             + (weapons.TwoHandMelee ? Get(Stat.TwoHandedMeleeCriticalStrikeMultiplierPlus) : 0)
             + (weapons.DualWield ? Get(Stat.CriticalStrikeMultiplierWhileDualWieldingPlus) : 0)
-            + (weapons.Axe ? Get(Stat.AxeCriticalStrikeMultiplierPlus) : 0)
-            + (weapons.Sword ? Get(Stat.SwordCriticalStrikeMultiplierPlus) : 0)
-            + (weapons.Mace ? Get(Stat.MaceCriticalStrikeMultiplierPlus) : 0)
-            + (weapons.Claw ? Get(Stat.ClawCriticalStrikeMultiplierPlus) : 0)
-            + (weapons.Dagger ? Get(Stat.Of("dagger_critical_strike_multiplier_+")) + Get(Stat.CriticalStrikeMultiplierWithDaggerPlus) : 0)
-            + (weapons.Wand ? Get(Stat.WandCriticalStrikeMultiplierPlus) : 0)
+            + ActorScale.Saturate(AttackFamilyCriticalMultiplier(weapons, Get))
             + (weapons.Bow ? Get(Stat.BowCriticalStrikeMultiplierPlus) + Get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingBow) : 0)
             + (weapons.Staff ? Get(Stat.StaffCriticalStrikeMultiplierPlus) + Get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingStaff) : 0)
             + (Get(Stat.TinctureApplied) != 0 ? Get(Stat.CriticalStrikeMultiplierPlusWithTincturedWeapons) : 0);

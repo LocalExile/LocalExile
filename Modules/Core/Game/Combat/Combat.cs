@@ -895,7 +895,12 @@ public static partial class Game
                 double partyScale = m.Hostile ? PartyOutgoingDamageFactor(player) : 1;
                 if (partyScale < 1) ownRolled = ownRolled.Scale(partyScale);
                 if (exertedMore != 1) ownRolled = ownRolled.Scale(exertedMore);
-                long weaponMultiplier = (long)AttackCriticalMultiplier(player, playerStats)
+                var equipped = WeaponProfileFor(player, activeSet: true);
+                var selected = AttackWeaponProfile(equipped, weapon);
+                long familyMultiplier = selected == equipped ? 0
+                    : AttackFamilyCriticalMultiplier(selected, playerStats.GetValueOrDefault)
+                        - AttackFamilyCriticalMultiplier(equipped, playerStats.GetValueOrDefault);
+                long weaponMultiplier = AttackCriticalMultiplier(player, playerStats) + familyMultiplier
                     + ClawDaggerCriticalBonus(weapon, playerStats, ownPenetration) + criticalRoll.AmbushCritMultiplier
                     + JewelRound5HandCriticalMultiplierBonus(playerStats, hand)
                     + (weapon.Melee

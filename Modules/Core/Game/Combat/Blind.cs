@@ -672,6 +672,10 @@ public static partial class Game
         if ((hand != AttackHand.Off || EquippedOffhandWeaponFor(player) is null) && Get(Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance) != 0)
             return Get(Stat.OverrideMainHandCriticalStrikeChancePctFromCriticalLink);
         int weaponBase = hand == AttackHand.Main ? weapon.Critical : HandWeaponCritical(player, hand, playerStats);
+        var selected = AttackWeaponProfile(weapon, HandWeapon(player, hand));
+        if (selected != weapon)
+            extra += AttackBaseCriticalStrike.IncreasedSum(selected, key => Get(key))
+                - AttackBaseCriticalStrike.IncreasedSum(weapon, key => Get(key));
         extra += JewelRound5AttackCriticalChanceBonusPct(playerStats, hand);
         bool melee = hand == AttackHand.Off && EquippedOffhandWeaponFor(player) is { } off
             ? off.Melee : weapon.Unarmed || weapon.Melee;

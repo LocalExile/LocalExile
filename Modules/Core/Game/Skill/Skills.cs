@@ -278,7 +278,7 @@ public static partial class Game
     public static AttackAccuracyProfile OrdinaryAccuracy(Player player, IReadOnlyDictionary<uint, int> stats,
         IReadOnlyDictionary<uint, int>? local) =>
         OrdinaryAccuracy(SkillsFor(player), SkillEffectId(player, SkillCatalog.FirstSkillId), player.Pools, stats, local)
-            with { Rating = PlayerAccuracy(player, stats) };
+            with { Rating = HandAccuracy(player, AttackHand.Main, stats) };
 
     // From the default attack's GrantedEffects Id (SkillEffectId of the first skill) and the pools as read once.
     public static AttackAccuracyProfile OrdinaryAccuracy(SkillCatalog skills, string? attackEffectId, CharacterStats.Pools pools,
