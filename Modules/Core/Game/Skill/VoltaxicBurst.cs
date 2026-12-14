@@ -27,7 +27,7 @@ public static partial class Game
     }
 
     internal sealed record VoltaxicBurstMark(ProjectileSession Owner, double Until, int Radius, int LifePercent,
-        IReadOnlyDictionary<uint, int> Stats, IReadOnlyList<GemSupports.Applied> Supports);
+        IReadOnlyDictionary<uint, int> Stats, IReadOnlyList<GemSupports.Applied> Supports, double DamageMore);
 
     internal sealed record VoltaxicBurstDeath(VoltaxicBurstMark Mark, uint Entity, SpawnedMonster Corpse,
         (int X, int Y) At, long Time);
@@ -158,13 +158,14 @@ public static partial class Game
     }
 
     static void MarkVoltaxicBurstHit(Player player, uint monsterId, int effect, IReadOnlyDictionary<uint, int> own,
-        IReadOnlyList<GemSupports.Applied> supports, double now, int radius)
+        IReadOnlyList<GemSupports.Applied> supports, double now, int radius, double damageMore = 1)
     {
         int percent = own.GetValueOrDefault(Stat.CorpseExplosionMonsterLifePctLightning);
         if (percent <= 0 || !player.Area.Monsters.TryGetValue(monsterId, out var monster)) return;
         var session = ProjectilesFor(player);
         if (!session.Active) return;
-        VoltaxicBurstMarks.AddOrUpdate(monster, new(session, now + VoltaxicBurstDebuffSeconds, radius, percent, own, supports));
+        VoltaxicBurstMarks.AddOrUpdate(monster, new(session, now + VoltaxicBurstDebuffSeconds, radius, percent,
+            own, supports, damageMore));
     }
 
     /// <summary>Queues Voltaxic Burst's corpse explosion when an enemy killed by or shortly after its hit dies.</summary>
@@ -244,7 +245,8 @@ public static partial class Game
                 double now = ProjectileWorldTime(Player);
                 TotemNovaLocked(Player, this, totem, centre, radius, sequence, damageMore: stackMore,
                     ailmentDamageMore: stackMore,
-                    onHit: id => MarkVoltaxicBurstHit(Player, id, gem.Effect, spell.Stats, spell.Supports, now, radius));
+                    onHit: id => MarkVoltaxicBurstHit(Player, id, gem.Effect, spell.Stats, spell.Supports, now, radius,
+                        damageMore: TotemDotSupportMore(spell.Stats)));
             });
         }
 
@@ -301,7 +303,7 @@ public static partial class Game
             var conversion = DamageStats.Conversion(conversionStats, Stats, attack: null);
             var supports = mark.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value));
             DamagePacket Resolve(DamagePacket basis) => PlayerHitDamage.Resolve(basis, StatValue, conversion,
-                spell: false, area: true, secondary: true, supportModifiers: supports);
+                spell: false, area: true, secondary: true, supportModifiers: supports).Scale(mark.DamageMore);
             ReleaseSkillCorpseExplosion(this, death.Entity, corpse, death.At, now, mark.Radius,
                 DamagePacket.Of(DamageType.Lightning, raw, raw), Resolve, stats,
                 Penetration.Of(stats, Stats, attack: false, skill: mark.Stats),
