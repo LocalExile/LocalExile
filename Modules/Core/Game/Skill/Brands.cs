@@ -146,6 +146,8 @@ public static partial class Game
         public int RecallSearchBonus;
         public double NextActivationAt;
         public double SteppedAt;
+        internal double AttachedExpiryRate = 1;
+        internal Queue<(double At, double Rate)>? AttachedRateChanges;
 
         // Penance Brand energy stacks on this brand (Dissipation) or contributed to attached monster
         public int Energy;
@@ -276,7 +278,8 @@ public static partial class Game
 
     sealed class MonsterBrandMark
     {
-        public int AttachedCount;
+        public List<ActiveBrand>? AttachedBrands;
+        public int AttachedCount => AttachedBrands?.Count ?? 0;
         public int TakenPct;
         public int PenanceEnergy;
         public ActiveBrand? SpreadSource;
@@ -1113,18 +1116,18 @@ public static partial class Game
         bool finite = !attached || !brand.InfiniteAttachedDuration;
         if (finite)
         {
-            double spent = until - from;
-            if (brand.Overcharged)
+            double start = from;
+            while (attached && brand.AttachedRateChanges is { } changes
+                && changes.TryPeek(out var change) && change.At <= until)
             {
-                int faster = brand.OverchargeFasterDurationPctPerSec;
-                double start = from - brand.OverchargedAt;
-                spent = BrandsurgeProgress(until - brand.OverchargedAt, faster) - BrandsurgeProgress(start, faster);
-                if (spent >= remaining)
-                    until = brand.OverchargedAt + BrandsurgeTimeFor(start, remaining, faster);
+                double boundary = Math.Max(start, change.At);
+                start = SpendBrandDuration(brand, ref remaining, start, boundary, brand.AttachedExpiryRate);
+                if (remaining == 0) break;
+                changes.Dequeue();
+                brand.AttachedExpiryRate = change.Rate;
             }
-            else if (spent >= remaining)
-                until = from + remaining;
-            remaining = Math.Max(0, remaining - spent);
+            double rate = attached ? brand.AttachedExpiryRate : 1;
+            until = remaining > 0 ? SpendBrandDuration(brand, ref remaining, start, until, rate) : start;
         }
         if (brand.WintertidePrimaryDps > 0 && brand.AttachedMonster is { } target && until > from)
         {
@@ -1140,6 +1143,35 @@ public static partial class Game
         }
         brand.SteppedAt = until;
         return !finite || remaining > 0;
+    }
+
+    static double SpendBrandDuration(ActiveBrand brand, ref double remaining, double from, double until, double rate)
+    {
+        double spent = until - from;
+        if (brand.Overcharged)
+        {
+            int faster = brand.OverchargeFasterDurationPctPerSec;
+            double start = from - brand.OverchargedAt;
+            spent = BrandsurgeProgress(until - brand.OverchargedAt, faster) - BrandsurgeProgress(start, faster);
+            if (spent * rate >= remaining)
+                until = brand.OverchargedAt + BrandsurgeTimeFor(start, remaining / rate, faster);
+        }
+        else if (spent * rate >= remaining)
+            until = from + remaining / rate;
+        remaining = Math.Max(0, remaining - spent * rate);
+        return until;
+    }
+
+    static void TrackAttachedBrandExpiryRate(SpawnedMonster monster, double now, double rate)
+    {
+        if (Volatile.Read(ref _globalActiveBrandCount) == 0
+            || !BrandMonsterMarks.TryGetValue(monster, out var mark) || mark.AttachedBrands is not { } attached) return;
+        // Activations can still be due before this change. Consume the boundary in the brand's own timeline.
+        foreach (var brand in attached)
+        {
+            if (brand.InfiniteAttachedDuration) brand.AttachedExpiryRate = rate;
+            else (brand.AttachedRateChanges ??= new()).Enqueue((now, rate));
+        }
     }
 
     static double AttachedFraction(ActiveBrand brand) =>
@@ -1207,9 +1239,10 @@ public static partial class Game
         brand.AttachedMonster = monster;
         brand.AttachedAt = now;
         brand.At = targetAt;
+        brand.AttachedExpiryRate = monster.RecipientDebuffRate;
 
         var mark = BrandMonsterMarks.GetOrCreateValue(monster);
-        mark.AttachedCount++;
+        (mark.AttachedBrands ??= []).Add(brand);
         brand.AttachedTakenPct = BrandStat(playerStats, "sigil_attached_target_damage_taken_+%");
         mark.TakenPct += brand.AttachedTakenPct;
 
@@ -1325,7 +1358,8 @@ public static partial class Game
         mark.TakenPct -= brand.AttachedTakenPct;
         brand.AttachedTakenPct = 0;
         brand.WintertidePrimaryDps = 0;
-        if (mark.AttachedCount > 0) mark.AttachedCount--;
+        mark.AttachedBrands?.Remove(brand);
+        brand.AttachedRateChanges?.Clear();
         if (brand.Family == BrandFamily.Magma) ClearPenanceEnergyLocked(player.Area, brand.AttachedMonsterId, monster, mark);
         else if (mark.AttachedCount == 0 && mark.PenanceEnergy == 0) BrandMonsterMarks.Remove(monster);
     }

@@ -1207,6 +1207,7 @@ public static partial class Game
                 RetimeScorchingRay(m, now, oldRate, rate);
                 RetimeVoidGaze(m, now, oldRate, rate);
                 RetimeFleshrendDamage(m, now, oldRate, rate);
+                TrackAttachedBrandExpiryRate(m, now, rate);
                 RetimeWintertideEnd(player.Area, id, m, now, oldRate, rate);
                 RetimeBloodSpells(player.Area, id, m, now, oldRate, rate);
                 m.Ruptures.SetExpiryRate(now, rate);
