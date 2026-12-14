@@ -315,13 +315,36 @@ static partial class HeistWingGuards
         Add(DamageType.Cold, Stat.GlobalMinimumAddedColdDamage, Stat.GlobalMaximumAddedColdDamage);
         Add(DamageType.Lightning, Stat.GlobalMinimumAddedLightningDamage, Stat.GlobalMaximumAddedLightningDamage);
 
+        // Vinderi's swing deals no damage (base_deal_no_damage); each contact sets off
+        // GAHeistVinderiTriggeredExplosion, which carries the hit. Keep the swing and
+        // give it the explosion's damage: its own multiplier and final modifier
+        // against the same base damage, then its physical-to-fire conversion.
+        int explosion = skills.EffectRow("GAHeistVinderiTriggeredExplosion");
         MonsterAttack Attack(MonsterKitSkill k, int index)
         {
             var attack = k.Attack with { SkillId = (ushort)(0x4000 + index) };
-            if (added.IsZero) return attack;
-            int rank = skills.MonsterEffectLevel(k.Effect, level);
-            double effectiveness = skills.DamageCoefficients(k.Effect, rank).Added / 10000d;
-            return attack with { Damage = attack.Damage.Add(added.Scale(effectiveness)) };
+            int damageEffect = k.Effect;
+            MonsterAttack? payload = null;
+            if (explosion >= 0 && skills.EffectId(k.Effect) == "HeistVinderiMelee")
+            {
+                var swing = BossKits.AttackFor(p, type, level, k.Effect, 0);
+                payload = BossKits.AttackFor(p, type, level, explosion, 0);
+                double share = swing.Damage.MaxTotal > 0 ? payload.Damage.MaxTotal / swing.Damage.MaxTotal : 0;
+                attack = attack with { Damage = attack.Damage.Scale(share) };
+                damageEffect = explosion;
+            }
+            if (!added.IsZero)
+            {
+                int rank = skills.MonsterEffectLevel(damageEffect, level);
+                double effectiveness = skills.DamageCoefficients(damageEffect, rank).Added / 10000d;
+                attack = attack with { Damage = attack.Damage.Add(added.Scale(effectiveness)) };
+            }
+            return payload is null ? attack : BossKits.ApplyNativeConversion(attack with
+            {
+                SkillPhysicalToFire = payload.SkillPhysicalToFire,
+                SkillPhysicalToCold = payload.SkillPhysicalToCold,
+                SkillPhysicalToLightning = payload.SkillPhysicalToLightning,
+            }) with { SkillPhysicalToFire = 0, SkillPhysicalToCold = 0, SkillPhysicalToLightning = 0 };
         }
 
         return [.. BossKits.KitFromEffects(p, type, level, type.GrantedEffects ?? [])
