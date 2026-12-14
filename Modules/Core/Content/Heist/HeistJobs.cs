@@ -164,12 +164,12 @@ static class HeistJobs
     // row's chance (__col4) and the event's Timer as the rogue's cooldown for
     // it. The speaker is the rogue's ally NPCs row (NPCTextAudio.NPCs).
     // Estimated: which moment each event belongs to is read from its name and
-    // lines; VaultBreaking (26) has no job of its own and is not played.
-    // The JobLine order is the HeistJobs rows (Speed above).
+    // lines. The JobLine order is the HeistJobs rows (Speed above).
     static readonly int[] JobLine = [20, 21, 24, 22, 28, 27, 23, 25, 29];
     internal const int EnterLine = 0, HitLine = 2, Alert65Line = 5, Alert90Line = 6, FinalRoomLine = 8,
         SideObjectLine = 9, AlarmLine = 10, AlarmEarlyLine = 11, BusyLine = 13, CombatStartLine = 14,
         CombatEndLine = 15, ExitLine = 19, TargetLine = 30, SelectedLine = 31;
+    const int VaultLine = 26, KarstRow = 0, GiannaRow = 7;
     static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<(byte, int), double>> Spoken = new();
 
     internal static Task Say(Player p, HeistContractPlan plan, byte hired, uint id, int line) =>
@@ -212,6 +212,32 @@ static class HeistJobs
         int take = takes[random.Next(takes.Length)];
         await PlayerOf(p).Send(InstanceNpcs.TextAudio(id, (ushort)npc, (ushort)take, delayMs, mode: 1),
             $"Heist rogue {hired} says NPCTextAudio {take} (event {line}{(loud ? ", loud" : "")})");
+    }
+
+    // The job's line. Karst cracking a vault dial (a lock with no heist_door
+    // state: HeistBarriers' VaultLockpicking) says VaultBreaking (26). Gianna
+    // has no Deception (25) row; she says the Deception (35-37) or
+    // Infiltration (39-41) lines of the wing's guards: Templar, Smuggler or
+    // Cultist. Estimated: the area to guard mapping follows HeistWingGuards'
+    // Faction (Military, Thug, Science); a Robot wing has no line of hers;
+    // which of Deception and Infiltration plays is not known, so either.
+    static int JobEvent(Player p, Order order)
+    {
+        if (order.Hired == KarstRow && order.Job == 0 && order.States is { } states
+            && states.TryGet("heist_lock_type", out _) && !states.TryGet("heist_door", out _))
+            return VaultLine;
+        if (order.Hired == GiannaRow && order.Job == 7)
+        {
+            int? faction = ClientTables.Table("HeistAreas")[order.Plan.Biome].Text("Id") switch
+            {
+                "Bunker" or "Courts" or "Mansion" => 0,
+                "Mines" or "Sewers" => 1,
+                "Dungeon" or "Library" => 2,
+                _ => null,
+            };
+            if (faction is int f) return (AreaRng(p).Next(2) == 0 ? 35 : 39) + f;
+        }
+        return JobLine[order.Job];
     }
 
     public static void Clear()
@@ -355,7 +381,7 @@ static class HeistJobs
                     if (order.Job == 4) await HeistBarriers.Working(runner, order.Target, true);
                     string? name = ClientTables.Table("HeistJobs")[order.Job].Text("Name");
                     await PlayerOf(p).Tell($"{ally.Variety?.Name} is performing {name}.");
-                    await Say(p, order.Plan, order.Hired, id, JobLine[order.Job]);
+                    await Say(p, order.Plan, order.Hired, id, JobEvent(p, order));
                 }
                 // The hit's 0x1af is what sets the client's action back, so the
                 // timer loses the same 2 s only for a hit the client is shown:
