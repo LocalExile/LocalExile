@@ -521,23 +521,25 @@ static partial class HeistWingGuards
     }
 
     // A rogue walks at the leader's current speed (buffs, flasks and slows
-    // included), as an area stat buff of movement speed: the server walk and the
-    // client's draw both take it from the rogue's movement_velocity_+% stat, so
-    // they keep the same pace. The buff makes up the difference from the rogue's
-    // own speed after its other movement stats (Huck's Combat-Ready, gear).
-    static readonly object FollowPace = new();
+    // included) at all times, also on its way to a job, as an area stat buff of
+    // base_movement_velocity_+%: the monster walk reads that stat (MovementPct;
+    // movement_velocity_+% alone changes nothing) and sends the client the
+    // resulting movement_velocity_+%, so both keep the same pace. The buff makes
+    // up the difference from the rogue's own speed after its other movement
+    // stats (Huck's Combat-Ready, gear). A string owner survives a module reload.
+    const string FollowPace = "Heist.FollowPace";
     const int RetargetRange = 40;
 
     static void MatchPace(Player player, Player leader, uint id, SpawnedMonster ally)
     {
         if (ally.Variety is not { MovementSpeed: > 0 } variety || leader.Walk.Speed <= 0) return;
-        int had = player.Area.StatBuff(new(id), FollowPace)?.GetValueOrDefault(Stat.MovementVelocityPlusPct) ?? 0;
+        int had = player.Area.StatBuff(new(id), FollowPace)?.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) ?? 0;
         double own = MonsterSpeedRoll.Factor(ally.SpeedRoll) * variety.MovementSpeed;
         int total = (int)Math.Round((leader.Walk.Speed / own - 1) * 100);
         int pace = Math.Clamp(total - (ally.Effects.MovementPct - had), -90, 1000);
         if (Math.Abs(pace - had) < 2 && (pace != 0 || had == 0)) return;
         if (pace == 0) player.Area.RemoveStatBuff(new(id), FollowPace);
-        else player.Area.SetStatBuff(new(id), FollowPace, new Dictionary<uint, int> { [Stat.MovementVelocityPlusPct] = pace });
+        else player.Area.SetStatBuff(new(id), FollowPace, new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = pace });
     }
 
     // The rogue's body (object_size - 1) stands on a cell its own walk grid
