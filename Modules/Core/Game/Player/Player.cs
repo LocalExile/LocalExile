@@ -2628,6 +2628,19 @@ public static partial class Game
     public static int Resistance(Player player, DamageType type)
     {
         if (player.Pools.ZeroElementalResistance && DamageTypes.IsElemental(type)) return 0;
+        if (player.StatSourcesCache?.Sources is { } zeroSources)
+        {
+            if (DamageTypes.IsElemental(type) && zeroSources.GetValueOrDefault(Stat.ZeroElementalResistance) != 0) return 0;
+            uint zeroStat = type switch
+            {
+                DamageType.Fire => Stat.ZeroFireResistance,
+                DamageType.Cold => Stat.ZeroColdResistance,
+                DamageType.Lightning => Stat.ZeroLightningResistance,
+                DamageType.Chaos => Stat.ZeroChaosResistance,
+                _ => 0,
+            };
+            if (zeroStat != 0 && zeroSources.GetValueOrDefault(zeroStat) != 0) return 0;
+        }
         var fixedResistances = player.Pools.FixedElementalResistances;
         int? fixedValue = type switch
         {
