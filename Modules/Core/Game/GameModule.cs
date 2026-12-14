@@ -37,6 +37,11 @@ public sealed class GameModule : IModule, IDisposable
     internal static void RegisterRadiantFaithAndCosmeticEvents(string id)
     {
         GameEvents.PoolSources.Add(id, Rules.RadiantFaithPoolSources);
+        // The arena barriers a fight gave a player go when the player leaves (ArenaBarriers); the Moment of Reverence's
+        // standing walls are given to every player there, the fight over or not.
+        GameEvents.PlayerLeaving.Add(id, ArenaBarriers.Leaving);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(MemoryScene.Reverence.Area, ArenaBarriers.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(MemoryScene.Reverence.UberArea, ArenaBarriers.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => { Rules.RadiantFaithTick(player, Rules.AreaTime(player)); return Task.CompletedTask; }));
         GameEvents.PlayerLeaving.Add(id, (player, _) => { Rules.RadiantFaithLeaving(player); return Task.CompletedTask; });
         GameEvents.GroundItemAllocating.Add(id, Rules.AllocateDrop);
@@ -199,6 +204,7 @@ public sealed class GameModule : IModule, IDisposable
         LoadData();
         module.Lifetime.Own(ModFxData.Install(module.Manifest.Id));
         module.Lifetime.Own(Rules.CleanupGrantsOnUnload());
+        module.Lifetime.Own(ArenaBarriers.CleanupOnUnload());
         module.Lifetime.Own(Rules.CleanupMonsterRulesOnUnload());
         module.Lifetime.Own(Rules.CleanupGrantedSkillAurasOnUnload());
         module.Lifetime.Own(Rules.CleanupTimedBuffsOnUnload());
