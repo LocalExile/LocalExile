@@ -2503,6 +2503,42 @@ public static partial class Game
         CooldownUseTicket? use, Func<bool>? triggeredCurrent = null) =>
         FrostblinkAreas(player, gem, from, to, use, triggeredCurrent, null);
 
+    internal static bool ReleaseProxyFrostblink(Player player, ProjectileSession session,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+        (int X, int Y) origin, (int X, int Y) aim, ushort sequence, Func<bool> current,
+        IReadOnlyDictionary<uint, int> caster, SkillCriticalRoll? critical, double damageMore,
+        Action<(int X, int Y), double, double> hit,
+        Action<(int X, int Y)>? teleport = null)
+    {
+        if (!session.Active || !current()) return false;
+        var source = SupportedSkill(player, gem.Id);
+        var own = source.Stats;
+        var playerStats = caster;
+        int Own(uint name) => GolemStat(own, name);
+        int Player(uint name) => GolemStat(playerStats, name);
+        int travelPct = ActorScale.Saturate((long)Own(Stat.SkillMaximumTravelDistancePlusPct)
+            + Player(Stat.SkillMaximumTravelDistancePlusPct));
+        var landing = InstantLocationSkill.TryResolveLanding(player, origin, aim, travelPct,
+            allowTerrainFallback: true, out var resolved) ? resolved : origin;
+        var groundStats = SkillAreaStats(player, own, gem.Effect, playerStats);
+        int groundRadius = SkillArea.Radius(16, groundStats.GetValueOrDefault, spell: true);
+        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player,
+            key => key == SkillDurationModifiers.IncreasedDuration
+                ? ActorScale.Saturate((long)Own(key) + Player(Stat.IceDashDurationPlusPct) + Own(Stat.IceDashDurationPlusPct))
+                : Own(key));
+        int hitRadius = SkillRadius(player, SkillArea.BaseRadius(SkillsFor(player).EffectId(gem.Effect), own.GetValueOrDefault), own, spell: true, gem.Effect, caster);
+        teleport?.Invoke(landing);
+        if (duration > 0 && groundRadius > 0)
+        {
+            PlaceSkillChillingGroundLocked(player, origin, groundRadius, duration, groundStats, proxy: true);
+            if (landing != origin)
+                PlaceSkillChillingGroundLocked(player, landing, groundRadius, duration, groundStats, proxy: true);
+        }
+        hit(origin, hitRadius, damageMore);
+        if (landing != origin) hit(landing, hitRadius, damageMore);
+        return true;
+    }
+
     static async Task FrostblinkAreas(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) from, (int X, int Y) to,
         CooldownUseTicket? use, Func<bool>? triggeredCurrent, SkillCriticalRoll? criticalRoll)

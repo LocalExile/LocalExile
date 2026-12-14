@@ -61,10 +61,11 @@ public static partial class Game
     // 3.29.3c 0x142196f20 lays burning patches of radius 6..7 cells every 5 cells along Flame Dash's from -> to segment
     // when 0x02c8 arrives. Register the matching server fire DamageGround segment without spawning a duplicate visual.
     internal static void PlaceFlameDashGround(Player player, (int X, int Y) from, (int X, int Y) to,
-        ushort skillId, int effect, double now)
+        ushort skillId, int effect, double now, IReadOnlyDictionary<uint, int>? casterOverride = null,
+        IReadOnlyDictionary<uint, int>? ownOverride = null)
     {
-        var own = SupportedSkill(player, skillId).Stats;
-        var caster = CharacterPlayerStats(player);
+        var own = ownOverride ?? SupportedSkill(player, skillId).Stats;
+        var caster = casterOverride ?? CharacterPlayerStats(player);
         var stats = SkillAreaStats(player, own, effect, caster);
         double seconds = FlameDashGroundSeconds(player, skillId, effect, own, caster);
         int radius = SkillArea.Radius(7, key => stats.GetValueOrDefault(key), spell: true);

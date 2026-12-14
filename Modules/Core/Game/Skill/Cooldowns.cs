@@ -461,19 +461,22 @@ public static partial class Game
                 if (reserve && !TryVaalAttackDeadline(player, vaal, out vaalAttackDeadline)) return false;
                 if (reserve)
                 {
-                    if (effectId == "VaalSummonSkeletons" && PlacedKind(SupportedSkill(player, requested)) is var kind
-                        && (kind.Trap || kind.Mine))
+                    var kind = PlacedKind(SupportedSkill(player, requested));
+                    bool proxyPlaced = kind.Trap && Supports.Of(effect)?.Types.Contains(32) != true
+                        || kind.Mine && Supports.Of(effect)?.Types.Contains(35) != true;
+                    if (vaal != null && proxyPlaced)
                     {
-                        vaal = PlanVaalSkeletonPlacement(player, vaal, kind.Mine);
+                        // Each placed proxy is created with one skill use's worth of souls and spends it once.
+                        vaal = PlanVaalPlacedProxy(player, vaal, kind.Mine);
                         if (vaal is null) return false;
                     }
-                    else if ((effectId is VaalBladeVortexEffect or VaalReapEffect || VaalMinionTotem(effectId)) && IsTotemSkill(player, requested))
+                    else if (vaal != null && IsTotemSkill(player, requested))
                     {
-                        vaal.TotemPlacements = 1;
-                        if (TotemLimit(player, requested) >= 2 && WantsTwoTotems(player, requested)
-                            && vaal.Souls <= uint.MaxValue / 2 && CanPayVaalUse(player, vaal with { Souls = vaal.Souls * 2 }))
-                            vaal = vaal with { Souls = vaal.Souls * 2, TotemPlacements = 2 };
+                        // Each totem proxy likewise needs its own stored use; place what the souls can pay for.
+                        vaal = PlanVaalTotemProxy(player, requested, vaal);
+                        if (vaal is null) return false;
                     }
+                    if (vaal is null) return false;
                     var world = player.RampageWorld;
                     if (!player.OwnedCombatWorker.Bind(player, CombatLifetime!, world.SourceOwner, world, out long generation))
                         return false;

@@ -89,27 +89,50 @@ public static partial class Game
     static bool IsSelfBuffProxyUnsupported(Player player, SupportedGem gem) =>
         IsSelfBuffProxyUnsupported(player, gem.Effect);
 
-    static bool IsProxyMovementEffect(Player player, SupportedGem gem)
+    static bool IsProxyMovementEffectId(Player player, int effect)
     {
-        string? id = SkillsFor(player).EffectId(gem.Effect);
-        return (SkillsFor(player).IsTravel(gem.Effect) || SkillsFor(player).IsMovement(gem.Effect)
-                || SkillsFor(player).HasType(gem.Effect, "Blink"))
+        string? id = SkillsFor(player).EffectId(effect);
+        return (SkillsFor(player).IsTravel(effect) || SkillsFor(player).IsMovement(effect)
+                || SkillsFor(player).HasType(effect, "Blink"))
             && id is not (CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect);
     }
 
-    // Vaal skills with a dedicated direct-only handler whose proxy form is not implemented yet. They are refused
-    // explicitly in proxy contexts instead of executing as a generic hit.
+    static bool IsProxyMovementEffect(Player player, SupportedGem gem) =>
+        IsProxyMovementEffectId(player, gem.Effect);
+
+    static bool IsProxyMovementExecutableId(Player player, int effect)
+    {
+        string? id = SkillsFor(player).EffectId(effect);
+        if (id is null) return false;
+        if (id is CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect) return true;
+        if (IsLightningWarpEffect(id) || IsFlameDashEffect(id) || IsFrostblinkEffect(id) || id == "FrostblinkAltX")
+            return true;
+        return id.StartsWith("BlinkArrow", StringComparison.Ordinal)
+            || id.StartsWith("MirrorArrow", StringComparison.Ordinal);
+    }
+
+    static string? ProxyMovementRefusal(Player player, SupportedGem gem, bool totem, string kind)
+    {
+        if (!IsProxyMovementEffect(player, gem)) return null;
+        if (IsProxyMovementExecutableId(player, gem.Effect)) return null;
+        string? id = SkillsFor(player).EffectId(gem.Effect);
+        if (id == WitheringStepEffect)
+            return totem ? "Withering Step has no spell-totem executor (shared Elusive/Phasing proxy not implemented)"
+                : $"Withering Step has no {kind} executor";
+        return totem ? "travel skills have no spell-totem executor" : $"travel skills have no {kind} executor";
+    }
+
+    // Vaal skills with a dedicated handler whose proxy form is not implemented. They are refused explicitly in proxy
+    // contexts instead of executing as a generic hit.
     static bool IsUnsupportedVaalEffectId(string? id, bool totem)
     {
         if (totem && id is VaalReapEffect or VaalBladeVortexEffect or "VaalSummonSkeletons" or "VaalAnimateWeapon" or "VaalDetonateDead")
             return false;
         if (!totem && id is "VaalSummonSkeletons" or VaalReapEffect) return false;
-        return id is VaalArcEffect or "VaalIceNova" or VaalStormCallEffect or VaalFirestormEffect or "VaalDetonateDead"
-            or VaalRainOfArrowsEffect or "VaalFlameblast" or VaalBlightEffect or "VaalCyclone" or "VaalFlickerStrike"
+        return id is "VaalCyclone" or "VaalFlickerStrike"
             or "VaalLightningStrike" or VaalBladeFlurryEffect or "VaalGroundSlam" or "VaalEarthquake"
             or "VaalVolcanicFissure" or "VaalBreach" or "VaalRejuvenationTotem" or "VaalAncestralWarchief"
-            or "VaalImmortalCall" or "VaalRighteousFire" or "VaalArcticArmour" or "VaalMoltenShell"
-            or "VaalColdSnap" or "VaalLightningWarpInstant";
+            or "VaalImmortalCall" or "VaalRighteousFire" or "VaalArcticArmour" or "VaalMoltenShell";
     }
 
     static bool IsUnsupportedVaalProxy(Player player, SupportedGem gem, bool totem) =>
@@ -127,7 +150,7 @@ public static partial class Game
         // spell-totemified proxy.
         if (skills.HasType(effect, TotemSkillType) || TotemAuras.ContainsKey(effectId) || NativeProjectileTotem(player, effect))
             return false;
-        if (skills.IsTravel(effect) && effectId is not (CorpseBodyswapEffect or BodyswapSacrificeEffect)) return false;
+        if (IsProxyMovementEffectId(player, effect) && !IsProxyMovementExecutableId(player, effect)) return false;
         if (skills.IsAura(effect) || skills.IsGuard(effect) || skills.IsWarcry(effect)
             || IsSelfBuffProxyUnsupported(player, effect)
             || skills.HasType(effect, "Link") || skills.HasType(effect, "Blessing") || skills.HasType(effect, "Banner")
@@ -160,6 +183,10 @@ public static partial class Game
             || effectId is ManabondEffect or IcestormEffect or "StormCall" or "StormCallAltX"
             || IsVortex(effectId) || IsColdSnap(effectId)
             || IsVoltaxicBurst(effectId) || IsFrostWall(effectId)
+            || effectId is VaalArcEffect or "VaalIceNova" or VaalStormCallEffect or VaalFirestormEffect
+                or "VaalFlameblast" or VaalBlightEffect or "VaalDetonateDead" or "VaalColdSnap"
+                or "VaalLightningWarpInstant"
+            || IsProxyMovementExecutableId(player, effect)
             || UsesProjectileRuntime(effect) && ResolveProjectileDefinition(effect) is not null;
     }
 
@@ -203,7 +230,7 @@ public static partial class Game
         if (IsUnsupportedVaalProxy(player, gem, totem: true)) return "this Vaal skill has no spell-totem executor";
         if (id is StormCascadeEffect or "StormCascade") return "this item-triggered cascade has no spell-totem executor";
         if (IsBrandsurge(player, effect)) return "brand detonation skills have no spell-totem executor";
-        if (IsProxyMovementEffect(player, gem)) return "travel skills have no spell-totem executor";
+        if (ProxyMovementRefusal(player, gem, totem: true, "spell-totem") is { } movement) return movement;
         if (skills.IsAura(effect) || skills.HasType(effect, "Aura")) return "aura skills have no spell-totem executor";
         if (skills.IsGuard(effect) || skills.HasType(effect, "Guard"))
             return "guard skills have no spell-totem executor";
@@ -234,7 +261,7 @@ public static partial class Game
         if (IsUnsupportedVaalProxy(player, gem, totem: false)) return $"this Vaal skill has no {kind} executor";
         if (id is StormCascadeEffect or "StormCascade") return "this item-triggered cascade has no " + kind + " executor";
         if (IsBrandsurge(player, effect)) return $"brand detonation skills have no {kind} executor";
-        if (IsProxyMovementEffect(player, gem)) return $"travel skills have no {kind} executor";
+        if (ProxyMovementRefusal(player, gem, totem: false, kind) is { } movement) return movement;
         if (skills.IsAura(effect) || skills.HasType(effect, "Aura")) return $"aura skills have no {kind} executor";
         if (skills.IsGuard(effect) || skills.HasType(effect, "Guard")) return $"guard skills have no {kind} executor";
         if (skills.HasType(effect, "Link")) return $"link skills have no {kind} executor";
@@ -259,7 +286,11 @@ public static partial class Game
             || IsBrandSkill(player, effect) || IsTotemBrandEffect(id) || IsBrandRecall(player, effect)
             || IsBladefallTrarthus(gem.Effect) || VolatileDeadEffect(id) || DetonateDeadEffect(id)
             || CremationEffect(id) || IsFallingStorm(player, effect) || IsStormCall(id)
-            || ArcProxyEffect(id) || PlacedUtilityPayload(id) || UsesProjectileRuntime(effect);
+            || ArcProxyEffect(id) || PlacedUtilityPayload(id) || UsesProjectileRuntime(effect)
+            || IsProxyMovementExecutableId(player, effect)
+            || id is VaalArcEffect or "VaalIceNova" or VaalStormCallEffect or VaalFirestormEffect
+                or "VaalFlameblast" or VaalBlightEffect or "VaalDetonateDead" or VaalRainOfArrowsEffect
+                or "VaalColdSnap" or "VaalLightningWarpInstant";
         if (!hit && !utility) return $"this skill has no {kind} executor";
         return null;
     }

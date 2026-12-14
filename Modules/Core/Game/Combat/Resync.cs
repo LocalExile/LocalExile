@@ -305,6 +305,33 @@ public static partial class Game
             - b.Size < 2);
     }
 
+    internal static double FlameDashPointToSegment((int X, int Y) p, (int X, int Y) a, (int X, int Y) b)
+    {
+        double dx = b.X - a.X, dy = b.Y - a.Y, lenSq = dx * dx + dy * dy;
+        if (lenSq <= 0) return Dist(p, a);
+        double t = Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / lenSq, 0, 1);
+        double px = a.X + t * dx - p.X, py = a.Y + t * dy - p.Y;
+        return Math.Sqrt(px * px + py * py);
+    }
+
+    internal static bool ReleaseProxyFlameDash(Player player, ProjectileSession session,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+        (int X, int Y) origin, (int X, int Y) aim, ushort sequence, Func<bool> current,
+        IReadOnlyDictionary<uint, int> caster, SkillCriticalRoll? critical, double damageMore,
+        Action<(int X, int Y), (int X, int Y), double> hit,
+        Action<(int X, int Y)>? teleport = null)
+    {
+        if (!session.Active || !current()) return false;
+        var landing = FlameDashLanding(player, origin, aim, gem.Id, minRange: 25);
+        if (landing == origin) return false;
+        var source = SupportedSkill(player, gem.Id);
+        int radius = SkillRadius(player, SkillArea.BaseRadius(SkillsFor(player).EffectId(gem.Effect), source.Stats.GetValueOrDefault), source.Stats, spell: true, gem.Effect, caster);
+        teleport?.Invoke(landing);
+        PlaceFlameDashGround(player, origin, landing, gem.Id, gem.Effect, ProjectileWorldTime(player), caster, source.Stats);
+        hit(origin, landing, radius);
+        return true;
+    }
+
     static (int X, int Y) FlameDashLanding(Player player, (int X, int Y) from, (int X, int Y) aim,
         ushort skill, int minRange)
     {

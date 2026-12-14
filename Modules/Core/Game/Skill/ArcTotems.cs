@@ -96,21 +96,9 @@ public static partial class Game
             string? effect = SkillsFor(player).EffectId(gem.Effect);
             var source = SupportedSkill(player, gem.Id);
             var caster = CharacterPlayerStats(player);
-            if (effect == VaalArcEffect)
-            {
-                double duration = SkillDurationModifiers.Seconds(source.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
-                    key => caster.GetValueOrDefault(key), key => source.Stats.GetValueOrDefault(key),
-                    DurationKinds(player, gem.Effect) | SkillDurationModifiers.Kinds.Buff);
-                if (duration > 0) player.Area.Buffs.Set(player.Id, new(LuckyArcBuffRow, player.Id, gem.Id,
-                    Values: [1], U68: Buff.Seconds(duration)));
-            }
+            if (effect == VaalArcEffect) ApplyLuckyArcBuff(player, gem.Id, source, caster);
             var origin = brandOrigin ?? player.Walk.Position(now);
-            uint first = triggerTarget != 0 && player.Area.Monsters.TryGetValue(triggerTarget, out var enemy)
-                && ArcProxyTarget(player, triggerTarget, enemy) ? triggerTarget : player.Area.MonstersNear(aim, PlacedArcTargetRange)
-                .Where(p => ArcProxyTarget(player, p.Key, p.Value))
-                .Select(p => (p.Key, Distance: Dist(p.Value.Walk.Position(now), aim)))
-                .Where(p => p.Distance <= PlacedArcTargetRange)
-                .OrderBy(p => p.Distance).ThenBy(p => p.Key).Select(p => p.Key).FirstOrDefault();
+            uint first = FirstVaalArcTarget(player, aim, now, triggerTarget);
             if (suspend)
                 session.SuspendArcSpell(gem, source, origin, aim, triggerTarget, first != 0 ? sacrifice : null, damageMore,
                     hitAndAilmentMore, beamChains);
@@ -134,6 +122,55 @@ public static partial class Game
                 if (!task.IsCompleted) throw new InvalidOperationException("Scheduled Arc hit must not yield.");
                 task.GetAwaiter().GetResult();
             }
+        });
+    }
+
+    static void ApplyLuckyArcBuff(Player player, ushort skillId, SupportedGem source,
+        IReadOnlyDictionary<uint, int> caster)
+    {
+        if (SkillsFor(player).EffectId(source.Effect) != VaalArcEffect) return;
+        double duration = SkillDurationModifiers.Seconds(source.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            key => caster.GetValueOrDefault(key), key => source.Stats.GetValueOrDefault(key),
+            DurationKinds(player, source.Effect) | SkillDurationModifiers.Kinds.Buff);
+        if (duration > 0)
+            player.Area.Buffs.Set(player.Id, new(LuckyArcBuffRow, player.Id, skillId, Values: [1], U68: Buff.Seconds(duration)));
+    }
+
+    static uint FirstVaalArcTarget(Player player, (int X, int Y) aim, double now, uint triggerTarget = 0)
+    {
+        if (triggerTarget != 0 && player.Area.Monsters.TryGetValue(triggerTarget, out var enemy)
+            && ArcProxyTarget(player, triggerTarget, enemy)) return triggerTarget;
+        return player.Area.MonstersNear(aim, PlacedArcTargetRange)
+            .Where(p => ArcProxyTarget(player, p.Key, p.Value))
+            .Select(p => (p.Key, Distance: Dist(p.Value.Walk.Position(now), aim)))
+            .Where(p => p.Distance <= PlacedArcTargetRange)
+            .OrderBy(p => p.Distance).ThenBy(p => p.Key).Select(p => p.Key).FirstOrDefault();
+    }
+
+    // Shared Vaal Arc chain release for totem/trap/mine proxies: the Lucky Arc buff belongs to the owner,
+    // while each branch hit resolves through the proxy's own hit pipeline.
+    static void ReleaseVaalArcProxy(Player player, ProjectileSession session, ushort skillId,
+        (int X, int Y) origin, (int X, int Y) aim, uint first, ushort sequence, Func<bool> current,
+        IReadOnlyDictionary<uint, int> caster, SkillCriticalRoll? critical, double damageMore,
+        Action<uint, double, (int X, int Y)> land)
+    {
+        bool Current() => session.Active && current();
+        if (!Current()) return;
+        double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
+        var source = SupportedSkill(player, skillId);
+        ApplyLuckyArcBuff(player, skillId, source, caster);
+        first = FirstVaalArcTarget(player, aim, now, first);
+        if (first == 0) return;
+        var stats = MergeSkillStats(caster, source.Stats);
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        int range = ArcChainRange(Get(Stat.ArcChainDistance), Get(Stat.ChainingRangePlusPct));
+        int chains = FinalChainCount(Get(Stat.NumberOfChains), Get(Stat.SupportChainCountPlusPctFinal));
+        VaalArcChainTargets(player, first, origin, now, range, chains, (victim, remaining, from) =>
+        {
+            if (!Current()) return;
+            if (!player.Area.Monsters.TryGetValue(victim, out var target) || target.Dead || target.Life == 0) return;
+            double chainMore = Math.Max(0, 1 + remaining * (Get(Stat.ArcDamagePlusPctFinalForEachRemainingChain) / 100d));
+            land(victim, damageMore * chainMore, from);
         });
     }
 

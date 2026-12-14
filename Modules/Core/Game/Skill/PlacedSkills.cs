@@ -547,7 +547,7 @@ public static partial class Game
         return extra;
     }
 
-    static VaalUseReservation? PlanVaalSkeletonPlacement(Player player, VaalUseReservation use, bool mine)
+    static VaalUseReservation? PlanVaalPlacedProxy(Player player, VaalUseReservation use, bool mine)
     {
         var gem = SupportedSkill(player, use.Skill);
         var playerStats = CharacterPlayerStats(player);
@@ -561,6 +561,20 @@ public static partial class Game
             if (total > uint.MaxValue) continue;
             var plan = use with { Souls = (uint)total, PlacedCopies = count };
             if (CanPayVaalUse(player, plan)) return plan;
+        }
+        return null;
+    }
+
+    static VaalUseReservation? PlanVaalTotemProxy(Player player, ushort skill, VaalUseReservation use)
+    {
+        // Each totem proxy spends its own stored Vaal use. Try the maximum placements this cast allows, then less.
+        int desired = TotemLimit(player, skill) >= 2 && WantsTwoTotems(player, skill) ? 2 : 1;
+        for (; desired > 0; desired--)
+        {
+            long total = (long)use.Souls * desired;
+            if (total > uint.MaxValue) continue;
+            var plan = use with { Souls = (uint)total, TotemPlacements = desired };
+            if (desired == 1 || CanPayVaalUse(player, plan)) return plan;
         }
         return null;
     }
@@ -1180,12 +1194,28 @@ public static partial class Game
             [Stat.SkillAreaOfEffectPlusPct] = ActorScale.Saturate((long)own.GetValueOrDefault(Stat.SkillAreaOfEffectPlusPct) + increase),
         };
 
+    static bool BeginVaalPlacedPayload(Player player, PlacedSkills.Placed placed, bool currentSkill)
+    {
+        if (!currentSkill || placed.VaalPayloadUsed || placed.Source is not { } source
+            || !player.GemSourceLifetimes.IsCurrent(source)) return false;
+        if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0) return false;
+        var live = SupportedSkill(player, placed.Skill);
+        var kind = PlacedKind(live);
+        if (live.Effect != placed.Effect || kind.Mine != placed.Mine || !(kind.Mine || kind.Trap)) return false;
+        placed.VaalPayloadUsed = true;
+        // The throw paid for a copy of the skill. Prevention starts when the device spends that copy.
+        if (placed.VaalPreventionSeconds > 0 || placed.VaalTemptationPerMinute > 0)
+            StartVaalPrevention(player, placed.Skill, VaalResourceTime(player),
+                placed.VaalPreventionSeconds, placed.VaalTemptationPerMinute);
+        return true;
+    }
+
     static void PlacedDamageLocked(Player player, PlacedSkills.Placed original, double now,
         KeyValuePair<uint, SpawnedMonster> triggeringEnemy, WorldRecordBuilder bytes)
     {
         bool vaalSkeletons = SkillsFor(player).EffectId(original.Effect) == "VaalSummonSkeletons";
-        if (vaalSkeletons && original.VaalPayloadUsed) return;
-        if (vaalSkeletons) original.VaalPayloadUsed = true;
+        bool vaal = SkillsFor(player).IsVaal(original.Effect);
+        if (vaal && original.VaalPayloadUsed) return;
         var placed = PrepareInventionRelease(original, now, bytes, out int inventionArea, out double releaseMore);
         SupportedGem? AreaGem(SupportedGem gem) => inventionArea != 0
             ? gem with { Stats = WithInventionArea(gem.Stats, inventionArea) } : null;
@@ -1209,6 +1239,7 @@ public static partial class Game
         bool spellDamage = SkillHitPlan.ForSkill(SkillsFor(player), placed.Effect, 1).Kind != SkillHitKind.Secondary;
         var payload = GemSkillEffects(player).FirstOrDefault(g => g.Id == placed.Skill);
         bool currentSkill = payload.Name is not null && payload.Effect == placed.Effect;
+        if (vaal && !BeginVaalPlacedPayload(player, original, currentSkill)) return;
         if (IsSiphoningTrap(effect))
         {
             PlacedActionRecords(bytes, placed.Id, placed.At, placed.At, 0x4000, ushort.MaxValue, player.MonsterOrderFlags);
@@ -1355,6 +1386,17 @@ public static partial class Game
         bool frostWall = IsFrostWall(effect);
         bool flameWall = effect == FlameWallEffect;
         bool arc = ArcProxyEffect(effect);
+        bool vaalArc = effect == VaalArcEffect;
+        bool vaalIceNova = effect == VaalIceNovaEffect;
+        bool vaalStormCall = effect == VaalStormCallEffect;
+        bool vaalFirestorm = effect == VaalFirestormEffect;
+        bool vaalRainOfArrows = effect == VaalRainOfArrowsEffect;
+        bool vaalColdSnap = effect == "VaalColdSnap";
+        bool lightningWarp = IsLightningWarpEffect(effect);
+        bool flameDash = IsFlameDashEffect(effect);
+        bool frostblink = IsFrostblinkEffect(effect) || effect == "FrostblinkAltX";
+        bool cloneArrow = effect?.StartsWith("BlinkArrow", StringComparison.Ordinal) == true
+            || effect?.StartsWith("MirrorArrow", StringComparison.Ordinal) == true;
         bool storm = IsStormCall(effect) || IsFallingStorm(player, placed.Effect);
         bool brand = TriggerBrandSpell(player, placed.Effect);
         bool frostBomb = FrostBombEffect(effect);
@@ -1382,6 +1424,9 @@ public static partial class Game
         bool flameSurge = effect is "FlameSurge" or "FlameSurgeAltX";
         if (forceWall || frostWall || flameWall || bladefall || purifyingFlame || conviction || bladeBlast || lance || manabond || conduit || tornado
             || cascade || effect == "ShockNovaAltX" || flameSurge
+            || IsLightningWarpEffect(effect) || IsFlameDashEffect(effect) || IsFrostblinkEffect(effect)
+            || effect?.StartsWith("BlinkArrow", StringComparison.Ordinal) == true
+            || effect?.StartsWith("MirrorArrow", StringComparison.Ordinal) == true
             || (SkillsFor(player).IsNova(placed.Effect) && CharacterPlayerStats(player).GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0))
         {
             var enemy = triggeringEnemy.Value is not null ? triggeringEnemy
@@ -1389,12 +1434,12 @@ public static partial class Game
             aim = locusAim ? player.Walk.Position(now) : enemy.Value?.Walk.Position(now) ?? placed.At;
             if (cascade && aim == placed.At) aim = (placed.At.X + 1, placed.At.Y);
         }
-        bool detonateDead = DetonateDeadEffect(effect) && effect != "VaalDetonateDead";
+        bool detonateDead = DetonateDeadEffect(effect);
         bool volatileDead = VolatileDeadEffect(effect);
         if (!arc)
             PlacedActionRecords(bytes, placed.Id, placed.At, aim, 0x4000, 0xffff, player.MonsterOrderFlags);
         if (currentSkill && placed.Source is { } source && SupportedSkill(player, placed.Skill) is var gem
-            && (TriggerSummonSpell(player, gem) || PlacedUtilityPayload(effect) || zone || arc || storm || brand
+            && (TriggerSummonSpell(player, gem) || PlacedUtilityPayload(effect) || zone || arc || vaalArc || vaalIceNova || vaalStormCall || vaalFirestorm || vaalRainOfArrows || vaalColdSnap || lightningWarp || flameDash || frostblink || storm || brand
                 || frostBomb || stormOrb || voidSphere || hydrosphere || tornado || staticOrb || bladefall || detonateDead || volatileDead
                 || purifyingFlame || conviction || bladeBlast
                 || unloading || lance || manabond || conduit || shockNova || cascade || ruin || voltaxicBurst || forceWall || frostWall || flameWall
@@ -1411,12 +1456,14 @@ public static partial class Game
                 return kind.Mine == placed.Mine && (kind.Mine || kind.Trap) && SameLinkedSkillSource(gem, supported);
             }
             if (vaalSkeletons)
-            {
-                if (!Current()) return;
-                // The throw paid for a copy of the skill. Prevention starts when the device spends that copy.
-                StartVaalPrevention(player, placed.Skill, VaalResourceTime(player),
-                    placed.VaalPreventionSeconds, placed.VaalTemptationPerMinute);
                 session.Enqueue(() => ReleaseVaalMinions(player, placed.Skill, placed.At, Current));
+            else if (cloneArrow && Current())
+            {
+                var spell = SupportedSkill(player, placed.Skill);
+                var castAim = aim;
+                ReleaseProxyCloneArrow(player, session, placed.Skill, spell, effect, placed.At, castAim, Current,
+                    to => session.World(placed.Id, InstanceProtocol.Teleport(placed.Id, to.X, to.Y,
+                        worldZ: InstanceProtocol.FollowTerrainZ), "Blink Arrow trap landing"));
             }
             else if (TriggerSummonSpell(player, gem))
                 session.Enqueue(() => ReleaseTriggeredSummon(player, session, placed.Skill, placed.At, Current,
@@ -1628,6 +1675,134 @@ public static partial class Game
             {
                 if (Current()) ReleasePlacedArc(player, session, placed, triggeringEnemy, releaseMore, bytes, Current);
             }
+            else if (frostblink && Current())
+            {
+                var caster = placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(player));
+                var critical = CaptureSkillCriticalRoll(player, placed.Skill);
+                var castAim = aim;
+                ReleaseProxyFrostblink(player, session, payload, placed.At, castAim, (ushort)placed.Id, Current, caster,
+                    critical, releaseMore,
+                    (at, radius, more) =>
+                    {
+                        if (Current())
+                            PlacedAreaDamageLocked(player, placed, at, radius, ProjectileWorldTime(player), more,
+                                currentSkill: true, spellDamage: true, sharedCritical: critical);
+                    },
+                    to => session.World(placed.Id, InstanceProtocol.Teleport(placed.Id, to.X, to.Y,
+                        worldZ: InstanceProtocol.FollowTerrainZ), "Frostblink trap landing"));
+            }
+            else if (flameDash && Current())
+            {
+                var caster = placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(player));
+                var critical = CaptureSkillCriticalRoll(player, placed.Skill);
+                var castAim = aim;
+                ReleaseProxyFlameDash(player, session, payload, placed.At, castAim, (ushort)placed.Id, Current, caster,
+                    critical, releaseMore,
+                    (from, to, radius) =>
+                    {
+                        if (!Current()) return;
+                        double outer = Math.Ceiling(Dist(from, to)) + radius;
+                        PlacedAreaDamageLocked(player, placed, to, outer, ProjectileWorldTime(player), releaseMore,
+                            currentSkill: true, spellDamage: true, spatialSpell: true,
+                            targetFilter: (_, at) => FlameDashPointToSegment(at, from, to) <= radius);
+                    },
+                    to => session.World(placed.Id, InstanceProtocol.Teleport(placed.Id, to.X, to.Y,
+                        worldZ: InstanceProtocol.FollowTerrainZ), "Flame Dash trap landing"));
+            }
+            else if (lightningWarp && Current())
+            {
+                var caster = placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(player));
+                var spell = SupportedSkill(player, placed.Skill);
+                var critical = CaptureSkillCriticalRoll(player, placed.Skill);
+                int warpRadius = SkillRadius(player, SkillArea.BaseRadius(SkillsFor(player).EffectId(placed.Effect), placed.Own.GetValueOrDefault), placed.Own, spell: true, placed.Effect, caster);
+                var castAim = aim;
+                ReleaseProxyLightningWarp(player, session, payload, placed.At, castAim, Current, caster, critical,
+                    releaseMore,
+                    (at, reach) =>
+                    {
+                        if (Current())
+                            PlacedAreaDamageLocked(player, placed, at, reach, ProjectileWorldTime(player), releaseMore,
+                                currentSkill: true, spellDamage: true);
+                    },
+                    (at, targets) =>
+                    {
+                        if (Current())
+                            PlacedAreaDamageLocked(player, placed, at, warpRadius, ProjectileWorldTime(player), releaseMore,
+                                currentSkill: true, spellDamage: true, targetFilter: (id, _) => targets.ContainsKey(id));
+                    },
+                    to => session.World(placed.Id, InstanceProtocol.Teleport(placed.Id, to.X, to.Y,
+                        worldZ: InstanceProtocol.FollowTerrainZ), "Lightning Warp trap landing"));
+            }
+            else if (vaalColdSnap && Current())
+            {
+                var caster = placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(player));
+                var centre = SkillsFor(player).IsNova(placed.Effect)
+                    ? SpellCentre(player, placed.Effect, placed.At, aim) : placed.At;
+                ProjectilesFor(player).PlaceColdSnapPlacedGround(placed, payload.Gem, caster, releaseMore);
+                PlacedAreaDamageLocked(player, placed, centre, radius, now, releaseMore, currentSkill: true,
+                    spellDamage: spellDamage);
+            }
+            else if (vaalRainOfArrows && Current())
+            {
+                var caster = placed.Offense?.Caster ?? CharacterPlayerStats(player);
+                var critical = CaptureSkillCriticalRoll(player, placed.Skill);
+                var spell = SupportedSkill(player, placed.Skill);
+                var enemy = triggeringEnemy.Value is not null ? triggeringEnemy : PlacedSpellTarget(player, placed.At, 60, now);
+                var castAim = locusAim ? player.Walk.Position(now) : enemy.Value?.Walk.Position(now) ?? placed.At;
+                session.ReleaseVaalRainOfArrows(payload, castAim, (ushort)placed.Id, Current, spell, caster, critical,
+                    releaseMore, null, placedMine: placed.Mine, placedFrom: placed.At);
+            }
+            else if (vaalFirestorm && Current())
+            {
+                var caster = placed.Offense?.Caster ?? CharacterPlayerStats(player);
+                var critical = CaptureSkillCriticalRoll(player, placed.Skill);
+                var spell = SupportedSkill(player, placed.Skill);
+                var enemy = triggeringEnemy.Value is not null ? triggeringEnemy : PlacedSpellTarget(player, placed.At, 60, now);
+                var castAim = locusAim ? player.Walk.Position(now) : enemy.Value?.Walk.Position(now) ?? placed.At;
+                ReleaseVaalFirestorm(player, session, payload, spell, placed.At, castAim, (ushort)placed.Id, Current,
+                    caster, critical, releaseMore, (point, radius, more) =>
+                        PlacedAreaDamageLocked(player, placed, point, radius, ProjectileWorldTime(player), more,
+                            currentSkill: true, spellDamage: true, sharedCritical: critical), proxy: true);
+            }
+            else if (vaalStormCall && Current())
+            {
+                var caster = placed.Offense?.Caster ?? CharacterPlayerStats(player);
+                var critical = CaptureSkillCriticalRoll(player, placed.Skill);
+                var spell = SupportedSkill(player, placed.Skill);
+                var enemy = triggeringEnemy.Value is not null ? triggeringEnemy : PlacedSpellTarget(player, placed.At, 60, now);
+                var castAim = locusAim ? player.Walk.Position(now) : enemy.Value?.Walk.Position(now) ?? placed.At;
+                ReleaseVaalStormCall(player, session, payload, spell, castAim, (ushort)placed.Id, Current,
+                    caster, critical, releaseMore, (at, radius, more) =>
+                        PlacedAreaDamageLocked(player, placed, at, radius, ProjectileWorldTime(player), more,
+                            currentSkill: true, spellDamage: true, spatialSpell: true, sharedCritical: critical));
+            }
+            else if (vaalIceNova && Current())
+            {
+                var caster = placed.Offense?.Caster ?? CharacterPlayerStats(player);
+                var critical = CaptureSkillCriticalRoll(player, placed.Skill);
+                ReleaseVaalIceNovaCore(player, session, payload, SupportedSkill(player, placed.Skill), placed.At,
+                    (ushort)placed.Id, Current, caster, critical, releaseMore, (victim, at, radius, more, onHit) =>
+                        PlacedAreaDamageLocked(player, placed, at, radius, ProjectileWorldTime(player), more,
+                            currentSkill: true, spellDamage: true, spatialSpell: true, sharedCritical: critical,
+                            targetFilter: (id, _) => id == victim, onHit: onHit));
+            }
+            else if (vaalArc && Current())
+            {
+                var caster = placed.Offense?.Caster ?? CharacterPlayerStats(player);
+                var critical = CaptureSkillCriticalRoll(player, placed.Skill);
+                var arcAim = aim;
+                uint preferred = triggeringEnemy.Key;
+                var castSequence = (ushort)placed.Id;
+                ReleaseVaalArcProxy(player, session, placed.Skill, placed.At, arcAim, preferred, castSequence,
+                    Current, caster, critical, releaseMore, (victim, more, _) =>
+                    {
+                        if (!player.Area.Monsters.TryGetValue(victim, out var live)) return;
+                        var at = live.Walk.Position(ProjectileWorldTime(player));
+                        PlacedAreaDamageLocked(player, placed, at, 1, ProjectileWorldTime(player), more,
+                            currentSkill: true, spellDamage: true, spatialSpell: true, sharedCritical: critical,
+                            targetFilter: (id, _) => id == victim);
+                    });
+            }
             else if (Current())
                 CommitTriggeredUtilityLocked(player, placed.Skill, AreaGem(gem) ?? gem, payload.Gem, effect!, placed.At, now,
                     fromPlacement: true, damageMore: releaseMore);
@@ -1635,7 +1810,7 @@ public static partial class Game
         }
         // These releases require their current linked source; stale placements must not deal generic area damage.
         if (!currentSkill || (placed.Source is { } gemLifetime && !player.GemSourceLifetimes.IsCurrent(gemLifetime))) return;
-        if (arc || shockNova || cascade || ruin || voltaxicBurst || purifyingFlame || conviction || bladeBlast || unloading || lance
+        if (arc || vaalArc || vaalIceNova || vaalStormCall || vaalFirestorm || vaalRainOfArrows || vaalColdSnap || lightningWarp || flameDash || frostblink || cloneArrow || shockNova || cascade || ruin || voltaxicBurst || purifyingFlame || conviction || bladeBlast || unloading || lance
             || manabond || zone || darkBargain || cremation || affliction || flameSurge)
             return;
         // A rain skill (Rain of Arrows, Blast Rain, Toxic Rain) comes down as the player's own does, around the nearest

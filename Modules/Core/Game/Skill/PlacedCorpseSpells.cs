@@ -52,6 +52,7 @@ public static partial class Game
         return false;
     }
 
+
     public sealed partial class ProjectileSession
     {
         const int DetonateDeadChainLimit = 8;
@@ -139,7 +140,7 @@ public static partial class Game
             return chance > 0 && RandomRolls.Chance(chance, 100, AreaRng(Player)) ? 2 : 1;
         }
 
-        IEnumerable<KeyValuePair<uint, SpawnedMonster>> PlacedSpellCorpses((int X, int Y) at, int radius, double now) =>
+        internal IEnumerable<KeyValuePair<uint, SpawnedMonster>> PlacedSpellCorpses((int X, int Y) at, int radius, double now) =>
             Player.Area.Monsters.Where(entry => IsCorpse(entry.Value) && entry.Value.Hostile && !entry.Value.Ailments.Shattered
                 && Dist(entry.Value.Walk.Position(now), at) <= radius)
             .OrderBy(entry => Dist(entry.Value.Walk.Position(now), at)).ThenBy(entry => entry.Key);

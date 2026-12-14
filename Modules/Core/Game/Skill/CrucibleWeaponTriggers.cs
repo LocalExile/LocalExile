@@ -114,6 +114,34 @@ public static partial class Game
             family: TriggerSourceFamily.ItemGrant);
     }
 
+    internal static void ReleaseProxyCloneArrow(Player player, ProjectileSession session, ushort skillId,
+        SupportedGem gem, string? effect, (int X, int Y) origin, (int X, int Y) aim, Func<bool> current,
+        Action<(int X, int Y)>? teleport = null)
+    {
+        bool blink = effect?.StartsWith("BlinkArrow", StringComparison.Ordinal) == true;
+        var definition = effect is null ? null : SummonData.Find(effect)
+            ?? SummonData.Find(blink ? "BlinkArrow" : "MirrorArrow");
+        if (definition is null) return;
+        session.Enqueue(async () =>
+        {
+            if (!current() || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+            bool Allowed() => MinionFamilyAllowed(StatSourceValues(player).GetValueOrDefault, definition.Family);
+            uint clone = 0;
+            var spawnAt = blink ? origin : aim;
+            if (Allowed())
+            {
+                clone = await SummonFighterCore(player, skillId, definition, spawnAt, 0, current: current, triggered: true);
+                if (clone == 0 && Allowed()) return;
+            }
+            if (blink)
+            {
+                var landing = MovementLanding(player, gem.Effect, origin, aim);
+                if (landing != origin) teleport?.Invoke(landing);
+            }
+            if (clone != 0) SaveSummons(player);
+        });
+    }
+
     static Action? PrepareCrucibleCloneArrow(Player player, ProjectileSession session, ushort skillId,
         SupportedGem gem, (int X, int Y) aim, Func<bool> current, bool blink)
     {
