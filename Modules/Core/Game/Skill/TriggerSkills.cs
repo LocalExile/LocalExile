@@ -9,6 +9,7 @@ public static partial class Game
         public readonly int Epoch = epoch;
         public readonly object? Rules = rules;
         public readonly Dictionary<ushort, TriggerCounter> Counters = [];
+        public readonly Dictionary<int, double> ImposedReadyAt = [];
         public readonly Queue<(ushort Skill, TriggerCounter Counter, (int X, int Y) Aim, double At, uint Target)> Pending = [];
         public int ReleaseDepth;
     }
@@ -212,6 +213,8 @@ public static partial class Game
                 state.Counters[skill.Id] = counter = new(gem);
             if (TriggerGuardSpell(player, gem) && !GuardAvailableForTrigger(player, at)) continue;
             if (counter.Pending || at < counter.ReadyAt || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, at)) continue;
+            if (kind == IncomingTriggerKind.DamageTaken
+                && at < state.ImposedReadyAt.GetValueOrDefault(CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level))) continue;
             if (kind == IncomingTriggerKind.Stunned)
             {
                 if (!RandomRolls.Chance(gem.Stats.GetValueOrDefault(Stat.CastOnStunnedPct), 100, player.IncomingHitRandom)) continue;
@@ -300,7 +303,8 @@ public static partial class Game
                     && player.PlayerLife > 0 && !player.LeavingArea && player.PendingTransfer is null
                     && SameTriggerSource(gem, SupportedSkill(player, skillId));
                 if (TryReleaseAutomaticPayload(player, session, skillId, gem, support, request.Aim, Current, now,
-                    label, out double readyAt, request.Target))
+                    label, out double readyAt, request.Target,
+                    imposed: kind == IncomingTriggerKind.DamageTaken ? state.ImposedReadyAt : null))
                 {
                     counter.ReadyAt = readyAt;
                     dispatched++;
@@ -371,11 +375,12 @@ public static partial class Game
 
     static bool TryReleaseAutomaticPayload(Player player, ProjectileSession session, ushort skillId, SupportedGem gem,
         GemSupports.Applied? support, (int X, int Y) aim, Func<bool> current, double now, string label, out double readyAt,
-        uint triggerTarget = 0, bool allowDead = false)
+        uint triggerTarget = 0, bool allowDead = false, Dictionary<int, double>? imposed = null)
     {
         readyAt = 0;
         int triggerKey = CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level);
-        if (!current() || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now)) return false;
+        if (!current() || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now)
+            || imposed is not null && now < imposed.GetValueOrDefault(triggerKey)) return false;
         var release = PrepareTriggeredPayload(player, session, skillId, aim, current, triggerTarget: triggerTarget,
             allowDead: allowDead, damageTaken: support?.Effect.Id == DamageTakenTriggerSupport);
         if (release is null || !PayMana(player, skillId, out uint mana, out uint life, 100, triggered: true, allowDead: allowDead)) return false;
@@ -394,7 +399,10 @@ public static partial class Game
         bool reset = milliseconds > 0 && support?.Effect.Id == DamageTakenTriggerSupport
             && CooldownResetTriggered(player, gem.Effect, skillId, AreaRng(player));
         readyAt = reset ? now : now + SingleUseCooldown.EffectiveSeconds(milliseconds, rate, uses: 1);
-        LinkedTriggersOf(player).ReadyAt[triggerKey] = readyAt;
+        // A support-imposed cooldown belongs to CwDT copies. Intrinsic spell cooldowns remain shared.
+        if (imposed is not null && TriggeredSpellCooldownMilliseconds(player, skillId, gem, 0) <= 0)
+            imposed[triggerKey] = readyAt;
+        else LinkedTriggersOf(player).ReadyAt[triggerKey] = readyAt;
         release();
         if (mana > 0 || life > 0) session.Enqueue(() => SendSkillCost(player, life, label + " cost"));
         return true;
