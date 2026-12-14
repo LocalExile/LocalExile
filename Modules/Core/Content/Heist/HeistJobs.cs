@@ -167,16 +167,38 @@ static class HeistJobs
     // lines; VaultBreaking (26) has no job of its own and is not played.
     // The JobLine order is the HeistJobs rows (Speed above).
     static readonly int[] JobLine = [20, 21, 24, 22, 28, 27, 23, 25, 29];
-    internal const int HitLine = 2, BusyLine = 13, CombatStartLine = 14, CombatEndLine = 15;
+    internal const int EnterLine = 0, HitLine = 2, Alert65Line = 5, Alert90Line = 6, FinalRoomLine = 8,
+        SideObjectLine = 9, AlarmLine = 10, AlarmEarlyLine = 11, BusyLine = 13, CombatStartLine = 14,
+        CombatEndLine = 15, ExitLine = 19, TargetLine = 30, SelectedLine = 31;
     static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<(byte, int), double>> Spoken = new();
 
-    internal static async Task Say(Player p, HeistContractPlan plan, byte hired, uint id, int line)
+    internal static Task Say(Player p, HeistContractPlan plan, byte hired, uint id, int line) =>
+        id == 0 ? Task.CompletedTask : Speak(p, hired, id, line, HeistWingGuards.Alarmed(p, plan));
+
+    // A line from one of the wing's rogues, picked at random among those
+    // standing with a row for the event (a contract has one; a Blueprint wing
+    // can have several).
+    internal static Task SayCrew(Player p, HeistContractPlan plan, int line, uint delayMs = 0)
     {
-        if (id == 0 || p.Closed || p.LeavingArea || ClientTables.TableOrNull("HeistNPCDialogue") is not { } dialogue
+        var speakers = plan.Wing.Crew.Distinct().Where(hired => Has(hired, line))
+            .Select(hired => (hired, Id: HeistWingGuards.CompanionId(p, plan, hired)))
+            .Where(r => r.Id != 0 && p.Area.Monsters.TryGetValue(r.Id, out var ally) && !ally.Dead).ToArray();
+        if (speakers.Length == 0) return Task.CompletedTask;
+        var (who, id) = speakers[AreaRng(p).Next(speakers.Length)];
+        return Speak(p, who, id, line, HeistWingGuards.Alarmed(p, plan), delayMs);
+    }
+
+    static bool Has(byte hired, int line) => Row(hired, line) is not null;
+
+    static ClientRow? Row(byte hired, int line) => ClientTables.TableOrNull("HeistNPCDialogue")?.Cast<ClientRow?>()
+        .FirstOrDefault(r => r!.Value.IntOrNull("DialogueEventKey") == line && r.Value.IntOrNull("HeistNPCsKey") == hired);
+
+    // Object id 0 plays the line at no entity (the planning screen in the
+    // Rogue Harbour, where the rogue is no companion).
+    internal static async Task Speak(Player p, byte hired, uint id, int line, bool loud, uint delayMs = 0)
+    {
+        if (p.Closed || p.LeavingArea || Row(hired, line) is not { } row
             || ClientTables.TableOrNull("HeistNPCs")?.Row(hired)?.IntOrNull("Ally_NPCsKey") is not int npc) return;
-        if (dialogue.Cast<ClientRow?>().FirstOrDefault(r => r!.Value.IntOrNull("DialogueEventKey") == line
-            && r.Value.IntOrNull("HeistNPCsKey") == hired) is not { } row) return;
-        bool loud = HeistWingGuards.Alarmed(p, plan);
         int[] normal = row.Ints("AudioNormal"), louder = row.Ints("AudioLoud");
         int[] takes = loud && louder.Length > 0 || normal.Length == 0 ? louder : normal;
         if (takes.Length == 0) return;
@@ -188,7 +210,7 @@ static class HeistJobs
         double timer = (ClientTables.TableOrNull("DialogueEvent")?.Row(line)?.IntOrNull("Timer") ?? 0) / 1000d;
         spoken[(hired, line)] = now + timer;
         int take = takes[random.Next(takes.Length)];
-        await PlayerOf(p).Send(InstanceNpcs.TextAudio(id, (ushort)npc, (ushort)take, 0, mode: 1),
+        await PlayerOf(p).Send(InstanceNpcs.TextAudio(id, (ushort)npc, (ushort)take, delayMs, mode: 1),
             $"Heist rogue {hired} says NPCTextAudio {take} (event {line}{(loud ? ", loud" : "")})");
     }
 

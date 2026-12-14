@@ -215,6 +215,7 @@ static partial class HeistQuest
         try
         {
             await acquisition.Present(p, plan);
+            await HeistJobs.SayCrew(p, plan, HeistJobs.TargetLine);
             if (ObjectId(p.Instance, TargetKey) is uint target and > 0)
                 await SendWorldRecord(p, target, InstanceEntities.TransitionableUpdate(target, 3, 2), "Heist quest objective completed");
             await Acquired(p, plan);

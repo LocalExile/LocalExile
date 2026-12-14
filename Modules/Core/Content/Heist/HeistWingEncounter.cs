@@ -494,6 +494,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
             try
             {
                 await ShowOpened(acquisition);
+                await HeistJobs.SayCrew(p, plan, HeistJobs.TargetLine);
                 string? name = ItemsFor(p).ByHash(target.TypeHash)?.Name;
                 await PlayerOf(p).Tell(avoided ? $"You have taken {name} without triggering lockdown."
                     : $"You have taken {name}. Escape the wing.");
