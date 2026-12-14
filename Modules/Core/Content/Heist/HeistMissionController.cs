@@ -35,6 +35,7 @@ public sealed class HeistMissionController
     }
 
     const string StateKey = "Heist.Mission";
+    // Estimated: no client or retail source for the 22 s base lockdown timer.
     internal const float DefaultLockdownSeconds = 22f;
 
     readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<int, MissionState>> _missions = new();

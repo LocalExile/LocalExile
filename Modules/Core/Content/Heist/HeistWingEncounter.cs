@@ -335,6 +335,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 for (int i = 0; i < limit; i++)
                 {
                     string key = $"Heist.override.{plan.WingIndex}.{rogue}.{i}";
+                    // Estimated: no client or retail source for the 2500 ms override time.
                     if (!p.Instance.HasState(key)) return new(type, job, 2500, rogue, key);
                 }
                 return null;

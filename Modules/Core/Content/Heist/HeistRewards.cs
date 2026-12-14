@@ -313,6 +313,7 @@ static class HeistRewards
         {
             var type = types[rng.Next(types.Length)];
             var item = ItemCatalog.Create(type) with { ItemLevel = (byte)level };
+            // Estimated: no client or retail source; the gold stack size is the area level.
             if (kind is "Gold" or "Perandus")
                 return item with { StackSize = (ushort)Math.Clamp(level, 1, (int)type.MaxStack) };
             if (kind is "Armour" or "Weapon" or "Jewellery" or "Jewels" or "Abyss" or "Talismans"
