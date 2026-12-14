@@ -718,12 +718,12 @@ public sealed partial class DelveModule : IModule
         });
         if (!spent) return;
 
+        var spot = isFlare ? player.Walk.Position(AreaTime(player)) : player.Layout.Near(target);
         if (isFlare)
             await global::Game.SendWorldRecord(player, player.Id, InstanceDelve.EquipmentCount(player.Id, remaining),
                 $"0x022f Delve flare remaining: {remaining}");
         await modPlayer.Send(DelveData(modPlayer, flag: 2), $"0x0228 Delve mid-instance resync (flag=2, {(isFlare ? "flares" : "dynamite")}={remaining})");
 
-        var spot = player.Layout.Near(target);
         var state = _states.GetOrCreateValue(modPlayer);
         var stats = DelveEquipment.Stats(Equipment(world.AccountData)).GroupBy(s => s.Key)
             .ToDictionary(g => g.Key, g => g.Sum(x => x.Value));
