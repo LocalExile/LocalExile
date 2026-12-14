@@ -170,7 +170,7 @@ static class HeistCrew
             if (skill.IntOrNull("Alarm_StatsKey") is int alarm) avoid += Get((uint)alarm + 1);
         }
         if (avoid > 0 && AreaRng(p).Next(100) < avoid) return 0;
-        float karst = kind == 1 ? (100 + Get(Stat.HeistNpcKarstAlertLevelFromChestsPlusPctFinal)) / 100f : 1;
+        float karst = kind == 1 ? Math.Max(0, 100 + Get(Stat.HeistNpcKarstAlertLevelFromChestsPlusPctFinal)) / 100f : 1;
         return Alert(p, plan, weight / 1000f * karst, Get(Stat.HeistContractAlertLevelFromChestsPlusPct));
     }
 
