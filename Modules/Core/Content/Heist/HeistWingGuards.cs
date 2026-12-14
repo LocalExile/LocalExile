@@ -665,6 +665,15 @@ static partial class HeistWingGuards
 
     static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<int, Duty>> Watches = new();
 
+    // A patrol member is a patrol only, never also a guard: the game rolls patrols and
+    // guards as separate kinds (heist_patrols_are_* / heist_guards_are_*, *_patrol_damage
+    // vs *_guarding_monsters_damage), so its kill alert takes the patrol stat alone.
+    internal static uint? KillAlertStat(Player p, HeistContractPlan plan, uint id) =>
+        id != 0 && Watches.TryGetValue(p.Instance, out var duties) && duties.TryGetValue(plan.WingIndex, out var duty)
+            && duty.Roster.TryGetValue(id, out var guard)
+            ? guard.Patrol ? Stat.HeistContractAlertLevelFromPatrolsPlusPct : Stat.HeistContractAlertLevelFromGuardsPlusPct
+            : null;
+
     static Duty Watch(Player p, HeistContractPlan plan) =>
         Watches.GetOrCreateValue(p.Instance).GetOrAdd(plan.WingIndex,
             static (_, state) => new(state.plan, HeistProgress.Accompanying(state.p)), (p, plan));

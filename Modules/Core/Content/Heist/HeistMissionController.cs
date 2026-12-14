@@ -209,8 +209,9 @@ public sealed class HeistMissionController
             || HeistTrip.WingAt(p, (kill.Monster.X, kill.Monster.Y)) is not { } plan) return Task.CompletedTask;
         int avoid = HeistCrew.Bonus(p, plan, Stat.HeistContractAvoidAlarmChancePctOnKill);
         if (delta > 0 && avoid > 0 && AreaRng(p).Next(100) < avoid) return Task.CompletedTask;
-        return RaiseAlert(p, plan, HeistCrew.Alert(p, plan, delta / 1000f,
-            HeistCrew.Bonus(p, plan, Stat.HeistContractAlertLevelFromMonstersPlusPct)));
+        int extra = HeistCrew.Bonus(p, plan, Stat.HeistContractAlertLevelFromMonstersPlusPct);
+        if (HeistWingGuards.KillAlertStat(p, plan, kill.Monster.ObjectId) is { } kind) extra += HeistCrew.Bonus(p, plan, kind);
+        return RaiseAlert(p, plan, HeistCrew.Alert(p, plan, delta / 1000f, extra));
     }
 
     public async Task OnTick(Player player, double dt)
