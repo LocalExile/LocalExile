@@ -5,7 +5,10 @@ public sealed record SharedAura(AuraCatalog.Aura Aura, int Radius, int Effect);
 
 public sealed record FortificationShare(int ChampionFortification, int ChampionRadius,
     int KingmakerFortify, bool KingmakerCulling, int KingmakerCritMulti, int KingmakerIir, int KingmakerRadius,
-    (int X, int Y)? AnimatedGuardianAt);
+    (int X, int Y)? AnimatedGuardianAt)
+{
+    public (int Fortify, bool Culling, int CritMulti, int Iir, int Radius) GuardianKingmaker { get; init; }
+}
 
 public sealed record ActionSpeedFloorShare(bool OwnAura, int Radius, (int X, int Y)? AnimatedGuardianAt,
     (int X, int Y)? WearerAt = null, (int X, int Y)? CompanionAt = null);

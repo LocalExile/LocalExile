@@ -1,8 +1,7 @@
 using GameServer.Core.World;
 
 
-/// <summary>Instant Frostblink variants' distance calculation and clear endpoint admission.
-/// Invalid endpoints still fail closed instead of guessing the native fallback search.</summary>
+/// <summary>Instant Frostblink variants' distance, object aiming, and landing resolution.</summary>
 public static class InstantLocationSkill
 {
     public static bool Supported(SkillCatalog skills, int effect) =>
@@ -75,7 +74,7 @@ public static class InstantLocationSkill
     }
 
     static bool TryResolveFrom(Player player, int epoch, (int X, int Y) from, (uint X, uint Y) aim,
-        bool inTown, Func<uint, int> stat, out (int X, int Y) to)
+        bool inTown, Func<uint, int> stat, out (int X, int Y) to, bool allowTerrainFallback = false)
     {
         to = default;
         if (!player.ProjectileActive(epoch) || !player.Connection.PlayerSent || player.PlayerLife == 0 || player.Paused
@@ -83,7 +82,7 @@ public static class InstantLocationSkill
             return false;
         if (aim.X > int.MaxValue || aim.Y > int.MaxValue) return false;
         return TryResolveLanding(player, from, ((int)aim.X, (int)aim.Y),
-            stat(Stat.SkillMaximumTravelDistancePlusPct), allowTerrainFallback: false, out to);
+            stat(Stat.SkillMaximumTravelDistancePlusPct), allowTerrainFallback, out to);
     }
 
     /// <summary>Resolves an IceDash (<c>0x141c00cd0</c> / <c>0x141c006d0</c> / <c>0x141c04830</c> / <c>0x141c00440</c>,
@@ -238,23 +237,24 @@ public static class InstantLocationSkill
             && target.Variety is { ObjectSize: >= 1 and <= 128 } variety)
         {
             aim = target.Walk.Position(now);
-            if (ObjectAim(from, aim, 1, variety.ObjectSize - 1) is not { } trace
-                || !TryResolveFrom(player, epoch, from, ((uint)trace.End.X, (uint)trace.End.Y), inTown, stat, out to)) return false;
-            // 0x141c04ae0 retains the last valid Bresenham candidate. Requiring a wholly clear extension avoids
-            // guessing its two terrain-layer thresholds or the outer native terrain fallback on partial traces.
-            if (player.Layout.Walkable is { } walkable && player.Layout.GridW > 0 && player.Layout.GridH > 0)
+            int targetSize = variety.ObjectSize - 1;
+            if (ObjectAim(from, aim, 1, targetSize) is not { } trace) return false;
+            var layout = player.Layout;
+            (int X, int Y)? candidate = null;
+            // 0x141c04ae0 retains the last clear cell before the trace reaches impassable terrain.
+            foreach (var cell in ClientPathfinder.Line(trace.Start, trace.End))
             {
-                foreach (var cell in ClientPathfinder.Line(trace.Start, trace.End))
-                    if (cell.X < 0 || cell.Y < 0 || cell.X >= player.Layout.GridW || cell.Y >= player.Layout.GridH
-                        || !walkable(cell.X, cell.Y) || player.Barrier.Contains(cell)) return false;
+                if (player.Barrier.Contains(cell) || (layout.Walkable is { } walkable && layout.GridW > 0 && layout.GridH > 0
+                    && (cell.X < 0 || cell.Y < 0 || cell.X >= layout.GridW || cell.Y >= layout.GridH || !walkable(cell.X, cell.Y))))
+                    break;
+                if (player.SightBarrier.Contains(cell) || (layout.Sight?.Invoke(cell.X, cell.Y) ?? 2) < 2
+                    || Math.Max(Math.Abs((long)cell.X - aim.X), Math.Abs((long)cell.Y - aim.Y)) <= targetSize)
+                    continue;
+                candidate = cell;
             }
-            else if (player.Barrier.Count > 0)
-            {
-                foreach (var cell in ClientPathfinder.Line(trace.Start, trace.End))
-                    if (player.Barrier.Contains(cell)) return false;
-            }
-            if (Math.Max(Math.Abs((long)trace.End.X - aim.X), Math.Abs((long)trace.End.Y - aim.Y))
-                - (variety.ObjectSize - 1) < 1) return false; // Native candidate must be outside the target's footprint.
+            if (candidate is not { } retained
+                || !TryResolveFrom(player, epoch, from, ((uint)retained.X, (uint)retained.Y), inTown, stat, out to,
+                    allowTerrainFallback: true)) return false;
             monsterTarget = true;
             return true;
         }
@@ -275,7 +275,7 @@ public static class InstantLocationSkill
         using (Game.ProjectileMutation(player))
         {
             if (!TryResolveObject(player, epoch, targetId, inTown, stat, out _, out to, out aim, out monsterTarget)) return false;
-            player.Walk.Teleport(to.X, to.Y, Game.ProjectileWorldTime(player));
+            player.Walk.TeleportForSkill(to.X, to.Y, Game.ProjectileWorldTime(player));
             return true;
         }
     }
@@ -288,7 +288,7 @@ public static class InstantLocationSkill
         using (Game.ProjectileMutation(player))
         {
             if (!TryResolve(player, epoch, aim, inTown, stat, out _, out to)) return false;
-            player.Walk.Teleport(to.X, to.Y, Game.ProjectileWorldTime(player));
+            player.Walk.TeleportForSkill(to.X, to.Y, Game.ProjectileWorldTime(player));
             return true;
         }
     }

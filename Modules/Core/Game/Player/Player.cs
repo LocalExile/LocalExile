@@ -2162,7 +2162,7 @@ public static partial class Game
                         bladefallPayment = Lifetap.PayOngoingLife(lifeAfter, blades.CostPerMinute * bladefallSeconds / 60,
                             ref blades.LifeCostCarry, out blades.OutOfLife);
                         player.PlayerLife = lifeAfter -= bladefallPayment;
-                        if (bladefallPayment > 0) player.RecentEvents.Record(StatConditions.SpentLife, now);
+                        RecordBladefallLifeSpent(player, blades, bladefallPayment, now);
                     }
                     // Blood Rage and other life degeneration that unspent excess recovery above already covers at the
                     // active ceiling: cancel the whole-point loss instead of wasting the recovery and then subtracting

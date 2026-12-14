@@ -847,6 +847,7 @@ public sealed partial class BetrayalEncounter
         if (run.Casts.Length > 0) await DismissGear(player, run);
         await ClearGuards(player, live);
         body.RemoveTemporaryStats(Beam);
+        await StopVaganSwordTornadoes(player, run.Member);
         var cell = body.Walk.Position(AreaTime(player));
         var variety = Monsters.All.ElementAtOrDefault(plan.Member.Variety);
         if (!body.Dead && body.Life > 0 && variety is not null)
@@ -1402,6 +1403,7 @@ public sealed partial class BetrayalEncounter
     {
         if (run.Member != 0)
         {
+            await StopVaganSwordTornadoes(player, run.Member);
             await CloseTalk(player, run.Member, run.Plan.Member.Id);
             using (ProjectileMutation(player))
             {

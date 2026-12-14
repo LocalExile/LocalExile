@@ -2686,7 +2686,7 @@ public static partial class Game
             if (pitLeap) beamAim = PitPrimordialLanding(player, m, from, playerAt);
             bool groundAim = karuiDash || pitLeap || namharimProwl || janaarDash || LioneyeDelayedBarrage.Handles(m.Variety, a.Effect);
             var aim = groundAim ? beamAim : a.AreaAtSelf ? from : playerAt;
-            uint? aimedObject = groundAim ? null : a.AreaAtSelf ? id : player.Id;
+            uint? aimedObject = groundAim || BetrayalVines.Handles(m.Variety, a.Effect) ? null : a.AreaAtSelf ? id : player.Id;
             if (scytheDash)
             {
                 aim = beamAim = ExpeditionScytheLanding(player, m, from, playerAt);
@@ -2784,6 +2784,12 @@ public static partial class Game
         // A clip-only action (a dev command's NoContact) lands nothing: its hit or area belongs to the caller, which
         // sends it on its own clock. A zero-damage contact here would only play the clip's hit effect.
         if (a.NoContact) return true;
+        if (IsVaganSwordTornado(m.Variety?.Row, a.Effect))
+        {
+            if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds))
+                await StartVaganSwordTornado(player, id, m, a, seq);
+            return false;
+        }
         // A module that owns this contact lands the hit itself; returning here still runs the swing's normal completion
         // (a clip-only action would leave the AI cadence waiting).
         if (MonsterKitHooks.HasContactOwners && MonsterKitHooks.OwnsContact(player, id, m, a)) return false;
@@ -3109,6 +3115,11 @@ public static partial class Game
         if (m.Variety?.Row == 9276 && a.Effect == ExpeditionRain)
         {
             await RunExpeditionRain(player, id, m, action, seq, startedAt, seconds, beamOrigin, beamAim);
+            return false;
+        }
+        if (BetrayalVines.Handles(m.Variety, a.Effect))
+        {
+            await ReleaseBetrayalVines(player, id, m, action, areaAim, startedAt + seconds * BetrayalVines.ContactFraction);
             return false;
         }
         if (ErsiVolatileRing.Handles(m.Variety, a.Effect))

@@ -104,7 +104,7 @@ public static partial class Game
         }
         bool? hitArea = forceArea ? true
             : overlay.Boneshatter?.Pulse ?? (overlay.InfernalBlast is not null ? true
-                : state.InfernalStrike || state.PestilentStrike ? false
+                : state.InfernalStrike || state.PestilentStrike || state.EffectId == "StaticStrike" ? false
                 : IsSmite(gem.Effect) ? overlay.SingleStrikeTarget is null : (bool?)null);
         var capturedInputs = overlay.SuspendedSpell?.HitInputs ?? SupportedHitInputsFor(player, skillId, area: hitArea,
             weapon: sourceWeapon, charges: state.Discharge?.Charges, capturedGem: state.AdmittedGem,
@@ -769,7 +769,8 @@ public static partial class Game
             bool cannotSuppress = TargetStateModifiers.CannotBeBlockedOrSuppressed(m, at, player.Id, playerStats, skillStats);
             (int damage, string? resistance, var mitigated, var takenRules) = ResolveMonsterHit(m, rolled, critical,
                 attack: !state.Spell, at, resonance.Mods, PenetrationAgainst(player, id, at, resonance.Penetration),
-                damageRoll.InvertsResistance(AreaRng(player), state.InversionChance), AreaRng(player),
+                !state.Spell && OffHandInvertsElementalResistance(state.Hand, playerStats)
+                    || damageRoll.InvertsResistance(AreaRng(player), state.InversionChance), AreaRng(player),
                 additionalTakenPct: overlay.ProjectileImpact ? ProjectileCurseStat(m, global::Stat.ProjectileDamageTakenPlusPct, at) : 0,
                 additionalElementalTakenPct: witheredElemental,
                 overwhelmPhysicalReduction: snap.OverwhelmPhysicalPct, cannotSuppress: cannotSuppress);
@@ -1482,7 +1483,7 @@ public static partial class Game
         {
             if (state.OwnerContact)
             {
-                ChargesOnHit(player, m, outcome.Critical, state.Spell, gem.Effect, gem.Level, gem.Quality,
+                ChargesOnHit(player, m, outcome.Critical, state.Spell, state.CriticalRoll, gem.Effect, gem.Level, gem.Quality,
                     primary: !state.PrimaryChargeUsed, skillStats: state.SkillStats);
                 state.PrimaryChargeUsed = true;
             }
@@ -1530,7 +1531,7 @@ public static partial class Game
             actionByte: state.Context.ChannelActionByte, impaleReflected: outcome.ImpaleReflected);
         await SendDotBuff(player, outcome.Ignited, outcome.IgniteLog);
         await SendDotBuff(player, outcome.Bled, outcome.BleedLog);
-        ChargesOnHit(player, m, outcome.Critical, state.Spell, gem.Effect, gem.Level, gem.Quality,
+        ChargesOnHit(player, m, outcome.Critical, state.Spell, state.CriticalRoll, gem.Effect, gem.Level, gem.Quality,
             primary: !state.PrimaryChargeUsed, skillStats: state.SkillStats);
         state.PrimaryChargeUsed = true;
     }
