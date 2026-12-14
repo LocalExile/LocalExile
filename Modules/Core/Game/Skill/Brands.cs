@@ -1688,7 +1688,8 @@ public static partial class Game
         int baseEndMs = BrandStat(brand.Gem.Stats, "base_tertiary_skill_effect_duration");
         if (baseEndMs <= 0) baseEndMs = 2000;
         double duration = Math.Max(0.2, SkillDurationModifiers.Seconds(baseEndMs,
-            k => playerStats.GetValueOrDefault(k), k => brand.Gem.Stats.GetValueOrDefault(k), SkillDurationModifiers.Kinds.Brand));
+            k => playerStats.GetValueOrDefault(k), k => brand.Gem.Stats.GetValueOrDefault(k),
+            SkillDurationModifiers.Kinds.Brand | SkillDurationModifiers.Kinds.Tertiary));
         double until = now + duration;
 
         var merged = MergeSkillStats(playerStats, brand.Gem.Stats);
