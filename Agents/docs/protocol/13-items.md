@@ -1928,9 +1928,9 @@ modelled).
 Oriath's End scales through the secondary-damage path; its explosions use the shared kill-explosion radius and art
 and apply no elemental ailments, as in the official client (checked live).
 A unique flask also shows its own BuffDefinitions rows beside the base flask's buff (`Game.UniqueFlaskBuffRows`): the
-visible row named after the unique (Words wordlist 6, "The " dropped for Overflowing Chalice), or for Vessel of Vinktar,
-Lavianga's Cup, Zealot's Oath, Eldritch Battery and Replica Rumi's Rumi's Concoction row, the row of its local stat. No
-client table links them; no capture shows what retail sends.
+visible row named after the unique (Words wordlist 6, "The " dropped for Overflowing Chalice), and for Vessel of Vinktar's
+per-mod rows, Lavianga's Cup (Lavianga's Spirit), Zealot's Oath, Eldritch Battery and Rumi's Concoction on Replica Rumi's
+Concoction, the row of its local stat. No client table links them; no capture shows what retail sends.
 Cinderswallow's damage-taken qualifier through ignite proliferation remains unverified.
 
 With `flasks_apply_to_your_linked_targets` (Paladin's Field Medicine), a non-unique utility flask also puts its buff
