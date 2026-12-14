@@ -2694,7 +2694,14 @@ public static partial class Game
             }
             if (wheelAttack && a.Effect == MonsterNativeCombatCues.BoulderThrow) projectileAim = playerAt;
             byte[] actionBytes;
-            if (hillockSlam)
+            // Casticus's throw action can leave the client standing through the next chase. Play the
+            // same clip that times the server projectile without starting a second action on the client.
+            if (a.Effect == BossKits.BloodwingShieldThrow && m.Variety is { } bloodwingBoss
+                && a.Projectile?.AnimationKey is { } throwKey
+                && SkillsFor(player).MonsterContact(bloodwingBoss.Id, throwKey, seq) is { LengthMs: > 0 } shield)
+                actionBytes = MonsterNativeCombatCues.StartRigClip(id, shield.Index,
+                    (float)(shield.LengthMs / (seconds * 1000)), from, aim);
+            else if (hillockSlam)
                 actionBytes = MonsterNativeCombatCues.StartAnimation(id, seconds, MonsterNativeCombatCues.HillockSlamAnimation, from, aim);
             else if (a.ComboSteps is { Count: > 0 } && MonsterCandidateCues.IsDisgustVomit(m.Variety, a.Effect))
                 actionBytes = MonsterNativeCombatCues.StartAnimation(id, seconds, MonsterCandidateCues.DisgustVomitAnimation, from, aim);
@@ -3068,7 +3075,7 @@ public static partial class Game
         }
         if (a.Effect is int directed && MonsterDirectedAttacks.Handles(directed))
         {
-            await MonsterDirectedAttacks.Run(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
+            await MonsterDirectedAttacks.Run(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim, seq);
             return false;
         }
         if (a.Effect == HydraDoomArrowEffect && m.Variety?.Row == 5176)
@@ -3099,7 +3106,7 @@ public static partial class Game
                 double releaseAt = startedAt + seconds * contacts[i].Ms / ravenClip.LengthMs;
                 var next = await WaitSharedMonsterAction(player, id, m, action, releaseAt);
                 if (!ContinueMonsterAction(ref player, next)) return false;
-                await MonsterSummon(player, id, m, single, beamOrigin);
+                await MonsterSummon(player, id, m, single, beamOrigin, onSpawn: null, exactAim: true);
             }
             return false;
         }
@@ -3393,7 +3400,7 @@ public static partial class Game
 
     internal static bool RetainsMonsterProjectileAim(SkillCatalog catalog, MonsterAttack attack) =>
         ShouldUseOrdinaryMonsterProjectileFlight(attack) || attack.Projectile is { Lobbed: false } shot
-        && (shot.Variation > 0 || OrdinaryRangedAttack.IsWeaponShot(catalog, attack, shot));
+        && (attack.Effect == BossKits.BloodwingShieldThrow || shot.Variation > 0 || OrdinaryRangedAttack.IsWeaponShot(catalog, attack, shot));
 
     static bool ShouldUseOrdinaryMonsterProjectileFlight(MonsterAttack attack) =>
         attack.Ranged && attack.Effect != PietyArcEffect && attack.Projectile is null && attack.AreaRadius <= 0 && attack.Hits <= 1

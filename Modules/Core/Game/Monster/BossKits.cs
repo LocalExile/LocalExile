@@ -15,6 +15,7 @@ public static class BossKits
 
     internal const int GlaceIceNovaEffect = 75;
     internal const int VaultHunterFrenzyEffect = 371;
+    internal const int BloodwingShieldThrow = 6278;
     /// <summary>Brutus, Lord Incarcerator and the values his kit is tuned with: his spiked ground (16 cells of area,
     /// a 0.15 s delay before the impact, impact art for 3.5 s), his chain hook (ranged 30-80, its hit resolved by
     /// BrutusHookPolish) and his ground slam (ranged so he casts it from afar instead of walking into the player).
@@ -1615,7 +1616,7 @@ public static class BossKits
         {
             "HydraForkArrow" => "Metadata/Projectiles/HydraSnipeArrow",
             "LegionKaruiSergeantIceSpear" => KaruiFireArrow,
-            "BloodwingThrownShieldProjectileMap" => "Metadata/Projectiles/BloodwingShieldThrow",
+            "BloodwingThrownShieldProjectile" or "BloodwingThrownShieldProjectileMap" => "Metadata/Projectiles/BloodwingShieldThrow",
             "ChattersThrowShieldProjectile" => "Metadata/Projectiles/ChattersShieldThrow",
             "SpectralShieldThrowAltMercenary" => "Metadata/Projectiles/TrarthanShieldThrow",
             "SpectralShieldThrow" => "Metadata/Projectiles/ShieldThrow",
@@ -1624,6 +1625,8 @@ public static class BossKits
         if (namedProjectile is not null && catalog.Projectile(namedProjectile) is { } named)
         {
             var shotInfo = new SkillCatalog.MonsterProjectileInfo(named.Id, named.Speed, false, 2);
+            if (effect == BloodwingShieldThrow)
+                shotInfo = shotInfo with { AnimationKey = "ThrowOff" };
             if (named.Id == KaruiFireArrow)
                 shotInfo = shotInfo with { AnimationKey = SkillCatalog.EffectAnimationName(effect) };
             return attack with { Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = shotInfo,
@@ -1650,6 +1653,12 @@ public static class BossKits
             return attack with { Ranged = true, Projectile = offeringShot, ReleaseEffect = effect,
                 Release = MonsterReleaseFor(player, variety, effect, level, offeringShot),
                 Ground = SkillGround(kind, groundSpec, ActionClasses.GroundAt.ProjectileEnd, Get, names, null, true) };
+        }
+        if (effect == MonsterDirectedAttacks.DoubleSlashBloodwing)
+        {
+            // DoubleSlash stops three cells short of the wave tip (ActionClasses.AttackDistance).
+            int radius = SkillArea.Radius(LacerateWaves.BaseRadius, Get, spell: false);
+            return attack with { Projectile = null, Stationary = true, Range = radius - 3, AreaRadius = radius };
         }
         if (effect == HayoxiGrenade)
             return BuildHayoxiGrenade(player, variety, level, attack);
@@ -2175,7 +2184,7 @@ public static class BossKits
             }
         }
         double baseSeconds = MonsterNativeCombatCues.UsesBoulder(variety, effect) ? MonsterNativeCombatCues.WheelClipSeconds
-            : (spell || effect == BossMoves.HydraBarrageEffect || MonsterDirectedAttacks.Handles(effect)
+            : (spell || effect == BossMoves.HydraBarrageEffect || MonsterDirectedAttacks.UsesCastTime(effect)
             || Raw(Stat.CastTimeOverridesAttackDuration) != 0) && catalog.CastTimeMs(effect) > 0
             ? catalog.CastTimeMs(effect) / 1000d : variety.AttackMs / 1000d;
         double seconds = baseSeconds
