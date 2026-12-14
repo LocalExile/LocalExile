@@ -119,7 +119,8 @@ public static partial class Game
             if (radius <= 0) return;
 
             double now = Math.Max(AreaTime(Player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
-            var from = Vector(Player.Walk.Position(now));
+            var lastEnd = Player.Walk.Position(now);
+            var from = Vector(lastEnd);
             var offset = contact.Projectile.Direction * Math.Min(8, radius * .5);
             if (TraceTerrain(from, from + offset) is { } wall) offset *= Math.Max(0, wall.Fraction - .05);
             var point = from + offset;
@@ -152,9 +153,13 @@ public static partial class Game
                     RemoveHostileSnare(rope);
                     return;
                 }
-                WorldRecords(rope.Beam, () => [InstanceEntities.BeamUpdate(rope.Beam,
-                    new BeamEffectObject(rope.At.X, rope.At.Y, rope.Anchor, playerAt.X * BeamEffectObject.WorldPerCell,
-                        playerAt.Y * BeamEffectObject.WorldPerCell, Player.Id, SnareBeamRow))]);
+                if (playerAt != lastEnd)
+                {
+                    lastEnd = playerAt;
+                    WorldRecords(rope.Beam, () => [InstanceEntities.BeamUpdate(rope.Beam,
+                        new BeamEffectObject(rope.At.X, rope.At.Y, rope.Anchor, playerAt.X * BeamEffectObject.WorldPerCell,
+                            playerAt.Y * BeamEffectObject.WorldPerCell, Player.Id, SnareBeamRow))]);
+                }
                 Runtime.Schedule(Runtime.Now + interval, Check);
             }
         }
