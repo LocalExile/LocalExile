@@ -76,6 +76,9 @@ static class HeistJobs
         public (int X, int Y) Stand;
         // A chest's opening side: the cell before it that the rogue works from.
         public (int X, int Y)? Front;
+        // On a chest, the rogue's channel start and end clip lengths (s): the
+        // channel ends early so its end clip finishes with the job.
+        public (double Start, double End)? Clips;
         public double Retry = double.PositiveInfinity;
     }
 
@@ -328,6 +331,7 @@ static class HeistJobs
                 order.Size = p.StationaryInteractionSize(target);
                 order.Stand = p.Walk.Position(now);
                 order.Front = states is null ? Front(p, target, order.Size) : null;
+                order.Clips = states is null ? HeistAnimations.ChannelSeconds(ally.Variety?.AnimatedObject) : null;
                 return Approach(p, id, ally, order, now);
             }, $"Heist rogue {hired} takes job {job} at ({x}, {y}) for {seconds:0.###}s");
         }
@@ -484,6 +488,21 @@ static class HeistJobs
                 // in the same tick and the follow cannot take it off the job.
                 if (ally.BusyUntil == order.BusyUntil && order.BusyUntil != order.Progress.Ends)
                     ally.BusyUntil = order.BusyUntil = order.Progress.Ends;
+                // The client loops the channel's middle clip until the action
+                // ends and then plays its end clip at its own speed (the
+                // HeistLockPick action's end phase, 0x141af4f40, at speed 1):
+                // ended with the job, Tibbs' str_door_end_01 (3.1 s) went on
+                // well after the chest was open. On a chest the action ends
+                // that clip's length before the job does, never before the
+                // start clip is over. The action is then gone, so no later hit
+                // is shown or sets the job back.
+                if (order.Bar && order.Clips is { } clips
+                    && now >= Math.Max(order.Progress.Starts + clips.Start, order.Progress.Ends - clips.End))
+                {
+                    order.Bar = false;
+                    await SendWorldRecord(runner, id, InstanceProtocol.ActionEnded(id),
+                        $"Heist rogue 0x{id:x} ends its channel {order.Progress.Ends - now:0.00}s before job {order.Job}");
+                }
                 continue;
             }
             if (!orders.TryRemove(id, out _)) continue;

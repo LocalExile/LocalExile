@@ -18,6 +18,20 @@ static partial class HeistAnimations
     public static int? EventMs(string? model, string animation, string name) =>
         !string.IsNullOrEmpty(model) && Events.GetOrAdd(model, Load).TryGetValue((animation, name), out int ms) ? ms : null;
 
+    /// <summary>The start and end clips a rogue's HeistLockPick skill plays (its .act's ChannelUnleash and ChannelEnd),
+    /// by the rogue's .ao file name. The .act files are not in the game pack, so they are listed here (Tibbs:
+    /// HeistHeavyLifter1.act). A rogue missing here keeps its channel to the job's end.</summary>
+    static readonly Dictionary<string, (string Start, string End)> ChannelClips = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["HeistHeavyLifter1.ao"] = ("str_door_start_01", "str_door_end_01"),
+    };
+
+    /// <summary>The lengths (s) of the rogue's channel start and end clips; null when either is unknown.</summary>
+    public static (double Start, double End)? ChannelSeconds(string? rogue) =>
+        rogue is not null && ChannelClips.TryGetValue(Path.GetFileName(rogue.Replace('\\', '/')), out var clips)
+            && ClipMs(rogue, clips.Start) is int start && ClipMs(rogue, clips.End) is int end
+            ? (start / 1000.0, end / 1000.0) : null;
+
     static readonly ConcurrentDictionary<string, Dictionary<string, int>> Clips = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The length (ms) of the model's <paramref name="animation"/> clip in its rig (the .amd its
