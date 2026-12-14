@@ -67,7 +67,9 @@ public readonly record struct DamageRange(double Min, double Max)
     public DamageRange Round() => new(Math.Round(Min), Math.Round(Max));
 
     /// <summary>Roll one whole-number hit from this range. Each damage type rolls separately, as in the game.</summary>
-    public int Roll(Random random, int extraRolls = 0)
+    public int Roll(Random random, int extraRolls = 0) => Roll(random, extraRolls, unexciting: false);
+
+    public int Roll(Random random, int extraRolls, bool unexciting)
     {
         if (!(Max > 0)) return 0;
         // A range past int.MaxValue (a hit of billions) is capped one below it: the exclusive bound max + 1 would wrap
@@ -76,7 +78,7 @@ public readonly record struct DamageRange(double Min, double Max)
         int min = Min > 0 ? (int)Math.Min(Highest, Math.Floor(Min + 1e-9)) : 0;
         int max = (int)Math.Min(Highest, Math.Floor(Max + 1e-9));
         if (max < min) max = min;
-        return RandomRolls.Next(random, min, max + 1, extraRolls);
+        return RandomRolls.Next(random, min, max + 1, extraRolls, unexciting);
     }
 
     public override string ToString() =>
@@ -337,6 +339,10 @@ public sealed class DamagePacket
         int fireExtraRolls, int chaosExtraRolls) =>
         RollCore(random, physicalExtraRolls, lightningExtraRolls, coldExtraRolls, fireExtraRolls, chaosExtraRolls);
 
+    public DamagePacket RollPerType(Random random, int physicalExtraRolls, int lightningExtraRolls, int coldExtraRolls,
+        int fireExtraRolls, int chaosExtraRolls, bool unexciting) =>
+        RollCore(random, physicalExtraRolls, lightningExtraRolls, coldExtraRolls, fireExtraRolls, chaosExtraRolls, unexciting);
+
     /// <summary>Rolls each damage type independently using <paramref name="elementalExtraRolls"/> for Fire/Cold/Lightning
     /// and <paramref name="extraRolls"/> for Physical/Chaos, preserving converted physical-origin shares.</summary>
     public DamagePacket RollElemental(Random random, int extraRolls, int elementalExtraRolls) =>
@@ -353,7 +359,7 @@ public sealed class DamagePacket
     }
 
     // Per-type counts as plain arguments: this runs for every hit, so no delegate or closure.
-    DamagePacket RollCore(Random random, int physicalRolls, int lightningRolls, int coldRolls, int fireRolls, int chaosRolls)
+    DamagePacket RollCore(Random random, int physicalRolls, int lightningRolls, int coldRolls, int fireRolls, int chaosRolls, bool unexciting = false)
     {
         var ranges = new DamageRange[5];
         var physicalOrigin = _physicalOrigin is null ? null : new DamageRange[5];
@@ -368,7 +374,7 @@ public sealed class DamagePacket
                 (int)DamageType.Fire => fireRolls,
                 _ => chaosRolls,
             };
-            int roll = range.Roll(random, count);
+            int roll = range.Roll(random, count, unexciting);
             ranges[i] = new(roll, roll);
             if (physicalOrigin is null || _physicalOrigin![i].IsZero) continue;
             var physical = _physicalOrigin[i];
@@ -411,6 +417,18 @@ public sealed class DamageConversion
     private int _physicalRandomElementConvert;
     private int _physicalRandomElementChance;
     private int _randomElementChanceGain;
+    // Zero means unchanged. Three one-based destinations fit in the existing alignment padding.
+    private byte _finalElementalTo, _finalPhysicalTo, _finalChaosTo;
+
+    private static byte Destination(DamageType type) => type is >= DamageType.Physical and <= DamageType.Chaos
+        ? (byte)((int)type + 1) : throw new ArgumentOutOfRangeException(nameof(type));
+
+    /// <summary>Redirects all remaining elemental damage (Fire/Cold/Lightning) to <paramref name="to"/> after standard conversion.</summary>
+    public DamageConversion SetFinalElementalTo(DamageType to) { _finalElementalTo = Destination(to); return this; }
+    /// <summary>Redirects all remaining Physical damage to <paramref name="to"/> after standard conversion.</summary>
+    public DamageConversion SetFinalPhysicalTo(DamageType to) { _finalPhysicalTo = Destination(to); return this; }
+    /// <summary>Redirects all remaining Chaos damage to <paramref name="to"/> after standard conversion.</summary>
+    public DamageConversion SetFinalChaosTo(DamageType to) { _finalChaosTo = Destination(to); return this; }
 
     /// <summary>Unresolved "gain X% of Physical Damage as Extra Damage of a random Element" percentage.
     /// Real hits resolve this to one element via <see cref="ResolveRandomElement"/> or <see cref="WithRandomElement"/>;
@@ -429,7 +447,8 @@ public sealed class DamageConversion
     {
         get
         {
-            if (HasRandomElementGain) return false;
+            if (HasRandomElementGain
+                || HasRedirects) return false;
             for (int from = 0; from < 5; from++)
                 for (int to = 0; to < 5; to++)
                     if (_global[from, to] != 0 || _skill[from, to] != 0 || _gain[from, to] != 0) return false;
@@ -520,7 +539,48 @@ public sealed class DamageConversion
         if (_physicalRandomElementGain > 0)
             result.AddGain(DamageType.Physical, element, _physicalRandomElementGain);
         result._physicalColdOrLightningGain = _physicalColdOrLightningGain;
+        CopyFinalRedirects(result);
         return result;
+    }
+
+    private void CopyFinalRedirects(DamageConversion target)
+    {
+        target._finalElementalTo = _finalElementalTo;
+        target._finalPhysicalTo = _finalPhysicalTo;
+        target._finalChaosTo = _finalChaosTo;
+    }
+
+    private bool HasRedirects => (_finalElementalTo | _finalPhysicalTo | _finalChaosTo) != 0;
+
+    // Each final rule can fire once per path, after normal conversion and gain. Consume the
+    // rule locally so a cycle can return to its starting type without repeating or affecting
+    // other paths. The three elements share one rule. History also includes intermediate types.
+    private DamageType RedirectFinal(DamageType type, out DamageTypeHistory visited)
+    {
+        byte physical = _finalPhysicalTo, elemental = _finalElementalTo, chaos = _finalChaosTo;
+        visited = DamageTypeHistory.None;
+        while (true)
+        {
+            byte destination;
+            switch (type)
+            {
+                case DamageType.Physical:
+                    destination = physical;
+                    physical = 0;
+                    break;
+                case DamageType.Chaos:
+                    destination = chaos;
+                    chaos = 0;
+                    break;
+                default:
+                    destination = elemental;
+                    elemental = 0;
+                    break;
+            }
+            if (destination == 0) return type;
+            type = (DamageType)(destination - 1);
+            visited |= DamageTypes.HistoryOf(type);
+        }
     }
 
     /// <summary>Roll a random element (Fire, Cold, or Lightning) for any pending random-element conversion and/or gain.</summary>
@@ -553,6 +613,7 @@ public sealed class DamageConversion
         if (chanceHit)
             result.AddGain(DamageType.Physical,
                 _physicalRandomElementGain > 0 ? gainElement : RollElement(random), _randomElementChanceGain);
+        CopyFinalRedirects(result);
         return result;
     }
 
@@ -580,6 +641,7 @@ public sealed class DamageConversion
         copy._physicalRandomElementConvert = _physicalRandomElementConvert;
         copy._physicalRandomElementChance = _physicalRandomElementChance;
         copy._randomElementChanceGain = _randomElementChanceGain;
+        CopyFinalRedirects(copy);
         return copy;
     }
 
@@ -629,8 +691,8 @@ public sealed class DamageConversion
 
     /// <summary>
     /// Trace raw conversion/gain quantities without applying damage modifiers. A path retains every visited type,
-    /// including intermediate elemental types after conversion to chaos. Merge only matching history/final-type
-    /// pairs: at most 31 nonempty histories exist because conversions only move forward through five types.
+    /// including intermediate elemental types after conversion to chaos. The forward pass has at most 31 nonempty histories.
+    /// Final rules then extend each path independently, including paths that return to their starting type.
     /// </summary>
     public IReadOnlyList<DamageConversionPath> Trace(DamagePacket packet)
     {
@@ -664,6 +726,15 @@ public sealed class DamageConversion
             }
             from++;
         }
+        if (HasRedirects)
+        {
+            for (int i = 0; i < result.Count; i++)
+            {
+                var p = result[i];
+                var dst = RedirectFinal(p.Type, out var visited);
+                result[i] = new(dst, p.History | visited, p.Range);
+            }
+        }
         return result.AsReadOnly();
     }
 
@@ -683,7 +754,13 @@ public sealed class DamageConversion
             double max = source.Max + incomingMax[from];
 
             var converted = NormalizedConversions(from, out double kept);
-            result[from] = new DamageRange(min * kept, max * kept);
+            var remaining = new DamageRange(min * kept, max * kept);
+            if (HasRedirects)
+            {
+                int destination = (int)RedirectFinal(type, out _);
+                result[destination] = result[destination].Add(remaining);
+            }
+            else result[from] = remaining;
 
             for (int to = from + 1; to < 5; to++)
             {

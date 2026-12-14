@@ -80,6 +80,8 @@ public static class CharacterStats
         public bool BuffAurasDoNotReachAllies { get; init; }
         public int? AttackSpeedIncreasedPct { get; init; }
         public int AttackSpeedMorePct { get; init; }
+        // Conditional attack block from the completed stat snapshot enters before these multipliers.
+        public (int Base, double Factor)? AttackBlockBeforeMultipliers { get; init; }
 
         public int AttackSpeedWithIncrease(long increased) => AttackSpeedIncreasedPct is { } basis
             ? ResolveAttackSpeed(basis + increased, AttackSpeedMorePct)

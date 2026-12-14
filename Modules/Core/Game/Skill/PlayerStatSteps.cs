@@ -514,7 +514,7 @@ public static partial class Game
                 GetIn(stats, Stat.IncreaseCritChanceByLowestOfStrOrInt));
             if (attributeCritical != 0)
                 AddTo(stats, Stat.CriticalStrikeChancePlusPct, attributeCritical);
-            DynamicScalingStats.ApplyAttributeAndPoolStats(stats);
+            DynamicScalingStats.ApplyAttributeAndPoolStats(stats, player);
             int minionDamageShare = PlayerMinionDamageShare(stats);
             if (minionDamageShare > 0)
                 AddTo(stats, Stat.DamagePlusPct, (long)GetIn(stats, Stat.MinionDamagePlusPct) * minionDamageShare / 100);
@@ -759,6 +759,19 @@ public static partial class Game
             int remoraDamage = GetIn(stats, Stat.RemoraLinkGrantsDamagePlusPctWhenOnFullLife);
             if (remoraDamage != 0 && CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, stats))
                 AddTo(stats, Stat.DamagePlusPct, remoraDamage);
+            int damageWhileAfflicted = GetIn(stats, Stat.DamagingAilmentDamagePlusPctWhileSufferingFromThatAilment);
+            if (damageWhileAfflicted != 0)
+            {
+                double now = AreaTime(player);
+                if (player.ElementalAilments.Snapshot(now).Ignite)
+                    AddTo(stats, Stat.IgniteDamagePlusPct, damageWhileAfflicted);
+                if (player.IncomingAilments.Bleeding(now))
+                    AddTo(stats, Stat.BleedingDamagePlusPct, damageWhileAfflicted);
+                if (player.IncomingAilments.PoisonStacks(now) > 0)
+                    AddTo(stats, Stat.BasePoisonDamagePlusPct, damageWhileAfflicted);
+                if (player.ElementalAilments.NextChangeAt(now) is double elemental) StatsChangeIn(elemental - now);
+                if (player.IncomingAilments.NextChangeAt(now) is double incoming) StatsChangeIn(incoming - now);
+            }
             ComputeStatSnapshotTail(PlayerTailInputs(player, stats), StatSnapshotStage.Offence);
         });
         Step(PlayerStatStep.TailCritical, (player, stats, _) =>

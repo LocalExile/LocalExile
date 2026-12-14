@@ -51,7 +51,7 @@ public sealed class ClientInbox(ConnectionPerformance? performance = null)
     readonly Queue<Func<Task>> _ready = new();
     bool _draining;
     int _frameTickCount;
-    long _frameTickLatestReadAt;
+    long _frameTickFirstReadAt, _frameTickLatestReadAt;
     long _frameTickTarget;
 
     /// <summary>Records an incoming <c>0x001b</c> tick during framed lockstep play so the next <c>0x02b7</c> frame
@@ -63,6 +63,7 @@ public sealed class ClientInbox(ConnectionPerformance? performance = null)
         {
             if (_frameTickCount >= MaxPendingTicks)
                 Interlocked.Exchange(ref _resync, 1);
+            if (_frameTickCount == 0) _frameTickFirstReadAt = readAt;
             _frameTickCount++;
             _frameTickLatestReadAt = readAt;
             _frameTickTarget = Interlocked.Read(ref _posted);
@@ -72,7 +73,7 @@ public sealed class ClientInbox(ConnectionPerformance? performance = null)
     /// <summary>Takes queued frame-synced <c>0x001b</c> ticks as a raw <paramref name="tickCount"/> once prior input
     /// batches have been handled and no deferred tick is queued or in flight, so the caller can compute both
     /// <see cref="NextAckIndex(int)"/> and the HNC side-channel word atomically under the wire gate.</summary>
-    internal bool TryTakeFramePongCount(long nowTimestamp, int maxDelayMs, out ushort serverDelayMs, out int tickCount, out long latestReadAt)
+    internal bool TryTakeFramePongCount(long nowTimestamp, int maxDelayMs, out ushort serverDelayMs, out int tickCount, out long firstReadAt)
     {
         long latest;
         lock (_ticks)
@@ -82,29 +83,33 @@ public sealed class ClientInbox(ConnectionPerformance? performance = null)
             {
                 serverDelayMs = 0;
                 tickCount = 0;
-                latestReadAt = 0;
+                firstReadAt = 0;
                 return false;
             }
             tickCount = _frameTickCount;
+            // The wire acknowledges the newest tick. The longest wait belongs to the oldest.
+            firstReadAt = _frameTickFirstReadAt;
             latest = _frameTickLatestReadAt;
             _frameTickCount = 0;
-            _frameTickLatestReadAt = 0;
+            _frameTickFirstReadAt = _frameTickLatestReadAt = 0;
         }
         int elapsed = latest != 0 ? (int)Math.Round(Stopwatch.GetElapsedTime(latest, nowTimestamp).TotalMilliseconds) : 0;
         serverDelayMs = (ushort)Math.Clamp(elapsed, 0, Math.Max(0, maxDelayMs));
-        latestReadAt = latest;
         return true;
     }
 
     /// <summary>Drains any un-flushed frame tick count when falling back to immediate/deferred Pong (for example when
     /// entering pause right after a tick arrived) so no client tick is orphaned.</summary>
-    public int DrainFrameTickCount()
+    public int DrainFrameTickCount() => DrainFrameTickCount(out _);
+
+    internal int DrainFrameTickCount(out long firstReadAt)
     {
         lock (_ticks)
         {
+            firstReadAt = _frameTickFirstReadAt;
             int count = _frameTickCount;
             _frameTickCount = 0;
-            _frameTickLatestReadAt = 0;
+            _frameTickFirstReadAt = _frameTickLatestReadAt = 0;
             return count;
         }
     }
@@ -243,7 +248,7 @@ public sealed class ClientInbox(ConnectionPerformance? performance = null)
             Interlocked.Decrement(ref pending);
             performance?.QueueDelta(-1);
         }
-        lock (_ticks) { _ticks.Clear(); _ready.Clear(); _frameTickCount = 0; _frameTickLatestReadAt = 0; }
+        lock (_ticks) { _ticks.Clear(); _ready.Clear(); _frameTickCount = 0; _frameTickFirstReadAt = _frameTickLatestReadAt = 0; }
     }
 
     /// <summary>The next batch, for the area's input phase (AreaFrames.Input).</summary>

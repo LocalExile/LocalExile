@@ -5,7 +5,10 @@ public sealed record SharedAura(AuraCatalog.Aura Aura, int Radius, int Effect);
 
 public sealed record FortificationShare(int ChampionFortification, int ChampionRadius,
     int KingmakerFortify, bool KingmakerCulling, int KingmakerCritMulti, int KingmakerIir, int KingmakerRadius,
-    (int X, int Y)? AnimatedGuardianAt);
+    (int X, int Y)? AnimatedGuardianAt)
+{
+    public (int Fortify, bool Culling, int CritMulti, int Iir, int Radius) GuardianKingmaker { get; init; }
+}
 
 public sealed record ActionSpeedFloorShare(bool OwnAura, int Radius, (int X, int Y)? AnimatedGuardianAt,
     (int X, int Y)? WearerAt = null, (int X, int Y)? CompanionAt = null);
@@ -112,7 +115,7 @@ public static class InstanceEvents
         LeagueRuntime league, AreaStatsRequest request)
     {
         var sum = new Dictionary<uint, int>();
-        foreach (var compose in ev.For(league))
+        foreach (var compose in ev.For(league, request))
         {
             IReadOnlyDictionary<uint, int>? part;
             try { part = compose(request); }
@@ -135,7 +138,7 @@ public static class InstanceEvents
     /// <summary>The league's first answer to <see cref="LeagueCategory"/>, or 60; a failing answer counts as none.</summary>
     public static int ComposeLeagueCategory(LeagueRuntime league, AreaStatsRequest request)
     {
-        foreach (var compose in LeagueCategory.For(league))
+        foreach (var compose in LeagueCategory.For(league, request))
         {
             int? value;
             try { value = compose(request); }
@@ -163,7 +166,7 @@ public static class InstanceEvents
     public static IReadOnlyList<(ushort Plugin, byte[] State)> ComposeTerrainPluginStates(LeagueRuntime league, AreaStatsRequest request)
     {
         var states = new List<(ushort Plugin, byte[] State)>();
-        foreach (var compose in TerrainPluginStates.For(league))
+        foreach (var compose in TerrainPluginStates.For(league, request))
         {
             IReadOnlyList<(ushort Plugin, byte[] State)>? part;
             try { part = compose(request); }

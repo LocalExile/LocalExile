@@ -310,8 +310,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   A tour of 3 random seeds per matching area: all 519 match. Every traced load at another seed of that tour (1215,
   `lg.ps1 loads`) matches in draws, grids, doodads, heights and transitions too, the last one (a shrine's ground,
   2_6_2) since 2026-10-29. A 5-seed tour of every supported area, stopped after 475 stops (101 areas): 469 match in
-  every layer and in the rooms' monster points; 4 do not (1_2_15 at 3 seeds, 1_2_14_2 at 1), and the port cannot
-  generate 202 of the 7700 seeds (re/011 §8).
+  every layer and in the rooms' monster points; 4 did not (1_2_15 at 3 seeds — fixed via `FillOutside` `+0x164` — and
+  1_2_14_2 at 1), and the port cannot generate 202 of the 7700 seeds (re/011 §8).
   Every load with a height capture matches cell for cell, and every one of the 186 with a transitions capture
   matches exactly (186 expected once the gate reruns: one capture was cut short by the recorder, now repaired).
   Act 5's crater effects in The Slave Pens (`GlowyFX`, `SlavePensIntroGround`: `server_only` types the client draws

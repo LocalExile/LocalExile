@@ -108,6 +108,8 @@ public static partial class Game
 
     // Plans begun when the area's 0x1d went out (PlanPopulationAhead), one per connection until its 0x7d takes it. A
     // reloaded module starts with none, and its 0x7d plans there.
+    static long PopulationRevision => GameEvents.InstancePacks.Revision + GameHooks.AreaPackScale.Revision + GameHooks.AreaPackDensity.Revision;
+
     sealed record PendingPopulation(long Revision, Task<PopulationPlan?> Plan);
     static readonly ConditionalWeakTable<Player, PendingPopulation> PopulationsAhead = new();
 
@@ -119,7 +121,7 @@ public static partial class Game
             || CaptureTour.Active(CharacterName(player)) || Monsters.Error is not null
             || MapModsOf(player)?.Get(Stat.MapNukeEverything) > 0) return;
         var layout = ArrivalLayout(player).Layout;
-        long revision = GameEvents.InstancePacks.Revision;
+        long revision = PopulationRevision;
         if (layout.Walkable is null || layout.Id == Sirus.Area || PopulationPacks(player) is not { } area) return;
         PopulationsAhead.AddOrUpdate(player, new(revision, Task.Run(() =>
         {
@@ -138,7 +140,7 @@ public static partial class Game
     {
         if (!PopulationsAhead.TryGetValue(player, out var ahead)) return null;
         PopulationsAhead.Remove(player);
-        if (await ahead.Plan is not { } plan || ahead.Revision != GameEvents.InstancePacks.Revision) return null;
+        if (await ahead.Plan is not { } plan || ahead.Revision != PopulationRevision) return null;
         if (plan.Layout == layout && plan.QuestFlags.SetEquals(player.Character.QuestFlagsSnapshot())) return plan;
         Console.WriteLine($"[gateway] {player.Connection.Remote} area {layout.Id} monsters: planned again on arrival ({(plan.Layout == layout ? "quest flags" : "arrival")} changed)");
         return null;
@@ -278,7 +280,7 @@ public static partial class Game
                 useWetlandsFallback = true;
         }
         var mapMods = MapModsOf(player);
-        var scale = mapMods?.Packs ?? default;
+        var scale = mapMods?.Packs ?? new AreaPopulation.PackScale(Size: 1);
         // Alluring side areas promote normal packs without demoting rare packs or the boss.
         if (AreaTransitionCatalog.IsVaalSideArea(layout.Hash)
             && mapMods?.Get(Stat.MapAllMonsterPacksMagicAndAllowRareChancePct) is int chance and > 0
@@ -292,6 +294,8 @@ public static partial class Game
                     && pack.Entries.All(member => MonsterModRolls.HasVarietyTag(member.Variety, "synthesised_monster"))
                     ? synthesisSize / 100d : 0,
             };
+        // A mod's change to the pack size and the number of magic and rare packs, in a map or outside one.
+        scale = GameHooks.ResolveAreaPackScale(player, scale);
         var localTransitions = layout.AreaTransitions
             .Where(t => t.Transition.TeleportTo is { } target
                 && t.Transition.Feature is null
@@ -359,7 +363,7 @@ public static partial class Game
         bool isSingleRoomRecipeArena = MapDevices.IsRecipeArea(layout.Hash)
             && !MultiRoomRecipeAreas.Contains(layout.Id)
             && localTransitions.Count == 0;
-        var spawns = AreaPopulation.Plan(area, layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY),
+        var spawns = AreaPopulation.Plan(GameHooks.ResolveAreaPackDensity(player, area), layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY),
             safePoints, points,
             AreaPopulation.PopulationSeed(layout.Hash, player.Seed), Spawnable, notes, scale,
             unassignedAtArrival: isSingleRoomRecipeArena, roomPacks: [.. trialRooms.SelectMany(r => r.Points), .. layoutPacks], shrineGuards: shrineGuards,

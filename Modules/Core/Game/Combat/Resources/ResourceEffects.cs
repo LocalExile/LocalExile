@@ -504,7 +504,16 @@ public static partial class Game
         // Decide exhaustion before clamping to zero, including fractional recovery, recoup
         // and concurrent drains. A pool already at zero need not cause a stat transition.
         if (bladefallMana > 0 && player.BladefallTrarthus is { PaysLife: false } blades)
-            blades.OutOfMana = player.PlayerMana + manaCarry + earnedMana + recoup + 1e-9 < manaSpent;
+        {
+            double available = player.PlayerMana + manaCarry + earnedMana + recoup;
+            blades.OutOfMana = available + 1e-9 < manaSpent;
+            // Keep fractional notifications separate from the press credit and shield payment.
+            double paid = blades.ManaNotificationCarry + Math.Clamp(available - (manaSpent - bladefallMana), 0, bladefallMana);
+            uint whole = (uint)Math.Min(Math.Floor(paid), uint.MaxValue);
+            blades.ManaNotificationCarry = paid - whole;
+            if (whole > 0)
+                SupportManaSpentLocked(player, blades.Skill, SupportedSkill(player, blades.Skill).Stats, whole, now);
+        }
         // Advance from live PlayerMana so Chaos DoT Mana-before-Life drain applied above is preserved.
         player.PlayerMana = RecoveryPool.Advance(player.PlayerMana, manaCap, earnedMana + recoup - manaSpent, ref manaCarry);
         if (player.PlayerMana >= manaCap && ResourceEffectsCurrent(player, state)) state.Mana.DiscardRecoveryFraction();

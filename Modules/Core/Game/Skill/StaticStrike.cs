@@ -18,6 +18,9 @@ static partial class Game
         public ushort BuffTag;
         public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Gem;
         public SupportedGem Source = null!;
+        public RuthlessUse Ruthless;
+        public bool CryExerted;
+        public int? RallyingDamage;
     }
 
     static readonly RuleTable<Player, StaticStrikeState> StaticStrikeStates = new();
@@ -94,13 +97,15 @@ static partial class Game
         }
         bool hit = false;
         var source = SupportedSkill(player, skillId);
-        var melee = AreaSkillHitForUse(ruthlessUse, player, skillId, gem, from, aim,
+        var ruthless = ruthlessUse ?? CaptureRuthlessUse(player, skillId, source.Stats.GetValueOrDefault);
+        var melee = AreaSkillHitForUse(ruthless, player, skillId, gem, from, aim,
             immediate: true, sequence: sequence, criticalRoll: criticalRoll, targetId: targetId,
             onHit: _ => hit = true, scheduledSession: session, cryExerted: cryExerted, repeat: repeat, ancestralTargets: ancestralTargets,
             rallyingDamage: rallyingDamage, traumaUse: traumaUse);
         if (!melee.IsCompleted) throw new InvalidOperationException("Scheduled Static Strike contact must not yield.");
         melee.GetAwaiter().GetResult();
-        if (hit) StartStaticStrike(player, skillId, gem, sequence, source);
+        if (hit) StartStaticStrike(player, skillId, gem, sequence, source,
+            ruthless, cryExerted, rallyingDamage);
     }
 
     static void ClearStaticStrike(Player player, StaticStrikeState state)
@@ -111,7 +116,8 @@ static partial class Game
     }
 
     static void StartStaticStrike(Player player, ushort skillId,
-        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, ushort sequence, SupportedGem source)
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, ushort sequence, SupportedGem source,
+        RuthlessUse ruthless, bool cryExerted, int? rallyingDamage)
     {
         int baseDuration = source.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
         if (baseDuration <= 0) return;
@@ -133,6 +139,9 @@ static partial class Game
         state.BuffTag = sequence;
         state.Gem = gem;
         state.Source = source;
+        state.Ruthless = ruthless;
+        state.CryExerted = cryExerted;
+        state.RallyingDamage = rallyingDamage;
         state.Running = true;
         // Client StaticStrikeNew (3.29.3c FUN_141b17220 / FUN_141b17570 / FUN_141b175d0) activates and stops its
         // native periodic beam engine only when static_strike_buff carries SourceSkill == action sequence (+0x42)
@@ -206,10 +215,10 @@ static partial class Game
         foreach (var target in targets)
         {
             int reach = Math.Max(radius, (int)Math.Ceiling(Dist(from, target.Position)) + 1);
-            var task = AreaSkillHitForUse(RuthlessUse.None, player, state.SkillId, state.Gem,
+            var task = AreaSkillHitForUse(state.Ruthless, player, state.SkillId, state.Gem,
                 from, target.Position, immediate: true, sequence: state.Sequence, melee: false, criticalRoll: null,
                 damageMore: more, radiusOverride: reach, singleStrikeTarget: target.Id,
-                scheduledSession: session, cryExerted: false, allowMeleeSplash: false);
+                scheduledSession: session, cryExerted: state.CryExerted, rallyingDamage: state.RallyingDamage, allowMeleeSplash: false);
             if (!task.IsCompleted) throw new InvalidOperationException("Static Strike beam contact must not yield.");
             task.GetAwaiter().GetResult();
         }

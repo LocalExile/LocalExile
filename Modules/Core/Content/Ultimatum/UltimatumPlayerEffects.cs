@@ -6,6 +6,9 @@ namespace GameServer.Modules.Ultimatum;
 public sealed partial class UltimatumModule
 {
     readonly object playerEffectOwner = new();
+    readonly object enemyAuraProjectionOwner = new();
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, TrialEnemyAuraProjection> trialEnemyAuraProjections = new();
+    sealed class TrialEnemyAuraProjection { public GameArea? Area; public int Value; }
 
     public static int Vulnerability(double elapsed) => (int)Math.Clamp(Math.Floor(Math.Max(0, elapsed)) * 2, 0, 50);
     public static bool DamageDisabled(double elapsed) => elapsed >= 8 && (elapsed - 8) % 8 < 2;
@@ -14,6 +17,7 @@ public sealed partial class UltimatumModule
     {
         foreach (var (key, value) in buff.Stats)
         {
+            if (key == Stat.BaseAuraSkillsAffectingAlliesAlsoAffectEnemies) continue;
             // Treat lightning paid on skill use as damage from this modifier.
             // Scale its contribution only, before combining it with other sources.
             int amount = key == Stat.SelfLightningDamageOnSkillUsePctManaSpentOnCost
@@ -61,6 +65,9 @@ public sealed partial class UltimatumModule
                         ChargesOf(p).Enqueue(new ChargeEvent.Grant(type, -losses, "Ultimatum charge loss"));
             }
         }
+        int enemyAuraProjection = live.Run.Current == UltimatumRun.Stage.Fighting
+            ? buffs.Sum(b => b.Stats.GetValueOrDefault(Stat.BaseAuraSkillsAffectingAlliesAlsoAffectEnemies)) : 0;
+        SetTrialEnemyAuraProjection(p, enemyAuraProjection);
         if (view.Effects.SequenceEqual(hashes) && view.DynamicPhase == dynamicPhase) return;
         if (enabled) ShowRuin(p, live); // A replacement module restores the count even before the next hit.
         var stats = new Dictionary<uint, int>();
@@ -77,8 +84,24 @@ public sealed partial class UltimatumModule
         await Task.CompletedTask;
     }
 
+    void SetTrialEnemyAuraProjection(Player p, int value)
+    {
+        if (value == 0 && !trialEnemyAuraProjections.TryGetValue(p, out _)) return;
+        var current = trialEnemyAuraProjections.GetOrCreateValue(p);
+        var area = p.Frames.Area;
+        if (current.Area == area && current.Value == value) return;
+        if (current.Area is { } previous && current.Value != 0)
+            previous.RemoveStatBuff(new(p.Id), enemyAuraProjectionOwner);
+        current.Area = area;
+        current.Value = value;
+        if (area is not null && value != 0)
+            area.SetStatBuff(new(p.Id), enemyAuraProjectionOwner,
+                new Dictionary<uint, int> { [Stat.BaseAuraSkillsAffectingAlliesAlsoAffectEnemies] = value });
+    }
+
     void ClearPlayerEffects(Player p)
     {
+        SetTrialEnemyAuraProjection(p, 0);
         if (!views.TryGetValue(p, out var view)) return;
         p.Frames.Area?.RemoveStatBuff(new(p.Id), playerEffectOwner);
         p.Area.Buffs.Clear(p.Id, BuffRows.Find("ultimatum_ruin"), p.Id);

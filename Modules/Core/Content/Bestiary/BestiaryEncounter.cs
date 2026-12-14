@@ -884,8 +884,12 @@ public sealed partial class BestiaryEncounter
             double angle = Math.Atan2(towards.Y - py, towards.X - px);
             var cell = layout.Near(((int)Math.Round(px + EinharDistance * Math.Cos(angle)), (int)Math.Round(py + EinharDistance * Math.Sin(angle))));
             if (!layout.WalkableFor(cell.X, cell.Y, 0)) cell = (px, py);
+            // Start Einhar with mission = 1 in 0x02bb itself so Einhar.ot's create_state_mission_0 never runs
+            // AddAttachedOffset('Metadata/Effects/Quest/orangeexclamationmark.ao', root, ...) against his rig (invalid bone "root").
             uint id = await SpawnMonster(player, einhar, live.Run.Level, MonsterRarity.Normal, cell.X, cell.Y, friendly: true, instanceOwned: true,
-                owned: (_, m) => { m.AlliedFighter = true; m.Aggro = true; }, ownedKit: EinharKit(player, einhar, live.Run.Level));
+                owned: (_, m) => { m.AlliedFighter = true; m.Aggro = true; },
+                shape: obj => obj.StateMachine is { } states ? obj with { StateMachine = states.Set(MissionState, 1) } : obj,
+                ownedKit: EinharKit(player, einhar, live.Run.Level));
             if (id == 0) return;
             int npc = einhar.ComponentsOrBase.ToList().IndexOf("NPC");
             int npcComponent = npc >= 0 ? npc : BestiaryEffects.NpcComponent;
@@ -905,14 +909,6 @@ public sealed partial class BestiaryEncounter
                 player.Instance.World.MonsterOrigins.TryRemove(id, out _);
                 await SendWorldRemoval(player, id, $"Einhar 0x{id:x} removed");
                 return;
-            }
-            int machine = einhar.ComponentsOrBase.ToList().IndexOf("StateMachine");
-            if (machine >= 0 && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.StateMachine is { } states)
-            {
-                var on = states.Set(MissionState, 1);
-                player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = on } };
-                if (player.Area.Monsters.TryGetValue(id, out var body)) body.States = on;
-                await SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, (byte)machine, on), "0x02bc Einhar mission state 1 (no exclamation mark)");
             }
             if (live.Left || live.Stopped) return;
             await SendEffect(player, live, BestiaryEffects.ArriveBody(cell, live.Rng.NextDouble() * 2 * Math.PI), BestiaryEffects.EffectLifeFrames, "einhar arrives");

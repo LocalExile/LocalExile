@@ -27,7 +27,8 @@ public static partial class Game
             };
             var cast = new FusilladeCast(detonates, Math.Clamp(context.Get(Stat.KineticFusilladeMaximumFloatingProjectiles), 0, 256),
                 ProjectileRuntime.Time(SkillDurationModifiers.Seconds(context.Own(Stat.BaseSkillEffectDuration), context.PlayerStat, context.Own)),
-                ProjectileRuntime.Time(Math.Max(0, interval) / 1000d), targetingRadius,
+                ProjectileRuntime.Time(detonates ? Math.Max(0, interval) / 1000d
+                    : SkillDurationModifiers.Seconds(interval, context.PlayerStat, context.Own)), targetingRadius,
                 context.Get(Stat.KineticFusilladeDamagePlusPctFinalPerProjectileFired), area);
             return use with
             {
@@ -85,6 +86,9 @@ public static partial class Game
             queue.Targets.Clear();
             int generation = ++queue.Generation;
             Runtime.Schedule(Runtime.Now + cast.Duration, Fire);
+            if (!cast.Detonates && use.Emitter.Id == Player.Id && shot.FiresWandProjectiles)
+                SpellslingerOnWandRelease(Player, this, ((int)Math.Round(use.Aim.X), (int)Math.Round(use.Aim.Y)),
+                    Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
             if (ServerTrace.Projectiles)
                 Console.WriteLine($"[gateway] {Player.Connection.Remote} fusillade hold effect={shot.Effect} "
                     + $"count={queue.Bolts.Count} time={Runtime.Now} due={Runtime.Now + cast.Duration}");
@@ -112,7 +116,7 @@ public static partial class Game
         {
             var cast = bolt.Shot.Fusillade!;
             double more = Math.Max(0, 1 + queue.Fired * (cast.DamageMorePerShot / 100d));
-            var shot = bolt.Shot.ScaleHitAndAilmentDamage(more) with { Fusillade = null };
+            var shot = bolt.Shot.ScaleHitAndAilmentDamage(more) with { Fusillade = null, FiresWandProjectiles = false };
             var use = bolt.Use with
             {
                 Origin = bolt.Position, Payload = shot, RadialLaunchOffset = 0,

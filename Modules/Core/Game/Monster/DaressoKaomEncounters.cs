@@ -49,7 +49,7 @@ public static class DaressoKaomEncounters
     const string VolcanoChargeArt = "Metadata/Effects/Spells/monsters_effects/act4/Kaom/volcano/chargeup.ao";
     const string VolcanoImpactArt = "Metadata/Effects/Spells/monsters_effects/act4/Kaom/volcano/volcanicimpact.ao";
     const string LavaPoolArt = "Metadata/Effects/Spells/monsters_effects/act4/Kaom/volcano/loop_lavapool.ao";
-    const string SwordTornadoArt = "Metadata/Effects/Spells/monsters_effects/act4/Daresso/sword_ground/swordtornado_02/swordtornado.ao";
+    internal const string SwordTornadoArt = "Metadata/Effects/Spells/monsters_effects/act4/Daresso/sword_ground/swordtornado_02/swordtornado.ao";
     const string DaressoReaveArt = "Metadata/Effects/Spells/monsters_effects/act4/Daresso/reave/daressoreave.ao";
 
     const string PitGateType = "Metadata/Terrain/Mountain/Arena/Pit/Objects/PitGate";

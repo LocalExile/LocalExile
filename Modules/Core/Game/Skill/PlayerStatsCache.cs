@@ -139,7 +139,12 @@ public static partial class Game
     /// <summary>The area's stat buffs on a player's entity changed (AreaStatBuffs): its pools and sources are built again.</summary>
     internal static void PlayerStatBuffsChanged(Player player)
     {
-        if (!FrameStatsOf.TryGetValue(player, out var frame) || frame.Graph is not { } graph) return;
+        if (!FrameStatsOf.TryGetValue(player, out var frame) || frame.Graph is not { } graph)
+        {
+            if (!player.Closed && !player.LeavingArea && player.Pools.Level > 0 && player.Area is not null)
+                RebuildPools(player);
+            return;
+        }
         RebuildPools(player);
         graph.MarkRule((int)PlayerStatStep.Sources);
         // The client's panel and skills follow them, once for the frame.
@@ -211,8 +216,9 @@ public static partial class Game
         readers[(int)PlayerStatChange.Minions] = [PlayerStatStep.Sources, PlayerStatStep.Golems, PlayerStatStep.Offerings];
         readers[(int)PlayerStatChange.Leech] =
             [PlayerStatStep.Sources, PlayerStatStep.AttackSpeed, PlayerStatStep.Recovery, PlayerStatStep.LeechingDefences];
-        readers[(int)PlayerStatChange.ElementalAilments] = [PlayerStatStep.Sources, PlayerStatStep.Recovery, PlayerStatStep.TailCritical];
-        readers[(int)PlayerStatChange.IncomingAilments] = [PlayerStatStep.Sources];
+        readers[(int)PlayerStatChange.ElementalAilments] =
+            [PlayerStatStep.Sources, PlayerStatStep.Recovery, PlayerStatStep.TailOffence, PlayerStatStep.TailCritical];
+        readers[(int)PlayerStatChange.IncomingAilments] = [PlayerStatStep.Sources, PlayerStatStep.TailOffence];
         readers[(int)PlayerStatChange.God] = [PlayerStatStep.Sources, PlayerStatStep.God];
         readers[(int)PlayerStatChange.Panel] = [];
         readers[(int)PlayerStatChange.Resonance] = [PlayerStatStep.Resonance];
@@ -400,7 +406,8 @@ public static partial class Game
         // Revisions only increase, so reloading several providers together needs just one rebuild.
         long sourcesRev = statsRev + GameEvents.PlayerStatSources.Revision + GameEvents.PoolSources.Revision
             + GameEvents.ItemStatSources.Revision + GameEvents.ItemExtraMods.Revision + GameEvents.GrantedPassives.Revision
-            + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision;
+            + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision
+            + GameEvents.EquipmentHandRules.Revision;
         if (frame.SourceHooksRevision != sourcesRev)
         {
             if (frame.SourceHooksRevision >= 0)

@@ -11,6 +11,15 @@ using static Program;
 /// </summary>
 internal static class CampaignBossHelpers
 {
+    // The Shaman's Profane Thralls belong to the same heart phase as their summoner.
+    public static void IncludeGuardSummons(GameArea area, HashSet<uint> guards)
+    {
+        if (guards.Count == 0) return;
+        foreach (var (child, monster) in area.Monsters)
+            if (!monster.Dead && monster.Hostile && monster.SummonerId is uint guard && guards.Contains(guard))
+                guards.Add(child);
+    }
+
     public const string InvulnerableStatKey = "campaign_boss_invulnerable";
     public static readonly IReadOnlyDictionary<uint, int> CannotBeDamagedStats =
         new Dictionary<uint, int> { [Stat.BaseCannotBeDamaged] = 1 };
@@ -220,6 +229,25 @@ internal static class CampaignBossHelpers
         return id;
     }
 
+    // Object endpoints follow their actors. For a rotating ray, update the free endpoint on the same beam.
+    public static Task<uint> UpdateBeam(Player runner, uint beamId, uint fromId, (int X, int Y) from,
+        uint toId, (int X, int Y) to, ushort row, Func<bool> current) =>
+        UpdateBeam(runner, beamId, new BeamEffectObject(from.X, from.Y, fromId, to.X * BeamEffectObject.WorldPerCell,
+            to.Y * BeamEffectObject.WorldPerCell, toId, row), current);
+
+    public static async Task<uint> UpdateBeam(Player runner, uint beamId, BeamEffectObject beam, Func<bool> current)
+    {
+        if (beamId != 0)
+        {
+            await SendWorldRecord(runner, beamId, InstanceEntities.BeamUpdate(beamId, beam), null, still: current);
+            return beamId;
+        }
+        uint id = runner.TakeObjectId();
+        return await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id,
+            InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob()), null,
+            still: current, wake: true, awaitBirth: false) ? id : 0;
+    }
+
     public static async Task ExpireEffects(Player runner, List<TimedEffect> list, double now)
     {
         for (int i = list.Count - 1; i >= 0; i--)
@@ -296,6 +324,23 @@ internal static class CampaignBossHelpers
             (removed ??= []).Add(id);
         }
         return removed;
+    }
+
+    // The boss frame checks its life floor on life updates. During a form swap the incoming
+    // actor can inherit a higher floor than its own next phase. The overlay stays latched
+    // until the hidden flag clears, even when combat resumes without a life change.
+    public static void PublishBossBarProtection(GameArea area, uint id, SpawnedMonster boss, bool immune)
+    {
+        int floor = immune && boss.MaxLife > 0 ? (int)Math.Ceiling(100.0 * boss.Life / boss.MaxLife)
+            : boss.LifePhases?.NextPercent ?? 0;
+        area.Stats.Set(id, Stat.CannotDropBelowPctLife, floor);
+        area.Stats.Set(id, Stat.VirtualIsHiddenMonster, immune ? 1 : 0);
+    }
+
+    public static void ClearBossBarProtection(GameArea area, uint id)
+    {
+        area.Stats.Set(id, Stat.CannotDropBelowPctLife, 0);
+        area.Stats.Set(id, Stat.VirtualIsHiddenMonster, 0);
     }
 
     public static void SetInvulnerable(Player runner, uint id, SpawnedMonster m, bool invulnerable, ushort? buffRow = null)

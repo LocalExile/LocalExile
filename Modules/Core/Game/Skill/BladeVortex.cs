@@ -95,7 +95,8 @@ public static partial class Game
             run.Hit = hit;
 
             RemoveExpiredBladeVortex(actor, run, row);
-            if (run.Blades.Count == 0) run.Spacing = 0;
+            bool startsEmpty = run.Blades.Count == 0;
+            if (startsEmpty) run.Spacing = 0;
             ushort actorSkill = actor == Player.Id ? skill : (ushort)0x4000;
             (ushort Id, ushort Action)? active = SkillsFor(Player).ActionHash(source.Effect) is ushort action
                 ? (actorSkill, action) : null;
@@ -113,6 +114,8 @@ public static partial class Game
             SyncBladeVortexBuffs(actor, run);
 
             UpdateBladeVortexInterval(run);
+            if (startsEmpty && SkillsFor(Player).EffectId(source.Effect) == "BladeVortexAltX")
+                run.NextHit = Runtime.Now;
             ScheduleBladeVortex(actor, run, row);
             return expiry;
         }
