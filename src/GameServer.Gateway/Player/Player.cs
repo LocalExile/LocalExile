@@ -114,6 +114,7 @@ public sealed record MonsterDelayedStrike(double Seconds, string? MarkerArt, str
     public double PulseSeconds { get; init; }
     public double PulseRadius { get; init; }
     public double TargetRadius { get; init; }
+    public bool StationaryPulses { get; init; }
 }
 
 /// <summary>Objects a monster's skill leaves in the area: its thrown traps (Game.MonsterTraps).</summary>
@@ -212,6 +213,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>A body summoned for the skill uses it (a monster's totem): its action is sent without the totem flags,
     /// as the player's totem proxy is, so it plays the skill rather than another summon.</summary>
     public bool Proxy { get; init; }
+    public ushort ArcMinionVarietyHash { get; init; }
+    public int ArcMinionChainRange { get; init; }
     /// <summary>Native source ailment chances and modifiers, consumed once by the ordinary incoming-hit path.</summary>
     public PlayerElementalAilments.HitSettings Ailments { get; init; }
     public int SkillPhysicalToFire { get; init; }
@@ -264,6 +267,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public MonsterDelayedStrike? Strike { get; init; }
     public MonsterDelayedStrike? Aftershock { get; init; }
     public double AftershockDamageFactor { get; init; } = 1;
+    public (double X, double Y)? KnockbackDirection { get; init; }
+    public bool GuaranteedAccuracy { get; init; }
     /// <summary>How many times one use hits (Double Strike's 1 + base_skill_number_of_additional_hits, Dual Strike's two
     /// when dual wielding): each after the first lands on the clip's next contact frame, and one whose clip has no such
     /// frame does not land.</summary>

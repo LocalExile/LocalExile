@@ -13,6 +13,7 @@ public static partial class Game
     internal const int CarrionQueenSpawnEffect = 2071;
     internal const int TriskeriakiTailEffect = 4424;
     internal const int ParasiteTreeSummonEffect = 884;
+    internal const int MassSummonBloodRavensEffect = 6252;
 
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadMonsterMinionsData()
@@ -38,6 +39,23 @@ public static partial class Game
                 return null;
             return new(ape.Row, 1, 0, NoRewards: true, catalog.CastTimeMs(effect) / 1000d,
                 catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d);
+        }
+        if (effect == MassSummonBloodRavensEffect)
+        {
+            // The mass action has its own count and no alternate_minion. BloodwingSummonBloodRaven
+            // identifies the matching raven via SummonedSpecificMonsters 62.
+            var ravenStats = NativeMonsterSkillStats(catalog, effect, level);
+            int count = NativeMonsterStat(ravenStats, Stat.NumberOfBloodRavensToSummon);
+            int duration = NativeMonsterStat(ravenStats, Stat.BaseSkillEffectDuration);
+            return count > 0 && duration > 0
+                && Monsters.Find("Metadata/Monsters/SummonedSkull/SummonedBloodRavenBossBloodwing") is { Supported: true } raven
+                ? new(raven.Row, count, 0, NoRewards: true, catalog.CastTimeMs(effect) / 1000d,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)
+                {
+                    Lifetime = duration / 1000d,
+                    DiesWithParent = NativeMonsterStat(ravenStats, Stat.MinionDiesWhenParentDies) != 0,
+                }
+                : null;
         }
         if (effect == TriskeriakiTailEffect)
         {

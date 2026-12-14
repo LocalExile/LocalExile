@@ -1551,7 +1551,10 @@ public static partial class DeepwaterVelka
                 var to = player.Layout.Near(a.Centre);
                 Interlocked.Increment(ref player.ActionCount);
                 if (await global::Game.FadeTeleportPlayer(player, to, $"Allflame ArenaTeleporter 0x{a.Teleporter.Id:x}"))
+                {
+                    await GameEvents.RunLocalGateUsed(player);
                     module.Log($"{CharacterName(player)}: used ArenaTeleporter 0x{a.Teleporter.Id:x} -> ({to.X}, {to.Y})");
+                }
             }
             finally { await End(action); }
             return true;

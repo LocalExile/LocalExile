@@ -7,8 +7,7 @@ using static Program;
 /// <summary>
 /// Act 6 — The Karui Fortress (<c>2_6_5</c>) Tukohama, Karui God of War encounter controller:
 /// <list type="bullet">
-/// <item>Perimeter Scorching Ray (<c>TukohamaPuiTotemBeam[5789]</c>) and fire-mortar totems
-/// (<c>PuiTotemTukohamaMinion[4255]</c>, <c>NoRewards = true</c>) placed at cached <c>BeamTotemSpawner</c> markers.</item>
+/// <item>A single invulnerable Tukohama’s Suffering casts a rotating Scorching Ray throughout the fight.</item>
 /// <item><b>50% HP Invulnerability Phase</b>: <c>CampaignBossHelpers.SetInvulnerable</c> + <c>tukohama_shield</c> (848),
 /// summoning tethered <c>TukohamaShieldTotem[5793]</c> (<i>Tukohama's Protection</i>) at <c>ShieldingTotemSpawner</c>
 /// markers that must be destroyed to drop Tukohama's shield and resume damage (persisted via <c>SyncSavedPhases</c>).</item>
@@ -28,12 +27,12 @@ internal sealed class TukohamaEncounter : IEncounter
 
     const string PhaseKey = "Tukohama";
     static readonly int[] PhaseThresholds = [50];
-    static readonly int[] BossEffects = [406, 5373, 5302, 6664, 6665];
+    const int Sunder = 6664, Slam = 6665;
+    static readonly int[] BossEffects = [406, 5373, 5302, Sunder, Slam];
 
     const ushort ShieldBuffRow = 848; // tukohama_shield
 
-    const string ShieldArt = "Metadata/Effects/Spells/monsters_effects/tukohama_e/shieldingtotem/shield.ao";
-    const string ShieldBeamArt = "Metadata/Effects/Spells/monsters_effects/tukohama_e/shieldingtotem/shieldingbeam.ao";
+    const ushort ShieldBeam = 44, FireBeam = 48; // MiscBeams
     const string SunderSurgeArt = "Metadata/Effects/Spells/monsters_effects/tukohama_e/sunder_surge.ao";
     const string FireQuakeArt = "Metadata/Effects/Spells/monsters_effects/tukohama_e/totemsunder/firequake_01_slam.ao";
     const string SlamMarkerArt = "Metadata/Effects/Spells/monsters_effects/tukohama_e/totemslam/marker.ao";
@@ -46,8 +45,6 @@ internal sealed class TukohamaEncounter : IEncounter
 
     public TukohamaEncounter(EncounterContext context) => this.context = context;
 
-    EncounterOutput Output => context.Output;
-    EncounterMath Formulas => context.Formulas;
     EncounterRng Rng => context.Rng;
 
     public Task Bind(Player viewer) => Task.CompletedTask;
@@ -79,8 +76,7 @@ internal sealed class TukohamaEncounter : IEncounter
     {
         readonly TukohamaEncounter encounter;
         readonly GameArea area;
-        EncounterOutput Output => encounter.Output;
-        EncounterMath Formulas => encounter.Formulas;
+        readonly InstanceWorld world;
         EncounterRng Rng => encounter.Rng;
         readonly List<(int X, int Y)> beamSpots;
         readonly List<(int X, int Y)> shieldSpots;
@@ -96,12 +92,15 @@ internal sealed class TukohamaEncounter : IEncounter
         (int X, int Y) center;
         bool initialized, cleaned, stopped, shieldPhaseActive;
         double nextChaseAt, nextSunderAt, nextSlamAt, nextTotemAt, nextPerimeterPulseAt, nextCombatTotemPulseAt;
-        int perimeterSweepStep;
+        uint rayTotem, ray;
+        double rayStarted, nextRayUpdate, nextRayHit;
+        readonly Dictionary<uint, uint> links = [];
 
         public Fight(TukohamaEncounter encounter, Player owner)
         {
             this.encounter = encounter;
             area = owner.Area;
+            world = owner.Instance.World;
             var placed = AreaPlacements(owner);
             cachedMiddle = placed.Of("Metadata/MiscellaneousObjects/ArenaMiddle").FirstOrDefault() is { } m ? (m.X, m.Y) : null;
             beamSpots = [.. placed.Of("Metadata/Monsters/Tukohama/BeamTotemSpawner").Select(p => (p.X, p.Y))];
@@ -111,8 +110,15 @@ internal sealed class TukohamaEncounter : IEncounter
         public void StopAndClear()
         {
             stopped = true;
+            ArenaHazards.RetireObjects(area, [.. links.Values, .. effects.Select(f => f.Id)]);
+            if (ray != 0) ArenaHazards.RetireObjects(area, [ray]);
+            RetireMonsters(area, world, perimeterTotems.Concat(combatTotems).Concat(shieldTotems));
             if (bossId != 0 && area.Monsters.TryGetValue(bossId, out var b))
+            {
+                if (shieldPhaseActive) b.LifePhases?.Cancel();
                 ClearInvulnerableOnUnload(area, bossId, b, ShieldBuffRow);
+                ClearBossBarProtection(area, bossId);
+            }
         }
 
         public async Task Step(Player runner, double now)
@@ -140,6 +146,7 @@ internal sealed class TukohamaEncounter : IEncounter
             if (!initialized)
             {
                 initialized = true;
+                PublishBossBarProtection(area, bossId, boss, boss.LifePhases!.Active);
                 center = cachedMiddle ?? pos;
                 boss.Aggro = true;
                 boss.Target = target;
@@ -151,6 +158,7 @@ internal sealed class TukohamaEncounter : IEncounter
                 nextTotemAt = now + 6.5;
                 nextPerimeterPulseAt = now + 3.0;
                 nextCombatTotemPulseAt = now + 4.0;
+                rayStarted = now;
                 await SpawnPerimeterTotems(runner, boss);
                 Console.WriteLine($"[gateway] Tukohama controller active for 0x{bossId:x} (phases done {boss.LifePhases!.Completed})");
             }
@@ -164,35 +172,32 @@ internal sealed class TukohamaEncounter : IEncounter
             await StepCombatTotems(runner, boss, target, now);
 
             var phases = boss.LifePhases!;
+            // Protection prevents damage while Tukohama continues to chase and attack.
             if (shieldPhaseActive)
             {
-                bool anyShieldAlive = shieldTotems.Any(id => runner.Area.Monsters.TryGetValue(id, out var st) && Alive(st));
-                if (!anyShieldAlive)
+                foreach (uint id in shieldTotems)
+                {
+                    if (area.Monsters.TryGetValue(id, out var totem) && Alive(totem)) continue;
+                    shieldTotems.Remove(id);
+                    if (links.Remove(id, out uint link)) await Game.SendWorldRemoval(runner, link, null);
+                }
+                if (shieldTotems.Count == 0)
                 {
                     shieldPhaseActive = false;
-                    shieldTotems.Clear();
                     SetInvulnerable(runner, bossId, boss, false, ShieldBuffRow);
                     MarkPhaseCompleted(runner.Instance, PhaseKey, phases.Completed);
                     phases.Finish();
+                    PublishBossBarProtection(area, bossId, boss, false);
                     nextSunderAt = now + 2.5;
                     nextSlamAt = now + 5.5;
                     Console.WriteLine($"[gateway] Tukohama 0x{bossId:x}: Tukohama's Protection destroyed; shield dropped");
                 }
-                return;
             }
-
-            // Guarantee vulnerability outside shield phase.
-            if (boss.Effects[Stat.BaseCannotBeDamaged] != 0)
-                SetInvulnerable(runner, bossId, boss, false, ShieldBuffRow);
-
-            // 50% HP shield phase: summon tethered TukohamaShieldTotem(s)
-            if (!phases.Active && phases.Completed < 1 && phases.Begin(boss.Life, boss.MaxLife))
+            else if (phases.Active || phases.Begin(boss.Life, boss.MaxLife))
             {
                 shieldPhaseActive = true;
                 SetInvulnerable(runner, bossId, boss, true, ShieldBuffRow);
-                boss.Walk.Teleport(center.X, center.Y, now);
-                await Output.SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, center.X, center.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
-                await SpawnTimedEffect(runner, effects, center, ShieldArt, now + 3.0, scale: 1.3f);
+                PublishBossBarProtection(area, bossId, boss, true);
                 await SpawnShieldTotems(runner, boss, now);
                 Console.WriteLine($"[gateway] Tukohama 0x{bossId:x}: 50% HP invulnerability phase -> {shieldTotems.Count} Protection totem(s)");
                 return;
@@ -224,7 +229,7 @@ internal sealed class TukohamaEncounter : IEncounter
             if (now >= nextSlamAt && dist <= 34)
             {
                 nextSlamAt = now + (phases.Completed > 0 ? 7.5 : 9.5);
-                if (await CastAction(runner, bossId, boss, 6665, aim, 1.5, now, "[Tukohama] Slam") is { } gen)
+                if (await CastSpecial(runner, boss, Slam, aim, now, "[Tukohama] Slam") is { } gen)
                 {
                     var impact = WalkableNear(runner, aim);
                     await SpawnTimedEffect(runner, effects, impact, SlamMarkerArt, now + 1.15, scale: 1.35f);
@@ -238,7 +243,7 @@ internal sealed class TukohamaEncounter : IEncounter
             if (now >= nextSunderAt && dist <= 55)
             {
                 nextSunderAt = now + (phases.Completed > 0 ? 5.5 : 7.0);
-                if (await CastAction(runner, bossId, boss, 6664, aim, 1.25, now, "[Tukohama] Sunder") is { } gen)
+                if (await CastSpecial(runner, boss, Sunder, aim, now, "[Tukohama] Sunder") is { } gen)
                 {
                     double angle = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
                     var atk = HybridAttack(boss, DamageType.Fire, 0.8, 0.75, 11);
@@ -257,68 +262,77 @@ internal sealed class TukohamaEncounter : IEncounter
             nextChaseAt = await StepChaseOrMelee(runner, bossId, boss, target, now, nextChaseAt, hits, meleeScale: 1.1);
         }
 
+        // The damage lands before the animation ends. A chase during that recovery moves
+        // only the server estimate until the client starts its next action and snaps to it.
+        Task<int?> CastSpecial(Player runner, SpawnedMonster boss, int effect, (int X, int Y) aim, double now, string log)
+        {
+            double duration = Game.SkillsFor(runner).CastTimeMs(effect) / 1000d + runner.LockstepActionTail;
+            return CastAction(runner, bossId, boss, effect, aim, duration, now, log, attackInPlace: true);
+        }
+
         async Task SpawnPerimeterTotems(Player runner, SpawnedMonster boss)
         {
-            List<(int X, int Y)> spots = beamSpots.Count > 0
-                ? beamSpots
-                : [.. Enumerable.Range(0, 4).Select(i => RingSpot(runner, center, i * (Math.PI / 2.0) + Math.PI / 4.0, 32))];
-            for (int i = 0; i < spots.Count && i < 6; i++)
+            // The campaign room has just one marker. Reserve the central one for the ray on every layout.
+            var spots = beamSpots.Distinct().OrderBy(p => Distance(p, center)).DefaultIfEmpty(center).Take(6);
+            foreach (var spot in spots)
             {
-                string variety = (i & 1) == 0 ? RageTotem : BeamTotem;
-                uint tid = await SpawnAdd(runner, variety, boss.Level, spots[i], bossId, perimeterTotems,
+                string variety = rayTotem == 0 ? BeamTotem : RageTotem;
+                uint tid = await SpawnAdd(runner, variety, boss.Level, spot, bossId, perimeterTotems,
                     ownedCurrent: () => !stopped && !cleaned && Alive(boss));
-                if (tid != 0 && runner.Area.Monsters.TryGetValue(tid, out var tm))
-                    SetInvulnerable(runner, tid, tm, true, CannotBeDamagedBuff);
+                if (tid == 0 || !area.Monsters.TryGetValue(tid, out var tm)) continue;
+                if (variety == BeamTotem) rayTotem = tid;
+                SetInvulnerable(runner, tid, tm, true, CannotBeDamagedBuff);
             }
         }
 
         async Task SpawnShieldTotems(Player runner, SpawnedMonster boss, double now)
         {
-            List<(int X, int Y)> spots = shieldSpots.Count > 0
-                ? shieldSpots
-                : [RingSpot(runner, center, 0, 22), RingSpot(runner, center, Math.PI, 22)];
-            for (int i = 0; i < spots.Count && i < 3; i++)
+            // Prefer the four authored positions. Fill gaps only if the room is missing a marker.
+            var fallback = Enumerable.Range(0, 4).Select(i => RingSpot(runner, center, i * Math.PI / 2, 48));
+            foreach (var spot in shieldSpots.Concat(fallback).Select(p => WalkableNear(runner, p)).Distinct())
             {
-                uint tid = await SpawnAdd(runner, ShieldTotem, boss.Level, spots[i], bossId, shieldTotems,
+                if (shieldTotems.Count >= 4 || stopped || !Alive(boss)) break;
+                uint tid = await SpawnAdd(runner, ShieldTotem, boss.Level, spot, bossId, shieldTotems,
                     rarity: MonsterRarity.Unique, ownedCurrent: () => !stopped && !cleaned && Alive(boss));
-                if (tid != 0)
-                    await SpawnTimedEffect(runner, effects, spots[i], ShieldBeamArt, now + 4.5, scale: 1.15f);
+                if (tid == 0 || !area.Monsters.TryGetValue(tid, out var tm)) continue;
+                uint link = await UpdateBeam(runner, 0, tid, tm.Walk.Position(now), bossId, boss.Walk.Position(now), ShieldBeam,
+                    () => !stopped && Alive(boss) && Alive(tm));
+                if (link != 0) links.Add(tid, link);
             }
-            if (shieldTotems.Count == 0)
-            {
-                // Safety fallback: never strand Tukohama invulnerable if spawn failed.
-                shieldPhaseActive = false;
-                SetInvulnerable(runner, bossId, boss, false, ShieldBuffRow);
-            }
+            // An empty wave completes through the same phase gate on the next step.
         }
 
         async Task StepPerimeterTotems(Player runner, SpawnedMonster boss, Player target, double now)
         {
-            if (now < nextPerimeterPulseAt || perimeterTotems.Count == 0) return;
+            if (now >= nextRayUpdate && area.Monsters.TryGetValue(rayTotem, out var source) && Alive(source))
+            {
+                const int length = 90;
+                nextRayUpdate = now + 0.1;
+                double angle = (now - rayStarted) * Math.Tau / 12;
+                var origin = source.Walk.Position(now);
+                var end = (origin.X + (int)Math.Round(length * Math.Cos(angle)),
+                    origin.Y + (int)Math.Round(length * Math.Sin(angle)));
+                bool Current() => !stopped && Alive(boss) && Alive(source);
+                ray = await UpdateBeam(runner, ray, rayTotem, origin, 0, end, FireBeam, Current);
+                if (now >= nextRayHit && Current())
+                {
+                    nextRayHit = now + 0.25;
+                    await HitBeamLine(runner, rayTotem, source, origin, angle, length, 5,
+                        ElementalSpellAttack(source, DamageType.Fire, 0.25, length), Current);
+                }
+            }
+            if (now < nextPerimeterPulseAt || perimeterTotems.Count <= 1) return;
             nextPerimeterPulseAt = now + (shieldPhaseActive ? 2.6 : 3.6);
             var aim = target.Walk.Position(now);
-            int idx = perimeterSweepStep++;
             foreach (uint tid in perimeterTotems.ToArray())
             {
-                if (!runner.Area.Monsters.TryGetValue(tid, out var tm) || !Alive(tm)) continue;
-                var tpos = tm.Walk.Position(now);
-                if (tm.Variety?.Id == BeamTotem)
-                {
-                    // Sweeping Scorching Ray fire beam across the arena
-                    double angle = Math.Atan2(center.Y - tpos.Y, center.X - tpos.X) + Math.Sin(idx * 0.7) * 0.45;
-                    await SpawnTimedEffect(runner, effects, tpos, SunderSurgeArt, now + 0.9, scale: 0.95f);
-                    await HitBeamLine(runner, tid, tm, tpos, angle, 55, 5.0,
-                        ElementalSpellAttack(tm, DamageType.Fire, 0.65, 55), () => !stopped && Alive(boss));
-                }
-                else
-                {
-                    // Fire mortar volley targeting player vicinity
-                    var rng = Rng;
-                    var drop = RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 4 + rng.NextDouble() * 10);
-                    await SpawnTimedEffect(runner, effects, drop, SlamMarkerArt, now + 1.25, scale: 0.95f);
-                    hits.Add(new(now + 1.2, tid, tm, drop, 9,
-                        ElementalSpellAttack(tm, DamageType.Fire, 0.75, 9), null, FireQuakeArt, 0.95f));
-                }
+                if (tid == rayTotem || !area.Monsters.TryGetValue(tid, out var tm) || !Alive(tm)) continue;
+                // Fire mortar volley targeting player vicinity
+                var rng = Rng;
+                var drop = RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 4 + rng.NextDouble() * 10);
+                await SpawnTimedEffect(runner, effects, drop, SlamMarkerArt, now + 1.25, scale: 0.95f);
+                hits.Add(new(now + 1.2, tid, tm, drop, 9,
+                    ElementalSpellAttack(tm, DamageType.Fire, 0.75, 9), null, FireQuakeArt, 0.95f));
             }
         }
 
@@ -357,6 +371,10 @@ internal sealed class TukohamaEncounter : IEncounter
             shieldPhaseActive = false;
             SetInvulnerable(runner, bossId, boss, false, ShieldBuffRow);
             hits.Clear();
+            if (ray != 0) await Game.SendWorldRemoval(runner, ray, null);
+            ray = 0;
+            foreach (uint link in links.Values) await Game.SendWorldRemoval(runner, link, null);
+            links.Clear();
             await RetireMonsters(runner, perimeterTotems);
             perimeterTotems.Clear();
             await RetireMonsters(runner, combatTotems);

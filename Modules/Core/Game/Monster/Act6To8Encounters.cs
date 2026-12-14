@@ -270,7 +270,7 @@ internal static class Act6To8Driver
     /// <summary>Starts a boss skill action, freezes walk in place, bumps <c>ActionGeneration</c> and <c>BusyUntil</c>.</summary>
     public static async Task<int?> CastAction(Player runner, uint id, SpawnedMonster boss, int effect,
         (int X, int Y) target, double duration, double now, string? log = null, uint? targetObjectId = null,
-        bool useMonsterOrder = false)
+        bool useMonsterOrder = false, bool attackInPlace = false, Action<ushort>? onStarted = null)
     {
         var pos = boss.Walk.Position(now);
         boss.Walk.Order(pos.X, pos.Y, now);
@@ -283,9 +283,12 @@ internal static class Act6To8Driver
         {
             var here = boss.Walk.Position(AreaTime(runner));
             seq = useMonsterOrder ? boss.NextSequence() : runner.NextActionSequence();
-            return InstanceProtocol.ActionStarted(id, here.X, here.Y, target.X, target.Y, skillId, seq,
-                useMonsterOrder ? runner.MonsterOrderFlags : (ushort)0x0408, targetObjectId: targetObjectId);
+            ushort flags = useMonsterOrder ? runner.MonsterOrderFlags : (ushort)0x0408;
+            if (attackInPlace) flags |= 0x0001; // Keep the aim, skip the client's melee walk-up.
+            return InstanceProtocol.ActionStarted(id, here.X, here.Y, target.X, target.Y, skillId, seq, flags,
+                targetObjectId: targetObjectId);
         }, log);
+        if (sent) onStarted?.Invoke(seq);
         if (sent && SkillsFor(runner).IsChannelled(effect))
             SendAfter(runner, Math.Max(0.35, duration), () =>
                 !boss.Dead && boss.ActionGeneration == gen

@@ -764,7 +764,7 @@ public static partial class Game
         // (0x1b4 records replace no skill record, so no skill-bar restore is due).
         await SendPlayerStatSnapshot(player,
             () => PlayerSkillsBatchesIfChanged(player, skills),
-            $"0x02bc player Actor: {skills.Count} skill(s), charge stats");
+            $"player Actor: {skills.Count} skill(s), stats ({why})");
         await SendPlayerEnergyShield(player);
     }
 }

@@ -190,6 +190,7 @@ public sealed partial class DelveModule
                 foreach (uint id in state.Trail) await RemoveSceneObject(modPlayer, id);
             state.Trail.Clear();
             ResetDarknessState(abortPlayer, state, clearBuffs: !abortPlayer.Closed && !abortPlayer.LeavingArea);
+            await RemoveVaultEncounter(modPlayer, state);
         }
         var leavingPlayer = PlayerOf(modPlayer);
         if (!leavingPlayer.Closed && !leavingPlayer.LeavingArea && leavingPlayer.Connection.PlayerSent)
@@ -208,6 +209,7 @@ public sealed partial class DelveModule
     {
         var player = PlayerOf(modPlayer);
         if ((state.Rail ??= DelveRailRoute.Load(modPlayer.AreaId, player.Seed)) is not { } rail) return;
+        await RemoveVaultEncounter(modPlayer, state);
         if (state.Trail.Contains(state.DestinationLight)) state.DestinationLight = 0;
         ClearAllTrailLights(player, state);
         foreach (uint id in state.Trail) await RemoveSceneObject(modPlayer, id);

@@ -9,12 +9,29 @@ internal static class MonsterDirectedAttacks
     internal const int ArchitectBloodBeam = 9591;
     internal const int BeastCleave = 7307;
     internal const int DjinnWaterBeam = 11694;
+    internal const int DoubleSlashBloodwing = 5949;
 
-    internal static bool Handles(int effect) => effect is BeastCleave or ArchitectSawblades or ArchitectBloodBeam or DjinnWaterBeam;
+    internal static bool UsesCastTime(int effect) => effect is BeastCleave or ArchitectSawblades or ArchitectBloodBeam or DjinnWaterBeam;
+    internal static bool Handles(int effect) => effect == DoubleSlashBloodwing || UsesCastTime(effect);
 
     internal static async Task Run(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, int action,
-        double startsAt, double duration, (int X, int Y) origin, (int X, int Y) aim)
+        double startsAt, double duration, (int X, int Y) origin, (int X, int Y) aim, ushort sequence)
     {
+        if (attack.Effect == DoubleSlashBloodwing)
+        {
+            if (monster.Variety is not { } variety) return;
+            var waves = LacerateWaves.At(origin, aim, (int)(attack.AreaRadius * monster.Effects.AreaScaleFactor), 60);
+            var clip = SkillsFor(player).MonsterContact(variety.Id, "DoubleSlashMainhand", sequence);
+            // Keep the original facing, but check who is inside each wave at its own contact.
+            for (int phase = 0; phase < 2; phase++)
+            {
+                double fraction = clip is { LengthMs: > 0, Contacts: [_, _] }
+                    ? (double)clip.Contacts[phase].Ms / clip.LengthMs : phase == 0 ? .3 : 2d / 3;
+                if (!await WaitMonsterActionTime(player, id, monster, action, startsAt + duration * fraction)) return;
+                await HitTargets(point => waves.Covers(phase, point, body: 1));
+            }
+            return;
+        }
         if (attack.Effect == ArchitectBloodBeam)
         {
             await BloodBeam(player, id, monster, attack, action, startsAt, duration, origin, aim);
@@ -46,10 +63,15 @@ internal static class MonsterDirectedAttacks
         foreach (double fraction in fractions)
         {
             if (!await WaitMonsterActionTime(player, id, monster, action, startsAt + duration * fraction)) return;
+            await HitTargets(Inside);
+        }
+
+        Task HitTargets(Func<(int X, int Y), bool> covers)
+        {
             var peers = player.Instance.Presence.PlayersExcept(player.Id);
-            await Task.WhenAll(peers.Prepend(player)
+            return Task.WhenAll(peers.Prepend(player)
                 .Where(target => !target.Closed && !target.LeavingArea && ReferenceEquals(target.Instance, player.Instance))
-                .Select(target => ArenaHazards.Hit(target, id, monster, attack, Inside,
+                .Select(target => ArenaHazards.Hit(target, id, monster, attack, covers,
                     () => MonsterActionCurrent(player, id, monster, action))));
         }
     }
