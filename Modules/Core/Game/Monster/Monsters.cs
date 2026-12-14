@@ -1196,6 +1196,7 @@ public static partial class Game
             StatsTrailingFloat = 3.0f,
             StatsTrailingFlag = 1,
             ActorStance = carriesBoulder ? MonsterNativeCombatCues.BoulderStance
+                : ShavronneBrutusEncounter.StartsRestrained(player, variety) ? ShavronneBrutusEncounter.CradleStance
                 : MonsterCandidateCues.IsMalice(variety) ? MonsterCandidateCues.MaliceDeathStance : Arakaali.Stance(player, variety),
             AnimationSeed = animationSeed,
             HasDialogue = waitingForBanditChoice,
@@ -2717,7 +2718,14 @@ public static partial class Game
             }
             if (wheelAttack && a.Effect == MonsterNativeCombatCues.BoulderThrow) projectileAim = playerAt;
             byte[] actionBytes;
-            if (hillockSlam)
+            // Casticus's throw action can leave the client standing through the next chase. Play the
+            // same clip that times the server projectile without starting a second action on the client.
+            if (a.Effect == BossKits.BloodwingShieldThrow && m.Variety is { } bloodwingBoss
+                && a.Projectile?.AnimationKey is { } throwKey
+                && SkillsFor(player).MonsterContact(bloodwingBoss.Id, throwKey, seq) is { LengthMs: > 0 } shield)
+                actionBytes = MonsterNativeCombatCues.StartRigClip(id, shield.Index,
+                    (float)(shield.LengthMs / (seconds * 1000)), from, aim);
+            else if (hillockSlam)
                 actionBytes = MonsterNativeCombatCues.StartAnimation(id, seconds, MonsterNativeCombatCues.HillockSlamAnimation, from, aim);
             else if (a.ComboSteps is { Count: > 0 } && MonsterCandidateCues.IsDisgustVomit(m.Variety, a.Effect))
                 actionBytes = MonsterNativeCombatCues.StartAnimation(id, seconds, MonsterCandidateCues.DisgustVomitAnimation, from, aim);
@@ -3138,7 +3146,7 @@ public static partial class Game
         }
         if (a.Effect is int directed && MonsterDirectedAttacks.Handles(directed))
         {
-            await MonsterDirectedAttacks.Run(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
+            await MonsterDirectedAttacks.Run(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim, seq);
             return false;
         }
         if (a.Effect == HydraDoomArrowEffect && m.Variety?.Row == 5176)
@@ -3156,6 +3164,21 @@ public static partial class Game
             && a.Summon is null && a.Trap is null && a.AreaRadius > 0)
         {
             await RunMonsterChargedBlast(player, id, m, a, chargedEffect, action, areaAim, startedAt, seconds, seq);
+            return false;
+        }
+        if (a.Effect == MassSummonBloodRavensEffect && a.Summon is { } ravens && m.Variety is { } bloodwing
+            && SkillsFor(player).MonsterContact(bloodwing.Id, "SpellAreaOfEffect", seq)
+                is { LengthMs: > 0, Contacts: { } contacts } ravenClip && contacts.Count >= ravens.Count)
+        {
+            // BlackguardInquisitorBoss.act has six contacts in spellcast1. The skill requests only five birds.
+            var single = ravens with { Count = 1 };
+            for (int i = 0; i < ravens.Count; i++)
+            {
+                double releaseAt = startedAt + seconds * contacts[i].Ms / ravenClip.LengthMs;
+                var next = await WaitSharedMonsterAction(player, id, m, action, releaseAt);
+                if (!ContinueMonsterAction(ref player, next)) return false;
+                await MonsterSummon(player, id, m, single, beamOrigin, onSpawn: null, exactAim: true);
+            }
             return false;
         }
         // The contact: the clip's keyframe (the Spitter's attack1 spits at 37.5 % of the attack; GGG's melee hits land by
@@ -3492,7 +3515,7 @@ public static partial class Game
 
     internal static bool RetainsMonsterProjectileAim(SkillCatalog catalog, MonsterAttack attack) =>
         ShouldUseOrdinaryMonsterProjectileFlight(attack) || attack.Projectile is { Lobbed: false } shot
-        && (shot.Variation > 0 || OrdinaryRangedAttack.IsWeaponShot(catalog, attack, shot));
+        && (attack.Effect == BossKits.BloodwingShieldThrow || shot.Variation > 0 || OrdinaryRangedAttack.IsWeaponShot(catalog, attack, shot));
 
     static bool IsArcMinion(SpawnedMonster minion, uint summoner, ushort varietyHash) =>
         minion is { Hostile: true, Dead: false, Life: > 0, WorldHidden: false }
