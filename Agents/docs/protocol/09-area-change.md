@@ -132,6 +132,11 @@ keeps the ids of the last list it sent (`ChooserList`).
   - The chooser can join any instance or create a new one.
   - An instance with no players is kept for 6 minutes (`Lifetime`). `TimeLeft` is the full lifetime while someone is in
     it.
+  - A new instance can hold the one its creator left (`transfer` with `New` and `HoldsSource`; `PendingTransfer.HoldsPrevious`
+    on the Gateway, whose `InstanceStore` keeps the same rule): the held instance is not pruned before its holder, so a
+    side area entered from a map keeps the map alive however long the player stays in it, and the chooser's `TimeLeft`
+    for it follows the holder's. A town is never held; a transfer with an `Instance` or another character's `Owner`
+    holds nothing.
 - **Auth** owns the registry and issues tickets (`InstanceDirectory`, control port 127.0.0.1:20495). Control ops:
   `resolve`, `list`, `transfer` (returns the new `Ticket`), `leave`, `set_level` (`Level`: saved to the account store and
   carried by the character's next tickets). A `leave` from an older ticket of a character whose latest ticket is in the

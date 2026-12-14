@@ -431,6 +431,9 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
             {
                 AreaInstanceState? inst;
                 uint ticket;
+                bool personal = !string.IsNullOrWhiteSpace(req.Owner)
+                    && !string.Equals(req.Owner, info.Character, StringComparison.OrdinalIgnoreCase);
+                bool holds = req.Instance == 0 && !personal && req.New && req.HoldsSource;
                 lock (_lifecycle)
                 {
                     if (!_links.TryGetValue(info.Character, out var link) || !OwnsConnectionLocked(req.Ticket, info)
@@ -443,12 +446,11 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                                 req.Area, info.CharacterId?.ToString("N"), req.Party, checkVisibility: true)
                             : registry.EnterExisting(req.Instance, info.Character, info.League?.Name, info.League?.Ssf ?? false,
                                 req.Area, info.CharacterId?.ToString("N")))
-                        : !string.IsNullOrWhiteSpace(req.Owner)
-                            && !string.Equals(req.Owner, info.Character, StringComparison.OrdinalIgnoreCase)
-                            ? registry.EnterPersonal(req.Area, info.Character, req.Owner, info.League?.Name, info.League?.Ssf ?? false,
+                        : personal
+                            ? registry.EnterPersonal(req.Area, info.Character, req.Owner!, info.League?.Name, info.League?.Ssf ?? false,
                                 info.CharacterId?.ToString("N"))
                         : req.New ? registry.EnterNew(req.Area, info.Character, info.League?.Name, info.League?.Ssf ?? false,
-                            info.CharacterId?.ToString("N"), req.Seed)
+                            info.CharacterId?.ToString("N"), req.Seed, holds ? info.Instance : 0)
                         : registry.Enter(req.Area, info.Character, info.League?.Name, info.League?.Ssf ?? false,
                             info.CharacterId?.ToString("N"));
                     if (inst is null) return new ControlResponse { Ok = false, Error = $"instance {req.Instance} unavailable in this league" };
@@ -460,6 +462,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                 {
                     Ok = true, Area = inst.AreaHash, Instance = inst.Id, Created = inst.Created.ToUnixTimeMilliseconds(),
                     Seed = inst.Seed, IsTown = inst.IsTown, Ticket = ticket,
+                    Holds = holds ? inst.Holds : 0,
                 };
             }
             case "set_level":

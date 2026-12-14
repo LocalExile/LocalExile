@@ -34,7 +34,11 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     /// <summary>Gets or creates the instance state before a connection opens (during a transfer's "Entering" wait),
     /// without claiming a connection slot: a newly created state starts with <see cref="InstanceState.EmptySince"/> set
     /// so it still expires after <c>lifetime</c> if the client never connects.</summary>
-    public InstanceState Prepare(ulong id, long created, string? soloOwner = null)
+    public InstanceState Prepare(ulong id, long created, string? soloOwner = null) => Prepare(id, created, soloOwner, null);
+
+    /// <summary><see cref="Prepare(ulong, long, string?)"/>; a state created here holds <paramref name="holds"/>
+    /// (<see cref="InstanceState.Holds"/>) when that one is still kept.</summary>
+    public InstanceState Prepare(ulong id, long created, string? soloOwner, InstanceState? holds)
     {
         InstanceState state;
         List<InstanceState>? evicted;
@@ -47,7 +51,11 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
             {
                 var presence = _instances.Where(e => e.Key.Id == id && e.Key.Created == created)
                     .Select(e => e.Value.Presence).FirstOrDefault();
-                _instances[instanceKey] = state = new InstanceState(presence) { EmptySince = now };
+                _instances[instanceKey] = state = new InstanceState(presence)
+                {
+                    EmptySince = now,
+                    Holds = holds is not null && _instances.ContainsValue(holds) ? holds : null,
+                };
             }
             else if (state.Connections == 0)
             {
@@ -131,11 +139,22 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     List<InstanceState>? PruneLocked(DateTimeOffset now)
     {
         if (_instances.Count == 0) return null;
+        HashSet<InstanceState>? gone = null;
+        foreach (var state in _instances.Values)
+            if (state.EmptySince is { } t && now - t >= lifetime)
+                (gone ??= new(ReferenceEqualityComparer.Instance)).Add(state);
+        // An instance held by one that stays, stays too (and then keeps what it holds), as on Auth.
+        for (bool kept = gone is not null; kept && gone!.Count > 0;)
+        {
+            kept = false;
+            foreach (var holder in _instances.Values)
+                if (holder.Holds is { } held && !gone.Contains(holder) && gone.Remove(held)) kept = true;
+        }
         List<(ulong Id, long Created, string? SoloOwner)>? expiredKeys = null;
         List<InstanceState>? evicted = null;
         foreach (var (key, state) in _instances)
         {
-            if (state.EmptySince is { } t && now - t >= lifetime)
+            if (gone is not null && gone.Contains(state))
             {
                 (expiredKeys ??= []).Add(key);
                 (evicted ??= []).Add(state);
@@ -428,6 +447,9 @@ public sealed partial class InstanceState
     public volatile List<SavedMonster>? Monsters;
     public int Connections;
     public DateTimeOffset? EmptySince;
+    /// <summary>The instance this one holds, as on Auth (<c>AreaInstanceState.Holds</c>): it is not dropped while this
+    /// one is kept. Set when the store creates this state (<see cref="InstanceStore.Prepare"/>).</summary>
+    public InstanceState? Holds { get; internal init; }
     readonly Dictionary<string, (uint Id, Item Weapon)> _startWeapons = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Puts a character's start weapon (<see cref="PlayerInventories.StartWeapon"/>) on this instance's ground

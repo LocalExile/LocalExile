@@ -1635,6 +1635,8 @@ public static partial class Game
         string? leagueForm = player.Character.LeagueForm;
         // A copy of an instance (InstanceCopy) is a new instance at the source's seed, with the source's composed area.
         var copy = t.New && t.Instance == 0 ? t.CopyOf : null;
+        // A new instance that keeps the one the player leaves open (PendingTransfer.HoldsPrevious).
+        bool holds = t.New && t.Instance == 0 && t.HoldsPrevious;
         uint seed = copy is { Seed: not 0 } && t.Seed == 0 ? copy.Seed : t.Seed;
         if (copy is not null && (copy.Source.KeptAreaStats is null || seed == 0))
         {
@@ -1647,16 +1649,17 @@ public static partial class Game
         // Run Auth's transfer request off the area frame so other players keep stepping and a disconnect that stops
         // AreaFrames.Drive() still releases any newly issued ticket.
         ControlResponse r;
+        var request = new ControlRequest
+        {
+            Op = "transfer", Ticket = sourceTicket, Area = t.Area, Instance = t.Instance, New = t.New, Seed = seed,
+            Owner = t.InstanceOwner, HoldsSource = holds,
+        };
         try
         {
-            r = await call(new ControlRequest
-            {
-                Op = "transfer", Ticket = sourceTicket, Area = t.Area, Instance = join != 0 ? join : t.Instance, New = t.New, Seed = seed,
-                Owner = t.InstanceOwner,
-            }).ConfigureAwait(false);
+            r = await call(join != 0 ? request with { Instance = join } : request).ConfigureAwait(false);
             // The party member's instance may be gone or closed to this player: the default choice then.
             if (join != 0 && !r.Ok)
-                r = await call(new ControlRequest { Op = "transfer", Ticket = sourceTicket, Area = t.Area, Instance = t.Instance, New = t.New, Seed = seed, Owner = t.InstanceOwner }).ConfigureAwait(false);
+                r = await call(request).ConfigureAwait(false);
             else if (join != 0) Console.WriteLine($"[gateway] {remote} transfer: joins party instance {join}");
         }
         catch (Exception ex)
@@ -1680,11 +1683,16 @@ public static partial class Game
             await FailOnFrame(fail, restoreSession: hcDead, resumeVitals: hcDead).ConfigureAwait(false);
             return;
         }
+        // The new instance holds the one the player leaves only when Auth holds it too (Auth keeps both alike).
+        InstanceState? destination = holds && r.Holds != 0 && r.Holds == player.InstanceNumber && !r.IsTown
+            ? Program.Instances.Prepare(r.Instance, r.Created, soloOwner, holds: player.Instance) : null;
+        if (holds && destination?.Holds is null)
+            Console.WriteLine($"[gateway] {remote} transfer: instance {r.Instance} does not hold {player.InstanceNumber} (Auth holds {r.Holds})");
         // A copy fills the new instance before anyone can be sent to it: a new instance of the same area at the source's
         // seed, which has not composed its own area yet.
         if (copy is not null
             && (r.Area != t.Area || r.Seed != seed || r.IsTown
-                || !Program.Instances.Prepare(r.Instance, r.Created, soloOwner).CopyAreaFrom(copy.Source, copy.ExtraStats)))
+                || !(destination ?? Program.Instances.Prepare(r.Instance, r.Created, soloOwner)).CopyAreaFrom(copy.Source, copy.ExtraStats)))
         {
             Console.WriteLine($"[gateway] {remote} transfer failed: instance {r.Instance} (area 0x{r.Area:x4}, seed {r.Seed}) cannot be a copy");
             Program.Instances.ClearPreparedLayoutIfEmpty(r.Instance, r.Created, soloOwner);

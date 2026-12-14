@@ -36,6 +36,10 @@ public sealed record PendingTransfer(ushort Area, ulong Instance, bool New, bool
     /// <summary>With <see cref="New"/>: the new instance plays the level of another instance of the same area
     /// (<see cref="InstanceCopy"/>).</summary>
     public InstanceCopy? CopyOf { get; init; }
+
+    /// <summary>With <see cref="New"/>: the new instance holds the one the player leaves (<see cref="InstanceState.Holds"/>),
+    /// which then stays at least as long, so the player can come back to it from the new one.</summary>
+    public bool HoldsPrevious { get; init; }
 }
 
 /// <summary>A new instance that copies <paramref name="Source"/>'s level: its area stats, display stats, league category

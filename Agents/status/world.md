@@ -80,7 +80,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [09](../docs/protocol/09-area-change.md) §4.
 - Campaign chests and breakables keep the same seeded positions across entry routes and leave entrances clear.
 - Instances: one per town (all 12 act towns from WorldAreas `IsTown`);
-  other areas get private instances that live 6 minutes once empty.
+  other areas get private instances that live 6 minutes once empty, or as long as a new instance made to hold them
+  (`PendingTransfer.HoldsPrevious`).
   Code: `InstanceRegistry.cs`, `WorldAreaTowns.cs`.
   Docs: [09](../docs/protocol/09-area-change.md).
 - Walk maps and area transitions captured from the client on first visit (optional, `live.ps1 -Walkmaps`: without
