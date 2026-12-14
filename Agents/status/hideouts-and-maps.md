@@ -236,6 +236,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Smuggler's Caches in maps: area modifiers can add caches, scale Rogue Markers and Blueprint chances as caches open,
   and drop fully revealed Blueprints. Open caches stay open on re-entry.
   Every cache drops at least one regular contract; Atlas and league scaling only add more (not checked live).
+  From level 50 each of those contracts can be a blueprint instead, not beside it (the 15% chance is ESTIMATED).
   ESTIMATED: below level 48 (Act 6 caches at 45-47) the contract is a Bunker or Underbelly at the area's level.
 - Heist quest contracts (not checked live): after the Trial Run each cache drops one open quest contract (not one
   held or completed, the preceding contract done first). A finished chain's unique finale drops from caches as a
