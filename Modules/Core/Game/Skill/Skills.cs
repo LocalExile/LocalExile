@@ -1732,6 +1732,7 @@ public static partial class Game
         }
         if (!triggered && CurseCatalog.Hex(SkillsFor(player).EffectId(effect)) && IsBaneLinkedHex(player, gem))
             return "this curse is triggered by Bane";
+        if (!triggered && SkillProxyCapabilityRefusal(player, effect, skillId) is { } proxyRefusal) return proxyRefusal;
         if ((AllTravelSkillsDisabled(player, effect) ?? TravelSkillsExceptDashDisabled(player, effect, skillId) ?? TravelSkillsDisabledByMap(player, effect)) is { } travel) return travel;
         if (gem.Supports.Any(s => s.Effect.Added.Contains(36))
             && !TriggeredSpellExecutable(player, skillId, gem)

@@ -29,6 +29,9 @@ public static partial class Game
             return true;
         if (gem.WornGrant is { EffectId: JunBloodRageEffect })
             return !gem.Supports.Any(s => s.Effect.Added.Any(t => t is 25 or 32 or 35 or 36));
+        if (IsDarkBargain(player, gem.Effect) || payload == "DarkPactAltY")
+            return SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality).CanHit;
+        if (IsAfflictionEffect(payload)) return true;
         if (gem.WornGrant is { } consecrate && IsConsecrateGrant(consecrate)) return true;
         if (payload is FrostShieldEffect or SigilOfPowerEffect) return gem.Stats.GetValueOrDefault(Stat.IsTotem) == 0;
         if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect or AmbushEffect or "FrostblinkAltX"
@@ -97,6 +100,14 @@ public static partial class Game
         if ((brandOrigin is null || triggerbotsMayReplaceOrigin)
             && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget, out var botRelease, allowDead))
             return botRelease;
+        if (IsDarkBargain(player, gem.Effect) || effectId == "DarkPactAltY")
+        {
+            var sacrifice = new SacrificeUse(player, id, skill.Effect, skill.Gem, triggered: true);
+            var critical = CaptureSkillCriticalRoll(player, id);
+            return () => { if (current()) session.Enqueue(() => DarkBargainTriggeredCast(player, session, id, skill, aim, current, sacrifice, critical, brandOrigin)); };
+        }
+        if (IsAfflictionEffect(effectId))
+            return () => { if (current()) session.Enqueue(() => { if (current()) ReleaseAffliction(player, gem, aim, current); return Task.CompletedTask; }); };
         if (IsBrandRecall(player, gem.Effect))
             return () => session.Enqueue(async () =>
             {

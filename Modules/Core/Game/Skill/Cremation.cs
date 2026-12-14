@@ -70,11 +70,13 @@ public static partial class Game
             }
         }
 
-        void ReleaseCremation(ushort skill, (int X, int Y) aim, uint target, bool volcano, double now,
-            Func<bool> current, Action<(int X, int Y), int, double> hit, double more)
+        internal void ReleaseCremation(ushort skill, (int X, int Y) aim, uint target, bool volcano, double now,
+            Func<bool> current, Action<(int X, int Y), int, double> hit, double more,
+            SupportedGem? capturedGem = null, IReadOnlyDictionary<uint, int>? casterStats = null,
+            PlacedAreaHit? placement = null, bool totem = false)
         {
-            var gem = SupportedSkill(Player, skill);
-            var stats = CharacterPlayerStats(Player);
+            var gem = capturedGem ?? SupportedSkill(Player, skill);
+            var stats = casterStats ?? CharacterPlayerStats(Player);
             var combined = MergeSkillStats(stats, gem.Stats);
             int Own(uint key) => gem.Stats.GetValueOrDefault(key);
             int Owner(uint key) => stats.GetValueOrDefault(key);
@@ -94,9 +96,9 @@ public static partial class Game
                     : new(target, Player.Area.Monsters.GetValueOrDefault(target)!);
                 if (corpse.Value is not { } victim || !IsCorpse(victim) || !victim.Hostile || victim.Ailments.Shattered) return;
                 at = victim.Walk.Position(now);
-                ConsumeSpellCorpse(corpse.Key, victim, now);
+                ConsumeSpellCorpse(corpse.Key, victim, now, playerConsumes: placement is null && !totem);
                 Effect(at.X, at.Y, DetonateDeadArt, ProjectileRuntime.Time(.5), radius);
-                ApplyCorpseExplosion(skill, victim.MaxLife, at, radius, now, more: more);
+                ApplyCorpseExplosion(skill, victim.MaxLife, at, radius, now, placement: placement, more: more, totem: totem);
             }
             while (cremationGeysers.Count >= limit) RemoveCremationGeyser(cremationGeysers.First!);
             uint id = Player.TakeObjectId();
@@ -126,9 +128,9 @@ public static partial class Game
                     if (fresh.Value is { } consumed)
                     {
                         var pos = consumed.Walk.Position(shotAt);
-                        ConsumeSpellCorpse(fresh.Key, consumed, shotAt);
+                        ConsumeSpellCorpse(fresh.Key, consumed, shotAt, playerConsumes: placement is null && !totem);
                         Effect(pos.X, pos.Y, DetonateDeadArt, ProjectileRuntime.Time(.5), radius);
-                        ApplyCorpseExplosion(skill, consumed.MaxLife, pos, radius, shotAt, more: more);
+                        ApplyCorpseExplosion(skill, consumed.MaxLife, pos, radius, shotAt, placement: placement, more: more, totem: totem);
                     }
                 }
                 double angle = random.NextDouble() * Math.Tau;
@@ -151,6 +153,34 @@ public static partial class Game
             cremationGeysers.Remove(geyser);
             Player.UntrackProjectileObject(id);
             WorldRecords(id, () => [InstanceProtocol.RemoveObject(id)], remove: true);
+        }
+
+        internal void SchedulePlacedCremation(PlacedSkills.Placed placed, PlacedAreaHit placement, double more, double now,
+            Func<bool> current)
+        {
+            var lifetime = CombatLifetime;
+            var source = SupportedSkill(Player, placed.Skill) with { Stats = placed.Own };
+            var caster = placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(Player));
+            bool Current() => Active && ReferenceEquals(lifetime, CombatLifetime) && current()
+                && !Player.Closed && !Player.LeavingArea && Player.PlayerLife > 0;
+            ScheduleContact(ProjectileRuntime.Time(now), Current, () =>
+                ReleaseCremation(placed.Skill, placed.At, 0, false, ProjectileWorldTime(Player), Current,
+                    (at, radius, time) => placement.Apply(Player, at, radius, time), more,
+                    capturedGem: source, casterStats: caster, placement: placement));
+        }
+
+        internal void ScheduleTotemCremation(TotemState.Totem totem, ushort sequence, double now, Func<bool> current,
+            double more)
+        {
+            var lifetime = CombatLifetime;
+            var source = SupportedSkill(Player, totem.SkillId);
+            var caster = TotemCasterStats(CharacterPlayerStats(Player));
+            bool Current() => Active && ReferenceEquals(lifetime, CombatLifetime) && current()
+                && SpellTotemCurrent(Player, totem);
+            ScheduleContact(ProjectileRuntime.Time(now), Current, () =>
+                ReleaseCremation(totem.SkillId, totem.At, 0, false, ProjectileWorldTime(Player), Current,
+                    (at, radius, time) => TotemNovaLocked(Player, this, totem, at, radius, sequence),
+                    more, capturedGem: source, casterStats: caster, totem: true));
         }
 
         void ClearCremationGeysers()
