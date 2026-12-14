@@ -932,12 +932,12 @@ public static partial class Game
                 var unallocatedCounts = new Dictionary<uint, int>();
                 foreach (ushort node in tree.NodesInRadius(socket, conversion.Radius))
                 {
-                    if (conquered.Contains(node) || tree.Find(node) is not { } passive
-                        || passive.IsAscendancy || passive.IsStart || passive.IsJewelSocket || passive.IsMastery
-                        || passive.IsProxy || passive.IsExpansion) continue;
+                    if (tree.Find(node) is not { } passive || passive.IsAscendancy || passive.IsStart
+                        || passive.IsJewelSocket || passive.IsMastery || passive.IsProxy || passive.IsExpansion)
+                        continue;
                     if (allocated.Contains(node) && nodeStats.TryGetValue(node, out var stats))
                         AddCounts(allocatedCounts, stats);
-                    else if (!allocated.Contains(node))
+                    else if (!allocated.Contains(node) && !conquered.Contains(node))
                         AddCounts(unallocatedCounts, UnallocatedStats(node, passive));
                 }
                 foreach (var stat in scaling)
