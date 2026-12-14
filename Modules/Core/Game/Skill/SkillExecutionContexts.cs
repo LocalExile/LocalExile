@@ -165,7 +165,7 @@ public static partial class Game
             || IsRighteousFireTotem(effectId) || IsTotemBrandEffect(effectId)
             || IsChannelledSpellTotemEffect(player, effect) || IsStormbind(player, effect)
             || effectId is WitherEffect or ForceWallEffect or FlameWallEffect or FrostShieldEffect or SigilOfPowerEffect
-                or CorpseBodyswapEffect or BodyswapSacrificeEffect
+                or CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect
             || ArcProxyEffect(effectId) || IsAbsolutionHitSpell(player, effect) || SpellTotemNova(player, effect)
             || ShockNovaEffect(effectId) || GlacialCascadeEffect(effectId) || BladefallEffect(effectId)
             || FrostBombEffect(effectId) || VoidSphereEffect(effectId) || HydrosphereEffect(effectId)

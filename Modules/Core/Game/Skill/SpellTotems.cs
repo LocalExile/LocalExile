@@ -472,7 +472,7 @@ public static partial class Game
                 TickWinterOrbTotem(player, totem, range, now, bytes, gem.Gem);
                 continue;
             }
-            if (effect == CorpseBodyswapEffect)
+            if (effect is CorpseBodyswapEffect or BodyswapTriggeredEffect)
             {
                 CastCorpseBodyswapTotem(player, totem, now, bytes);
                 if (movement is not null && now >= totem.NextCast)
@@ -619,8 +619,9 @@ public static partial class Game
                 || cremation && !volcano && PlacedCremationCorpseNearLocked(player, totem.At, now);
             bool stateReady = (!affliction || afflictionState) && (!(detonateDead || cremation) || volcano || corpseState);
             bool targetless = desecrate || affliction && afflictionState || cremation && volcano
-                || (detonateDead || cremation) && corpseState || cloneArrow;
+                || (detonateDead || cremation) && corpseState;
             if (!stateReady
+                || cloneArrow && target.Monster is null
                 || (formation is null && target.Monster is null && summon is null && golem is null && !zone && !targetless)
                 || TotemCastSeconds(player, totem, now) is not double seconds)
             {
@@ -1004,20 +1005,24 @@ public static partial class Game
             }
             if (cloneArrow)
             {
-                if (target.Monster is null) { totem.NextCast = now + .25; continue; }
+                if (target.Monster is null) continue;
+                long due = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast));
                 bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
                 var castAim = target.Monster.Walk.Position(now);
-                var spell = SupportedSkill(player, totem.SkillId);
-                var caster = TotemCasterStats(CharacterPlayerStats(player));
-                ReleaseProxyCloneArrow(player, session, totem.SkillId, spell, effect, totem.At, castAim, Current, caster,
-                    to =>
-                    {
-                        totem.Relocate(to);
-                        if (totem.Movement is null)
-                            player.SetObjectBlocker(totem.Id, to.X, to.Y, totem.BodySize, true);
-                        session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, to.X, to.Y,
-                            worldZ: InstanceProtocol.FollowTerrainZ), "Blink Arrow totem landing");
-                    });
+                session.ScheduleContact(due, Current, () =>
+                {
+                    var spell = SupportedSkill(player, totem.SkillId);
+                    var caster = TotemCasterStats(CharacterPlayerStats(player));
+                    ReleaseProxyCloneArrow(player, session, totem.SkillId, spell, effect, totem.At, castAim, Current, caster,
+                        to =>
+                        {
+                            totem.Relocate(to);
+                            if (totem.Movement is null)
+                                player.SetObjectBlocker(totem.Id, to.X, to.Y, totem.BodySize, true);
+                            session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, to.X, to.Y,
+                                worldZ: InstanceProtocol.FollowTerrainZ), "Blink Arrow totem landing");
+                        });
+                });
                 continue;
             }
             if (effect == VaalIceNovaEffect)

@@ -1299,7 +1299,7 @@ public static partial class Game
     {
         using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
         var skill = capturedGem ?? SupportedSkill(player, totem.SkillId);
-        uint? sourceLife = SkillsFor(player).EffectId(skill.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect ? totem.MaxLife : null;
+        uint? sourceLife = SkillsFor(player).EffectId(skill.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect ? totem.MaxLife : null;
         // Sacrificed-life chaos is base damage like the spell's own base, so it must go in before the totem
         // support's less-damage scaling (and so reach ailments and poison with the same scaling).
         var baseExtra = baseChaos > 0
