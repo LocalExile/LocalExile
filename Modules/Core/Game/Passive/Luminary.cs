@@ -380,8 +380,8 @@ public static partial class Game
         hit.ContactAt = now + hit.Attack.Seconds * (hit.Attack.Release?.Fraction ?? 0.5);
         hit.Monster.BusyUntil = now + hit.Attack.Seconds;
         hit.Monster.Walk.Order(from.X, from.Y, now);
-        return InstanceProtocol.ActionStarted(hit.Enemy, from.X, from.Y, to.X, to.Y, hit.Attack.SkillId,
-            0xffff, player.MonsterOrderFlags, targetObjectId: hit.Target.EntityId);
+        return InstanceProtocol.ActionStartedNow(hit.Enemy, from.X, from.Y, to.X, to.Y, hit.Attack.SkillId,
+            0xffff, player.MonsterOrderFlags, hit.Target.EntityId);
     }
 
     internal static void CompanionIncomingContactsLocked(Player player, double now)
