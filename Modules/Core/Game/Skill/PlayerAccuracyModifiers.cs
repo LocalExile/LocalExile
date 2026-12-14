@@ -87,10 +87,12 @@ public static partial class Game
             localDifference = (local?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0L)
                 - (MainHandLocalSources(player)?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0);
         // Sword Mastery: "Off Hand Accuracy is equal to Main Hand Accuracy while wielding a Sword".
-        if (local is not null && weapons.DualWield && weapons.Sword
-            && playerStats.GetValueOrDefault(Stat.OffHandAccuracyEqualToMainHandAccuracyWhileWieldingSword) != 0)
+        bool offHandMatchesMain = local is not null && weapons.DualWield && weapons.Sword
+            && playerStats.GetValueOrDefault(Stat.OffHandAccuracyEqualToMainHandAccuracyWhileWieldingSword) != 0;
+        if (offHandMatchesMain)
             localDifference = 0;
-        var selected = UsesShieldAccuracy(SkillsFor(player), effect) ? weapons : AttackWeaponProfile(weapons, weapon ?? WeaponFor(player));
+        var selected = UsesShieldAccuracy(SkillsFor(player), effect) ? weapons
+            : AttackWeaponProfile(weapons, offHandMatchesMain ? WeaponFor(player) : weapon ?? WeaponFor(player));
         long Raw(uint key) => playerStats.GetValueOrDefault(key);
         long flat = selected == weapons ? 0 : AccuracyRating.Flat(selected, Raw, includeLocal: false) - AccuracyRating.Flat(weapons, Raw, includeLocal: false);
         long increased = selected == weapons ? 0 : AccuracyRating.Increased(selected, Raw) - AccuracyRating.Increased(weapons, Raw);

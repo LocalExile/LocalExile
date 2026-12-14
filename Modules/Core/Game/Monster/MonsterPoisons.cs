@@ -326,7 +326,7 @@ public static partial class Game
         // The accepted-hit callback precedes application of its base damage.
         area.Defer(world =>
         {
-            if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, world)
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, world)
                 || !world.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(target, current)
                 || target.Dead || target.Life == 0 || target.Invulnerable || target.Effects[Stat.BaseCannotBeDamaged] > 0
                 || target.Effects[Stat.ImmuneToReflectedDamage] != 0 || AvoidsMonsterHit(target)) return;
@@ -351,7 +351,13 @@ public static partial class Game
             {
                 if (!player.Area.Monsters.TryGetValue(id, out var m)) { (done ??= []).Add(id); continue; }
                 if (OwnedGolemActor(player, id, m)) { (done ??= []).Add(id); continue; }
-                var dots = leechReflection ? LeechReflectionDots.GetOrCreateValue(m) : m.Poisons;
+                MonsterPoisons dots;
+                if (leechReflection)
+                {
+                    if (!LeechReflectionDots.TryGetValue(m, out var reflected)) { (done ??= []).Add(id); continue; }
+                    dots = reflected;
+                }
+                else dots = m.Poisons;
                 if (dots.Idle) { (done ??= []).Add(id); continue; }
                 int damage = 0;
                 if (m.Dead || m.Life == 0) dots.ClearAtDeath(now);

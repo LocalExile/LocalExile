@@ -59,6 +59,7 @@ public static partial class Game
             double nextStep, nextCast, nextMove, contactAt;
             Player? target;
             volatile bool stopped;
+            bool retired;
             bool Current => CurrentGameWork && !stopped;
 
             Player[] Present(Player runner) => instance.PlayersExcept(runner.Id).Append(runner)
@@ -134,7 +135,11 @@ public static partial class Game
                     // shortcut: the follower AI's idle gap is estimated; the cast times and skill cooldowns are native.
                     nextCast = contactAt + 2;
                 }
-                finally { gate.Release(); }
+                finally
+                {
+                    if (stopped && !retired) { retired = true; ClearStateLocked(null); }
+                    gate.Release();
+                }
             }
 
             async Task ResolveCast(Player runner, Player peer, int effect, double now)
@@ -238,8 +243,12 @@ public static partial class Game
                 }
             }
 
-            Task UpdateTendrils(Player p, Tendrils state) => HoldPlayerDebuff(p, state, VineBuff, maven?.Id ?? p.Id,
-                new Dictionary<uint, int> { [Stat.GraspingVinesMovementSpeedPlusPctFinal] = -5 * state.Stacks });
+            Task UpdateTendrils(Player p, Tendrils state) => HoldStackedPlayerDebuff(p, state, VineBuff, maven?.Id ?? p.Id,
+                new Dictionary<uint, int>
+                {
+                    [Stat.GraspingVinesMovementSpeedPlusPctFinal] = -5 * state.Stacks,
+                    [Stat.YourTravelSkillsAreDisabled] = 1,
+                }, (ushort)state.Stacks);
 
             async Task StepOrb(Player runner, Orb orb, Player[] present, double now)
             {
@@ -305,7 +314,7 @@ public static partial class Game
                         break;
                 }
 
-                if (target is not null && orb.Cast is (Volatile or Degen) && orb.DetonateAt == 0 && now >= orb.MoveAfter)
+                if (target is not null && orb.Cast is (Volatile or Degen or Chill) && orb.DetonateAt == 0 && now >= orb.MoveAfter)
                 {
                     orb.MoveAfter = now + .5;
                     await Move(runner, orb.Actor, aim, now);
@@ -380,44 +389,66 @@ public static partial class Game
                         if (orb.Cast == Degen) await ReleasePlayerDebuff(p, orb);
                     }
                     if (instance.PlayersExcept(p.Id).Any(q => !q.Closed && !q.LeavingArea && ReferenceEquals(q.Area, area))) return;
-                    foreach (var orb in orbs.ToArray()) await RemoveOrb(p, orb, []);
-                    await ClearAllEffects(p, effects);
-                    if (maven is { } actor) await RetireMonsters(p, [actor.Id]);
-                    maven = null;
-                    target = null;
+                    ClearStateLocked(p);
                 }
-                finally { gate.Release(); }
+                finally
+                {
+                    if (stopped && !retired) { retired = true; ClearStateLocked(null); }
+                    gate.Release();
+                }
             }
 
             public void Stop()
             {
                 stopped = true;
-                if (area.Driven && !area.Owned) area.Defer(Retire);
-                else Retire(area);
+                if (!gate.Wait(0)) return;
+                try
+                {
+                    if (retired) return;
+                    retired = true;
+                    ClearStateLocked(null);
+                }
+                finally { gate.Release(); }
             }
 
-            void Retire(GameArea world)
+            void ClearStateLocked(Player? fallback)
             {
-                foreach (var (p, state) in vines) _ = ReleasePlayerDebuff(p, state);
+                foreach (var (p, state) in vines.ToArray()) _ = ReleasePlayerDebuff(p, state);
                 var peers = instance.PlayersExcept(0).ToArray();
-                foreach (var orb in orbs)
+                foreach (var orb in orbs.ToArray())
                     if (orb.Cast == Degen)
                         foreach (var p in peers) _ = ReleasePlayerDebuff(p, orb);
-                var actors = orbs.Select(orb => orb.Actor).Concat(maven is { } actor ? [actor] : []);
-                foreach (var entry in actors)
-                {
-                    ForgetMonsterAction(world, entry.Body);
-                    world.Monsters.Remove(entry.Id);
-                    instance.World.MonsterOrigins.TryRemove(entry.Id, out _);
-                    world.Delta.RemoveSharedObject(entry.Id, InstanceProtocol.RemoveObject(entry.Id));
-                }
-                foreach (uint id in effects.Select(fx => fx.Id).Concat(orbs.SelectMany(orb => orb.Beams)).Where(id => id != 0))
-                    world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
+                var actors = orbs.Select(orb => orb.Actor).Concat(maven is { } actor ? [actor] : []).ToArray();
+                var extraIds = effects.Select(fx => fx.Id)
+                    .Concat(orbs.SelectMany(orb => orb.Beams))
+                    .Where(id => id != 0).ToArray();
                 vines.Clear();
                 orbs.Clear();
                 effects.Clear();
                 maven = null;
                 target = null;
+                if (actors.Length == 0 && extraIds.Length == 0) return;
+                if (area.Driven && !area.Owned) area.Defer(world => RetireEntities(world, actors, extraIds, fallback));
+                else RetireEntities(area, actors, extraIds, fallback);
+            }
+
+            void RetireEntities(GameArea world, Actor[] actors, uint[] extraIds, Player? fallback)
+            {
+                foreach (var entry in actors)
+                {
+                    ForgetMonsterAction(world, entry.Body);
+                    world.Monsters.Remove(entry.Id);
+                    instance.World.MonsterOrigins.TryRemove(entry.Id, out _);
+                    var remove = InstanceProtocol.RemoveObject(entry.Id);
+                    if (world.Driven) world.Delta.RemoveSharedObject(entry.Id, remove);
+                    else if (fallback is not null) world.Objects.RecordDirect(entry.Id, remove, AreaDelta.Kind.Remove, fallback);
+                }
+                foreach (uint id in extraIds)
+                {
+                    var remove = InstanceProtocol.RemoveObject(id);
+                    if (world.Driven) world.Delta.RemoveSharedObject(id, remove);
+                    else if (fallback is not null) world.Objects.RecordDirect(id, remove, AreaDelta.Kind.Remove, fallback);
+                }
             }
         }
     }

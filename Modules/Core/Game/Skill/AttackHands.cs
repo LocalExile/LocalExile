@@ -248,9 +248,11 @@ public static partial class Game
     static long HandAttackCriticalIncrease(Player player, AttackHand hand, IReadOnlyDictionary<uint, int> playerStats)
     {
         int per200Accuracy = playerStats.GetValueOrDefault(Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating);
-        return hand == AttackHand.Off && per200Accuracy != 0 && EquippedOffhandWeaponFor(player) is { } off
-            ? AttackCriticalIncreaseForAccuracy(player.Pools, per200Accuracy, WeaponAccuracyFor(player, off, playerStats))
-            : player.Pools.CriticalStrikeChancePct;
+        if (per200Accuracy == 0) return player.Pools.CriticalStrikeChancePct;
+        var off = hand == AttackHand.Off ? EquippedOffhandWeaponFor(player) : null;
+        if (off is null && !WeaponProfileFor(player, activeSet: true).DualWield)
+            return player.Pools.CriticalStrikeChancePct;
+        return AttackCriticalIncreaseForAccuracy(player.Pools, per200Accuracy, WeaponAccuracyFor(player, off, playerStats));
     }
 
     /// <summary>The default attack's critical chance with the swinging hand (Pools.AttackCriticalStrikeChance is the

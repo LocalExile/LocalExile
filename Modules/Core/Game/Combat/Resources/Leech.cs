@@ -198,10 +198,11 @@ public static partial class Game
         session.SetLifeRecoveryRedirected(now, HasVampiricRecipient(player, now));
         double powerInstant = sources.InstantLeechPerEnemyPower == 0 ? 0
             : (double)sources.InstantLeechPerEnemyPower * WarcryPower(target.Rarity);
+        bool lifeFull = player.PlayerLife >= LifeCap(player);
         if (amounts.Life > 0 && session.LifeLeechReflectionPercent is > 0 and var reflectedPct)
             ApplyLifeLeechReflectionLocked(player, target, targetId, now, reflectedPct,
-                session.LifeLeechReflection(amounts.Life, sources.Melee, sources.WeaponLifeLeechInstant, powerInstant));
-        var instant = session.HitWithWeapon(now, amounts, player.PlayerLife >= LifeCap(player),
+                session.LifeLeechReflection(amounts.Life, lifeFull, sources.Melee, sources.WeaponLifeLeechInstant, powerInstant));
+        var instant = session.HitWithWeapon(now, amounts, lifeFull,
             player.PlayerMana >= UnreservedMana(player), player.EnergyShield.Current >= player.EnergyShield.Maximum,
             sources.Attack, sources.Melee, sources.WeaponLifeLeechInstant, powerInstant);
         if (instant.Life > 0 && RecoverVampiricRecipients(player, instant.Life, now)) instant.Life = 0;

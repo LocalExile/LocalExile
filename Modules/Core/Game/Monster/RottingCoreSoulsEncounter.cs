@@ -265,6 +265,9 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
                 return;
             }
 
+            if (pillarId != 0 && (now >= pillarUntil || !Alive(runner.Area.Monsters.GetValueOrDefault(pillarId))))
+                await EndDoedrePillar(runner, now >= pillarUntil);
+
             if (pillarId != 0 && now >= nextCurseCheck)
             {
                 nextCurseCheck = now + 0.35;
@@ -287,9 +290,6 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
                         new Dictionary<uint, int> { [stat] = stacks * perStack }, stacks);
                 }
             }
-
-            if (pillarId != 0 && (now >= pillarUntil || !Alive(runner.Area.Monsters.GetValueOrDefault(pillarId))))
-                await EndDoedrePillar(runner, now >= pillarUntil);
 
             await EnsureNativeSkills(runner, bossId, boss, DoedreEffects, boundBosses);
             var pos = boss.Walk.Position(now);
@@ -317,6 +317,7 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
             // Rotate Vulnerability / Temporal Chains / Enfeeble stone pillars.
             if (now >= nextPillarSwitch)
             {
+                if (pillarId != 0) await EndDoedrePillar(runner, true);
                 nextPillarSwitch = now + 12.5;
                 activePillar = (activePillar + 1) % 3;
                 int pillarEffect = activePillar == 0 ? DoedrePillarVuln : activePillar == 1 ? DoedrePillarTemp : DoedrePillarEnfeeble;

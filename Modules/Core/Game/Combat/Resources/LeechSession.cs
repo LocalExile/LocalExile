@@ -217,18 +217,21 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         return instant;
     }
 
-    internal (double Instant, double Rate, double Seconds) LifeLeechReflection(double amount, bool melee,
+    internal (double Instant, double Rate, double Seconds) LifeLeechReflection(double amount, bool lifeFull, bool melee,
         bool weaponLifeInstant, double weaponInstantPercent)
     {
         if (limits is null || convertLifeToEnergyShield) return default;
         var life = limits.Resources[0];
         if (life.CannotLeech || life.MaximumPool == 0) return default;
+        if (lifeFull && !keepLife && !lifeRecoveryRedirected) return default;
+        if (!recoverLife && !lifeRecoveryRedirected) return default;
         amount = Math.Min(amount, life.MaximumPerInstance);
         if (!(amount > 0)) return default;
         double fraction = LifeInstantFraction(melee ? meleeLifeInstant : lifeInstant, weaponLifeInstant, weaponInstantPercent);
-        double instant = amount * Math.Clamp(fraction, 0, 100) / 100;
+        double rawInstant = amount * Math.Clamp(fraction, 0, 100) / 100;
+        double instant = !lifeFull || lifeRecoveryRedirected ? rawInstant : 0;
         double rate = life.MaximumPool * .02;
-        return (instant, rate, (amount - instant) / rate);
+        return (instant, rate, (amount - rawInstant) / rate);
     }
 
     double LifeInstantFraction(double baseline, bool weaponLifeInstant, double weaponInstantPercent) =>
