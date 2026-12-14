@@ -201,7 +201,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
             nonElemental, DamageLuckBecomesUnexciting);
     }
 
-    internal readonly record struct PreCriticalLightningRoll(double Multiplier = 1, int ZeroReplacement = 0);
+    internal readonly record struct PreCriticalLightningRoll(double Multiplier, int ZeroReplacement, bool Rescale = false);
 
     bool NeedsNonCritLightningLuck =>
         NonCritLightningLucky && DamageExtraRolls == 0 && ElementalExtraRolls == 0 && LightningExtraRolls == 0;
@@ -233,8 +233,11 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
             {
                 int extra = range.Roll(random);
                 double first = rolled[DamageType.Lightning].Min;
-                if (extra > first)
-                    lightningLuck = first > 0 ? new(extra / first, 0) : new(1, extra);
+                int chosen = DamageLuckBecomesUnexciting
+                    ? RandomRolls.Median((int)first, extra, range.Roll(random))
+                    : Math.Max((int)first, extra);
+                if (chosen != first)
+                    lightningLuck = first > 0 ? new(chosen / first, 0, Rescale: true) : new(1, chosen);
             }
         }
         return rolled;
@@ -260,7 +263,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     {
         if (!critical)
         {
-            if (lightningLuck.Multiplier > 1)
+            if (lightningLuck.Rescale)
                 rolled = rolled.Select((type, range) =>
                 {
                     if (type != DamageType.Lightning || range.IsZero) return range;
