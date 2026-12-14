@@ -203,6 +203,7 @@ public static class LocalShopFeature
     public static async Task HandleOpenMysteryBox(Player player, uint recordId)
     {
         if (player.Closed || player.LeavingArea) return;
+        if (await GameEvents.RunOpenMysteryBox(player, recordId)) return;
         var catalog = _catalog;
         var found = FindOwnedBox(player, recordId);
         if (found is null || !catalog.MysteryBoxHashes.Contains(found.Value.Record.MtxTypeHash) || catalog.MysteryRewardPool.Count == 0)

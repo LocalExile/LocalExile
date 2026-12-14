@@ -417,8 +417,8 @@ public sealed partial class PlayerInventories
             if (slot.SingleItem)
             {
                 slot = InstanceInventories.PlayerDefaults[row];
-                if (!Accepts(row, shape.Class)) { why = $"{shape.Class} does not go in row {row}"; return null; }
-                if (HandConflict(row, shape, shapeOf) is { } conflict) { why = conflict; return null; }
+                if (!Accepts(row, shape.Class, player)) { why = $"{shape.Class} does not go in row {row}"; return null; }
+                if (HandConflict(row, shape, shapeOf, player) is { } conflict) { why = conflict; return null; }
                 (x, y) = (0, 0);
                 inTheWay = [.. ItemsIn(row)];
             }
@@ -426,7 +426,7 @@ public sealed partial class PlayerInventories
             {
                 if (row == MercenaryTemporary) { why = "temporary mercenary gear is locked"; return null; }
                 if (MercenarySlotAtX(x) is not { } spec || y < 0 || y >= spec.Height) { why = "invalid mercenary slot"; return null; }
-                if (!Accepts(spec.EquipmentRow, shape.Class)) { why = $"{shape.Class} does not go in mercenary slot {spec.EquipmentRow}"; return null; }
+                if (!Accepts(spec.EquipmentRow, shape.Class, null, mercenary: true)) { why = $"{shape.Class} does not go in mercenary slot {spec.EquipmentRow}"; return null; }
                 if (shape.Width > spec.Width || shape.Height > spec.Height) { why = "item does not fit in mercenary slot"; return null; }
                 if (MercenaryHandConflict(row, spec.EquipmentRow, shape, shapeOf) is { } conflict) { why = conflict; return null; }
                 (x, y) = (spec.CellX, 0);
@@ -987,11 +987,16 @@ public sealed partial class PlayerInventories
     /// <summary>Whether an item class goes into an equipment row (Inventories.dat rows 1-11, 14, 15, 102) or the map device's
     /// slots (row 13: maps, fragments, MiscMapItems and vault keys). Other single-item
     /// rows (crafting benches …) take anything.</summary>
-    public static bool Accepts(byte row, string itemClass) => row switch
+    public static bool Accepts(byte row, string itemClass) => Accepts(row, itemClass, null);
+
+    public static bool IsTwoHandedClass(string? itemClass) => itemClass is not null && TwoHand.Contains(itemClass);
+
+    static bool Accepts(byte row, string itemClass, Player? player, bool mercenary = false) => row switch
     {
         1 => itemClass == "Body Armour",
         2 or 14 => OneHand.Contains(itemClass) || TwoHand.Contains(itemClass),
-        3 or 15 => OneHand.Contains(itemClass) || itemClass is "Shield" or "Quiver",
+        3 or 15 => OneHand.Contains(itemClass) || itemClass is "Shield" or "Quiver"
+            || (!mercenary && IsTwoHandedClass(itemClass) && GameEvents.ResolveEquipmentHandRules(player).TwoHandedInOffHand),
         4 => itemClass == "Helmet",
         5 => itemClass == "Amulet",
         6 or 7 or 102 => itemClass == "Ring",
@@ -1012,7 +1017,7 @@ public sealed partial class PlayerInventories
         MapDevice => global::MapDevice.AcceptsItem(typeHash, itemClass, player),
         MavenInvitations => global::MapDevice.IsMavenInvitation(typeHash),
         MemoryLineMaps => global::MapDevice.AcceptsMemoryLineClass(itemClass),
-        _ => Accepts(row, itemClass),
+        _ => Accepts(row, itemClass, player),
     };
 
     /// <summary>
@@ -1022,9 +1027,9 @@ public sealed partial class PlayerInventories
     /// not with a two-handed weapon (a bow included); a wand only dual-wields with another wand, not a melee weapon. Call
     /// under the lock.
     /// </summary>
-    string? HandConflict(byte row, Shape shape, Func<Item, Shape?> shapeOf)
+    string? HandConflict(byte row, Shape shape, Func<Item, Shape?> shapeOf, Player? player = null)
     {
-        if (row is not (Weapon1 or Offhand1 or Weapon2 or Offhand2)) return null;
+        if (row is not (Weapon1 or Offhand1 or Weapon2 or Offhand2) || GameEvents.ResolveEquipmentHandRules(player).IgnoreHandConflict) return null;
         bool main = row is Weapon1 or Weapon2;
         byte other = main ? (byte)(row + 1) : (byte)(row - 1);
         var otherShape = _items.TryGetValue(other, out var l) && l.Count > 0 ? shapeOf(l[0].Item) : null;
@@ -1184,7 +1189,7 @@ public sealed partial class PlayerInventories
             bool chosenEmpty = false;
             foreach (var spec in MercenarySlots)
             {
-                if (!Accepts(spec.EquipmentRow, shape.Class)) continue;
+                if (!Accepts(spec.EquipmentRow, shape.Class, null, mercenary: true)) continue;
                 if (shape.Width > spec.Width || shape.Height > spec.Height) continue;
                 if (MercenaryHandConflict(targetRow, spec.EquipmentRow, shape, shapeOf) is not null) continue;
                 if (canEquip is not null && !canEquip(spec.EquipmentRow, item.Item)) continue;

@@ -2719,13 +2719,16 @@ public static partial class Game
         Item? result = null;
         GameEvents.PaidCurrencyCraft? paidCraft = null;
         bool handledByCurrencyUse = false;
-        if (!target.Item.Mirrored
-            && type?.Id is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)
-            && GameEvents.CurrencyUse.Any
+        var currencyEvent = target.Item.Mirrored ? GameEvents.MirroredCurrencyUse : GameEvents.CurrencyUse;
+        if (type?.Id is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)
+            && currencyEvent.Any
             && GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is null)
         {
             var currencyContext = new CurrencyUseContext(player, used.Item, target.Item, random, preview: false);
-            if (await GameEvents.RunCurrencyUse(currencyContext))
+            bool claimed = target.Item.Mirrored
+                ? await GameEvents.RunMirroredCurrencyUse(currencyContext)
+                : await GameEvents.RunCurrencyUse(currencyContext);
+            if (claimed)
             {
                 if (currencyContext.Refusal is { } modRefusal)
                 {

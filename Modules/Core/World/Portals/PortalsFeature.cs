@@ -257,6 +257,115 @@ static class PortalsFeature
             activate.Target, activate.Index, $"0x00d8 activate the map device (target 0x{activate.Target:x4}, index {activate.Index})",
             allowCampaign: true);
 
+    /// <summary>Returns a short label (e.g. <c>"Open: Incandescent Invitation"</c>) when the player is at a Map Device
+    /// and has a standalone non-Atlas invitation, boss key, Reliquary Key, or fragment set sitting in its slots (including
+    /// the scarab/fragment slots); null otherwise.</summary>
+    internal static string? OpenableNonAtlasLabel(Player player)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return null;
+        if (MapDeviceHere(player) is null) return null;
+        var all = ItemsOf(player).Items(PlayerInventories.MapDevice);
+        if (all.Count == 0) return null;
+        if (StandaloneRecipe(all) is not { } nonMapNonScarab) return null;
+        if (nonMapNonScarab.Count == 1)
+            return $"Open: {nonMapNonScarab[0].Type.Name}";
+        var slots = nonMapNonScarab.Select(e => new MapDevice.Slot(e.Item.Item.TypeHash, e.Type.Class, e.Type.Name,
+            e.Type.Row, e.Item.Item.Mods, e.Item.Item.Quality)
+        {
+            AlternateQualityType = e.Item.Item.AlternateQualityType,
+            Components = e.Type.Components,
+            Rarity = e.Item.Item.Rarity,
+            Corrupted = e.Item.Item.Corrupted,
+            Identified = e.Item.Item.Identified,
+            BaseId = e.Type.Id,
+            NameWords = e.Item.Item.NameWords,
+            SourceItem = e.Item.Item,
+        }).ToArray();
+        if (MapDevices.Check(slots, CharacterName(player), Items.Mods, out _, campaign: false, player: player) is { } opening)
+            return $"Open: {opening.Area.Name}";
+        return null;
+    }
+
+    static List<(InventoryItem Item, ItemCatalog.BaseType Type)>? StandaloneRecipe(IReadOnlyList<InventoryItem> all)
+    {
+        List<(InventoryItem Item, ItemCatalog.BaseType Type)> candidates = [];
+        foreach (var item in all)
+        {
+            if (Items.ByHash(item.Item.TypeHash) is not { } type) return null;
+            if (type.Class is MapDevice.MapClass or MapDevice.MapKeyClass
+                || type.Components.Contains("Map") || type.Components.Contains("MapKey")
+                || MapDevice.IsScarab(item.Item.TypeHash)) continue;
+            candidates.Add((item, type));
+        }
+        return candidates.Count > 0 && MapDevices.OpensWithoutMap([.. candidates.Select(c => c.Type.Row)])
+            ? candidates : null;
+    }
+
+    /// <summary>Activates items currently in the Map Device slots (including standalone non-Atlas invitations, boss tokens,
+    /// Reliquary Keys, or fragment sets in scarab/fragment slots), or a named recipe item from the Map Device or inventory.</summary>
+    internal static async Task ActivateMapDeviceCommand(Player player, string[] args)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        Task Tell(string text) => Send(player, InstanceChat.ChatLine(text), $"0x0017 chat line \"{text}\"");
+        if (MapDeviceHere(player) is null)
+        {
+            await Tell("There is no Map Device here. Go to your Hideout or Karui Shores first.");
+            return;
+        }
+        var items = ItemsOf(player);
+        string query = string.Join(' ', args).Trim();
+        bool wantsDevice = query.Length == 0
+            || string.Equals(query, "map", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(query, "device", StringComparison.OrdinalIgnoreCase);
+
+        if (!wantsDevice)
+        {
+            InventoryItem? FindNamed(byte row)
+            {
+                foreach (var it in items.Items(row))
+                {
+                    if (Items.ByHash(it.Item.TypeHash) is not { } t) continue;
+                    if (!MapDevice.AcceptsItem(it.Item.TypeHash, t.Class, player) && !MapDevices.OpensWithoutMap([t.Row])) continue;
+                    if (string.Equals(t.Name, query, StringComparison.OrdinalIgnoreCase))
+                        return it;
+                }
+                return null;
+            }
+
+            if (FindNamed(PlayerInventories.MapDevice) is { } inDevice)
+            {
+                await ActivateDeviceSlots(player, PlayerInventories.MapDevice, [inDevice],
+                    target: 0, bossOptionInput: 0, $"/open \"{query}\" (from Map Device)", allowCampaign: true);
+                return;
+            }
+            if (FindNamed(PlayerInventories.MainInventory) is { } inInv)
+            {
+                await ActivateDeviceSlots(player, PlayerInventories.MainInventory, [inInv],
+                    target: 0, bossOptionInput: 0, $"/open \"{query}\" (from inventory)", allowCampaign: false);
+                return;
+            }
+            await Tell($"No Map Device item matching \"{query}\" was found in your Map Device or inventory.");
+            return;
+        }
+
+        var all = items.Items(PlayerInventories.MapDevice);
+        if (all.Count == 0)
+        {
+            await Tell("Put an invitation, boss key, fragment set, or map in your Map Device (top or scarab slots) first.");
+            return;
+        }
+
+        // Open standalone non-Atlas recipes without consuming leftover maps or scarabs sitting in other slots.
+        if (StandaloneRecipe(all) is { } recipe && recipe.Count < all.Count)
+        {
+            await ActivateDeviceSlots(player, PlayerInventories.MapDevice, [.. recipe.Select(c => c.Item)],
+                target: 0, bossOptionInput: 0, "standalone Map Device recipe", allowCampaign: false);
+            return;
+        }
+        await ActivateDeviceSlots(player, PlayerInventories.MapDevice, all,
+            target: 0, bossOptionInput: 0, "/open map (Map Device)", allowCampaign: true);
+    }
+
     // C→S 0x0297, the map receptacle's Memory Line Activate (mode 0x5e, inventory row 94 MemoryLineMaps1).
     internal static Task ActivateMemoryLine(Player player, byte bossOption) =>
         ActivateDeviceSlots(player, PlayerInventories.MemoryLineMaps, ItemsOf(player).Items(PlayerInventories.MemoryLineMaps),

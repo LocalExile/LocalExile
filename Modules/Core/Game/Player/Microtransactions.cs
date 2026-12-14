@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core;
@@ -15,19 +16,106 @@ using GameServer.Core;
 /// </summary>
 public sealed class MtxCatalog
 {
-    private readonly List<InstanceMicrotransactions.Record> _owned = Load();
-    private readonly Dictionary<uint, InstanceMicrotransactions.Record> _byId;
+    sealed record RegisteredOverlay(long Id, string Owner, InstanceMicrotransactions.Record Record);
+    sealed record Snapshot(IReadOnlyList<InstanceMicrotransactions.Record> Owned,
+        Dictionary<uint, InstanceMicrotransactions.Record> ById,
+        Dictionary<uint, InstanceMicrotransactions.Record> ByHash,
+        long OverlayRevision);
 
-    public MtxCatalog() => _byId = _owned.ToDictionary(r => r.Id);
+    sealed class OverlayUndo(Action undo) : IDisposable
+    {
+        Action? _undo = undo;
+        public void Dispose() => Interlocked.Exchange(ref _undo, null)?.Invoke();
+    }
 
-    public IReadOnlyList<InstanceMicrotransactions.Record> Owned => _owned;
+    static ImmutableArray<RegisteredOverlay> _sharedOverlays = [];
+    static long _sharedNextId;
+    static long _sharedRevision;
+
+    /// <summary>Advances whenever runtime <see cref="MtxCatalog"/> overlays change.</summary>
+    public static long OverlayRevision => Volatile.Read(ref _sharedRevision);
+
+    /// <summary>Registers a runtime cosmetic record preserved across catalog reloads and automatically removed when
+    /// disposed or when <paramref name="owner"/> unloads via <see cref="GameEventOwners"/>.</summary>
+    public static IDisposable RegisterOverlay(string owner, InstanceMicrotransactions.Record record)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        ArgumentOutOfRangeException.ThrowIfZero(record.MtxTypeHash);
+        ArgumentOutOfRangeException.ThrowIfZero(record.Id);
+        long id = Interlocked.Increment(ref _sharedNextId);
+        ImmutableInterlocked.Update(ref _sharedOverlays, list => list.Add(new(id, owner, record)));
+        Interlocked.Increment(ref _sharedRevision);
+        return GameEventOwners.Own(owner, new OverlayUndo(() =>
+        {
+            if (ImmutableInterlocked.Update(ref _sharedOverlays, list => list.RemoveAll(e => e.Id == id)))
+                Interlocked.Increment(ref _sharedRevision);
+        }));
+    }
+
+    private readonly List<InstanceMicrotransactions.Record> _stockOwned;
+    private readonly Dictionary<uint, InstanceMicrotransactions.Record> _stockById;
+    private readonly Dictionary<uint, InstanceMicrotransactions.Record> _stockByHash;
+    private readonly Lock _snapshotLock = new();
+    private Snapshot _snapshot;
+
+    public MtxCatalog()
+    {
+        _stockOwned = Load();
+        _stockById = _stockOwned.ToDictionary(r => r.Id);
+        _stockByHash = new Dictionary<uint, InstanceMicrotransactions.Record>(_stockOwned.Count);
+        foreach (var r in _stockOwned) _stockByHash.TryAdd(r.MtxTypeHash, r);
+        _snapshot = new(_stockOwned, _stockById, _stockByHash, -1);
+    }
+
+    Snapshot CurrentSnapshot()
+    {
+        long revision = Volatile.Read(ref _sharedRevision);
+        var current = Volatile.Read(ref _snapshot);
+        if (current.OverlayRevision == revision) return current;
+        lock (_snapshotLock)
+        {
+            revision = Volatile.Read(ref _sharedRevision);
+            if (_snapshot.OverlayRevision == revision) return _snapshot;
+            var overlays = _sharedOverlays;
+            Snapshot rebuilt;
+            if (overlays.IsEmpty)
+            {
+                rebuilt = new(_stockOwned, _stockById, _stockByHash, revision);
+            }
+            else
+            {
+                var owned = new List<InstanceMicrotransactions.Record>(_stockOwned);
+                var byId = new Dictionary<uint, InstanceMicrotransactions.Record>(_stockById);
+                var byHash = new Dictionary<uint, InstanceMicrotransactions.Record>(_stockByHash);
+                foreach (var entry in overlays)
+                {
+                    var r = entry.Record;
+                    if (byId.TryGetValue(r.Id, out var prevById) && prevById.MtxTypeHash != r.MtxTypeHash)
+                        byHash.Remove(prevById.MtxTypeHash);
+                    if (byHash.TryGetValue(r.MtxTypeHash, out var prevByHash) && prevByHash.Id != r.Id)
+                        byId.Remove(prevByHash.Id);
+                    int replaceAt = owned.FindIndex(x => x.Id == r.Id || x.MtxTypeHash == r.MtxTypeHash);
+                    if (replaceAt >= 0) owned[replaceAt] = r;
+                    else owned.Add(r);
+                    owned.RemoveAll(x => !ReferenceEquals(x, r) && (x.Id == r.Id || x.MtxTypeHash == r.MtxTypeHash));
+                    byId[r.Id] = r;
+                    byHash[r.MtxTypeHash] = r;
+                }
+                rebuilt = new(owned, byId, byHash, revision);
+            }
+            Volatile.Write(ref _snapshot, rebuilt);
+            return rebuilt;
+        }
+    }
+
+    public IReadOnlyList<InstanceMicrotransactions.Record> Owned => CurrentSnapshot().Owned;
 
     /// <summary>The owned record with this id (what 0x1f9 picks), or null.</summary>
     public InstanceMicrotransactions.Record? Find(uint id) =>
-        _byId.GetValueOrDefault(id);
+        CurrentSnapshot().ById.GetValueOrDefault(id);
 
     /// <summary>The owned record of a MtxTypes HASH32, or null.</summary>
-    public InstanceMicrotransactions.Record? ByHash(uint hash) => Owned.FirstOrDefault(r => r.MtxTypeHash == hash);
+    public InstanceMicrotransactions.Record? ByHash(uint hash) => CurrentSnapshot().ByHash.GetValueOrDefault(hash);
 
     /// <summary>The owned record a saved pick names: by its hash, or for a pick a 3.29.3b build saved (no hash) by its
     /// record moved to the 3.29.3c MtxTypes rows (<see cref="CosmeticMigration"/>). Null when it no longer exists.</summary>
@@ -77,8 +165,41 @@ public sealed class MtxCatalog
 /// 17 is none.
 /// Game data, loaded when the catalog is made; without the client tables nothing applies.
 /// </summary>
-public sealed class CosmeticEffects(string folder = "data")
+public sealed class CosmeticEffects
 {
+    sealed record RegisteredOverlay(long Id, string Owner, uint MtxTypeHash, Effect Effect);
+    sealed record Snapshot(Dictionary<uint, Effect> Effects, long OverlayRevision);
+
+    sealed class OverlayUndo(Action undo) : IDisposable
+    {
+        Action? _undo = undo;
+        public void Dispose() => Interlocked.Exchange(ref _undo, null)?.Invoke();
+    }
+
+    static ImmutableArray<RegisteredOverlay> _sharedOverlays = [];
+    static long _sharedNextId;
+    static long _sharedRevision;
+
+    /// <summary>Advances whenever runtime <see cref="CosmeticEffects"/> overlays change.</summary>
+    public static long OverlayRevision => Volatile.Read(ref _sharedRevision);
+
+    /// <summary>Registers a runtime <see cref="Effect"/> overlay for a cosmetic <c>MtxTypeGameSpecific</c>
+    /// <c>HASH32</c>, preserved across reloads and automatically removed when disposed or when
+    /// <paramref name="owner"/> unloads via <see cref="GameEventOwners"/>.</summary>
+    public static IDisposable RegisterOverlay(string owner, uint mtxTypeHash, Effect effect)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        ArgumentOutOfRangeException.ThrowIfZero(mtxTypeHash);
+        ArgumentNullException.ThrowIfNull(effect);
+        long id = Interlocked.Increment(ref _sharedNextId);
+        ImmutableInterlocked.Update(ref _sharedOverlays, list => list.Add(new(id, owner, mtxTypeHash, effect)));
+        Interlocked.Increment(ref _sharedRevision);
+        return GameEventOwners.Own(owner, new OverlayUndo(() =>
+        {
+            if (ImmutableInterlocked.Update(ref _sharedOverlays, list => list.RemoveAll(e => e.Id == id)))
+                Interlocked.Increment(ref _sharedRevision);
+        }));
+    }
     /// <summary>One cosmetic's effect: ItemVisualIdentity / ItemVisualEffect HASH16s (0 for none), its stats (Stats
     /// row + 1, value) and, for a pet, its <c>Pet.dat</c> row + 1 (0 otherwise).</summary>
     public sealed record Effect(ushort Visual, ushort WeaponEffect, IReadOnlyList<(uint Stat, int Value)> Stats, int Pet = 0)
@@ -223,10 +344,45 @@ public sealed class CosmeticEffects(string folder = "data")
     /// <summary>Model slots no item fills: they only ever show a cosmetic, and are sent empty when none is worn.</summary>
     public static readonly byte[] CosmeticOnlySlots = [3, 12, 13, 14, 15, 16];
 
-    readonly (Dictionary<uint, Effect> Effects, Dictionary<byte, Slot> Slots) _data = Load(folder);
+    readonly (Dictionary<uint, Effect> Effects, Dictionary<byte, Slot> Slots) _data;
+    readonly Lock _snapshotLock = new();
+    Snapshot _snapshot;
+
+    public CosmeticEffects(string folder = "data")
+    {
+        _data = Load(folder);
+        _snapshot = new(_data.Effects, -1);
+    }
+
+    Snapshot CurrentSnapshot()
+    {
+        long revision = Volatile.Read(ref _sharedRevision);
+        var current = Volatile.Read(ref _snapshot);
+        if (current.OverlayRevision == revision) return current;
+        lock (_snapshotLock)
+        {
+            revision = Volatile.Read(ref _sharedRevision);
+            if (_snapshot.OverlayRevision == revision) return _snapshot;
+            var overlays = _sharedOverlays;
+            Dictionary<uint, Effect> effects;
+            if (overlays.IsEmpty)
+            {
+                effects = _data.Effects;
+            }
+            else
+            {
+                effects = new Dictionary<uint, Effect>(_data.Effects);
+                foreach (var entry in overlays)
+                    effects[entry.MtxTypeHash] = entry.Effect;
+            }
+            var rebuilt = new Snapshot(effects, revision);
+            Volatile.Write(ref _snapshot, rebuilt);
+            return rebuilt;
+        }
+    }
 
     /// <summary>The effect of the cosmetic with this MtxTypeGameSpecific HASH32, or null.</summary>
-    public Effect? Of(uint hash) => _data.Effects.GetValueOrDefault(hash);
+    public Effect? Of(uint hash) => CurrentSnapshot().Effects.GetValueOrDefault(hash);
 
     /// <summary>The Cosmetics tab slot with this MicrotransactionSlot Id, or null.</summary>
     public Slot? SlotOf(byte id) => _data.Slots.GetValueOrDefault(id);

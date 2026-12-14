@@ -11,6 +11,21 @@ public static class DamageStats
 {
     public const uint SpellDamageIncreasesApplyToAttacks150 = ArcaneMight.Fixed150;
 
+    // Rules grant a shared marker so ordinary hits skip the per-destination lookups.
+    public static readonly uint HasFinalConversion = Stat.Of("server_has_final_conversion");
+    public static readonly uint ConvertAllElementalToFire = Stat.Of("server_convert_all_elemental_to_fire");
+    public static readonly uint ConvertAllElementalToCold = Stat.Of("server_convert_all_elemental_to_cold");
+    public static readonly uint ConvertAllElementalToLightning = Stat.Of("server_convert_all_elemental_to_lightning");
+    public static readonly uint ConvertAllElementalToPhysical = Stat.Of("server_convert_all_elemental_to_physical");
+    public static readonly uint ConvertAllPhysicalToCold = Stat.Of("server_convert_all_physical_to_cold");
+    public static readonly uint ConvertAllPhysicalToLightning = Stat.Of("server_convert_all_physical_to_lightning");
+    public static readonly uint ConvertAllPhysicalToChaos = Stat.Of("server_convert_all_physical_to_chaos");
+    public static readonly uint ConvertAllChaosToFire = Stat.Of("server_convert_all_chaos_to_fire");
+    public static readonly uint ConvertAllChaosToCold = Stat.Of("server_convert_all_chaos_to_cold");
+    public static readonly uint ConvertAllChaosToLightning = Stat.Of("server_convert_all_chaos_to_lightning");
+    public static readonly uint ConvertAllElementalToChaos = Stat.Of("server_convert_all_elemental_to_chaos");
+    public static readonly uint ConvertAllChaosToPhysical = Stat.Of("server_convert_all_chaos_to_physical");
+
     static readonly string[] EleMoreInputs = ["percent"];
     static readonly string[] EssenceLowLifeInputs = ["bonus_pct", "on_low_life"];
     static readonly string[] HeraldHiveInputs = ["per_herald", "active_heralds"];
@@ -416,7 +431,13 @@ public static class DamageStats
     public static DamageConversion Conversion(IReadOnlyDictionary<uint, int> stats, StatCatalog catalog, bool? attack)
     {
         var conversion = new DamageConversion();
-        int Get(uint key) => stats.GetValueOrDefault(key);
+        // Use direct lookups for player and skill dictionaries. Derived types can reimplement the interface.
+        var dictionary = stats.GetType() == typeof(Dictionary<uint, int>) ? (Dictionary<uint, int>)stats : null;
+        int Get(uint key)
+        {
+            if (dictionary is null) return stats.GetValueOrDefault(key);
+            return dictionary.TryGetValue(key, out int value) ? value : 0;
+        }
         void Add(uint name, DamageType from, DamageType to, bool skill = false)
         {
             int percent = Get(name);
@@ -446,6 +467,22 @@ public static class DamageStats
         if (Get(Stat.ConvertAllElementalDamageToChaos) != 0)
             foreach (var type in Types)
                 if (DamageTypes.IsElemental(type)) conversion.AddGlobal(type, DamageType.Chaos, 100);
+        if (Get(HasFinalConversion) != 0)
+        {
+            if (Get(ConvertAllElementalToFire) != 0) conversion.SetFinalElementalTo(DamageType.Fire);
+            else if (Get(ConvertAllElementalToCold) != 0) conversion.SetFinalElementalTo(DamageType.Cold);
+            else if (Get(ConvertAllElementalToLightning) != 0) conversion.SetFinalElementalTo(DamageType.Lightning);
+            else if (Get(ConvertAllElementalToPhysical) != 0) conversion.SetFinalElementalTo(DamageType.Physical);
+            else if (Get(ConvertAllElementalToChaos) != 0) conversion.SetFinalElementalTo(DamageType.Chaos);
+            if (Get(ConvertAllPhysicalToCold) != 0) conversion.SetFinalPhysicalTo(DamageType.Cold);
+            else if (Get(ConvertAllPhysicalToLightning) != 0) conversion.SetFinalPhysicalTo(DamageType.Lightning);
+            else if (Get(ConvertAllPhysicalToChaos) != 0) conversion.SetFinalPhysicalTo(DamageType.Chaos);
+            if (Get(ConvertAllChaosToFire) != 0) conversion.SetFinalChaosTo(DamageType.Fire);
+            else if (Get(ConvertAllChaosToCold) != 0) conversion.SetFinalChaosTo(DamageType.Cold);
+            else if (Get(ConvertAllChaosToLightning) != 0) conversion.SetFinalChaosTo(DamageType.Lightning);
+            else if (Get(ConvertAllChaosToPhysical) != 0) conversion.SetFinalChaosTo(DamageType.Physical);
+        }
+        if (Get(Stat.ConvertAllPhysicalDamageToFire) != 0) conversion.SetFinalPhysicalTo(DamageType.Fire);
 
         // Non-chaos to chaos is a common wording (e.g. "gain 15% of non-chaos damage as extra chaos damage").
         int nonChaos = Get(Stat.NonChaosDamageToAddAsChaosDamagePct);

@@ -53,7 +53,7 @@ public static class GameHooks
     {
         if (!AreaStatsComposed.Any) return;
         var runtime = ServerLeagues.Resolve(null, request.League, GameServer.Core.Accounts.LeagueCatalog.Startup);
-        foreach (var (owner, run) in AreaStatsComposed.Subscribers(runtime))
+        foreach (var (owner, run) in AreaStatsComposed.Subscribers(runtime, request))
             GameEventOwners.Guard(owner, nameof(AreaStatsComposed), () => run(request, stats));
     }
 
@@ -62,6 +62,7 @@ public static class GameHooks
         SkillTypes.Revision + Supports.Revision + SkillStats.Revision
         + GameEvents.GemLevelStats.Revision + GameEvents.SpellRepeatCount.Revision
         + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision
+        + GameEvents.EquipmentHandRules.Revision
         + GameEvents.ItemExtraMods.Revision + GameEvents.FinalStatsBuilding.Revision
         + GameEvents.GrantedSkills.Revision + GameEvents.GrantedSkillExecutable.Revision + Quantities.Version;
 
