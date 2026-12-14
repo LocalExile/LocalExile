@@ -302,6 +302,9 @@ public sealed class ExpeditionEncounter : IDisposable
             ? Restore(player, text) : new State());
     }
 
+    public bool MeetsMapRewardRequirement(Player player) =>
+        StateOf(player) is { Stage: Stage.Over, Broken.Count: >= 3 };
+
     public bool IsActivePause(Player player) =>
         player.Instance is { } instance && _states.TryGetValue(instance, out var state) && state.Stage is Stage.Chain or Stage.Fight;
 

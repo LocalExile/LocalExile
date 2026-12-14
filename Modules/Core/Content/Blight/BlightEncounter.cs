@@ -482,6 +482,13 @@ public sealed class BlightEncounter
         }
     }
 
+    public bool AllPumpsDefended(Player player)
+    {
+        if (Of(player) is not { } run) return false;
+        lock (run.Gate)
+            return run.Defences.Count > 0 && run.Defences.All(defence => defence.Phase == Phase.Won);
+    }
+
     /// <summary>Whether an area can hold a pump defence (either an eligible map/campaign area whose generated level places a BlightPump).</summary>
     public bool MayHaveDefence(Player player) =>
         Of(player) is not null

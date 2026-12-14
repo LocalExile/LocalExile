@@ -403,6 +403,11 @@ public static partial class MapStrongboxes
         finally { area.Gate.Release(); }
     }
 
+    public static bool AllOpened(Player player) =>
+        player.Instance is { } instance && Areas.TryGetValue(instance, out var area) && area.Boxes is { Count: > 0 } boxes
+        // A box may close again after releasing loot. Its prior completed cycle still counts.
+        && boxes.All(box => box.Phase == 2 || box.Cycle > 0);
+
     public static async Task Enter(Player player)
     {
         if (player.Instance is null || IsNonCombatHub(player) || player.Layout.Walkable is null) return;

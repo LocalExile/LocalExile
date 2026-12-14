@@ -26,6 +26,24 @@ public static class ValdoMaps
     const int Tier = 17, AreaLevel = 84;
     /// <summary>The map is cleared with at most 1/10 of its monsters alive (90% killed).</summary>
     const int ClearedDivisor = 10;
+    static readonly uint[] EncounterRequirements =
+    [
+        Stat.MapReliquaryMustOpenHeistCaches,
+        Stat.MapReliquaryMustCompleteExpedition,
+        Stat.MapReliquaryMustCompleteUltimatum,
+        Stat.MapReliquaryMustCompleteRituals,
+        Stat.MapReliquaryMustCompleteBlights,
+        Stat.MapReliquaryMustCompleteStrongboxes,
+    ];
+
+    static bool EncountersCompleted(Player player)
+    {
+        if (MapModsOf(player) is not { } mods) return false;
+        foreach (uint stat in EncounterRequirements)
+            if (mods.Get(stat) > 0 && !GameEvents.SatisfiesMapRewardRequirement(player, stat))
+                return false;
+        return true;
+    }
 
     sealed record Outcome(string MapName, string? AreaId, string Reward, byte Foil, double Weight);
     sealed record AreaRow(ushort Hash16, string Id, string Name);
@@ -286,7 +304,7 @@ public static class ValdoMaps
             state.NextCheck = now + 1;
             peak = state.Peak = Math.Max(state.Peak, living);
         }
-        if (peak == 0 || global::Game.HasPendingMapBossDuplicate(instance)) return;
+        if (peak == 0 || global::Game.HasPendingMapBossDuplicate(instance) || !EncountersCompleted(player)) return;
         // Rares and uniques must all be dead: those the area still holds back (far, not yet created) count as alive.
         bool eliteLeft = player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values)
                 .Any(m => MonsterLiving(m) && m.Rarity >= MonsterRarity.Rare)
@@ -376,7 +394,7 @@ public static class ValdoMaps
     static async Task<bool> OpenChest(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         if (player.Instance is not { } instance || !Chests.TryGetValue(instance, out var chest) || use.TargetId != chest.Id) return false;
-        if (chest.Opened) return true;
+        if (chest.Opened || !EncountersCompleted(player)) return true;
         if (!TryBeginObjectWalk(player, requestedAt, chest.X, chest.Y, ChestReach, out var walk)) return true;
         var (action, now, _, _, arrive) = walk;
         if (arrive > now) await AreaDelay(player, arrive - now);
@@ -386,7 +404,7 @@ public static class ValdoMaps
         uint oldId;
         lock (chest)
         {
-            if (chest.Opened) return true;
+            if (chest.Opened || !EncountersCompleted(player)) return true;
             chest.Opened = true;
             // A Chest has no update reader: the opened one is a new object (CampaignChests.Open).
             oldId = chest.Id;

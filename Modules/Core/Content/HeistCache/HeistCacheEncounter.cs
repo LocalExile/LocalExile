@@ -66,6 +66,9 @@ public sealed class HeistCacheEncounter
         return instance.ContentState.ContainsKey(StateKey) ? For(player) : null;
     }
 
+    public bool AllOpened(Player player) =>
+        Existing(player) is { Boxes: { Count: > 0 } boxes } && boxes.All(box => box.Stage == "open");
+
     void Save(Player player, State state) =>
         player.Instance.ContentState[StateKey] = string.Join(";", state.Boxes.Select(b => $"{b.Id},{b.Cell.X},{b.Cell.Y},{b.Level},{b.Stage}"));
 

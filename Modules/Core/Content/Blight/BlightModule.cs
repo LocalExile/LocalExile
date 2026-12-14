@@ -47,6 +47,8 @@ public sealed class BlightModule : IModule
         module.Lifetime.Own(GameEvents.NpcTalk.Add(id, BlightCassia.OnNpcTalk));
         module.Lifetime.Own(GameEvents.NpcOption.Add(id, BlightAnointing.OnNpcOption));
         module.Lifetime.Own(GameEvents.PlayerEntered.Add(id, encounter.Enter));
+        module.Lifetime.Own(GameEvents.MapRewardRequirement.Add(id, (player, stat) =>
+            stat == Stat.MapReliquaryMustCompleteBlights && encounter.AllPumpsDefended(player)));
         // Spawn Hideout Cassia on ClientReady (after SpawnTownNpcs, HideoutReady, and QuestObjects PlayerEntered)
         // so all quest-engine hideout NPCs and stations are already placed.
         module.Lifetime.Own(GameEvents.ClientReady.Add(id, BlightCassia.SpawnInHideout));

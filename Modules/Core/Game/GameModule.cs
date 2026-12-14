@@ -306,6 +306,8 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(Rules.RegisterDeliriumPauseSource(MapStrongboxes.DeliriumPaused));
         module.Lifetime.Own(Rules.RegisterDeliriumPauseSource(MapEssences.DeliriumPaused));
         GameEvents.PlayerEntered.Add(module.Manifest.Id, MapStrongboxes.Enter);
+        GameEvents.MapRewardRequirement.Add(module.Manifest.Id, (player, stat) =>
+            stat == Stat.MapReliquaryMustCompleteStrongboxes && MapStrongboxes.AllOpened(player));
         GameEvents.ObjectUse.Add(module.Manifest.Id, MapStrongboxes.Use);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => MapStrongboxes.Tick(player)));
         GameEvents.ChestsOpened.Add(module.Manifest.Id, MapStrongboxes.OpenNear);
