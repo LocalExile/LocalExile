@@ -8,9 +8,12 @@ public static class BrineKing
 {
     internal const string Area = "2_6_15";
     public const string Boss = "Metadata/Monsters/BrineKing/BrineKing";
+    const string ArenaMiddle = "Metadata/MiscellaneousObjects/ArenaMiddle";
     const string Wave = "Metadata/Effects/Spells/monsters_effects/act6/Brine_King/tidal_wave/tidal_wave";
     const string Art = "Metadata/Effects/Spells/monsters_effects/act6/Brine_King/";
     const string PhaseKey = "BrineKing";
+    const string IntroKey = "BrineKing.Nessa";
+    const double DialogueSeconds = 20, RushSpeed = 0.59;
     static readonly int[] PhaseThresholds = [75, 50, 25];
     public const int MeleeEffect = 406;
     static readonly int[] Effects = [6354, 6359, 6670, 6668, 6361, MeleeEffect, 4365, 6759, 6761, 6360, 6355];
@@ -101,31 +104,26 @@ public static class BrineKing
     {
         var catalog = Game.SkillsFor(player);
         var (min, max) = Monsters.BaseDamage(variety, level) ?? (1, 1);
-        var damage = DamagePacket.Of(DamageType.Physical, min, max);
+        var stats = NativeMonsterSkillStats(catalog, effect, level);
         bool spell = catalog.IsSpell(effect);
-        if (spell) damage = catalog.HitDamage(effect, level);
-        double seconds = effect == MeleeEffect ? variety.AttackMs / 1000.0 : Math.Max(0.5, catalog.CastTimeMs(effect) / 1000.0);
-        if (effect is 6668 or 6670)
+        double seconds = effect switch
         {
-            // The slam's ACT clip is slowed by its own attack-speed stat (−50% / −60%).
-            seconds = effect == 6670 ? 3.1 : 2.4;
-            damage = damage.Scale(2).Select((t, r) => t == DamageType.Physical ? r.Scale(0.5) : r)
-                .Add(DamageType.Cold, new DamageRange(min, max));
-        }
-        else if (effect == 4365) // BrineKingCharge
+            6670 => 3.333, // Emerge has its own clip, not a second GroundSlam.
+            6668 => variety.AttackMs / 500d,
+            4365 => 1.2,
+            MeleeEffect or 6759 or 6761 => variety.AttackMs / 1000d,
+            _ => Math.Max(0.5, catalog.CastTimeMs(effect) / 1000d),
+        };
+        // Rush is an attack with a flat cold hit. Flood supplies both the lightning strike and the wall's cold rate.
+        var damage = effect switch
         {
-            seconds = 1.2;
-            damage = damage.Scale(1.4);
-        }
-        else if (effect == 6359) // BrineKingUpheaval
-        {
-            seconds = 1.4;
-            damage = DamagePacket.Of(DamageType.Physical, min * 0.8, max * 0.8)
-                .Add(DamageType.Cold, new DamageRange(min * 0.8, max * 0.8));
-        }
-        if (effect is 6354 or 6355 or 6361) damage = DamagePacket.Empty;
+            6355 => DamagePacket.Empty,
+            6354 or 6359 or 6360 or 6361 => MonsterSpellBaseDamage(stats, min, max),
+            _ => DamagePacket.Of(DamageType.Physical, min, max)
+                .Scale(catalog.DamageCoefficients(effect, catalog.MonsterEffectLevel(effect, level)).Base / 10000d),
+        };
         return new(Skill(effect), seconds, effect == MeleeEffect ? variety.AttackRange : 45, damage)
-        { Spell = spell, Scripted = true };
+        { Spell = spell, Scripted = true, Effect = effect };
     }
 
     public static async Task Tick(Player player)
@@ -156,25 +154,24 @@ public static class BrineKing
         readonly HashSet<Player> bound = [];
         readonly HashSet<Player> waveViews = [];
         readonly List<(uint Id, double Ends)> effects = [];
-        readonly List<(double At, (int X, int Y) Position, double Radius, MonsterAttack Attack, int? Generation)> hits = [];
-        sealed class Surf(uint id, (int X, int Y) from, (int X, int Y) to, double started, double ends)
+        readonly record struct Hit(double At, (int X, int Y) Position, double Radius, MonsterAttack Attack, int? Generation,
+            WaterLeg? Water = null);
+        sealed record WaterLeg(double Start, (int X, int Y) From, float Facing)
         {
-            public readonly uint Id = id;
-            public readonly (int X, int Y) From = from, To = to;
-            public readonly double Started = started, Ends = ends;
-            public readonly HashSet<Player> Hit = [];
-            public (double X, double Y) Position(double now)
-            { double t = Math.Clamp((now - Started) / (Ends - Started), 0, 1); return (From.X + (To.X - From.X) * t, From.Y + (To.Y - From.Y) * t); }
+            public uint Indicator;
         }
-        readonly List<Surf> surfs = [];
+        readonly List<Hit> hits = [];
         readonly (int X, int Y) center;
         readonly List<GlyphQuest.Placement> spawners;
         readonly double radius;
         double speed;
-        double floodAt = double.NaN, nextSlam, nextCharge, nextUpheaval, nextRush, rushUntil, nextMinion, nextChase, nextStorm, nextOrb, nextWaveHit, expandUntil;
-        double emergeUntil = double.NaN;
+        double floodAt = double.NaN, nextSlam, nextCharge, nextUpheaval, nextRush, rushUntil, nextChase, nextStorm, nextOrb, nextWaveHit, expandUntil;
+        double dialogueUntil, emergeUntil = double.NaN;
+        double nextCleave, nextPulse, rushExitUntil;
+        bool rightClaw;
+        readonly double wallDps;
         int floodStep;
-        uint waveId;
+        uint waveId, middleId, rushRing;
         byte waveState;
         ushort? immunity;
         bool cleaned;
@@ -184,8 +181,10 @@ public static class BrineKing
         public Fight(uint objectId, SpawnedMonster monster, Player player)
         {
             (id, boss, area) = (objectId, monster, player.Area);
+            wallDps = (NativeMonsterSkillStats(Game.SkillsFor(player), 6361, monster.Level)
+                ?.GetValueOrDefault(Stat.BaseColdDamageToDealPerMinute) ?? 0) / 60d;
             var placed = CampaignBossHelpers.AreaPlacements(player);
-            var middle = placed.Of("Metadata/MiscellaneousObjects/ArenaMiddle").FirstOrDefault();
+            var middle = placed.Of(ArenaMiddle).FirstOrDefault();
             center = middle is null ? boss.Walk.Position(AreaTime(player)) : (middle.X, middle.Y);
             spawners = placed.Of("Metadata/Monsters/BrineKing/Minion/BrineKingMinionSpawner");
             radius = spawners.Count == 0 ? 67 : spawners.Average(p => Distance((p.X, p.Y), center));
@@ -236,6 +235,14 @@ public static class BrineKing
         {
             players.RemoveAll(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
             if (!players.Contains(player)) players.Add(player);
+            // The client looks up ArenaMiddle during Upheaval even though its placement is server-only.
+            if (middleId == 0 && !boss.Dead && Awake(player))
+            {
+                middleId = player.TakeObjectId();
+                await SendWorldCreate(player, middleId, () => InstanceEntities.CreateObject(middleId, InstanceEntities.ObjectTypeHash(ArenaMiddle),
+                    new QuestObject(center.X, center.Y, ["Positioned", "BaseEvents"]).Blob()),
+                    $"[Brine King] arena middle at {center}", wake: true, awaitBirth: false);
+            }
             bool needSkillBind;
             lock (bound)
             {
@@ -247,6 +254,7 @@ public static class BrineKing
             // received yet, or one outside its wake zone; defer the rebind until that client can read it.
             if (needSkillBind)
             {
+                CampaignBossHelpers.PublishBossBarProtection(area, id, boss, Phases.Active);
                 var skills = SkillsFor(player, boss.Variety!, boss.Level, boss.Attack!)!;
                 if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
                     player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { Skills = skills, StateMachine = boss.States } };
@@ -256,7 +264,8 @@ public static class BrineKing
                     && (boss.BossBarShown || !boss.EntranceGrace))
                     await Private(player, () => SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, (byte)smIdx, states),
                         "[Brine King] sync state machine"));
-                if (Phases.Active && floodStep >= 2) await Basic(player, "ChangeToStance2", AreaTime(player), viewer: player);
+                if (rushRing != 0 || Phases.Active && floodStep >= 2)
+                    await Basic(player, "ChangeToStance2", AreaTime(player), viewer: player);
             }
             bool needWaveBind;
             lock (bound) needWaveBind = waveId != 0 && waveViews.Add(player);
@@ -283,7 +292,9 @@ public static class BrineKing
                     cleaned = true;
                     CampaignBossHelpers.SetInvulnerable(runner, id, boss, false);
                     if (waveId != 0) { await WaveState(runner, 12); effects.Add((waveId, now + 3)); waveId = 0; }
-                    hits.Clear(); surfs.Clear();
+                    if (middleId != 0) await All(middleId, [], remove: true);
+                    if (rushRing != 0) await All(rushRing, [], remove: true);
+                    await ClearHits();
                     foreach (var participant in players) await TideAt(participant, false, 0);
                 }
                 await Expire(now);
@@ -307,12 +318,22 @@ public static class BrineKing
             }
             if (boss.EntranceGrace)
             {
+                // The mermaid is already attached to the disguised boss. Hold that pose for her line.
+                if (dialogueUntil == 0 && !runner.Instance.HasState(IntroKey))
+                {
+                    if (Distance(pos, playerAt) > 45) return;
+                    runner.Instance.SetState(IntroKey);
+                    dialogueUntil = now + DialogueSeconds;
+                    await NessaIntro();
+                }
+                if (now < dialogueUntil) return;
                 if (double.IsNaN(emergeUntil))
                 {
                     // BrineKingBody/rig.amd: the native Emerge clip lasts 3333 ms.
                     emergeUntil = now + 3.333;
                     await Basic(player, "Emerge", now);
-                    await NessaIntro();
+                    var impact = Attack(player, boss.Variety!, boss.Level, 6670);
+                    hits.Add(new(now + 2.566, pos, 24, impact, boss.ActionGeneration));
                 }
                 if (now < emergeUntil) return;
                 await State(player, "rock_mode", 1);
@@ -321,7 +342,7 @@ public static class BrineKing
                 // Anchor Phase 1 skill timers to combat start rather than zone entry so TidalRush does not
                 // fire immediately on the emerge completion tick and lock out slams/upheaval/charge.
                 nextSlam = now + 1.2;
-                nextUpheaval = now + 4.5;
+                nextCleave = now + 4.5;
                 nextCharge = now + 6.5;
                 nextRush = now + 12.0;
                 if (!boss.BossBarShown && boss.Variety is { BossHealthBar: true } && boss.States?.IndexOf("boss_life_bar") >= 0)
@@ -338,28 +359,61 @@ public static class BrineKing
                 await ShowBossLifeBar(id, boss, player);
                 SyncOriginStates(player);
             }
-            bool begin = Phases.Begin(boss.Life, boss.MaxLife);
-            if (begin || Phases.Active && double.IsNaN(floodAt))
+            if (Phases.Begin(boss.Life, boss.MaxLife))
+                CampaignBossHelpers.PublishBossBarProtection(area, id, boss, true);
+            if (rushUntil > 0 && (now >= rushUntil || Phases.Active))
             {
-                Phases.DamageTakenPercent = 100; rushUntil = 0;
+                rushUntil = 0;
+                Phases.DamageTakenPercent = 100;
+                await RushStance(player, now, false);
+                rushExitUntil = now + 1;
+            }
+            if (rushExitUntil > 0)
+            {
+                if (now < rushExitUntil)
+                {
+                    if (!Phases.Active) await Hazards(player, now);
+                    return;
+                }
+                rushExitUntil = 0;
+            }
+            if (Phases.Active && double.IsNaN(floodAt))
+            {
+                // A move issued during the preceding swing can be ignored by the client.
+                if (now < boss.BusyUntil || now < boss.FlinchUntil) return;
+                expandUntil = 0;
+                await ClearHits();
                 boss.Walk.SetSpeed(speed, now);
                 boss.ActionGeneration++; boss.SwingGeneration = null;
                 immunity = 1;
                 CampaignBossHelpers.SetInvulnerable(player, id, boss, true);
-                player.Area.Buffs.Set(id, new(350, id, U68: Buff.Seconds(16 + Distance(pos, center) / Math.Max(1, speed))));
-                await State(player, "tide_rush", 0);
-                double travel = Distance(pos, center) / Math.Max(1, speed);
-                await Move(player, center, now);
-                floodAt = now + travel;
+                // A normal chase can wait behind an attack on the client. Give the return
+                // to ArenaMiddle the same path and duration on both sides.
+                boss.Walk.Cancel(now);
+                double seconds = Distance(pos, center) / Math.Max(1, speed);
+                player.Area.Buffs.Set(id, new(350, id, U68: Buff.Seconds(16 + seconds)));
+                if (seconds > 0)
+                {
+                    boss.Walk.Slide(center.X, center.Y, seconds, now);
+                    const uint run = 17; // BrineKingBody/rig.amd
+                    await All(id, [.. MonsterNativeCombatCues.StartRigClip(id, run, 1, pos, center),
+                        .. InstanceProtocol.MoveTo(id, center.X, center.Y, (float)seconds, InstanceProtocol.FollowTerrain)], monster: true);
+                }
+                floodAt = now + seconds;
                 floodStep = 0;
                 Console.WriteLine($"[gateway] Brine King: flood {Phases.Completed + 1} at {Phases.NextPercent}% life");
             }
             if (Phases.Active)
             {
-                if (now >= floodAt && floodStep == 0)
+                if (floodStep == 0)
                 {
+                    if (now < floodAt || now < boss.Walk.ArrivesAt) return;
+                    floodAt = now;
                     await Cast(player, 6361, center, now);
                     await WaveState(runner, (byte)(2 + 4 * Phases.Completed));
+                    // The siren_song clip has contact at 1.333s and an upheaval event at 4s.
+                    nextStorm = now + 1.333;
+                    nextOrb = now + 4;
                     floodStep = 1;
                 }
                 if (now >= floodAt + 3 && floodStep == 1)
@@ -381,8 +435,10 @@ public static class BrineKing
                     await Basic(player, "ChangeToStance1", now);
                     CampaignBossHelpers.MarkPhaseCompleted(runner.Instance, PhaseKey, Phases.Completed);
                     Phases.Finish();
+                    CampaignBossHelpers.PublishBossBarProtection(area, id, boss, false);
                     floodAt = double.NaN;
-                    nextSlam = now + 1; nextRush = now + 8; nextCharge = now + 5; nextUpheaval = now + 4;
+                    nextSlam = now + 1; nextRush = now + 8; nextCharge = now + 5;
+                    nextUpheaval = now + 4; nextCleave = now + 2;
                     Console.WriteLine($"[gateway] Brine King: flood {Phases.Completed} finished, damage unlocked");
                 }
                 await Hazards(player, now);
@@ -394,82 +450,79 @@ public static class BrineKing
                 expandUntil = 0;
             }
             await Hazards(player, now);
-            if (rushUntil > 0 && now >= rushUntil)
+            if (rushUntil > now && now >= nextPulse)
             {
-                rushUntil = 0; Phases.DamageTakenPercent = 100;
-                boss.Walk.SetSpeed(speed, now);
-                // Cast BrineKingTidalRushDisable while tide_rush is still 1 (FUN_141c75f40 CanUse checks tide_rush == 1).
-                await Cast(player, 6355, pos, now);
-                await State(player, "tide_rush", 0);
-                return;
+                nextPulse = now + 1;
+                await Minion(player);
+                var pulse = Attack(player, boss.Variety!, boss.Level, 6354);
+                foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea).ToArray())
+                    await HitArea(peer, pos, 24, pulse);
             }
             if (now < boss.BusyUntil || now < boss.FlinchUntil) return;
-            if (rushUntil > now)
-            {
-                if (now >= nextMinion) { nextMinion = now + 1; await Minion(player); }
-            }
-            else if (Phases.Completed < 3 && now >= nextRush)
+            if (rushUntil <= now && Phases.Completed < 3 && now >= nextRush)
             {
                 nextRush = now + 15; rushUntil = now + 5; Phases.DamageTakenPercent = 20;
-                boss.Walk.SetSpeed(speed * 0.6, now);
-                await State(player, "tide_rush", 1);
-                await Cast(player, 6354, pos, now);
+                nextPulse = now + 0.333;
+                await RushStance(player, now, true);
                 return;
             }
             double distance = Distance(pos, playerAt);
             if (rushUntil <= now && now >= nextCharge && distance is >= 18 and <= 65)
             {
                 nextCharge = now + 10;
-                var dest = player.Layout.Near(playerAt);
-                if (dest != pos && await Cast(player, 4365, dest, now) is { } generation)
+                if (await Cast(player, 4365, playerAt, now) is { } generation)
                 {
                     var attack = Attack(player, boss.Variety!, boss.Level, 4365);
                     boss.Walk.SetSpeed(speed * 2.2, now);
-                    boss.Walk.Order(dest.X, dest.Y, now);
-                    hits.Add((now + attack.Seconds * 0.55, dest, 12, attack, generation));
+                    boss.Walk.Order(playerAt.X, playerAt.Y, now);
+                    // The ACT maps the wind-up and landing to the one-second defensive clips.
+                    double arrival = now + 1 + distance / Math.Max(1, speed * 2.2);
+                    boss.BusyUntil = arrival + 1;
+                    hits.Add(new(arrival, playerAt, 12, attack, generation));
                     return;
                 }
             }
-            if (rushUntil <= now && now >= nextUpheaval && distance <= 55)
+            if (rushUntil <= now && Phases.Completed > 0 && now >= nextUpheaval && distance is > 0 and <= 55)
             {
-                nextUpheaval = now + 8;
+                nextUpheaval = now + 6;
                 if (await Cast(player, 6359, playerAt, now) is { } generation)
-                {
-                    var attack = Attack(player, boss.Variety!, boss.Level, 6359);
-                    double facing = Math.Atan2(playerAt.Y - pos.Y, playerAt.X - pos.X);
-                    for (int step = 1; step <= 4; step++)
-                    {
-                        var burst = player.Layout.Near((
-                            (int)Math.Round(pos.X + Math.Cos(facing) * step * 11),
-                            (int)Math.Round(pos.Y + Math.Sin(facing) * step * 11)));
-                        await Effect(player, burst, Art + "slam_cone/coral1.ao", now + 0.5 + step * 0.25);
-                        hits.Add((now + 0.45 + step * 0.2, burst, 9, attack, generation));
-                    }
-                    return;
-                }
+                    await Upheaval(player, pos, playerAt, now, 6359, generation);
+                return;
+            }
+            if (rushUntil <= now && now >= nextCleave && distance <= 26)
+            {
+                int effect = rightClaw ? 6761 : 6759;
+                if (await Cast(player, effect, playerAt, now) is not { } generation) return;
+                rightClaw = !rightClaw;
+                nextCleave = now + 5;
+                var attack = Attack(player, boss.Variety!, boss.Level, effect);
+                // Both 2.5s clips sweep from 866 to 1066ms. Lock the arc to the windup direction.
+                hits.Add(new(now + attack.Seconds * 0.966 / 2.5, playerAt, 26, attack, generation));
+                return;
             }
             if (rushUntil <= now && now >= nextSlam && distance <= 48)
             {
-                nextSlam = now + 5;
-                int effect = Phases.Completed >= 2 && AreaRng(player).Next(2) == 0 ? (AreaRng(player).Next(2) == 0 ? 6759 : 6761) : 6668;
-                if (await Cast(player, effect, playerAt, now) is not { } generation) return;
-                var attack = Attack(player, boss.Variety!, boss.Level, effect);
-                hits.Add((now + attack.Seconds * 0.65, playerAt, effect == 6668 ? 12 : 18, attack, generation));
+                nextSlam = now + 6;
+                if (await Cast(player, 6668, playerAt, now) is not { } generation) return;
+                var attack = Attack(player, boss.Variety!, boss.Level, 6668);
+                hits.Add(new(now + attack.Seconds * 1.233 / 2, playerAt, 48, attack, generation));
                 return;
             }
             if (distance <= boss.Variety!.AttackRange + 1)
             {
-                if (await Cast(player, MeleeEffect, playerAt, now) is not { } generation) return;
                 var attack = Attack(player, boss.Variety!, boss.Level, MeleeEffect);
-                hits.Add((now + attack.Seconds * 0.5, playerAt, boss.Variety.AttackRange + 2, attack, generation));
+                // Leave room for the exit animation.
+                if (rushUntil > now && now + attack.Seconds + 0.2 + player.LockstepActionTail > rushUntil) return;
+                if (await Cast(player, MeleeEffect, playerAt, now) is not { } generation) return;
+                hits.Add(new(now + attack.Seconds * 0.5, playerAt, boss.Variety.AttackRange + 2, attack, generation));
             }
             else if (now >= nextChase)
             {
                 nextChase = now + 0.75;
-                boss.Walk.SetSpeed(speed, now);
+                boss.Walk.SetSpeed(rushUntil > now ? speed * RushSpeed : speed, now);
                 double fraction = Math.Clamp((distance - boss.Variety.AttackRange + 1) / distance, 0, 1);
-                var target = player.Layout.Near(((int)Math.Round(pos.X + (playerAt.X - pos.X) * fraction), (int)Math.Round(pos.Y + (playerAt.Y - pos.Y) * fraction)));
-                await Move(player, target, now);
+                var target = player.Layout.Validated(((int)Math.Round(pos.X + (playerAt.X - pos.X) * fraction), (int)Math.Round(pos.Y + (playerAt.Y - pos.Y) * fraction)));
+                await Move(player, target);
             }
         }
 
@@ -479,15 +532,40 @@ public static class BrineKing
                 player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = boss.States } };
         }
 
+        async Task RushStance(Player player, double now, bool active)
+        {
+            // The native 6354/6355 pair can toggle the ring backwards after Charge. Attach the
+            // loop to the boss explicitly so an interrupted Rush also has a deterministic end.
+            boss.Walk.Cancel(now);
+            boss.Walk.SetSpeed(active ? speed * RushSpeed : speed, now);
+            boss.BusyUntil = now + 1;
+            boss.ActionGeneration++;
+            await State(player, "tide_rush", active ? 1 : 0);
+            await Basic(player, active ? "ChangeToStance2" : "ChangeToStance1", now);
+            if (active)
+            {
+                var pos = boss.Walk.Position(now);
+                rushRing = player.TakeObjectId();
+                var ring = new EffectObject(pos.X, pos.Y, Art + "tidal_rush/tidal_rush.ao")
+                    { Parent = id, AnimatedFlags = 9, AnimationId = 1 }; // rig.amd: end, loop, start
+                await All(rushRing, InstanceEntities.CreateObject(rushRing, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), ring.Blob()), create: true);
+                await All(rushRing, InstanceProtocol.EnterWakeZone(rushRing));
+            }
+            else if (rushRing != 0)
+            {
+                await All(rushRing, [], remove: true);
+                rushRing = 0;
+            }
+            Console.WriteLine($"[gateway] Brine King: Rush {(active ? "started" : "ended")}, phase {Phases.Completed}");
+        }
+
         async Task<int?> Cast(Player player, int effect, (int X, int Y) target, double now)
         {
             var attack = Attack(player, boss.Variety!, boss.Level, effect);
             // Reset any prior BrineKingCharge speed boost and stop any active walk so non-pathing skills do not slide.
-            boss.Walk.SetSpeed(rushUntil > now ? speed * 0.6 : speed, now);
-            var p = boss.Walk.Position(now);
-            bool wasMoving = boss.Walk.Moving(now) || boss.Walk.Destination != p;
+            boss.Walk.SetSpeed(rushUntil > now ? speed * RushSpeed : speed, now);
+            bool wasMoving = now < boss.Walk.ArrivesAt;
             boss.Walk.Cancel(now);
-            boss.Walk.Teleport(p.X, p.Y, now);
             int generation = ++boss.ActionGeneration;
             boss.BusyUntil = now + attack.Seconds + 0.2 + player.LockstepActionTail;
             // BrineKingCharge (4365, TargetTypes=[15]), Melee (406), and Cleaves (6759/6761) target the player entity.
@@ -495,23 +573,28 @@ public static class BrineKing
             bool sent = await SendMonsterAction(player, id, boss, generation, () =>
             {
                 var cur = boss.Walk.Position(AreaTime(player));
+                // Native Upheaval picks a separate path on the client. Play its surfsup clip
+                // and use the scheduled contact cells for both the warnings and the splashes.
+                if (effect == 6359)
+                    return [.. InstanceProtocol.StopMovement(id), .. MonsterNativeCombatCues.StartRigClip(id, 20, 1, cur, target)];
                 ushort seq = player.Connection.LockstepClient ? boss.NextSequence() : player.NextActionSequence();
                 byte[] start = InstanceProtocol.ActionStarted(id, cur.X, cur.Y, target.X, target.Y,
                     Skill(effect), seq, player.MonsterOrderFlags, targetObjectId: targetObj);
                 byte[] end = InstanceProtocol.ActionEnded(id);
                 return wasMoving
-                    ? [.. InstanceProtocol.Teleport(id, cur.X, cur.Y, worldZ: InstanceProtocol.FollowTerrainZ), .. start, .. end]
+                    ? [.. InstanceProtocol.StopMovement(id), .. start, .. end]
                     : [.. start, .. end];
             }, $"[Brine King] skill {effect}, phase {Phases.Completed}");
             return sent ? generation : null;
         }
 
-        async Task Move(Player player, (int X, int Y) target, double now)
+        async Task Move(Player player, (int X, int Y) target)
         {
             int generation = ++boss.ActionGeneration;
             await SendMonsterAction(player, id, boss, generation, () =>
             {
                 var here = boss.Walk.Position(AreaTime(player));
+                if (player.Connection.LockstepClient && !LockstepTakesMove(here, target)) return null;
                 boss.Walk.Order(target.X, target.Y, AreaTime(player));
                 ushort seq = player.Connection.LockstepClient ? boss.NextSequence() : player.NextActionSequence();
                 return InstanceProtocol.ActionStarted(id, here.X, here.Y, target.X, target.Y, 0x2909, seq, player.MonsterOrderFlags);
@@ -523,7 +606,7 @@ public static class BrineKing
             // NessaMermaidFightIntro1–7 are class variants. Each viewer of Emerge gets their own line.
             foreach (var peer in players)
             {
-                if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent || !Awake(peer)) continue;
+                if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent || peer.PlayerLife <= 0 || !Awake(peer)) continue;
                 ushort line = peer.Character.ClassRow switch
                 {
                     0 => 1501, // Marauder
@@ -585,14 +668,61 @@ public static class BrineKing
             else await All(waveId, InstanceEntities.TransitionableUpdate(waveId, 3, state));
         }
 
+        // Draw a chord through the aim point. A player beyond the tide must not send the
+        // cascade out to sea. Leave one cell for rounding and avoid glancing the rim.
+        static ((int X, int Y) Start, (int X, int Y) End) WavePath((int X, int Y) center,
+            (int X, int Y) target, double opening, double angle)
+        {
+            double r = opening - 1;
+            double dx = Math.Cos(angle), dy = Math.Sin(angle);
+            double offset = (target.Y - center.Y) * dx - (target.X - center.X) * dy;
+            offset = Math.Clamp(offset, -0.85 * r, 0.85 * r);
+            double half = Math.Sqrt(r * r - offset * offset);
+            (int X, int Y) Point(double along) =>
+                (center.X + (int)Math.Round(along * dx - offset * dy),
+                 center.Y + (int)Math.Round(along * dy + offset * dx));
+            return (Point(-half), Point(half));
+        }
+
+        async Task Upheaval(Player player, (int X, int Y) from, (int X, int Y) target, double now, int effect, int? generation)
+        {
+            var stats = NativeMonsterSkillStats(Game.SkillsFor(player), effect, boss.Level);
+            int count = stats?.GetValueOrDefault(Stat.UpheavalNumberOfSpikes) ?? 5;
+            double span = (stats?.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration) ?? 2400) / 1000d;
+            var attack = Attack(player, boss.Variety!, boss.Level, effect);
+            double length = Math.Max(1, Distance(from, target));
+            float facing = MathF.Atan2(target.X - from.X, from.Y - target.Y);
+            var previous = from;
+            double start = now;
+            // These are impact points. Layout.Near deliberately offsets an already walkable cell.
+            for (int step = 0; step < count; step++)
+            {
+                double progress = (double)step / Math.Max(1, count - 1);
+                // The triggered cascade crosses the opening. The boss's own cast advances from his feet.
+                double fraction = effect == 6360 ? progress : (step + 1) * 11 / length;
+                var burst = ((int)Math.Round(from.X + (target.X - from.X) * fraction),
+                    (int)Math.Round(from.Y + (target.Y - from.Y) * fraction));
+                double at = now + 0.666 + span * progress;
+                if (effect == 6359 && Distance(burst, center) > OpeningRadius(now)) continue;
+                var leg = new WaterLeg(start, previous, facing);
+                hits.Add(new(at, burst, 9, attack, generation, leg));
+                if (start == now) await WarnWater(player, leg, burst, at - now);
+                previous = burst;
+                start = at;
+            }
+            // Keep the cast generation alive through its final burst.
+            if (generation.HasValue) boss.BusyUntil = Math.Max(boss.BusyUntil, now + 0.666 + span);
+        }
+
         async Task Hazards(Player player, double now)
         {
             int stage = Phases.Completed + (Phases.Active && now >= floodAt ? 1 : 0);
-            if (stage == 0) return;
+            if (stage == 0 || (Phases.Active && floodStep == 0)) return;
             // The first storm includes water bolts; the second flood has neither; the last keeps lightning.
             if ((stage == 3 || stage == 1 && Phases.Active) && now >= nextStorm)
             {
                 nextStorm = now + 3;
+                var strike = Attack(player, boss.Variety!, boss.Level, 6361);
                 for (int i = 0; i < 5; i++)
                 {
                     double angle = AreaRng(player).NextDouble() * Math.Tau;
@@ -600,68 +730,74 @@ public static class BrineKing
                     var at = i == 0 ? player.Walk.Position(now)
                         : ((int)Math.Round(center.X + Math.Cos(angle) * reach), (int)Math.Round(center.Y + Math.Sin(angle) * reach));
                     await Effect(player, at, Art + "lightning_strike/buildup.ao", now + 0.9);
-                    hits.Add((now + 0.9, at, 5, Attack(player, boss.Variety!, boss.Level, 6360), null));
+                    hits.Add(new(now + 0.9, at, 5, strike, null));
                 }
             }
+            double opening = OpeningRadius(now);
             if (stage == 1 && now >= nextOrb)
             {
-                nextOrb = now + 2.4;
-                var target = player.Walk.Position(now);
-                double angle = AreaRng(player).NextDouble() * Math.Tau;
-                var from = ((int)Math.Round(center.X + Math.Cos(angle) * radius * 0.75), (int)Math.Round(center.Y + Math.Sin(angle) * radius * 0.75));
-                double distance = Math.Max(1, Distance(from, target));
-                var to = ((int)Math.Round(from.Item1 + (target.X - from.Item1) / distance * radius * 1.5),
-                    (int)Math.Round(from.Item2 + (target.Y - from.Item2) / distance * radius * 1.5));
-                double seconds = Distance(from, to) / 24;
-                uint orb = await Effect(player, from, Art + "surf_cascade/surf_cascade.ao", now + seconds);
-                await All(orb, InstanceProtocol.MoveTo(orb, to.Item1, to.Item2, (float)seconds, InstanceProtocol.FollowTerrain));
-                surfs.Add(new(orb, from, to, now, now + seconds));
+                nextOrb = now + 3;
+                var path = WavePath(center, player.Walk.Position(now), opening, AreaRng(player).NextDouble() * Math.Tau);
+                await Upheaval(player, path.Start, path.End, now, 6360, null);
             }
-            foreach (var surf in surfs.ToArray())
-            {
-                if (now >= surf.Ends) { surfs.Remove(surf); continue; }
-                var p = surf.Position(now);
-                var before = surf.Position(now - 0.5);
-                foreach (var participant in players.Where(pl => !pl.Closed && !pl.LeavingArea && pl.PlayerLife > 0 && !surf.Hit.Contains(pl)))
-                {
-                    var at = participant.Walk.Position(now);
-                    double dx = p.X - before.X, dy = p.Y - before.Y;
-                    double t = Math.Clamp(((at.X - before.X) * dx + (at.Y - before.Y) * dy) / Math.Max(1e-9, dx * dx + dy * dy), 0, 1);
-                    if (Math.Pow(at.X - before.X - t * dx, 2) + Math.Pow(at.Y - before.Y - t * dy, 2) > 16) continue;
-                    surf.Hit.Add(participant);
-                    var damage = Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (50, 70);
-                    var surfAtk = new MonsterAttack(Skill(6359), 1, 4,
-                        DamagePacket.Of(DamageType.Cold, damage.Item1, damage.Item2)) { Spell = true, Scripted = true };
-                    await HitArea(participant, ((int)p.X, (int)p.Y), 4, surfAtk);
-                }
-            }
-            double open = Phases.Active ? 0.25 : stage == 1 ? 0.75 : stage == 2 ? 0.50 : 0.25;
-            if (Phases.Active && now < floodAt + 3)
-            {
-                double previous = Phases.Completed == 0 ? 1 : Phases.Completed == 1 ? 0.75 : 0.50;
-                open = previous + (0.25 - previous) * Math.Clamp((now - floodAt) / 3, 0, 1);
-            }
-            else if (expandUntil > now) open = 0.25 + (open - 0.25) * (1 - (expandUntil - now) / 3);
             if (now >= nextWaveHit)
             {
                 nextWaveHit = now + 0.5;
                 foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0))
                 {
                     var at = peer.Walk.Position(now);
-                    var damage = Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (100, 150);
-                    await TideAt(peer, Distance(at, center) > radius * open, (damage.Item1 + damage.Item2) * 0.75);
+                    await TideAt(peer, Distance(at, center) > opening, wallDps);
                 }
             }
         }
 
+        double OpeningRadius(double now)
+        {
+            double open = 1 - 0.25 * Phases.Completed;
+            if (Phases.Active)
+                open += (0.25 - open) * Math.Clamp((now - floodAt) / 3, 0, 1);
+            else if (expandUntil > now)
+                open = 0.25 + (open - 0.25) * (1 - (expandUntil - now) / 3);
+            return radius * open;
+        }
+
+        // The indicator plays once. Start each leg at the last splash and glide for the
+        // remaining time to contact so late ticks cannot push the warning past the hit.
+        async Task WarnWater(Player player, WaterLeg leg, (int X, int Y) to, double duration)
+        {
+            leg.Indicator = await Effect(player, leg.From, Art + "surf_cascade_indicator/sc_indicator.ao", null, leg.Facing);
+            if (leg.From != to)
+                await All(leg.Indicator, InstanceProtocol.MoveTo(leg.Indicator, to.X, to.Y, (float)duration, InstanceProtocol.FollowTerrain));
+        }
+
+        async Task ClearHits()
+        {
+            foreach (var hit in hits)
+                if (hit.Water is { Indicator: not 0 } water) await All(water.Indicator, [], remove: true);
+            hits.Clear();
+        }
+
         async Task LandHits(Player player, double now)
         {
-            foreach (var hit in hits.Where(h => h.At <= now).ToArray())
+            foreach (var hit in hits.Where(h => h.At <= now || h.Water is { } leg && leg.Start <= now).ToArray())
             {
+                bool cancelled = hit.Generation is int generation && generation != boss.ActionGeneration;
+                if (!cancelled && hit.At > now)
+                {
+                    if (hit.Water is { Indicator: 0 } leg) await WarnWater(player, leg, hit.Position, hit.At - now);
+                    continue;
+                }
                 hits.Remove(hit);
-                if (hit.Generation is int generation && (generation != boss.ActionGeneration || MonsterActionFactor(boss, now) == 0)) continue;
-                string art = hit.Attack.Damage[DamageType.Lightning].Max > 0 ? "lightning_strike/lightning_strike.ao" : "surf_cascade/surf_cascade.ao";
-                if (hit.Attack.Spell) await Effect(player, hit.Position, Art + art, now + 1.5);
+                if (hit.Water is { Indicator: not 0 } water) await All(water.Indicator, [], remove: true);
+                if (cancelled || hit.Generation.HasValue && MonsterActionFactor(boss, now) == 0) continue;
+                string? art = hit.Attack.Effect switch
+                {
+                    6670 => "opening_animation/ground_slam/groundslam.ao",
+                    6359 or 6360 => "surf_cascade/surf_cascade.ao",
+                    6361 => "lightning_strike/lightning_strike.ao",
+                    _ => null,
+                };
+                if (art != null) await Effect(player, hit.Position, Art + art, now + 1.5, hit.Water?.Facing);
                 foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea).ToArray())
                     await HitArea(peer, hit.Position, hit.Radius, hit.Attack);
             }
@@ -674,10 +810,25 @@ public static class BrineKing
             {
                 if (!CurrentGameWork || stopped || player.Closed || player.LeavingArea || player.Paused || InGracePeriod(player) || boss.Dead) return null;
                 double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
-                bool Inside((int X, int Y) at) =>
-                    Distance(at, centerPos) <= hitRadius
-                    && (attack.SkillId != Skill(MeleeEffect) || Distance(at, boss.Walk.Position(now)) <= attack.Range + 2);
-                var minionAttack = attack with { Damage = attack.Damage.Scale(0.6) };
+                bool Inside((int X, int Y) at)
+                {
+                    var origin = boss.Walk.Position(now);
+                    if (attack.Effect is 6759 or 6761 or 6668)
+                    {
+                        double reach = Distance(at, origin);
+                        if (reach > hitRadius) return false;
+                        double facing = Math.Atan2(centerPos.Y - origin.Y, centerPos.X - origin.X);
+                        double angle = Math.Atan2(at.Y - origin.Y, at.X - origin.X) - facing;
+                        // The two claw clips sweep outwards on opposite sides of the primary target.
+                        double offset = attack.Effect switch { 6759 => 0.6, 6761 => -0.6, _ => 0 };
+                        return reach <= 2 || Math.Cos(angle - offset) >= Math.Cos(attack.Effect == 6668 ? 0.48 : 1.05);
+                    }
+                    return Distance(at, centerPos) <= hitRadius
+                        && (attack.Effect != MeleeEffect || Distance(at, origin) <= attack.Range + 2);
+                }
+                var stats = NativeMonsterSkillStats(Game.SkillsFor(player), attack.Effect ?? MeleeEffect, boss.Level);
+                int penalty = stats?.GetValueOrDefault(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) ?? 0;
+                var minionAttack = attack with { Damage = attack.Damage.Scale(1 + penalty / 100d) };
                 foreach (var g in player.Golems.All.Values.Concat(player.Reservations.Fighters.Values).Concat(player.Summons.Fighters.Values).ToArray())
                     if (!g.Monster.Dead && Inside(g.Monster.Walk.Position(now)))
                         GolemTakeHitLocked(player, g, id, boss, minionAttack, now, area: true);
@@ -706,13 +857,17 @@ public static class BrineKing
                 ownedCurrent: () => !stopped && !boss.Dead);
         }
 
-        async Task<uint> Effect(Player player, (int X, int Y) at, string ao, double expires)
+        async Task<uint> Effect(Player player, (int X, int Y) at, string ao, double? expires, float? facing = null)
         {
             uint effect = player.TakeObjectId();
-            var obj = new EffectObject(at.X, at.Y, ao);
+            var obj = new EffectObject(at.X, at.Y, ao)
+            {
+                Rotation = facing ?? 0,
+                Flags0 = facing.HasValue ? EffectObject.FixedRotation : (byte)0,
+            };
             await All(effect, InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob()), create: true);
             await All(effect, InstanceProtocol.EnterWakeZone(effect));
-            effects.Add((effect, expires));
+            if (expires.HasValue) effects.Add((effect, expires.Value));
             return effect;
         }
         async Task Expire(double now)
@@ -745,6 +900,7 @@ public static class BrineKing
             stopped = true;
             Phases.DamageTakenPercent = 100;
             CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, boss, 350);
+            CampaignBossHelpers.ClearBossBarProtection(area, id);
             if (players.FirstOrDefault() is { } player)
                 boss.Walk.SetSpeed(speed, AreaTime(player));
         }
