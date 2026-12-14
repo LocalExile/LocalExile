@@ -146,9 +146,17 @@ public static partial class Game
     }
 
     // Read the counters at contact: a projectile carries its support stats from release, but the counters keep moving.
+    public static (DamagePacket Packet, HitResistances.Mods Mods, Penetration.PerType Penetration)
+        WithResonanceHitLocked(Player player, IReadOnlyDictionary<uint, int> skill, DamagePacket packet,
+        HitResistances.Mods mods, Penetration.PerType penetration, double now)
+    {
+        var resolved = WithResonanceHitLocked(player, skill, packet, mods, penetration, now, out _);
+        return (resolved.Packet, resolved.Mods, resolved.Penetration);
+    }
+
     public static (DamagePacket Packet, HitResistances.Mods Mods, Penetration.PerType Penetration,
         double UnholyDamageMultiplier) WithResonanceHitLocked(Player player, IReadOnlyDictionary<uint, int> skill, DamagePacket packet,
-        HitResistances.Mods mods, Penetration.PerType penetration, double now)
+        HitResistances.Mods mods, Penetration.PerType penetration, double now, out double unholyMultiplier)
     {
         if (ElementalResonance.Supports(skill))
         {
@@ -183,6 +191,7 @@ public static partial class Game
                     IgnoreChaos = mods.IgnoreChaos || ignoreResist, IgnorePhysicalReduction = mods.IgnorePhysicalReduction || ignorePhys };
             }
         }
+        unholyMultiplier = unholyDamageMultiplier;
         return (packet, mods, penetration, unholyDamageMultiplier);
     }
 }

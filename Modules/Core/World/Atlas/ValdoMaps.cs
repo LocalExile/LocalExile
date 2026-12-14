@@ -39,6 +39,10 @@ public static class ValdoMaps
         Stat.MapReliquaryMustCompleteRituals,
         Stat.MapReliquaryMustCompleteBlights,
         Stat.MapReliquaryMustCompleteStrongboxes,
+        Stat.MapReliquaryMustCompleteAbysses,
+        Stat.MapReliquaryMustCompleteUnstableBreaches,
+        Stat.MapReliquaryMustCompleteIncursions,
+        Stat.MapReliquaryMustCompleteLegions,
     ];
 
     static bool EncountersCompleted(Player player)
@@ -353,6 +357,7 @@ public static class ValdoMaps
         await SendLethalMessage(player, LethalDeath);
         await SendWorldRecord(player, player.Id, InstanceProtocol.LifeUpdate(player.Id, 0, player.PlayerReservedLife),
             "0x02bc player life 0 (Valdo lethal timer)");
+        await SendPlayerEnergyShield(player);
         await PlayerDiedAtEpoch(player, "Valdo map became lethal", epoch);
     }
 

@@ -249,7 +249,7 @@ public static partial class Game
                 TotemNovaLocked(Player, this, totem, centre, radius, sequence, damageMore: stackMore,
                     ailmentDamageMore: stackMore,
                     onHit: id => MarkVoltaxicBurstHit(Player, id, gem.Effect, spell.Stats, spell.Supports, now, radius,
-                        damageMore: TotemDotSupportMore(spell.Stats)));
+                        damageMore: Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d)));
             });
         }
 

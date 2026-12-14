@@ -64,8 +64,12 @@ public static partial class Game
 
     // Call in the area's frame, after the per-target outgoing damage hooks.
     public static DamagePacket WithConditionalSupportDamageLocked(Player player, IReadOnlyDictionary<uint, int>? skill,
-        bool attack, SpawnedMonster target, DamagePacket rolled, double now, bool immolateResolved = false,
-        MonsterIgnites.ControlledBlazeProfile? controlledBlaze = null)
+        bool attack, SpawnedMonster target, DamagePacket rolled, double now, bool immolateResolved = false) =>
+        WithConditionalSupportDamageLocked(player, skill, attack, target, rolled, now, immolateResolved, null);
+
+    public static DamagePacket WithConditionalSupportDamageLocked(Player player, IReadOnlyDictionary<uint, int>? skill,
+        bool attack, SpawnedMonster target, DamagePacket rolled, double now, bool immolateResolved,
+        MonsterIgnites.ControlledBlazeProfile? controlledBlaze)
     {
         int Get(uint name) => skill is not null && name is var k ? skill.GetValueOrDefault(k) : 0;
         bool fullLife = attack && Get(Stat.SupportDamageWhileOnFullLifePlusPctFinal) != 0

@@ -1380,7 +1380,7 @@ public static partial class Game
             }
             var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, attack, m,
                 GameEvents.WithOutgoingDamage(player, caster, m, hitRolls.RollWithExtraRolls(contactHit, AreaRng(player), 0)), now,
-                immolateResolved: true);
+                immolateResolved: true, controlledBlaze: ignite.ControlledBlaze);
             if (shockConduit) rolled = rolled.Scale(ConduitHitMore(conduitShock, conduitHitPct));
             if (flameSurgeBurningMore != 0 && BurningTarget(player, m, now))
                 rolled = rolled.Scale(Math.Max(0, 1 + flameSurgeBurningMore / 100d));

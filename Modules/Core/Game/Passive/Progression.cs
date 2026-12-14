@@ -3219,8 +3219,11 @@ public static partial class Game
         NormalizePassiveJewels(player);
     }
 
+    public static void ValidateOrdinaryPassives(Player player, IEnumerable<ushort> nodes, AscendancyProgress ascendancy) =>
+        ValidateOrdinaryPassives(player, nodes, ascendancy, bypass: null);
+
     public static void ValidateOrdinaryPassives(Player player, IEnumerable<ushort> nodes, AscendancyProgress ascendancy,
-        IReadOnlyDictionary<ushort, HashSet<ushort>>? bypass = null)
+        IReadOnlyDictionary<ushort, HashSet<ushort>>? bypass)
     {
         var candidate = nodes as IReadOnlyCollection<ushort> ?? nodes.ToArray();
         bypass ??= AllocationBypassNodes(player, candidate);
@@ -3234,7 +3237,11 @@ public static partial class Game
     // is still allocated; skipItemId simulates taking that jewel out before the item move validates the remaining
     // tree.
     public static Dictionary<ushort, HashSet<ushort>> AllocationBypassNodes(Player player, IEnumerable<ushort> candidate,
-        uint? skipItemId = null, IReadOnlySet<ushort>? newlyAllocated = null)
+        uint? skipItemId = null) =>
+        AllocationBypassNodes(player, candidate, skipItemId, newlyAllocated: null);
+
+    public static Dictionary<ushort, HashSet<ushort>> AllocationBypassNodes(Player player, IEnumerable<ushort> candidate,
+        uint? skipItemId, IReadOnlySet<ushort>? newlyAllocated)
     {
         var allocated = candidate.ToHashSet();
         return AllocationBypassNodes(allocated, ItemsOf(player).Items(PlayerInventories.PassiveJewels)
@@ -3243,8 +3250,12 @@ public static partial class Game
     }
 
     public static Dictionary<ushort, HashSet<ushort>> AllocationBypassNodes(IReadOnlySet<ushort> allocated,
+        IEnumerable<(byte X, Item Item)> jewels, ModCatalog mods, PassiveTree tree) =>
+        AllocationBypassNodes(allocated, jewels, mods, tree, newlyAllocated: null);
+
+    public static Dictionary<ushort, HashSet<ushort>> AllocationBypassNodes(IReadOnlySet<ushort> allocated,
         IEnumerable<(byte X, Item Item)> jewels, ModCatalog mods, PassiveTree tree,
-        IReadOnlySet<ushort>? newlyAllocated = null)
+        IReadOnlySet<ushort>? newlyAllocated)
     {
         var result = new Dictionary<ushort, HashSet<ushort>>();
         // No socket is allocated, so no jewel counts. A character with no save gets here from the read-only admission
@@ -3254,19 +3265,27 @@ public static partial class Game
         // New allocations must use the current source. Keep existing detached allocations readable in older saves.
         if (newlyAllocated is { Count: > 0 })
         {
-            jewels = jewels as IReadOnlyCollection<(byte X, Item Item)> ?? jewels.ToArray();
-            var timeless = jewels.OrderBy(item => item.X)
-                .Where(item => tree.ClusterNodeForSlot(item.X) is null)
-                .Select(item => (Socket: tree.JewelNodeForSlot(item.X), item.Item))
-                .Where(item => item.Socket is ushort socket && allocated.Contains(socket))
-                .Select(item => (Socket: item.Socket!.Value, Spec: TimelessJewelCatalog.Read(item.Item, mods)))
-                .FirstOrDefault(item => item.Spec is not null);
-            if (timeless.Spec is { } spec)
+            var list = jewels as IReadOnlyCollection<(byte X, Item Item)> ?? jewels.ToArray();
+            jewels = list;
+            var specs = new List<(ushort Socket, TimelessSpec Spec)>();
+            foreach (var item in list.OrderBy(item => item.X))
+            {
+                if (tree.ClusterNodeForSlot(item.X) is not null) continue;
+                if (tree.JewelNodeForSlot(item.X) is not ushort socket || !allocated.Contains(socket)) continue;
+                if (TimelessJewelCatalog.Read(item.Item, mods) is { } spec) specs.Add((socket, spec));
+            }
+            if (specs.Count > 0)
                 foreach (ushort node in newlyAllocated)
-                    if (tree.Find(node) is { } passive && TimelessJewelEngine.CanConquer(passive)
-                        && tree.DistanceSquared(timeless.Socket, node) is double distanceSquared
-                        && distanceSquared <= spec.Radius * spec.Radius)
-                        (conquered ??= []).Add(node);
+                {
+                    if (tree.Find(node) is not { } passive || !TimelessJewelEngine.CanConquer(passive)) continue;
+                    foreach (var (socket, spec) in specs)
+                        if (spec.Radius > 0 && tree.DistanceSquared(socket, node) is double distanceSquared
+                            && distanceSquared <= spec.Radius * spec.Radius)
+                        {
+                            (conquered ??= []).Add(node);
+                            break;
+                        }
+                }
         }
         foreach (var item in jewels)
         {
@@ -3980,7 +3999,7 @@ public static partial class Game
                 try
                 {
                     var newlyAllocated = allocate ? next.Except(player.Character.Passives).ToHashSet() : null;
-                    var bypass = AllocationBypassNodes(player, next, newlyAllocated: newlyAllocated);
+                    var bypass = AllocationBypassNodes(player, next, skipItemId: null, newlyAllocated: newlyAllocated);
                     ValidateOrdinaryPassives(player, next, ascendancy, bypass);
                 }
                 catch (AscendancyRuleException e) { error = e.Message; }
