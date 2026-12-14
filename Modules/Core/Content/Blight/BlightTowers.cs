@@ -1290,6 +1290,7 @@ public static class BlightTowers
         var minionTempStats = new Dictionary<uint, int>();
         if (msPct != 0) minionTempStats[Stat.BaseMovementVelocityPlusPct] = msPct;
         if (dmgPct != 0) minionTempStats[Stat.DamagePlusPct] = dmgPct;
+        if (isScout && empower > 0) minionTempStats[Stat.BaseCastSpeedPlusPct] = 10 + empower * 10;
 
         // BlightTowerSummonedHelicopter (Scout Tower minion) defaults to visible=0 (DisableRendering in .ot); set visible=1
         // so Scout minions render cleanly both on current main and alongside PR #1618 S5 MonsterStates.DefaultVisibleStates.
