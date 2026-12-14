@@ -295,10 +295,37 @@ static class HeistBarriers
     static async Task Blockage(Player p, Site site, bool closed, bool leaves = true)
     {
         if (!site.Blocks) return;
+        // Swung leaves that would close on a member standing in them (a vault's leaf lands ~23 cells off the vault,
+        // where a player waits beside the dial) shut them in on the client: the doorway frees now and the leaves
+        // wait until nobody stands there.
+        if (!closed && leaves && site.LeavesId != 0 && Underfoot(p, Cells(site, false).Walk))
+        {
+            await Blockage(p, site, false, leaves: false);
+            FreeLater(p, p.Instance, site, LeavesRetryMs, leaves: true);
+            return;
+        }
         Wall(p, site, closed, party: true, leaves);
         await SendWorldRecord(p, site.Id, InstanceEntities.BlockageUpdate(site.Id, closed), null);
         if (site.LeavesId != 0 && (closed || leaves))
             await SendWorldRecord(p, site.LeavesId, InstanceEntities.BlockageUpdate(site.LeavesId, !closed), null);
+    }
+
+    // How often closing leaves look again for a member standing in them (Estimated).
+    const int LeavesRetryMs = 500;
+
+    // A member's body (its cell and the cells around it) touches one of the cells.
+    static bool Underfoot(Player p, IReadOnlySet<(int X, int Y)> cells)
+    {
+        if (cells.Count == 0) return false;
+        const int reach = LivingCollision.PlayerSize + 1;
+        foreach (var member in Members(p, party: true))
+        {
+            var (x, y) = member.Walk.Position(AreaTime(member));
+            for (int dy = -reach; dy <= reach; dy++)
+                for (int dx = -reach; dx <= reach; dx++)
+                    if (cells.Contains((x + dx, y + dy))) return true;
+        }
+        return false;
     }
 
     // The door state is already saved as open: whoever enters later gets the open blocking from Show. The wait is the
