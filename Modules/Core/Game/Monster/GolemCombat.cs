@@ -1444,19 +1444,21 @@ public static partial class Game
             Stat.MainHandWeaponType when g.Weapon is { Bow: true } => WeaponTypeStats.Bow,
             Stat.MainHandWeaponType when g.Weapon is { WieldingWand: true } => WeaponTypeStats.Of("Wand"),
             Stat.SkillCanFireArrows or Stat.SkillCanFireWandProjectiles => GolemStat(a.Stats, key),
+            Stat.ProjectilesFork => mods[key] != 0 || GolemStat(a.Stats, key) != 0 ? 1 : 0,
             _ => mods[key],
         };
         profile = GatewayProjectileModifiers.Resolve(profile, Modifier, attack: !a.Attack.Spell,
             arrows: arrows,
             skillPierce: Math.Max(GolemStat(a.Stats, Stat.ProjectileNumberOfTargetsToPierce),
                 GolemStat(a.Stats, Stat.ProjectileBaseNumberOfTargetsToPierce)));
-        // GuardianFire spectres' MonsterMultiFireball/SplitFireball/LesserMultiFireball use a plain 'fireball'
-        // active skill: the client fans its multiple bolts around the target via the native volley. The fallback
-        // profile instead uses SpreadRadians scaled by AimSpreadDistance=40, collapsing to near-parallel bolts at
-        // range. Match by projectile metadata (the effect id here is the GrantedEffectsPerLevel key, not the mapped
-        // row), so the spectre's three fireballs converge on the aim like the live monster.
-        if (p.Metadata.EndsWith("FlameSentinelFireball", StringComparison.Ordinal))
-            profile = profile with { AimSpreadDistance = 0, NativeVolley = new() };
+        // GuardianFire spectres' MonsterMultiFireball/SplitFireball/LesserMultiFireball use the plain 'fireball'
+        // active skill, whose multiple bolts fan via the client's native volley instead of AimSpreadDistance=40.
+        // Preserve nova and Volley Support parallel origins by routing through NativeVolley(profile, Modifier).
+        if (!nova && a.Effect is 35 or 36 or 37 or 38 or 39 or 40)
+        {
+            profile = NativeVolley(profile, Modifier);
+            if (profile.NativeVolley is not null) profile = profile with { AimSpreadDistance = 0 };
+        }
         if (!nova && !p.Lobbed && mods[Stat.SupportParallelProjectileNumberOfPointsPerSide] is > 0 and var points)
         {
             int x = Math.Max(mods[Stat.VirtualAdditionalProjectilesFireParallelXDist],
