@@ -406,6 +406,18 @@ public static partial class Game
                 && ActiveOffHand(player) is { Type.Class: "Shield" } shield
                 && ItemModStats.ShieldBlock(ItemsFor(player), shield.Item, shield.Type) >= 30)
                 AddTo(stats, Stat.BaseLifeLeechFromSpellDamagePermyriad, shieldLeech);
+            // Scavenger's Leadership's Price: Scorching, Brittle and Sapping Conflux while the two highest Attributes are equal.
+            if (GetIn(stats, Stat.GainScorchingSappingBrittleConfluxesWhileTwoHighestAttributesEqual) != 0)
+            {
+                var (str, dex, intelligence) = (player.Pools.Strength, player.Pools.Dexterity, player.Pools.Intelligence);
+                int top = Math.Max(str, Math.Max(dex, intelligence));
+                if (top > 0 && (str == top ? 1 : 0) + (dex == top ? 1 : 0) + (intelligence == top ? 1 : 0) >= 2)
+                    foreach (var ailment in AlternateAilments)
+                    {
+                        stats[Stat.Of($"all_damage_can_{ailment.Can}")] = 1;
+                        stats[ailment.Always] = 1;
+                    }
+            }
             var minionAuras = SelectMinionAuras(player, player.Id, auras, player.Pools.AuraEffectPct);
             var personalAuras = WithHeraldScaledOwnAuras(auras.Where(a => a.AffectsSelf), SkillsFor(player), auraPerHerald, heralds);
             bool loneMessenger = GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0;
