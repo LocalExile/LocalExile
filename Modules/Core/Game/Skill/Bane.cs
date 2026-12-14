@@ -98,7 +98,8 @@ public static partial class Game
                 ? count * Own(Stat.DarkRitualSkillEffectDurationPlusPctPerCurseApplied) : 0);
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), PlayerStat, ExtraDuration);
             if (damage > 0 && duration > 0)
-                (monster.Bane ??= new()).Apply(now, new(damage, duration, radius, SpreadMore: 0, SkillId: skill, Caster: player)
+                ApplyRecipientChaosDebuff(monster, monster.Bane ??= new(), now,
+                    new(damage, duration, radius, SpreadMore: 0, SkillId: skill, Caster: player)
                     { Loot = loot });
         }
     }

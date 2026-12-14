@@ -123,11 +123,18 @@ static partial class Game
         foreach (var (_, m) in player.Area.Monsters)
             if (m.Hostile && !m.Dead && !m.Invulnerable && m.Life > 0 && m.OwnerId is null && Dist(m.Walk.Position(now), centre) <= radius)
             {
-                m.Contagion.Apply(now, cast);
+                ApplyRecipientChaosDebuff(m, m.Contagion, now, cast);
                 affected++;
             }
         Console.WriteLine($"[gateway] contagion: {affected} monster(s) within {radius} of ({centre.X}, {centre.Y}), " +
             $"{cast.DamagePerSecond:0.#}/s for {cast.Seconds:0.##} s");
+    }
+
+    static void ApplyRecipientChaosDebuff(SpawnedMonster monster, MonsterContagion effect, double now, MonsterContagion.Cast cast)
+    {
+        var recipient = monster.Effects;
+        effect.SetExpiryRate(now, RecipientEffectTime.Rate(2, stat => recipient[stat]));
+        effect.Apply(now, cast);
     }
 
     /// <summary>The art played where a Contagion spreads from: MiscAnimated <c>ContagionCast</c>, the cast's own circle,
@@ -243,7 +250,7 @@ static partial class Game
             if (!ReferenceEquals(other, source) && other is { Hostile: true, Dead: false, Invulnerable: false, Life: > 0, OwnerId: null }
                 && Dist(other.Walk.Position(now), at) <= cast.Radius)
             {
-                other.Contagion.Apply(now, next);
+                ApplyRecipientChaosDebuff(other, other.Contagion, now, next);
                 if (drain is not null) other.EssenceDrain.ApplySpread(now, drain);
                 SpreadBlightLocked(player.Area, source, otherId, other, now);
                 spread++;

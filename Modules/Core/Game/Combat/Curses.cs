@@ -1192,6 +1192,8 @@ public static partial class Game
                 RetimeGlacialCageChills(m, now, oldRate, rate);
                 m.Decay.SetExpiryRate(now, rate);
                 RetimeSearingBondBurns(m, now, rate);
+                if (!m.Contagion.Idle) m.Contagion.SetExpiryRate(now, rate);
+                m.Bane?.SetExpiryRate(now, rate);
                 if (LeechReflectionDots.TryGetValue(m, out var reflection)) reflection.SetExpiryRate(now, rate);
                 m.RuleAilments.SetExpiryRate(now, rate);
                 m.SpiderWebs.SetExpiryRate(now, rate);
