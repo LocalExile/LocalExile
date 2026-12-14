@@ -200,8 +200,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   own `ArenaMiddle` marker. The Atlas variants of Sirus use a fraction of
   the variety's damage (0.8-2.4, read as a multiplier, not as the flat hit the rounded row would suggest); every `.ao`
   path is checked against the client's metadata.
-  Missing mechanics include the Elder's super siphon (9061), the Uber Elder pairing's shared phases and the Atlas
-  variants' death storms.
+  Missing mechanics include the Elder's super siphon (9061), the Uber Elder pairing's shared phases, the Atlas
+  variants' death storms and the Shaper's `TheShaper.ot` phase states (its thirteen `Transitionable` states and the
+  half-health NoHood stance); the client's contract for them, with the per-state timings, is in
+  [shaper](../docs/game/shaper.md).
   `Modules/Core/Game/Monster/AtlasBosses.cs`, `AtlasBossFight.cs`, `ShaperFight.cs`, `ElderFight.cs`, `SirusFight.cs`.
   The client's side of Sirus (his action classes and the rows that pick his art) is in
   [game/sirus-client](../docs/game/sirus-client.md).
