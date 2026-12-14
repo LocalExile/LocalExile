@@ -8,6 +8,7 @@ internal static class OlmecsSanctum
     const string Root = "Metadata/Monsters/Totems/olmec_totem/";
     const string WingBossPrefix = Root + "MapTotemBossLegends";
     internal const string CentralBoss = WingBossPrefix + "Main";
+    static readonly string CentralSpawned = Quests.InstanceFlag("olmec:central-spawned");
     static readonly string CentralStarted = Quests.InstanceFlag("olmec:central-started");
     static readonly RuleTable<InstanceState, Encounter> Encounters = new();
 
@@ -15,9 +16,13 @@ internal static class OlmecsSanctum
     sealed class Encounter
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
+        public PlacedTileObject? Center;
         public CentralTotem[]? Totems;
         public bool Complete;
     }
+
+    internal static PlacedTileObject? BossPoint(IReadOnlyList<PlacedTileObject>? objects) =>
+        objects?.FirstOrDefault(o => o.Type == "Metadata/Terrain/EndGame/MapIncaUniqueLegends/Objects/LegendsBossSpawner");
 
     static string Summoned(int number) => Quests.InstanceFlag("olmec:central-totem:" + number);
 
@@ -50,6 +55,17 @@ internal static class OlmecsSanctum
         try
         {
             if (!Current()) return;
+            // The central chamber is accessible at entry. Only release its boss after all four wings.
+            if (!instance.HasState(CentralSpawned) && (encounter.Center ??= BossPoint(objects)) is { } center)
+            {
+                foreach (string wing in Wings)
+                    if (!instance.HasState(wing)) return;
+                if (Game.Monsters.Find(CentralBoss) is not { Supported: true } variety) return;
+                byte level = (byte)(Game.MapRunOf(player)?.Area.Level ?? 68);
+                await Game.SpawnMonster(player, variety, level, MonsterRarity.Unique, center.X, center.Y,
+                    rotation: center.Rotation, ownedCurrent: Current, owned: (_, _) => instance.SetState(CentralSpawned));
+                if (!Current()) return;
+            }
             byte bossLevel;
             bool engaged;
             using (Game.ProjectileMutation(player))
@@ -87,7 +103,9 @@ internal static class OlmecsSanctum
         finally { encounter.Gate.Release(); }
     }
 
-    static string Defeated(int wing) => Quests.InstanceFlag("olmec:wing-defeated:" + wing);
+    static readonly string[] Wings = Enumerable.Range(1, 4)
+        .Select(wing => Quests.InstanceFlag("olmec:wing-defeated:" + wing)).ToArray();
+    static string Defeated(int wing) => Wings[wing - 1];
 
     internal static bool? GateShown(Player player, AreaTransitionObject transition)
     {

@@ -34,6 +34,12 @@ public static class UniqueMapFloors
     const string SpawnerPrefix = "Metadata/Monsters/Skeletons/CowardsTrial/", SpawnerObject = "Metadata/Terrain/EndGame/MapCowardsTrial/Objects/Spawner";
     const string Necromancer = "Metadata/Monsters/Necromancer/Necromancer";
 
+    internal const string TrialBoss = "Metadata/Monsters/Necromancer/NecromancerUniqueMapBoss";
+    const string TrialSpawner = SpawnerPrefix + "CowardsTrialBossSpawner";
+
+    internal static PlacedTileObject? BossPoint(IReadOnlyList<PlacedTileObject>? objects) =>
+        objects?.FirstOrDefault(o => o.Type == TrialSpawner);
+
     static string M(string name) => SpawnerPrefix + name;
     static readonly string[] Basic = [M("SkeletonMeleeCowardsTrial"), M("SkeletonBowCowardsTrial"), M("SkeletonCasterColdCowardsTrial"),
         M("SkeletonCasterFireCowardsTrial"), M("SkeletonCasterLightningCowardsTrial"), M("ZombieCowardsTrial")];
@@ -176,7 +182,15 @@ public static class UniqueMapFloors
                     await SpawnWave(player, floor, now);
                     continue;
                 }
-                if (floor.NextWave < floor.Waves.Count || Living(player, floor, now, onlySpawned: false) > 0) continue;
+                if (floor.NextWave < floor.Waves.Count) continue;
+                // Also runs when resuming a saved final wave. Never clear the room before the boss is admitted.
+                if (floor.Exit is null && !player.Instance.HasState(TrialBossSpawned)
+                    && BossPoint(player.Layout.Level?.RoomObjects) is { } spot)
+                {
+                    await SpawnTrialBoss(player, floor, spot);
+                    continue;
+                }
+                if (Living(player, floor, now, onlySpawned: false) > 0) continue;
                 floor.Cleared = changed = true;
                 player.Instance.SetState(ClearedFlag(floor.Index));
                 Console.WriteLine($"[gateway] {player.Layout.Id}: floor {floor.Index} cleared");
@@ -276,6 +290,22 @@ public static class UniqueMapFloors
         return waves;
     }
 
+    static readonly string TrialBossSpawned = Quests.InstanceFlag("cowards-trial:boss-spawned");
+
+    static async Task SpawnTrialBoss(Player player, Floor floor, PlacedTileObject spot)
+    {
+        var instance = player.Instance;
+        if (Monsters.Find(TrialBoss) is not { Supported: true } boss) return;
+        byte level = (byte)(MapRunOf(player)?.Area.Level ?? 68);
+        await SpawnMonster(player, boss, level, MonsterRarity.Unique, spot.X, spot.Y, rotation: spot.Rotation,
+            ownedCurrent: () => ReferenceEquals(player.Instance, instance) && !player.Closed && !player.LeavingArea,
+            owned: (id, _) =>
+            {
+                floor.Spawned.Add(id);
+                instance.SetState(TrialBossSpawned);
+            });
+    }
+
     static async Task SpawnWave(Player player, Floor floor, double now)
     {
         int w = floor.NextWave++;
@@ -283,7 +313,8 @@ public static class UniqueMapFloors
         floor.NextWaveAt = now + WaveSeconds;
         var pool = floor.Waves[w].Select(id => Monsters.Find(id)).OfType<MonsterCatalog.Variety>().Where(v => v.Supported).ToArray();
         var spots = (player.Layout.Level?.RoomObjects ?? [])
-            .Where(o => (o.Type.StartsWith(SpawnerPrefix, StringComparison.Ordinal) || o.Type == SpawnerObject) && floor.Contains(o.X))
+            .Where(o => o.Type != TrialSpawner && floor.Contains(o.X)
+                && (o.Type.StartsWith(SpawnerPrefix, StringComparison.Ordinal) || o.Type == SpawnerObject))
             .Select(o => (o.X, o.Y)).Distinct().ToArray();
         if (spots.Length == 0 && floor.Exit is { } exit) spots = [(exit.GridX, exit.GridY)];
         if (pool.Length == 0 || spots.Length == 0) return;
