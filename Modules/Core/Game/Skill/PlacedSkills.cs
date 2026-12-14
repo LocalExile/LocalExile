@@ -1045,6 +1045,10 @@ public static partial class Game
         return player.Placed.All.Values.Any(p => p.Mine && p.Armed <= now && now < p.Until && MineCanDetonateFrom(p, playerAt, now));
     }
 
+    internal static bool CanDetonateMineForTrigger(Player player, (int X, int Y) aim, double now) =>
+        player.Placed.All.Values.Any(mine => mine.Mine && double.IsPositiveInfinity(mine.DetonateAt)
+            && now < mine.Until && MineCanDetonateFrom(mine, aim, now));
+
     static void LandPlacedRecordsLocked(Player player, PlacedSkills.Placed placed, double now, WorldRecordBuilder bytes)
     {
         if (placed.Landed || now < placed.LandAt) return;

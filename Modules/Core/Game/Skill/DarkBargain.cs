@@ -88,14 +88,15 @@ public static partial class Game
     static async Task DarkBargainCast(Player player,
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) to,
         int repeat, int? actionToken, CooldownUseTicket? cooldownUse, SkillCriticalRoll? criticalRoll, SacrificeUse sacrifice,
-        double sealDelay = 0, double reoccurrenceMore = 1)
+        double sealDelay = 0, double reoccurrenceMore = 1, bool immediate = false, Func<bool>? triggeredCurrent = null)
     {
         if (CastMs(player, gem.Effect, skillId) is not int castMs) return;
         bool Current() => !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+            && (triggeredCurrent?.Invoke() ?? true)
             && (cooldownUse?.Current(player) ?? (actionToken is null || player.ActionCount == actionToken));
         double delay;
-        delay = sealDelay + castMs / 1000.0 * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
-        await AreaDelay(player, Math.Max(0.05, delay));
+        delay = immediate ? 0 : sealDelay + castMs / 1000.0 * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
+        if (!immediate) await AreaDelay(player, Math.Max(0.05, delay));
         await WhilePaused(player);
         if (!Current())
         {
@@ -146,7 +147,7 @@ public static partial class Game
                 + $"{(skeleton != 0 ? $" skeleton 0x{skeleton:x}" : "")}: paid {paid}, added chaos {addedChaos}");
             await AreaSkillHitForUse(null, player, skillId, gem, at, at, immediate: true,
                 criticalRoll: criticalRoll, sacrifice: sacrifice, baseChaos: paid, damageMore: more * reoccurrenceMore,
-                hitAndAilmentMore: beidat?.More ?? 1);
+                hitAndAilmentMore: beidat?.More ?? 1, triggeredCurrent: triggeredCurrent);
         }
         if (art.Count > 0)
             _ = AreaFrames.Start(async () =>

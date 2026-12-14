@@ -389,7 +389,7 @@ public static partial class Game
                 var session = ProjectilesFor(player);
                 bool Current() => CanTrigger() && session.Active && SameTriggerSource(gem, SupportedSkill(player, skill.Id));
                 TryReleaseAutomaticPayload(player, session, skill.Id, gem, null, player.Walk.Position(now), Current, now,
-                    "Blood Rage on kill", out _);
+                    "Blood Rage on kill", out _, family: TriggerSourceFamily.ItemGrant);
             });
         }
     }

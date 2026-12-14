@@ -54,19 +54,8 @@ public static partial class Game
         && state.Epoch == player.ProjectileEpoch && ReferenceEquals(state.Rules, CombatLifetime);
 
     /// <summary>Whether a linked bow attack supported by <c>ChannelledSnipeSupport</c> has a server executor.</summary>
-    internal static bool SnipeTriggeredAttackExecutable(Player player, ushort skillId, SupportedGem gem)
-    {
-        if (GolemStat(gem.Stats, Stat.SkillTriggeredBySnipe) == 0) return false;
-        var catalog = SkillsFor(player);
-        if (!catalog.IsAttack(gem.Effect) || catalog.IsChannelled(gem.Effect)
-            || PlacedKind(gem) is not (false, false) || GolemStat(gem.Stats, Stat.IsTotem) != 0
-            || catalog.VaalBudget(gem.Effect, gem.Level) is not null)
-            return false;
-        string? effectId = catalog.EffectId(gem.Effect);
-        if (ArrowRain(effectId)) return true;
-        return UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null
-            && SkillHitPlan.ForSkill(catalog, gem.Effect, gem.Level, gem.Quality).CanHit;
-    }
+    internal static bool SnipeTriggeredAttackExecutable(Player player, ushort skillId, SupportedGem gem) =>
+        TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.SnipeAttack);
 
     /// <summary>Maximum Snipe stages from the gem/Assailum (<c>snipe_max_stacks</c> base 6, +quality, +2 Assailum, +1 enchant).</summary>
     public static int SnipeMaxStages(Player player, ushort skillId)

@@ -163,19 +163,9 @@ public static partial class Game
             : b.SourceGem is not null && ReferenceEquals(PlayerInventories.GemIdentity(a.SourceGem), PlayerInventories.GemIdentity(b.SourceGem)))
         && a.Supports.Select(s => s.Gem).SequenceEqual(b.Supports.Select(s => s.Gem));
 
-    // Every payload needs an independent executor; unsupported mechanics stay unavailable.
-    static bool TriggeredSpellExecutable(Player player, ushort id, SupportedGem gem) => SkillsFor(player).IsSpell(gem.Effect)
-        && !SkillsFor(player).IsAttack(gem.Effect) && IsTriggerableByData(gem.Effect)
-        && (!SkillsFor(player).IsTravel(gem.Effect)
-            || IsRegularLightningWarp(SkillsFor(player).EffectId(gem.Effect))
-            || SkillsFor(player).EffectId(gem.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect or "FrostblinkAltX"
-            || IsSocketedFlameDashPayload(gem)
-            || FocusTriggerSupport(gem) is not null && CooldownTriggerSelfBuff(SkillsFor(player).EffectId(gem.Effect)))
-        && !SkillsFor(player).IsRetaliation(gem.Effect)
-        && Supports.Of(gem.Effect)?.Types.Contains(ActiveSkillTypeChannel) != true && PlacedKind(gem) is (false, false)
-        && gem.Supports.Count(s => s.Effect.Added.Contains(ActiveSkillTypeTriggered)) == 1
-        && SupportedReservation(player, id) is null && SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null
-        && (IsSocketedFlameDashPayload(gem) || TriggerPayloadAvailable(player, gem));
+    // Every payload must resolve through one shared capability registry; trigger sources keep no payload lists.
+    static bool TriggeredSpellExecutable(Player player, ushort id, SupportedGem gem) =>
+        TriggerPayloadExecutable(player, id, gem, TriggerSourceFamily.Spell);
 
     // Called only by accepted hit damage, before Ward/ES/Mana absorb it. DoT and costs never enter this hook.
     public static void RecordDamageTakenTriggers(Player player, int damage, double at) =>
@@ -298,7 +288,7 @@ public static partial class Game
                 if (!state.Counters.TryGetValue(request.Skill, out var current) || !ReferenceEquals(current, counter)
                     || !SameTriggerSource(counter.Gem, gem)
                     || GemSkillInstanceDisabled(player, gem.Effect, request.Skill, triggered: true) is not null
-                    || !TriggerPayloadAvailable(player, gem)) continue;
+                    || !TriggerPayloadExecutable(player, request.Skill, gem, TriggerSourceFamily.Spell)) continue;
                 var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == request.Skill);
                 if (skill.Name is null) continue;
                 var support = IncomingTriggerSupport(gem, kind);
@@ -380,7 +370,8 @@ public static partial class Game
 
     static bool TryReleaseAutomaticPayload(Player player, ProjectileSession session, ushort skillId, SupportedGem gem,
         GemSupports.Applied? support, (int X, int Y) aim, Func<bool> current, double now, string label, out double readyAt,
-        uint triggerTarget = 0, bool allowDead = false, Dictionary<int, double>? imposed = null)
+        uint triggerTarget = 0, bool allowDead = false, Dictionary<int, double>? imposed = null,
+        TriggerSourceFamily family = TriggerSourceFamily.Spell)
     {
         readyAt = 0;
         int triggerKey = CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level);
@@ -388,7 +379,7 @@ public static partial class Game
         if (!current() || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now, sharedLinkedReady: !isolatedImposed)
             || imposed is not null && now < imposed.GetValueOrDefault(triggerKey)) return false;
         var release = PrepareTriggeredPayload(player, session, skillId, aim, current, triggerTarget: triggerTarget,
-            allowDead: allowDead, damageTaken: support?.Effect.Id == DamageTakenTriggerSupport);
+            allowDead: allowDead, damageTaken: support?.Effect.Id == DamageTakenTriggerSupport, family: family);
         if (release is null || !PayMana(player, skillId, out uint mana, out uint life, 100, triggered: true, allowDead: allowDead)) return false;
         var playerStats = CharacterPlayerStats(player);
         int milliseconds = TriggeredSpellCooldownMilliseconds(player, skillId, gem,
