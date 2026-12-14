@@ -501,6 +501,7 @@ public sealed class MapDevice
         public Guid Run { get; init; } = Guid.NewGuid();
         public string Owner { get; init; } = "";
         public bool EntryPending { get; init; }
+        internal WeakReference<Player>? PortalReservation { get; init; }
         public int PortalsLeft => Left.Count;
         public Origin? ReturnTo { get; init; }
         /// <summary>The recipe's portal variation (<see cref="Opening.PortalVariation"/>); 0 draws the owner's cosmetic.</summary>
@@ -702,7 +703,7 @@ public sealed class MapDevice
     {
         while (Open.TryGetValue(character, out var map))
         {
-            if (run is { } expected && map.Run != expected || map.EntryPending || !map.Left.Contains(index)) return null;
+            if (run is { } expected && map.Run != expected || map.EntryPending || map.PortalReservation is not null || !map.Left.Contains(index)) return null;
             var after = map with
             {
                 Left = preserve ? map.Left : [.. map.Left.Where(i => i != index)],
@@ -711,6 +712,30 @@ public sealed class MapDevice
             if (Open.TryUpdate(character, after, map)) return (map, after.Left.Count);
         }
         return null;
+    }
+
+    /// <summary>Hold a portal for a single-player map until Auth grants entry. A disconnected holder can be replaced.</summary>
+    public static OpenMap? ReservePortal(string character, int index, Guid run, Player visitor)
+    {
+        while (Open.TryGetValue(character, out var map))
+        {
+            if (map.Run != run || map.EntryPending || !map.Left.Contains(index)) return null;
+            if (map.PortalReservation is { } reservation && reservation.TryGetTarget(out var holder)
+                && !holder.Closed && !holder.PendingCharacterSelectExit)
+                return null;
+            var after = map with { PortalReservation = new(visitor) };
+            if (Open.TryUpdate(character, after, map)) return after;
+        }
+        return null;
+    }
+
+    /// <summary>Release the exact reservation. Spend the portal only when the transfer has been accepted.</summary>
+    public static OpenMap? FinishReservedPortal(OpenMap reservation, int index, ulong instance, bool consume = true)
+    {
+        if (reservation.PortalReservation is null) return null;
+        var after = instance == 0 ? reservation with { PortalReservation = null }
+            : reservation with { Instance = instance, Left = !consume ? reservation.Left : [.. reservation.Left.Where(i => i != index)], PortalReservation = null };
+        return Open.TryUpdate(reservation.Owner, after, reservation) ? after : null;
     }
 
     /// <summary>The first portal's transfer created the map's instance: the other portals lead there.</summary>
@@ -727,7 +752,7 @@ public sealed class MapDevice
     {
         long now = Environment.TickCount64;
         foreach (var old in Arrivals.Where(p => p.Value.Until <= now)) Arrivals.TryRemove(old.Key, out _);
-        Arrivals[(run.Area.Hash16, instance)] = (run with { Instance = instance, EntryPending = false }, now + 600_000);
+        Arrivals[(run.Area.Hash16, instance)] = (run with { Instance = instance, EntryPending = false, PortalReservation = null }, now + 600_000);
         Entered(run.Owner, run.Area, instance, run.Run);
     }
 

@@ -1607,6 +1607,8 @@ public static partial class Game
                     if (resumeVitals) ResumeVitalsAfterFailedTransfer(player);
                     player.ResumeAfterFailedTransfer();
                     await SendCancelChangeArea(player);
+                    if (failure.Error == ControlResponse.SinglePlayerInstanceFull)
+                        await player.Commands!.Reply(ControlResponse.SinglePlayerInstanceFull);
                     await GameEvents.RunTransferFailed(player);
                 }
                 foreach (var resolved in GameEvents.TransferResolved.For(player)) await resolved(player, t, failure);
@@ -1642,12 +1644,12 @@ public static partial class Game
             r = await call(new ControlRequest
             {
                 Op = "transfer", Ticket = sourceTicket, Area = t.Area, Instance = join != 0 ? join : t.Instance, New = t.New, Seed = t.Seed,
-                Owner = t.InstanceOwner,
+                Owner = t.InstanceOwner, SinglePlayer = t.Map?.Mods.Get(Stat.MapSoloMode) > 0,
             }).ConfigureAwait(false);
-            // The party member's instance may be gone or closed to this player: the default choice then.
-            if (join != 0 && !r.Ok)
+            // A vanished or inaccessible party instance falls back to the default destination. A full Valdo map refuses entry.
+            if (join != 0 && !r.Ok && r.Error != ControlResponse.SinglePlayerInstanceFull)
                 r = await call(new ControlRequest { Op = "transfer", Ticket = sourceTicket, Area = t.Area, Instance = t.Instance, New = t.New, Seed = t.Seed, Owner = t.InstanceOwner }).ConfigureAwait(false);
-            else if (join != 0) Console.WriteLine($"[gateway] {remote} transfer: joins party instance {join}");
+            else if (join != 0 && r.Ok) Console.WriteLine($"[gateway] {remote} transfer: joins party instance {join}");
         }
         catch (Exception ex)
         {

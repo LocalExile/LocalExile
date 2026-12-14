@@ -205,27 +205,52 @@ static class PortalsFeature
                 return;
             }
         bool preserve = RandomRolls.Chance(run.Mods.Get(Stat.MapPctChanceToNotConsumePortalOnEntry), 100, global::Game.AreaRng(player));
-        if (MapDevice.TakePortal(character, at.Index, run.Run, preserve) is not var (map, left))
+        bool singlePlayer = run.Mods.Get(Stat.MapSoloMode) > 0;
+        MapDevice.OpenMap map;
+        int portalsLeft;
+        if (singlePlayer)
         {
-            // A first entrant may still be receiving its instance. Keep the unspent portal available for a retry.
-            return;
+            if (MapDevice.ReservePortal(character, at.Index, run.Run, player) is not { } reserved) return;
+            map = reserved;
+            portalsLeft = reserved.PortalsLeft;
         }
-        if (!preserve) await RetireMapPortal(run, at.Index);
-        var spot = MapEntrySpot(CharacterName(player), map);
-        Console.WriteLine($"[gateway] {player.Connection.Remote} map portal at place {at.Index} taken: {left} left, into {(map.Instance == 0 ? "a new instance" : $"instance {map.Instance}")} of {map.Area.Name}"
-            + (spot is { } own ? $", at the player's own portal ({own.X}, {own.Y})" : ""));
-        await ChangeArea(player, new PendingTransfer(map.Area.Hash16, map.Instance, map.Instance == 0, ArriveAt: spot)
+        else
         {
-            TransitionType = InstanceTransfer.TransitionMapPortal,
-            Map = MapDevice.Run.Of(character, map),
-            Done = r =>
+            if (MapDevice.TakePortal(character, at.Index, run.Run, preserve) is not var (taken, left)) return;
+            map = taken;
+            portalsLeft = left;
+            if (!preserve) await RetireMapPortal(run, at.Index);
+        }
+
+        try
+        {
+            var spot = MapEntrySpot(CharacterName(player), map);
+            Console.WriteLine($"[gateway] {player.Connection.Remote} map portal at place {at.Index} {(singlePlayer ? "reserved" : "taken")}: {portalsLeft} left, into {(map.Instance == 0 ? "a new instance" : $"instance {map.Instance}")} of {map.Area.Name}"
+                + (spot is { } own ? $", at the player's own portal ({own.X}, {own.Y})" : ""));
+            await ChangeArea(player, new PendingTransfer(map.Area.Hash16, map.Instance, map.Instance == 0, ArriveAt: spot)
             {
-                if (r.Ok) MapDevice.Entered(map, r.Instance);
-                // The instance went between the check and the transfer (or Auth refused it): the run is over, and the
-                // portals left must not stay as objects that do nothing when clicked.
-                else _ = EndMapRun(player, run, MapNotEntered);
-            },
-        }, $"map portal to {map.Area.Name}");
+                TransitionType = InstanceTransfer.TransitionMapPortal,
+                Map = MapDevice.Run.Of(character, map),
+                Done = r =>
+                {
+                    if (singlePlayer)
+                    {
+                        var finished = MapDevice.FinishReservedPortal(map, at.Index, r.Ok ? r.Instance : 0, !preserve);
+                        if (!r.Ok) return;
+                        MapDevice.Entered(finished ?? map, r.Instance);
+                        if (!preserve && finished is not null) _ = RetireMapPortal(run, at.Index);
+                    }
+                    else if (r.Ok) MapDevice.Entered(map, r.Instance);
+                    // An ordinary run which failed to enter should not keep portals that lead nowhere.
+                    else _ = EndMapRun(player, run, MapNotEntered);
+                },
+            }, $"map portal to {map.Area.Name}");
+        }
+        catch
+        {
+            if (singlePlayer) MapDevice.FinishReservedPortal(map, at.Index, instance: 0);
+            throw;
+        }
     }
 
     static OpenPortal? ActiveMapPortal(ushort area, ulong instance)
