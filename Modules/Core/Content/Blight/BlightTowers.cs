@@ -59,6 +59,11 @@ public static class BlightTowers
     sealed record PlayerAuraState(int Tier, ushort BuffInstance, ushort BuffRow, uint SourceTowerId,
         int EffectPct, int ExtraDamagePct, int ExtraCritPct, bool GrantsOnslaught, bool GrantsStunImmunity, int TemporalActionMinusPct);
     static readonly ConcurrentDictionary<Player, PlayerAuraState> _playerAuras = new();
+    static readonly object ImbuingOnslaughtBuff = new();
+    static readonly IReadOnlyDictionary<uint, int> ImbuingOnslaughtStats = new Dictionary<uint, int>
+    {
+        [Stat.BaseShouldHaveOnslaughtFromStat] = 1,
+    };
 
     // Cached Temporal slow stat dictionaries + per-monster applied zone-aura state so SetTemporaryStats only runs on change.
     static readonly ConcurrentDictionary<int, IReadOnlyDictionary<uint, int>> TemporalStatsBySlow = new();
@@ -67,6 +72,8 @@ public static class BlightTowers
 
     static readonly IReadOnlyDictionary<uint, int> ImmobilizedStats =
         new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = 100 };
+    static readonly IReadOnlyDictionary<uint, int> StoneGazeSlowStats =
+        new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = 20 };
 
     static readonly IReadOnlyDictionary<uint, int> InvigorationMonsterStats =
         new Dictionary<uint, int>
@@ -385,11 +392,6 @@ public static class BlightTowers
                 Add(stats, Stat.CriticalStrikeChancePlusPct, (int)Math.Round(((state.Tier >= 2 ? 30 : 0) + state.ExtraCritPct) * mult));
             if (state.Tier >= 3)
                 Add(stats, Stat.LifeRegenerationRatePerMinutePct, (int)Math.Round(600 * mult));
-            if (state.GrantsOnslaught)
-            {
-                Add(stats, Stat.AttackAndCastSpeedPlusPct, 20);
-                Add(stats, Stat.BaseMovementVelocityPlusPct, 20);
-            }
         }
         if (state.GrantsStunImmunity) Add(stats, Stat.BaseCannotBeStunned, 1);
         if (state.TemporalActionMinusPct != 0) Add(stats, Stat.ActionSpeedMinusPct, state.TemporalActionMinusPct);
@@ -399,6 +401,8 @@ public static class BlightTowers
     public static async Task ClearPlayerImbuement(Player player)
     {
         if (!_playerAuras.TryRemove(player, out var prev)) return;
+        if (prev.GrantsOnslaught)
+            player.Area.RemoveStatBuff(new EntityId(player.Id), ImbuingOnslaughtBuff);
         if (prev.BuffInstance != 0 && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
             await SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, prev.BuffInstance), "0x01c2 remove Blight Imbuing aura");
         await RefreshPlayerAuraStats(player, "0x01b3 player stats (Blight tower aura cleared)");
@@ -420,7 +424,9 @@ public static class BlightTowers
         Dictionary<GameArea, List<Player>>? playersByArea = null;
         foreach (var (player, _) in _playerAuras)
         {
-            if (!_playerAuras.TryRemove(player, out _) || player.Closed || player.LeavingArea) continue;
+            if (!_playerAuras.TryRemove(player, out var state)) continue;
+            if (state.GrantsOnslaught) player.Area?.RemoveStatBuff(new EntityId(player.Id), ImbuingOnslaughtBuff);
+            if (player.Closed || player.LeavingArea) continue;
             if (player.Area is { } area)
                 ((playersByArea ??= []).TryGetValue(area, out var list) ? list : playersByArea[area] = []).Add(player);
             else
@@ -1407,12 +1413,13 @@ public static class BlightTowers
             }
 
             ushort row = bestImbue >= 0 ? ImbuingBuffRows[Math.Clamp(bestImbue, 0, ImbuingBuffRows.Length - 1)] : (ushort)0;
+            bool grantOnslaught = bestImbue >= 0 && imbueOnslaught;
             bool grantStun = inTemporal && tempStunImmune;
             int actionMinus = inTemporal ? tempSelfActionMinus : 0;
             if (_playerAuras.TryGetValue(member, out var cur)
                 && cur.Tier == bestImbue && cur.BuffRow == row && cur.EffectPct == imbueEffect
                 && cur.ExtraDamagePct == imbueExtraDmg && cur.ExtraCritPct == imbueExtraCrit
-                && cur.GrantsOnslaught == imbueOnslaught && cur.GrantsStunImmunity == grantStun
+                && cur.GrantsOnslaught == grantOnslaught && cur.GrantsStunImmunity == grantStun
                 && cur.TemporalActionMinusPct == actionMinus)
                 continue;
 
@@ -1429,7 +1436,12 @@ public static class BlightTowers
                 if (inst == 0) inst = member.NextBuff++;
                 await SendWorldRecord(member, member.Id, InstanceEntities.AddBuff(member.Id, inst, row, sourceId), $"0x01c1 add Blight Imbuing aura (tier {bestImbue})");
             }
-            _playerAuras[member] = new PlayerAuraState(bestImbue, inst, row, sourceId, imbueEffect, imbueExtraDmg, imbueExtraCrit, imbueOnslaught, grantStun, actionMinus);
+            _playerAuras[member] = new PlayerAuraState(bestImbue, inst, row, sourceId, imbueEffect, imbueExtraDmg, imbueExtraCrit, grantOnslaught, grantStun, actionMinus);
+            if (grantOnslaught != (cur?.GrantsOnslaught ?? false))
+            {
+                if (grantOnslaught) member.Area.SetStatBuff(new EntityId(member.Id), ImbuingOnslaughtBuff, ImbuingOnslaughtStats);
+                else member.Area.RemoveStatBuff(new EntityId(member.Id), ImbuingOnslaughtBuff);
+            }
             await RefreshPlayerAuraStats(member, "0x01b3 player stats (Blight tower aura updated)");
         }
     }

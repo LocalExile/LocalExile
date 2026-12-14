@@ -66,6 +66,16 @@ public static class AreaStatBuffs
     public static IReadOnlyDictionary<uint, int>? StatBuff(this GameArea area, EntityId entity, object owner) =>
         Buffs(area).TryGet(entity, out var buffs) ? buffs.GetValueOrDefault(owner) : null;
 
+    /// <summary>Combined value of one area-buff stat without building the full combined dictionary.</summary>
+    public static int StatBuffValue(this GameArea area, EntityId entity, uint stat)
+    {
+        if (!Buffs(area).TryGet(entity, out var buffs)) return 0;
+        int value = 0;
+        foreach (var stats in buffs.Values)
+            value = (int)Math.Clamp((long)value + stats.GetValueOrDefault(stat), int.MinValue, int.MaxValue);
+        return value;
+    }
+
     /// <summary>Returns the entity's combined stat buffs, or null when none are active (zero allocation when 0 or 1 buff is active).</summary>
     public static IReadOnlyDictionary<uint, int>? CombinedStatBuffs(this GameArea area, EntityId entity)
     {
