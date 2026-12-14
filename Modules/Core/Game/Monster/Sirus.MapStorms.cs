@@ -54,6 +54,11 @@ static partial class Sirus
     {
         if (MapModsOf(player)?.Get(global::Stat.MapContainsXSirusStorms) is not > 0) return null;
         var area = player.Area;
+        // A module reload empties the table; the storms already in the area are picked up again here.
+        if (!MapStormAreas.TryGetValue(area, out var storms) || storms.Actors.Count == 0)
+            foreach (var (id, monster) in area.Monsters)
+                if (monster.Variety is { } variety && IsMapStorm(variety))
+                    RegisterMapStorm(player, id, monster);
         var exposure = new ArenaHazards.Exposure();
         return (p, _) => TickMapStorms(p, area, exposure);
     }

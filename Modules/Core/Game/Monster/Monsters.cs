@@ -1344,6 +1344,7 @@ public static partial class Game
                 Scripted = scripted || !friendly && atlas || mapStorm,
                 DamageImmune = mapStorm,
                 NoRewards = mapStorm,
+                ExcludedFromRemaining = mapStorm,
                 NonBlocking = nonBlocking || noBodyUntilReleased || (dropBear && waits),
                 AlliedMinion = isAlliedMinion,
                 OwnerId = isAlliedMinion ? player.Id : null,

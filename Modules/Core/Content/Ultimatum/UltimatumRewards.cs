@@ -183,6 +183,11 @@ public sealed partial class UltimatumModule
         return null;
     }
 
+    static bool HighTierUltimatumCurrency(ItemCatalog.BaseType type) =>
+        type.Id is not ("Metadata/Items/Currency/CurrencyModValues" or "Metadata/Items/Currency/CurrencyAddModToRare"
+            or "Metadata/Items/Currency/CurrencyRemoveMod" or "Metadata/Items/Currency/CurrencyRerollDefences"
+            or "Metadata/Items/Currency/CurrencyDuplicate");
+
     static Item? RollCategory(Player p, byte level, int round, Random rng, bool mapOwner, string category)
     {
         if (category == "heist")
@@ -209,15 +214,13 @@ public sealed partial class UltimatumModule
             return UniqueCatalog.WithUniqueSockets(unique, uniqueType, catalog, rng, naturalDropSockets: true)
                 with { Corrupted = true };
         }
-        var weighted = category == "currency_items" ? DropsFor(p).CurrencyDrop(level, rng, excludeScrolls: true)
+        int tier = Math.Max(1, round + S(p, "map_ultimatum_reward_tiers_+"));
+        var weighted = category == "currency_items"
+            ? DropsFor(p).CurrencyDrop(level, rng, excludeScrolls: true,
+                accepts: tier < 9 ? HighTierUltimatumCurrency : null)
             : category == "divination_cards" ? DropsFor(p).Card(rng, level, areaId: null, mapTier: 0) : null;
         var type = category is "currency_items" or "divination_cards" ? weighted?.Type : PickBase(p, level, category, rng);
         if (type is null) return null;
-        int tier = Math.Clamp(round + S(p, "map_ultimatum_reward_tiers_+"), 1, 10);
-        if (category == "currency_items" && tier < 9 && type.Id is
-            "Metadata/Items/Currency/CurrencyModValues" or "Metadata/Items/Currency/CurrencyAddModToRare"
-            or "Metadata/Items/Currency/CurrencyRemoveMod" or "Metadata/Items/Currency/CurrencyRerollDefences"
-            or "Metadata/Items/Currency/CurrencyDuplicate") return null;
         int stackCount;
         if (category == "currency_items")
         {

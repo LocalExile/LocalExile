@@ -85,5 +85,6 @@ public static partial class Game
     {
         ghost.NoRewards = true;
         ghost.DamageImmune = true;
+        ghost.ExcludedFromRemaining = true;
     }
 }
