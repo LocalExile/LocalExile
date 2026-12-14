@@ -532,6 +532,11 @@ disabled. `0x0253` returns the one-byte result of the request. Zero means succes
 The map owner's board supplies the roster and receives Atlas equipment upgrades even if a guest
 triggers the fight while the owner is in town. Only the owner decides. A member already imprisoned
 or replaced in another area leaves without another choice or reward.
+The turn is saved with a receipt on the owner's character when every defender is down. Each choice removes
+its member from the receipt. If the area is gone, after a Gateway restart or its expiry, Jun's Investigation
+option in a town or hideout offers the remaining choices, one member per visit, and a bargain's items drop
+at the character. Only the same character in the same league and save database can redeem a receipt.
+A retained area whose receipt exists does not place the mission again. New maps are unaffected.
 The last captive bargains. A trusted final pair can offer Betray. Other groups offer Execute,
 even at rank three. Bargains omit scarabs below level 68 and only end rivalries by division.
 Removing a member brings in a reserve, preserving the 14 slots. The first board imports

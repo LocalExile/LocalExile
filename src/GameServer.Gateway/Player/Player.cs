@@ -2061,6 +2061,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public ((int X, int Y) Aim, double At)? LastLockstepChannelAim;
     /// <summary>The instance this connection is in (its number), for a portal back to it.</summary>
     public ulong InstanceNumber { get; init; }
+    /// <summary>When Auth created that instance (Unix ms). A reused number has another time.</summary>
+    public long InstanceCreated { get; init; }
     /// <summary>Arrive at this cell instead of the spawn (back through a town portal).</summary>
     public (int X, int Y)? ArriveAt;
     /// <summary>Where ReturnPortal leads: 0 the hideout (a map's own portal, or a Portal Scroll's in a map), else a town's

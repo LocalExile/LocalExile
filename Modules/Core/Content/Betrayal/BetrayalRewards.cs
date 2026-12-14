@@ -121,7 +121,7 @@ internal static class BetrayalRewards
         var items = ItemsFor(player);
         List<Placed> placed = [];
         foreach (var item in LeaderLoot(items, UniquesFor(player), run.Plan.Member, run.Level, rng))
-            placed.Add(PlaceItem(player, run, items, item, cell, rng));
+            placed.Add(PlaceItem(player, run.Plan.Member.Id, items, item, cell, rng));
         return Present(player, placed);
     }
 
@@ -352,18 +352,32 @@ internal static class BetrayalRewards
                 Console.WriteLine($"[betrayal] no eligible reward for {run.Plan.Member.Id} at level {run.Level}");
                 continue;
             }
-            placed.Add(PlaceItem(player, run, items, item, cell, rng));
+            placed.Add(PlaceItem(player, run.Plan.Member.Id, items, item, cell, rng));
         }
         return placed;
     }
 
-    static Placed PlaceItem(Player player, BetrayalRun run, ItemCatalog items, Item item, (int X, int Y) cell, Random rng)
+    /// <summary>A bargain redeemed at Jun after its map was lost: the items land at the player's feet.</summary>
+    internal static Task DropRecovered(Player player, Member member, int level, int count, BetrayalRun.Due reward, int fractured)
+    {
+        List<Placed> placed = [];
+        var rng = AreaRng(player);
+        var items = ItemsFor(player);
+        var cell = player.Walk.Position(AreaTime(player));
+        for (int i = 0; i < count; i++)
+            if ((Bargain(DropsFor(player), reward, level, rng)
+                ?? Veiled(items, RollsFor(player), member, level, rng.Next(100) < fractured, rng)) is { } item)
+                placed.Add(PlaceItem(player, member.Id, items, item, cell, rng));
+        return Present(player, placed);
+    }
+
+    static Placed PlaceItem(Player player, string member, ItemCatalog items, Item item, (int X, int Y) cell, Random rng)
     {
         var at = ScatterDropPosition(player, cell, rng);
         if (player.Barrier.Contains(at)) at = cell;
         var ground = new WorldItemObject(at.X, at.Y, GameEvents.PrepareGroundItem(player, item));
         uint id = player.Instance.Ground.Add(ground, player);
-        string label = $"{run.Plan.Member.Id} rewards {items.ByHash(item.TypeHash)?.Name} 0x{id:x} at ({at.X}, {at.Y})";
+        string label = $"{member} rewards {items.ByHash(item.TypeHash)?.Name} 0x{id:x} at ({at.X}, {at.Y})";
         Console.WriteLine($"[betrayal] {label}");
         return (id, ground, $"0x02bb {label}");
     }
