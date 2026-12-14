@@ -355,6 +355,10 @@ public static partial class Game
         }
         if (AtMaximum(ChargeType.Power) && Get(Stat.GainMindOverMatterWhileAtMaximumPowerCharges) != 0)
             finalAdded[Stat.KeystoneManaShield] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(Stat.KeystoneManaShield) + 1);
+        // Servant of Arakaali's Fatal Bite: physical damage gained as chaos at maximum Power Charges.
+        if (AtMaximum(ChargeType.Power) && Get(Stat.PhysicalDamagePctToGainAsChaosWhileAtMaximumPowerCharges) is int chaosGain and not 0)
+            finalAdded[Stat.PhysicalDamagePctToAddAsChaos] = ActorScale.Saturate(
+                (long)finalAdded.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsChaos) + chaosGain);
         foreach (var (stat, value) in ItemChargeDefences.Expand(Coefficient, StandardCount, _ => false))
             finalAdded[stat] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(stat) + value);
         foreach (var (stat, value) in ItemChargeDamage.Expand(Coefficient, StandardCount, _ => false))
