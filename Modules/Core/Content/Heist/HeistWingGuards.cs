@@ -546,14 +546,15 @@ static partial class HeistWingGuards
         // The place is worked out at the end of the leader's current walk, so a
         // rogue walks once to where it will stand instead of chasing a point
         // that moves every tick.
-        var (end, slot) = Slot(leader, now, place);
+        var (end, places) = Slot(leader, now, place);
+        if (SlotStand(player, ally, end, places) is not { } to) return;
         bool moving = ally.Walk.Moving(now);
-        int sx = slot.X - from.X, sy = slot.Y - from.Y;
+        int sx = to.X - from.X, sy = to.Y - from.Y;
         // Deadbands: a rogue at its place stays put, and a walk still ending
         // near the place goes on, so small moves of the place cause no new walk.
         if (!jump && !moving && sx * sx + sy * sy <= SlotDeadband * SlotDeadband) return;
         var heading = ally.Walk.SearchedFor;
-        int hx = slot.X - heading.X, hy = slot.Y - heading.Y;
+        int hx = to.X - heading.X, hy = to.Y - heading.Y;
         bool stale = hx * hx + hy * hy > RetargetRange * RetargetRange;
         if (!jump && (moving && !stale || MinionTargetLocked(player, id, ally, from, at, now) is not null)) return;
         if (Unstick(player, ally, from) is { } free)
@@ -561,8 +562,6 @@ static partial class HeistWingGuards
             await PlaceRogue(player, id, ally, free, now, "is moved off a blocked cell to");
             return;
         }
-        if (SlotStand(player, ally, end, slot) is not { } to) return;
-        if (!jump && to == from) return;
         await SendWorldRecord(player, id, () =>
         {
             if (!ReferenceEquals(instance, player.Instance) || ally.Dead || player.LeavingArea) return null;
@@ -600,6 +599,8 @@ static partial class HeistWingGuards
     const int FarFromLeader = 50;
     // The leader's walking direction counts once the walk leads this many cells.
     const int HeadingMin = 4;
+    // A place cut short by a wall is used only this far from the leader.
+    const int SlotRoom = 6;
 
     // The leader's last walking direction. Standing and attacking keep it, so
     // the flock does not swing round when the leader turns to cast.
@@ -617,8 +618,9 @@ static partial class HeistWingGuards
     }
 
     // Where this rogue stands behind the leader: behind the end of the leader's
-    // current walk (returned too) along its walking direction.
-    static ((int X, int Y) End, (int X, int Y) Slot) Slot(Player leader, double now, int place)
+    // current walk (returned too) along its walking direction. Its own place
+    // first, then straight behind and the other side, for when walls cut it off.
+    static ((int X, int Y) End, (int X, int Y)[] Places) Slot(Player leader, double now, int place)
     {
         var at = leader.Walk.Position(now);
         var end = leader.Walk.Moving(now) ? leader.Walk.Destination : at;
@@ -628,31 +630,44 @@ static partial class HeistWingGuards
         int row = place / 2, side = place % 2 == 0 ? -1 : 1;
         double back = SlotBack + SlotRowBack * row, wide = (SlotSide + SlotRowSide * row) * side;
         // Back is against the heading; the side is its perpendicular (-uy, ux).
-        return (end, ((int)Math.Round(end.X - ux * back - uy * wide), (int)Math.Round(end.Y - uy * back + ux * wide)));
+        (int X, int Y) At(double across) =>
+            ((int)Math.Round(end.X - ux * back - uy * across), (int)Math.Round(end.Y - uy * back + ux * across));
+        return (end, [At(wide), At(0), At(-wide)]);
     }
 
     // The rogue's place on its leader's side of walls: the line from where the
-    // leader stops to the place is cut at the first cell the rogue cannot stand on, and
-    // the nearest cell that fits from there is used (the place itself when free).
-    static (int X, int Y)? SlotStand(Player player, SpawnedMonster ally, (int X, int Y) leader, (int X, int Y) slot)
+    // leader stops to each place in turn is cut at the first cell the rogue cannot
+    // stand on, and the first cut that leaves room from the leader and fits is
+    // used. With none, the nearest cell that fits by the cut of its own place.
+    static (int X, int Y)? SlotStand(Player player, SpawnedMonster ally, (int X, int Y) leader, (int X, int Y)[] places)
     {
         var (w, h) = Grid(player);
         int size = RogueSize(ally);
         var blockers = player.StationaryBlockers;
-        var spot = slot;
-        int dx = Math.Abs(slot.X - leader.X), dy = -Math.Abs(slot.Y - leader.Y), sx = leader.X < slot.X ? 1 : -1, sy = leader.Y < slot.Y ? 1 : -1;
-        int err = dx + dy, x = leader.X, y = leader.Y;
-        var last = leader;
-        while (x != slot.X || y != slot.Y)
+        foreach (var place in places)
+        {
+            var spot = Cut(ally, leader, place);
+            int dx = spot.X - leader.X, dy = spot.Y - leader.Y;
+            if (dx * dx + dy * dy >= SlotRoom * SlotRoom && CollisionEscape.Clear(spot, w, h, ally.Walk.Floor, blockers, size)) return spot;
+        }
+        return RogueStand(player, ally, Cut(ally, leader, places[0]));
+    }
+
+    // The last floor cell on the line from a toward b (b itself when the whole line is floor).
+    static (int X, int Y) Cut(SpawnedMonster ally, (int X, int Y) a, (int X, int Y) b)
+    {
+        int dx = Math.Abs(b.X - a.X), dy = -Math.Abs(b.Y - a.Y), sx = a.X < b.X ? 1 : -1, sy = a.Y < b.Y ? 1 : -1;
+        int err = dx + dy, x = a.X, y = a.Y;
+        var last = a;
+        while (x != b.X || y != b.Y)
         {
             int e2 = 2 * err;
             if (e2 >= dy) { err += dy; x += sx; }
             if (e2 <= dx) { err += dx; y += sy; }
-            if (!ally.Walk.Floor(x, y)) { spot = last; break; }
+            if (!ally.Walk.Floor(x, y)) return last;
             last = (x, y);
         }
-        if (spot != leader && CollisionEscape.Clear(spot, w, h, ally.Walk.Floor, blockers, size)) return spot;
-        return RogueStand(player, ally, spot);
+        return last;
     }
 
     static void MatchPace(Player player, Player leader, uint id, SpawnedMonster ally)
