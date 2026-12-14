@@ -89,7 +89,8 @@ static class HeistSignature
             if (Read(p)?.Token != record.Token) return;
             var back = new List<Item> { CharacterSaves.FromSaved(record.Item, catalog) };
             if (record.Markers > 0 && catalog.Find(HeistTables.HeistCoinPath) is { } coin)
-                back.Add(ItemCatalog.Create(coin) with { StackSize = (ushort)record.Markers });
+                for (int left = record.Markers, max = Math.Clamp((int)coin.MaxStack, 1, ushort.MaxValue); left > 0; left -= max)
+                    back.Add(ItemCatalog.Create(coin) with { StackSize = (ushort)Math.Min(left, max) });
             if (items.TryReceive(back, ShapeOf) is not { } received) return;
             if (!CharacterSaves.RemoveModuleData(CharacterName(p), Key))
                 throw new InvalidOperationException("Heist signature could not be cleared");
