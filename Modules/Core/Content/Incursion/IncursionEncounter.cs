@@ -75,7 +75,8 @@ public sealed class IncursionEncounter
         // Spent portals disappear, but their Alvas remain in the area's object replay.
         public readonly Dictionary<uint, (int X, int Y)> FinishedAlvas = [];
         public string? InitialPlan;
-        public (int X, int Y) AlvaCell, PortalCell, RoomCentre, Landing;
+        public (int X, int Y) AlvaCell, PortalCell, RoomCentre, Landing, ExitPortalCell;
+        public float ExitPortalRotation;
         public Player? Owner;
         public readonly HashSet<Player> Inside = [];
         public IncursionTemple? Temple;
@@ -111,7 +112,8 @@ public sealed class IncursionEncounter
         bool AnySuccess = false, bool MissionFailed = false,
         Dictionary<uint, PassageDoor>? Doors = null, uint[]? PassageStones = null, Dictionary<string, int>? HeldStones = null,
         uint Merchant = 0, string? InitialPlan = null, Reward[]? Rewards = null,
-        Dictionary<uint, (int X, int Y)>? FinishedAlvas = null, uint ExitPortal = 0);
+        Dictionary<uint, (int X, int Y)>? FinishedAlvas = null, uint ExitPortal = 0,
+        (int X, int Y) ExitPortalCell = default, float ExitPortalRotation = 0f);
     const string SaveKey = "Incursion.encounter.v1";
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
 
@@ -137,7 +139,7 @@ public sealed class IncursionEncounter
             live.Temple?.ToJson(), live.Pick, live.RoomId, [.. live.RoomObjects], spawned, new(live.Treasures),
             live.Clock, live.EnteredAt, live.EffectAt, live.Started, live.Building, [.. bodies],
             live.AnySuccess, live.MissionFailed, new(live.Doors), stones, held, live.Merchant, live.InitialPlan, rewards,
-            live.FinishedAlvas, live.ExitPortal), Json);
+            live.FinishedAlvas, live.ExitPortal, live.ExitPortalCell, live.ExitPortalRotation), Json);
         Interlocked.CompareExchange(ref live.Dirty, 0, revision);
     }
 
@@ -150,7 +152,10 @@ public sealed class IncursionEncounter
         {
             Merchant = s.Merchant, InitialPlan = s.InitialPlan,
             Alva = s.Alva, Portal = s.Portal, ExitPortal = s.ExitPortal, Effect = s.Effect, AlvaCell = s.AlvaCell, PortalCell = s.PortalCell,
-            RoomCentre = s.Centre, Landing = s.Landing, Owner = Member(s.Owner), Temple = IncursionTemple.FromJson(s.Temple),
+            RoomCentre = s.Centre, Landing = s.Landing,
+            ExitPortalCell = s.ExitPortalCell == default ? s.Landing : s.ExitPortalCell,
+            ExitPortalRotation = s.ExitPortalRotation,
+            Owner = Member(s.Owner), Temple = IncursionTemple.FromJson(s.Temple),
             Pick = s.Pick, RoomId = s.Room, Clock = s.Clock, EnteredAt = s.EnteredAt, EffectAt = s.EffectAt,
             Started = s.Started, Building = s.Building, AnySuccess = s.AnySuccess, MissionFailed = s.MissionFailed, Bindings = s.Bodies,
         };
@@ -760,7 +765,7 @@ public sealed class IncursionEncounter
             return await Interact(player, live, use, requestedAt, live.PortalCell, 4, () =>
                 use.TargetId == live.Portal ? Enter(player, live) : Task.CompletedTask);
         if (use.TargetId == live.ExitPortal && live.ExitPortal != 0)
-            return await Interact(player, live, use, requestedAt, live.Landing, 6, () => Exit(player, live, use.TargetId));
+            return await Interact(player, live, use, requestedAt, live.ExitPortalCell, 6, () => Exit(player, live, use.TargetId));
         if (live.Treasures.TryGetValue(use.TargetId, out var treasure))
             return await Interact(player, live, use, requestedAt, treasure.Cell, 4, () => OpenTreasure(player, live, use.TargetId));
         if (live.Doors.TryGetValue(use.TargetId, out var door))
@@ -1057,11 +1062,28 @@ public sealed class IncursionEncounter
         // The captured order, in the frame of the teleport: the character to the telepad, the cursed treasures, the
         // doors, the architects, the monsters. Treasures and doors are created awake (flag 2), so no 0x1a9 follows; nothing
         // follows them in this frame, so their creates do not wait for a birth.
+        bool HasApproach((int X, int Y) target, int size)
+        {
+            int range = 2 * size + 3;
+            for (int y = target.Y - range; y <= target.Y + range; y++)
+                for (int x = target.X - range; x <= target.X + range; x++)
+                    if (PlayerWalk.InWalkUpRange((x, y), target, size) && Reaches((x, y))) return true;
+            return false;
+        }
         await Place(player, live.Landing);
+        // Place IncursionPortal2 on the room file's own doodad marker (not on the telepad) so its static walk_tri
+        // hull never stamps under the arriving player's feet; fall back to landing only if absent or unreachable.
+        live.ExitPortalCell = Fit(live.Room?.ExitPortal) is { } fittedExit ? fittedExit
+            : live.Room?.ExitPortal is { } exitOffset && IncursionRoom.At(centre, exitOffset) is var exitSpot
+                && exitSpot.X >= 0 && exitSpot.Y >= 0 && exitSpot.X < layout.GridW && exitSpot.Y < layout.GridH
+                && HasApproach(exitSpot, 6) ? exitSpot
+            : live.Landing;
+        live.ExitPortalRotation = live.Room?.ExitPortalRotation ?? 0f;
         uint exit = live.ExitPortal = player.TakeObjectId();
         live.RoomObjects.Add(exit);
         await SendWorldCreate(player, exit, () => InstanceEntities.CreateObject(exit, InstanceEntities.ObjectTypeHash(IncursionWire.Portal2Type),
-            IncursionWire.PortalBody(live.Landing, state: 2)), $"IncursionPortal2 0x{exit:x} at {live.Landing}", awaitBirth: false);
+            IncursionWire.PortalBody(live.ExitPortalCell, state: 2, rotation: live.ExitPortalRotation)),
+            $"IncursionPortal2 0x{exit:x} at {live.ExitPortalCell}", awaitBirth: false);
         // Treasure Hunt (PassiveSkills 3517) enables the room markers. The markers alone never grant chests.
         var treasureSpots = mods?.Get(Stat.MapAlvaCursedTreasure) > 0 ? live.Room?.Chests : null;
         foreach (var offset in treasureSpots ?? [])
@@ -1075,22 +1097,13 @@ public sealed class IncursionEncounter
         }
         // The native anchor lies six cells behind the last walkable tile of a door_closed_past arm.
         // Use the same walk-up test as the interaction. A doorway omitted by the slot has no such approach.
-        bool HasApproach((int X, int Y) door)
-        {
-            const int range = 2 * DoorSize + 3;
-            for (int y = door.Y - range; y <= door.Y + range; y++)
-                for (int x = door.X - range; x <= door.X + range; x++)
-                    if (PlayerWalk.InWalkUpRange((x, y), door, DoorSize) && Reaches((x, y))) return true;
-            return false;
-        }
-
         // The slot's closed doors, at the room centre plus the measured offsets [capture 107/107].
         if (pick is not null && temple is not null)
             foreach (string direction in temple.DoorsFor(pick.Slot))
             {
                 var (offset, rotation) = IncursionTables.DoorSpots[direction];
                 var cell = (X: centre.X + offset.X, Y: centre.Y + offset.Y);
-                if (!HasApproach(cell)) continue;
+                if (!HasApproach(cell, DoorSize)) continue;
                 uint id = player.TakeObjectId();
                 await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(IncursionWire.DoorType),
                     IncursionWire.DoorBody(cell, rotation)), $"ClosedDoorPast 0x{id:x} at ({cell.X}, {cell.Y})", awaitBirth: false);
@@ -1487,6 +1500,8 @@ public sealed class IncursionEncounter
             if (DetachRoomMonster(player, id)) await EndRecord(player, id);
         }
         live.ExitPortal = 0;
+        live.ExitPortalCell = default;
+        live.ExitPortalRotation = 0f;
         foreach (uint id in live.RoomObjects) await EndRecord(player, id);
         live.RoomObjects.Clear();
         live.Treasures.Clear();

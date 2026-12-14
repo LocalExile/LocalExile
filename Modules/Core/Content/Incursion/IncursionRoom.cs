@@ -22,7 +22,13 @@ public sealed record IncursionRoom(string Path, int Width, int Height, (int X, i
     public const int TileCells = 23;
 
     const string TelepadPoint = "telepad", TreasurePointSuffix = "AlvaCursedTreasure";
-    const string Spawn1Object = "ArchitectSpawn1", Spawn2Object = "ArchitectSpawn2";
+    const string Spawn1Object = "ArchitectSpawn1", Spawn2Object = "ArchitectSpawn2", ExitPortalObject = "IncursionPortal2";
+
+    /// <summary>IncursionPortal2: the past-side return portal doodad offset from the room centre.</summary>
+    public (int X, int Y)? ExitPortal { get; init; }
+
+    /// <summary>IncursionPortal2 doodad rotation in radians from the room file.</summary>
+    public float ExitPortalRotation { get; init; }
 
     /// <summary>An offset from the room centre, at a room centre on the board.</summary>
     public static (int X, int Y) At((int X, int Y) centre, (int X, int Y) offset) => (centre.X + offset.X, centre.Y + offset.Y);
@@ -64,13 +70,19 @@ public sealed record IncursionRoom(string Path, int Width, int Height, (int X, i
             else if (point.Name.EndsWith(TreasurePointSuffix, StringComparison.OrdinalIgnoreCase)) chests.Add(Relative(point.X, point.Y));
             else if (point.Name.Equals(TelepadPoint, StringComparison.OrdinalIgnoreCase)) telepad = Relative(point.X, point.Y);
         }
-        (int X, int Y)? Doodad(string leaf)
+        ((int X, int Y) Offset, float Angle)? DoodadInfo(string leaf)
         {
             foreach (var doodad in file.Doodads)
-                if (Leaf(doodad.Type).Equals(leaf, StringComparison.OrdinalIgnoreCase)) return Relative(doodad.X, doodad.Y);
+                if (Leaf(doodad.Type).Equals(leaf, StringComparison.OrdinalIgnoreCase)) return (Relative(doodad.X, doodad.Y), doodad.Angle);
             return null;
         }
-        return new IncursionRoom(armPath, file.Width, file.Height, telepad, Doodad(Spawn1Object), Doodad(Spawn2Object), packSpots, chests);
+        var exitPortal = DoodadInfo(ExitPortalObject);
+        return new IncursionRoom(armPath, file.Width, file.Height, telepad,
+            DoodadInfo(Spawn1Object)?.Offset, DoodadInfo(Spawn2Object)?.Offset, packSpots, chests)
+        {
+            ExitPortal = exitPortal?.Offset,
+            ExitPortalRotation = exitPortal?.Angle ?? 0f,
+        };
     }
 
     static string Leaf(string path) => path[(path.LastIndexOf('/') + 1)..];

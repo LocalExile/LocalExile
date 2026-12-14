@@ -66,14 +66,18 @@ public static class IncursionWire
             .U8(0)
             .ToArray();
 
-    /// <summary>IncursionPortal1: the position, <c>00 00 00 00 00</c>, the measured 19 bytes, the Transitionable
-    /// state and the empty task list [capture 57/57].</summary>
+    /// <summary>IncursionPortal1/IncursionPortal2: the position, <c>00 00 00 00 00</c>, the measured 19 bytes,
+    /// the Transitionable state and the empty task list [capture 57/57].</summary>
     // Both objects extend IncursionPortalBase. The past side starts in its targetable state (IncursionPortal2.ot).
     public static byte[] PortalBody((int X, int Y) cell, byte state = 1, byte flag = 2, float rotation = 0f) =>
+        Portal1Body(cell, tail0: 1, tail1: state, flag: flag, rotation: rotation);
+
+    /// <summary>Compatibility overload preserving the previous <c>Portal1Body</c> public signature.</summary>
+    public static byte[] Portal1Body((int X, int Y) cell, byte tail0 = 1, byte tail1 = 1, byte flag = 2, float rotation = 0f) =>
         Position(flag, cell, rotation)
             .Zeros(5)
             .Bytes(Convert.FromHexString("0100710f000000000000004040010800000000"))
-            .U8(1).U8(state)
+            .U8(tail0).U8(tail1)
             .U8(0)
             .ToArray();
 

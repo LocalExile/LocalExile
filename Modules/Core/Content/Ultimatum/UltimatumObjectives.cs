@@ -126,12 +126,15 @@ public sealed partial class UltimatumModule
                 Program.ViewOf.Value = peer;
                 views.TryGetValue(peer, out var view);
                 bool tracked = peer.Connection.LockstepClient || (peer.Area.Owned && peer.Connection.WorldOutput.Started);
+                bool broken = false;
                 foreach (uint id in live.Runes)
                 {
                     bool had = view?.Objects.Remove(id) == true;
                     view?.Animations.Remove(id);
-                    if (peer.Connection.WorldOutput.Has(id) || (!tracked && had))
-                        await SendWorldRemoval(peer, id, "Ultimatum capture rune removed");
+                    if (broken || peer.Closed || peer.LeavingArea || (tracked && peer.Connection.WorldOutput.Closed)) continue;
+                    if (!peer.Connection.WorldOutput.Has(id) && (tracked || !had)) continue;
+                    try { await SendWorldRemoval(peer, id, "Ultimatum capture rune removed"); }
+                    catch (Exception e) when (Disconnected(peer, e) || e is ObjectDisposedException) { broken = true; }
                 }
             }
         }
