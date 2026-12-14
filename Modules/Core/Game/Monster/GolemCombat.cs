@@ -1092,7 +1092,7 @@ public static partial class Game
                 || g.Monster.Mods.Effects[Stat.HitsIgnoreEnemyElementalResistancesWhileHasEnergyShield] != 0);
         var resistanceMods = new HitResistances.Mods(
             CriticalIgnoreElemental: 0,
-            AttackCriticalIgnoreElemental: 0,
+            AttackCriticalIgnoreElemental: effects[Stat.AttackCriticalStrikesIgnoreElementalResistances],
             NonCriticalPenetration: 0,
             UnconditionalIgnoreElemental: ignoreElemental,
             IgnoreFire: effects[Stat.HitsIgnoreEnemyFireResistanceWhileYouAreIgnited] != 0 && g.Monster.Ignites.IgnitedAt(now),
