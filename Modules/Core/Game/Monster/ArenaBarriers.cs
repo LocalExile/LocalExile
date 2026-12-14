@@ -74,10 +74,14 @@ public static class ArenaBarriers
         new(131, 265, 131, 285, Opens.WithDoor),
     ];
 
+    /// <summary>Whether the area is one of the Moment of Reverence's two layouts, which share its hall.</summary>
+    public static bool UsesHallWalls(string area) =>
+        area == MemoryScene.Reverence.Area || area == MemoryScene.Reverence.UberArea;
+
     /// <summary>The barriers a fight in <paramref name="area"/> raises: the hall's own (the Moment of Reverence), else the
     /// room's openings.</summary>
     public static List<Barrier> For(string area, IEnumerable<PlacedTileObject> roomObjects) =>
-        area == MemoryScene.Reverence.Area ? [.. ReverenceHall] : RoomOpenings(roomObjects);
+        UsesHallWalls(area) ? [.. ReverenceHall] : RoomOpenings(roomObjects);
 
     /// <summary>The pieces a segment is drawn with: as few as cover it, evenly along it, each turned along it (the
     /// rotation the room lines use: atan2 of the direction in cells).</summary>
@@ -119,7 +123,8 @@ public static class ArenaBarriers
         }
     }
 
-    /// <summary>Every frame in the Moment of Reverence: the player has the standing walls' cells once the fight raised them.</summary>
+    /// <summary>Every frame in the Moment of Reverence (both its layouts): the player has the standing walls' cells once
+    /// the fight raised them.</summary>
     public static Task Tick(Player player)
     {
         if (!player.Instance.ContentState.TryGetValue(StandingKey, out var text) || !uint.TryParse(text, out uint key)
@@ -145,6 +150,28 @@ public static class ArenaBarriers
     public static void TakeBack(Player player, uint id)
     {
         lock (Given) if (Given.TryGetValue(player, out var given)) given.Remove(id);
+    }
+
+    /// <summary>Takes the cells of retired pieces back from every player given them (a fight stopped by a reload or the
+    /// instance closing): their <c>DoorBarriers</c> entries go with the pieces.</summary>
+    public static void Retire(IReadOnlyCollection<uint> ids)
+    {
+        if (ids.Count == 0) return;
+        KeyValuePair<Player, Dictionary<uint, IReadOnlySet<(int X, int Y)>>>[] all;
+        lock (Given) all = [.. Given];
+        foreach (var (player, given) in all)
+        {
+            bool dirty = false;
+            lock (Given)
+                foreach (uint id in ids)
+                    if (given.TryGetValue(id, out var cells))
+                    {
+                        given.Remove(id);
+                        if (player.DoorBarriers.TryGetValue(id, out var current) && ReferenceEquals(current, cells)
+                            && player.DoorBarriers.Remove(id)) dirty = true;
+                    }
+            if (dirty) player.UpdateBarrier();
+        }
     }
 
     /// <summary>Takes back every cell this player was given (they are still the ones given).</summary>
@@ -182,6 +209,7 @@ public static class ArenaBarriers
                 if (area is null || area.Owned || !area.Driven) Run(area!);
                 else area.Defer(Run);
             }
+            lock (standing) standing.Clear();
         }
     }
 }

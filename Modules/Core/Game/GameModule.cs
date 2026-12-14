@@ -41,6 +41,7 @@ public sealed class GameModule : IModule, IDisposable
         // standing walls are given to every player there, the fight over or not.
         GameEvents.PlayerLeaving.Add(id, ArenaBarriers.Leaving);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(MemoryScene.Reverence.Area, ArenaBarriers.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(MemoryScene.Reverence.UberArea, ArenaBarriers.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => { Rules.RadiantFaithTick(player, Rules.AreaTime(player)); return Task.CompletedTask; }));
         GameEvents.PlayerLeaving.Add(id, (player, _) => { Rules.RadiantFaithLeaving(player); return Task.CompletedTask; });
         GameEvents.GroundItemAllocating.Add(id, Rules.AllocateDrop);

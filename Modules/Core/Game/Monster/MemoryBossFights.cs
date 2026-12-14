@@ -1972,6 +1972,28 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     /// <summary>The players given the barriers' cells: taken back when they leave (the cells would follow them).</summary>
     readonly HashSet<Player> barred = [];
 
+    /// <summary>A player joining gets the barriers and the door the fight already has, at once.</summary>
+    protected override Task OnBound(Player player)
+    {
+        SyncHallBarriers();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>A player leaving gives the fight's cells and door back now: the instance can outlive its players, and the
+    /// next step may not run.</summary>
+    protected override void OnUnbound(Player player)
+    {
+        barred.Remove(player);
+        bool dirty = false;
+        foreach (var piece in hallPieces)
+        {
+            ArenaBarriers.TakeBack(player, piece.Id);
+            if (player.DoorBarriers.Remove(piece.Id)) dirty = true;
+        }
+        if (arenaDoor is not null) CampaignBossHelpers.ReleaseGatesForPlayer(player, [arenaDoor]);
+        if (dirty) player.UpdateBarrier();
+    }
+
     /// <summary>The entrance, the doorway and the corridor close once the fight is on and every living player is in the
     /// hall, and open when the boss is dead, the fight is over, or a living player is on the corridor's side (back from
     /// a death): the player walked out of the arena mid-fight (live 2026-12-10).</summary>
@@ -1981,7 +2003,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         // A player who came in or went: once a second (the door's changes sync at once).
         if (now >= hallSyncAt) { hallSyncAt = now + 1; SyncHallBarriers(); }
         bool fighting = introStep >= 4 && !boss.Dead && boss.Life > 0;
-        var watchers = Watchers();
+        Player[] watchers = fighting ? Watchers() : [];
         if (arenaDoor is null)
         {
             if (!fighting || watchers.Length == 0) return;
@@ -2057,7 +2079,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             player.Instance.ContentState[ArenaBarriers.StandingKey] = standing.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
         Console.WriteLine($"[gateway] {player.Connection.Remote} {Name} 0x{id:x} hall barriers up: {barriers.Count} barrier(s), "
             + string.Join(", ", Enum.GetValues<ArenaBarriers.Opens>().Select(o => $"{hallPieces.Count(p => p.Opens == o)} {o}"))
-            + " piece(s)" + (player.Layout.Id == MemoryScene.Reverence.Area ? " (the hall's walls)" : " (the room's rope openings)"));
+            + " piece(s)" + (ArenaBarriers.UsesHallWalls(player.Layout.Id) ? " (the hall's walls)" : " (the room's rope openings)"));
     }
 
     /// <summary>The boss is dead: the barriers that stood only while it lived open.</summary>
@@ -2073,9 +2095,9 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
 
     /// <summary>Each player in the instance has the closed pieces' cells, and only those; a player gone has none. The
     /// standing walls are <see cref="ArenaBarriers.Tick"/>'s.</summary>
-    void SyncHallBarriers(bool release = false)
+    void SyncHallBarriers()
     {
-        var present = release ? [] : Present().ToHashSet();
+        var present = Present().ToHashSet();
         foreach (var peer in barred.Concat(present).ToArray())
         {
             bool here = present.Contains(peer), dirty = false;
@@ -2085,7 +2107,11 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
                     if (peer.DoorBarriers.TryAdd(piece.Id, piece.Cells)) { ArenaBarriers.Give(peer, piece.Id, piece.Cells); dirty = true; }
                 }
                 else if (peer.DoorBarriers.Remove(piece.Id)) { ArenaBarriers.TakeBack(peer, piece.Id); dirty = true; }
-            if (!here && arenaDoor is not null) CampaignBossHelpers.ReleaseGatesForPlayer(peer, [arenaDoor]);
+            if (arenaDoor is not null)
+            {
+                if (here) CampaignBossHelpers.SyncGateForPlayer(peer, arenaDoor);
+                else CampaignBossHelpers.ReleaseGatesForPlayer(peer, [arenaDoor]);
+            }
             if (dirty) peer.UpdateBarrier();
             if (here) barred.Add(peer); else barred.Remove(peer);
         }
@@ -2095,23 +2121,35 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     /// the clients and from every player's cells; a reloaded fight raises them again.</summary>
     void RetireHallBarriers()
     {
-        if (boss.Dead || boss.Life == 0) return;
+        if (boss.Dead || boss.Life == 0)
+        {
+            hallPieces.Clear();
+            barred.Clear();
+            return;
+        }
         var pieces = hallPieces.ToArray();
         hallPieces.Clear();
         hallRaised = false;
         hallInstance.ContentState.TryRemove(ArenaBarriers.StandingKey, out _);
-        ArenaHazards.RetireObjects(fightWorld.Area, [.. pieces.Select(p => p.Id)]);
+        var door = arenaDoor;
+        arenaDoor = null;
+        var gone = new List<uint>(pieces.Length + 1);
+        foreach (var piece in pieces) gone.Add(piece.Id);
+        if (door is not null) gone.Add(door.Id);
+        ArenaHazards.RetireObjects(fightWorld.Area, [.. gone]);
+        uint[] pieceIds = [.. pieces.Select(p => p.Id)];
         var players = barred.ToArray();
         barred.Clear();
-        var door = arenaDoor;
         void Strip(GameArea _)
         {
+            ArenaBarriers.Retire(pieceIds);
+            if (door is not null) CampaignBossHelpers.ReleaseGatesForArea(fightWorld.Area, [door]);
             foreach (var peer in players)
             {
                 bool dirty = false;
-                foreach (var piece in pieces) dirty |= peer.DoorBarriers.Remove(piece.Id);
-                if (dirty) peer.UpdateBarrier();
+                foreach (uint piece in pieceIds) dirty |= peer.DoorBarriers.Remove(piece);
                 if (door is not null) CampaignBossHelpers.ReleaseGatesForPlayer(peer, [door]);
+                if (dirty) peer.UpdateBarrier();
             }
         }
         if (fightWorld.Area.Driven && !fightWorld.Area.Owned) fightWorld.Area.Defer(Strip);
