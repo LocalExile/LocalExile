@@ -797,7 +797,8 @@ public static partial class Game
             TargetCritical = TargetCriticalBonuses.From(playerStats, own),
             SkeletonWeaponContactSource = weaponAttack && totem is null ? SkeletonWeaponContactSource(player, swingHand, local) : null,
             ProjectileAttack = projectileAttack,
-            SkillResistanceInversionChance = Own(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance),
+            SkillResistanceInversionChance = !spell && OffHandInvertsElementalResistance(swingHand, playerStats)
+                ? 100 : Own(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance),
             TinctureKill = weaponAttack && totem is null ? TinctureKillBonusFor(player, playerStats, swingHand) : null,
             NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(playerStats, own),
             // Child stages and release specialization can introduce areas after this root is resolved.

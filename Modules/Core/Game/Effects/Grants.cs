@@ -1,3 +1,4 @@
+using DamageType = GameServer.Core.World.DamageType;
 using GameServer.Core.Protocol.Instance;
 using System.Runtime.CompilerServices;
 
@@ -23,6 +24,27 @@ public static partial class Game
 
     /// <summary>How often the standing grants are checked against the area's actors, in milliseconds.</summary>
     const int GrantStepMs = 200;
+
+    // Each grant owns one snapshot shared by its recipients. Keep the stat marker constant so
+    // resistance changes need neither a monster stat rebuild nor a reference back to the player.
+    sealed class SharedResistance : Dictionary<uint, int>
+    {
+        readonly DamageType[] types;
+        readonly int?[] values = new int?[5];
+        public SharedResistance(string type)
+        {
+            types = type == "elemental" ? [DamageType.Fire, DamageType.Cold, DamageType.Lightning]
+                : [Enum.Parse<DamageType>(type, ignoreCase: true)];
+            this[SharedResistanceMarker] = 1;
+        }
+        public int? For(DamageType type) => values[(int)type];
+        public void Refresh(Player source)
+        {
+            foreach (var type in types)
+                values[(int)type] = GameServer.Core.World.DamageModel.Capped(Resistance(source, type), MaxResistance(source, type));
+        }
+    }
+    static readonly uint SharedResistanceMarker = Stat.Of("server_shared_resistance");
 
     sealed record StandingGrant(string Key, string Name, string To, IReadOnlyDictionary<uint, int> Stats, double Radius, Func<bool> On)
     {
@@ -413,6 +435,7 @@ public static partial class Game
                 for (int i = 0; i < all.Length; i++)
                 {
                     var grant = all[i];
+                    if (on[i] && grant.Stats is SharedResistance shared) shared.Refresh(player);
                     if (on[i] && grant.To == "enemies_near" && grant.Count > 0)
                     {
                         cappedSets ??= new HashSet<SpawnedMonster>?[all.Length];

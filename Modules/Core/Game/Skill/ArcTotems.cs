@@ -158,7 +158,7 @@ public static partial class Game
 
     static bool ArcProxyTarget(Player player, uint id, SpawnedMonster m) =>
         m is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, Asleep: false, Invulnerable: false, WorldHidden: false }
-        && !MonsterAsleep(player, id);
+        && MinionMayTarget(m) && !MonsterAsleep(player, id);
 
     static void ReleaseArcProxy(Player player, ProjectileSession session, ushort skillId, uint emitter,
         (int X, int Y) origin, int bodySize, double targetRange, uint first, ushort sequence,

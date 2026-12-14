@@ -8,7 +8,7 @@ using static Program;
 /// and explicit mods change a closed, uncorrupted box's the same way; one leaves its stack only when the box changed, and
 /// the box's rarity and mods are updated in place (ObjectMagicProperties' S→C 0x2bc reader), as when it opens. The orb may
 /// sit in a character inventory or in the open stash / currency tab — the client sends the tab's inventory id either way —
-/// and is consumed from whichever source holds it (character <c>ConsumeOne</c>, stash <c>Pay</c> + <c>SendStashPayment</c>).
+/// and is consumed from whichever source holds it (character <c>ConsumeOne</c>, stash <c>PayOne</c> + <c>SendStashPayment</c>).
 /// </summary>
 public static partial class MapStrongboxes
 {
@@ -17,125 +17,58 @@ public static partial class MapStrongboxes
 
     const string ScrollOfWisdom = "Metadata/Items/Currency/CurrencyIdentification", EngineersOrb = "Metadata/Items/Currency/CurrencyStrongboxQuality";
 
-    /// <summary>GameEvents.Packet(0x74): true when the target is one of this instance's boxes (handled, or refused with
-    /// the reason logged); false for any other object.</summary>
     public static Task<bool> UseItemOn(Player player, byte[] message) =>
         message.Length < InstanceItems.UseItemOnObjectLength
             ? Task.FromResult(false)
-            : UseItemOnCore(player, InstanceItems.ReadUseItemOnObject(message), "0x0074", allowPublicStash: true);
+            : UseItemOnCore(player, new(InstanceItems.ReadUseItemOnObject(message)));
 
-    static readonly byte[] CurrencyRows = [PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory];
+    public static Task<bool> UseItemTypeOn(Player player, byte[] message) =>
+        message.Length < InstanceItems.UseItemTypeOnObjectLength
+            ? Task.FromResult(false)
+            : UseItemOnCore(player, new(InstanceItems.ReadUseItemTypeOnObject(message)));
 
-    /// <summary>GameEvents.Packet(0x79): Shift-click / repeat currency use by type hash on a strongbox.</summary>
-    public static async Task<bool> UseItemTypeOn(Player player, byte[] message)
-    {
-        if (message.Length < InstanceItems.UseItemTypeOnObjectLength) return false;
-        var req = InstanceItems.ReadUseItemTypeOnObject(message);
-        if (await EnsureAreaAsync(player) is not { } area
-            || area.Boxes?.FirstOrDefault(b => b.Id == req.TargetObjectId) is null)
-            return false;
-        var items = ItemsOf(player);
-        foreach (byte row in CurrencyRows)
-            if (items.Items(row).LastOrDefault(i => i.Item.TypeHash == req.TypeHash && items.RowOf(i.Id) == row && !items.IsOffered(i.Id)) is { } stack)
-                return await UseItemOnCore(player, new(PlayerInventories.InventoryId(row), stack.Id, req.TargetObjectId), "0x0079", allowPublicStash: false);
-        if (OpenStash(player) is { } stash)
-            for (int tab = 0; tab < stash.Count; tab++)
-                if (stash.IsShownTab(tab) && !stash.IsPublic(tab)
-                    && stash.Inventory(tab).Items.FirstOrDefault(i => i.Item.TypeHash == req.TypeHash) is { } stashStack)
-                    return await UseItemOnCore(player, new(stash.InventoryOf(tab), stashStack.Id, req.TargetObjectId), "0x0079", allowPublicStash: false);
-        Console.WriteLine($"[map-content] {player.Connection.Remote} <= 0x0079 type 0x{req.TypeHash:x8} on strongbox 0x{req.TargetObjectId:x}: none left in inventory or stash");
-        return true;
-    }
-
-    static AccountStash? OpenStash(Player player) =>
-        StashItemsUsable(player) ? StashOf(player) : null;
-
-    static async Task<bool> UseItemOnCore(Player player, InstanceItems.UseItemOnObject use, string opcode, bool allowPublicStash)
+    static async Task<bool> UseItemOnCore(Player player, WorldObjectCurrency use)
     {
         if (await EnsureAreaAsync(player) is not { } area
-            || area.Boxes?.FirstOrDefault(b => b.Id == use.TargetObjectId) is not { } target) return false;
-        string Log(string text) => $"[map-content] {player.Connection.Remote} <= {opcode} item {use.ItemId} (inventory {use.InventoryId}) on strongbox 0x{use.TargetObjectId:x}: {text}";
-        var items = ItemsOf(player);
-        // The orb may sit in a character inventory or in the open stash / currency tab: the client sends 0x74 with that
-        // inventory's id either way (live: a currency-tab orb clicked on a box). Resolve the source before the gate.
-        byte row = 0; bool fromChar = false; InventoryItem? used = null;
-        if (items.RowOf(use.ItemId) is byte r && PlayerInventories.InventoryId(r) == use.InventoryId
-            && !items.IsOffered(use.ItemId)
-            && items.Items(r).FirstOrDefault(i => i.Id == use.ItemId) is { } ci) { row = r; fromChar = true; used = ci; }
-        else if (PlayerInventories.InventoryId(PlayerInventories.Cursor) == use.InventoryId
-            && !items.IsOffered(use.ItemId)
-            && items.Items(PlayerInventories.Cursor).FirstOrDefault(i => i.Id == use.ItemId) is { } hi)
-        { row = PlayerInventories.Cursor; fromChar = true; used = hi; }
-        AccountStash? stash = null; int stashTab = -1;
-        // Stash currency is reachable only while the stash panel is open (StashItemsUsable); an explicit click (0x74)
-        // naming a tab and item still permits an open public currency tab, while repeat use (0x79) skips public tabs.
-        var candidateStash = OpenStash(player);
-        if (used is null && candidateStash is { IsTrade: false } s
-            && (!s.IsGuild || GameEvents.CanManageGuildStash(player))
-            && s.TabOf(use.InventoryId) is int t && s.IsShownTab(t)
-            && (allowPublicStash || !s.IsPublic(t))
-            && s.Inventory(t).Items.FirstOrDefault(i => i.Id == use.ItemId) is { } si) { stash = s; stashTab = t; used = si; }
-        if (used is null)
-        {
-            Console.WriteLine(Log("no such item in the character's inventories or stash"));
-            return true;
-        }
-        var currency = ItemsFor(player).ByHash(used.Item.TypeHash);
+            || area.Boxes?.FirstOrDefault(b => b.Id == use.TargetId) is not { } target) return false;
+        string Log(string text) => $"[map-content] {player.Connection.Remote} <= {use} on strongbox 0x{use.TargetId:x}: {text}";
         await area.Gate.WaitAsync();
         try
         {
+            if (!CurrentGameWork || player.Closed || player.LeavingArea) return true;
             var box = area.Boxes![target.Index];
-            // A box is used from nearby: an open, living player within the object's interaction reach of it (the client
-            // enforces its own; this refuses a use that cannot be a click on the box).
-            if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
+            if (box.Id != use.TargetId || player.PlayerLife == 0)
+                return await use.Refuse(player, "You cannot use this strongbox right now.");
             if (!CanUse(player, area, box))
             {
                 await OwnerRequired(player);
                 return true;
             }
-            if (fromChar ? items.IsOffered(used.Id) : !StashItemsUsable(player) || !ReferenceEquals(OpenStash(player), stash)) return true;
             if (!PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (box.X, box.Y), 20))
-            {
-                Console.WriteLine(Log("too far from the strongbox"));
-                return true;
-            }
-            if (StrongboxCatalog.Find(box.Type) is not { } type) return true;
+                return await use.Refuse(player, "You are too far from the strongbox.");
+            if (StrongboxCatalog.Find(box.Type) is not { } type)
+                return await use.Refuse(player, "This strongbox cannot be modified.");
+            if (use.Find(player) is not { } stack)
+                return await use.Refuse(player, "The item is unavailable. Carry the currency in your inventory.");
+            var currency = ItemsFor(player).ByHash(stack.Used.Item.TypeHash);
             var (changed, refusal) = Change(ItemsFor(player).Mods, type, box, currency?.Id, AreaLevel(player), AreaMods(player), AreaRng(player));
             if (changed is null)
             {
-                Console.WriteLine(Log($"{currency?.Name ?? $"0x{used.Item.TypeHash:x8}"} refused: {refusal}"));
+                Console.WriteLine(Log($"{currency?.Name ?? $"0x{stack.Used.Item.TypeHash:x8}"} refused: {refusal}"));
                 ushort error = RefusalError(box, refusal);
                 string reason = GameServer.Core.ClientTables.TableOrNull("ClientStrings")?.Row(error - 1)?.TextOrNull("Text") is { Length: > 0 } known
                     ? known : refusal ?? "The operation could not be completed.";
-                await Send(player, InstanceChat.ChatLine($"Failed to apply item: {reason}"), $"0x0017 \"{reason}\"");
-                return true;
+                return await use.Refuse(player, reason);
             }
-            // Consume one orb from whichever source holds it; only then commit the box.
-            Func<Task> notify;
-            if (fromChar)
-            {
-                if (items.ConsumeOne(row, used.Id) is not { } taken) { Console.WriteLine(Log("the item is gone")); return true; }
-                uint inventory = PlayerInventories.InventoryId(row);
-                notify = () => Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(row), [used.Id], taken.Left is { } left ? [left] : []),
-                    $"0x00bf inventory {inventory}: {currency!.Name} used" + (taken.Left is { } l ? $", {l.Item.StackSize} left" : ", stack gone"));
-            }
-            else
-            {
-                // One orb from the clicked stack, not the smallest stack of its type anywhere in the stash: the client
-                // named (tab, item). SendStashPayment notifies the tab it changed.
-                if (stash!.PayOne(stashTab, used, allowPublic: allowPublicStash) is not { } paid) { Console.WriteLine(Log("the item is gone")); return true; }
-                notify = () => SendStashPayment(player, stash!, paid);
-            }
+            if (use.Pay(player, stack, $"{currency!.Name} used on strongbox 0x{box.Id:x}") is not { } notify)
+                return await use.Refuse(player, "The item is no longer available.");
             area.Boxes[box.Index] = changed;
             Keep(player, area);
             await notify();
-            uint srcInv = fromChar ? PlayerInventories.InventoryId(row) : stash!.InventoryOf(stashTab);
-            await Send(player, InstanceItems.ItemUsed(used.Item.TypeHash, srcInv, used.Id),
-                $"0x0263 {currency!.Name} used on strongbox 0x{box.Id:x}");
             if (box.Mods.Length != changed.Mods.Length || box.Mods.Zip(changed.Mods)
                 .Any(pair => pair.First.Hash != pair.Second.Hash || !pair.First.Values.SequenceEqual(pair.Second.Values)))
                 await AwardAchievementItem(player, "UseCurrencyOnStrongbox");
-            Console.WriteLine(Log($"{currency!.Name}: {Label(player, box)} → {Label(player, changed)}"));
+            Console.WriteLine(Log($"{currency.Name}: {Label(player, box)} → {Label(player, changed)}"));
             // ObjectMagicProperties has a 0x2bc reader: update the box's rarity and mods in place, where the client's
             // nameplate and selection stay put (a new object dropped the label). A unique roll and a change of the Chest
             // flag byte (the trap mods' warning bit, which has no 0x2bc reader) are create-only: words and model come

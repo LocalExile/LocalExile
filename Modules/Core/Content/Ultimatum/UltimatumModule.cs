@@ -79,8 +79,6 @@ public sealed partial class UltimatumModule : IModule
         public uint Altar = saved.Altar;
         public uint[] Runes = saved.Runes ?? [];
         public readonly Dictionary<uint, AltarContact> Contacts = [];
-        public double NextAuras;
-        public readonly Dictionary<uint, EnemyAuraRecipient> EnemyAuras = [];
     }
     sealed record Kept(string Owner, int X, int Y, byte Level, byte Encounter, int Total,
         CharacterSaves.SavedItem Preview, UltimatumRun.Snapshot Run, uint[]? Members = null,
@@ -108,7 +106,7 @@ public sealed partial class UltimatumModule : IModule
             {
                 if (InGame.Keys.FirstOrDefault(p => ReferenceEquals(p.Instance, entry.Key)) is { } peer)
                 {
-                    ClearEnemyAuras(peer, entry.Value); ClearTotemEffects(peer, entry.Value); ClearDaemonEffects(peer);
+                    ClearTotemEffects(peer, entry.Value); ClearDaemonEffects(peer);
                     ClearMonsterEffects(peer, entry.Value);
                     _ = ReleasePause(peer);
                 }
@@ -878,7 +876,6 @@ public sealed partial class UltimatumModule : IModule
                 double seconds = live.LastTick < 0 ? 0 : Math.Max(0, now - live.LastTick);
                 live.LastTick = now;
                 int activeBefore = live.Party.Active.Count();
-                EnemyAuras(p, live, now);
                 EscalateMonsters(p, live, now);
                 await TickTrialmaster(p, live.Fight, now);
                 if (p.Paused) { Keep(p, live); return; }
@@ -982,7 +979,7 @@ public sealed partial class UltimatumModule : IModule
 
     async Task RemoveFighters(Player p, Live live)
     {
-        ClearEnemyAuras(p, live);
+        foreach (var peer in Clients(p)) SetTrialEnemyAuraProjection(peer, 0);
         ClearMonsterEffects(p, live);
         ClearTotemEffects(p, live);
         ClearDaemonEffects(p);

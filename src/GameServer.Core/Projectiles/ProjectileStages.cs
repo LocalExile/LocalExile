@@ -124,6 +124,8 @@ public sealed partial class ProjectileRuntime
         var child = recipe.Child;
         Validate(child);
         if (parent.ChildEmission == 0) parent.ChildEmission = ++sequence;
+        var sharedChainTargets = recipe.ShareChainTargets && child.Count > 1 && child.Chain > 0 && !child.CannotChain
+            ? new ProjectileChainTargets() : null;
         var baseDirection = recipe.BaseDirection?.Invoke(parent) ?? parent.Direction;
         var payload = recipe.ChildPayload is { } childPayload ? childPayload(parent.Use.Payload) : parent.Use.Payload;
         for (int i = 0; i < child.Count; i++)
@@ -136,22 +138,23 @@ public sealed partial class ProjectileRuntime
                 Aim = parent.Position + direction * child.Range };
             long delay = recipe.LaunchWindow > 0 ? i * recipe.LaunchWindow / child.Count : 0;
             if (delay > 0)
-                ScheduleChild(Now + delay, use, parent.UseId, parent.ChildEmission, parent.Id, direction, parent.Distance, excluded);
+                ScheduleChild(Now + delay, use, parent.UseId, parent.ChildEmission, parent.Id, direction, parent.Distance, excluded, sharedChainTargets);
             else
-                EmitChild(use, parent.UseId, parent.ChildEmission, parent.Id, direction, parent.Distance, excluded);
+                EmitChild(use, parent.UseId, parent.ChildEmission, parent.Id, direction, parent.Distance, excluded, sharedChainTargets);
         }
         parent.EmissionNumber++;
     }
 
     // Keep the emission id, origin and distance from the launch. The parent may already be gone.
     void ScheduleChild(long at, ProjectileUse use, long useId, long emission, long parentId,
-        ProjectileVector direction, double distance, ProjectileActorKey? excluded) =>
-        Schedule(at, () => EmitChild(use, useId, emission, parentId, direction, distance, excluded));
+        ProjectileVector direction, double distance, ProjectileActorKey? excluded, ProjectileChainTargets? sharedChainTargets) =>
+        Schedule(at, () => EmitChild(use, useId, emission, parentId, direction, distance, excluded, sharedChainTargets));
 
     void EmitChild(ProjectileUse use, long useId, long emission, long parentId, ProjectileVector direction,
-        double distance, ProjectileActorKey? excluded)
+        double distance, ProjectileActorKey? excluded, ProjectileChainTargets? sharedChainTargets)
     {
-        var spawned = Spawn(use, useId, emission, parentId, use.Origin, direction);
+        var spawned = Spawn(use, useId, emission, parentId, use.Origin, direction,
+            sharedChainTargets: sharedChainTargets);
         if (excluded is { } target) spawned.TurnaroundTarget = target;
         spawned.Distance = distance;
     }

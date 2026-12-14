@@ -94,7 +94,7 @@ public static partial class Game
 
         int radius = CorpseBodyswapRadius(player, gem.Effect, source.Stats, target.Corpse);
         if (target.Corpse) session.ConsumeSpellCorpse(target.Id, target.Monster, now);
-        player.Walk.Teleport(to.X, to.Y, now);
+        player.Walk.TeleportForSkill(to.X, to.Y, now);
         session.World(player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Bodyswap landing");
         Hit(from);
         Hit(to);

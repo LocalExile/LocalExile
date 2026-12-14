@@ -686,11 +686,12 @@ public partial class Program
             }
             // Before frames start, while paused, or in predictive mode: answer after prior batches complete, folding in
             // any frame-queued ticks left over from an active-to-paused transition.
-            int count = 1 + inbox.DrainFrameTickCount();
+            int count = 1 + inbox.DrainFrameTickCount(out long firstReadAt);
             inbox.DeferTick(async () =>
             {
                 await SendPong(stream, ciphers, player.Connection.Session.Hnc!, inbox, ClientInbox.ServerDelayMs, count);
-                var waited = Stopwatch.GetElapsedTime(readAt);
+                var waited = Stopwatch.GetElapsedTime(firstReadAt != 0 ? firstReadAt : readAt);
+                player.Connection.Performance.RecordMilliseconds(LatencyPhase.PongWait, waited.TotalMilliseconds);
                 if (waited > ClientInbox.SlowAfter)
                     Console.WriteLine($"[gateway] {remote} slow tick #{tick}: 0x001c sent {waited.TotalMilliseconds:0} ms after the 0x001b was read");
             });

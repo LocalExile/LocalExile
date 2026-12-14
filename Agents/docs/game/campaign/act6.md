@@ -195,14 +195,20 @@ STEPS = [
 - Beacon escort and encounters are implemented; compare the escort circle's radius and encounter density against the original.
 - NPC script transport `AreaTransitionTo(area, index, 0.5)` + `FadeToBlack` (NPCTalk 1006, 1010; also act 5's 893):
   the target index (0/1) picks the arrival spot; not implemented today.
+- The Reef's mermaid is attached to Tsoagoth's model. Campaign footage puts about 20 seconds between Nessa's
+  class-specific line and the start of Emerge. The 3333 ms clip has contact at 2566 ms.
+  The native Upheaval action uses `ArenaMiddle` to choose its own path. The server plays the `surfsup` clip
+  separately so the warning, splash and hit share the same cells. The indicator rig plays once for two
+  seconds. Each segment needs its own facing and a glide ending at the next impact. A normal chase order can leave the
+  client at the previous attack until the song starts, causing a visible jump to the centre.
 - Brine King's staged controller passed a native three-flood run on 2026-11-06, including tide entry/exit and continued
   combat; the player then defeated him and sailed to Act 7. `BrineKingFloodArena` (GE 6361) casts
   for 13000 ms. The original `…/Brine_King/tidal_wave/tidal_wave` object is centred on `ArenaMiddle`, with Positioned,
   BaseEvents, Animated, Transitionable (index 3). Its states are 2→3→4→5 (100→25→75), 6→7→8→9 (75→25→50),
   10→11 (50→25), then 12 on death (25→100, delete). Every transition clip is 3000 ms. `rock_mode=1` enables targeting;
   the default 0 leaves the actor in `rock_form`. The tide buff is row 856 (`base_cold_damage_taken_per_minute`, then
-  `action_speed_-%`); cleave's maim is row 513. Cadence, hazard radius and tide damage remain server tuning, not an
-  original-server capture. `/kill` now stops at pending life gates.
+  `action_speed_-%`); cleave's maim is row 513. Cadence and hazard radii remain estimates.
+  `/kill` now stops at pending life gates.
 - `MerveilExitTransition` (Cavern of Anger → Beacon) and `BlockedPassageTransition` (Prisoner's Gate ↔ Western
   Forest) must be sent transitioned in act 6, otherwise the main path is blocked on foot (`/goto` still works).
 - `a6q1-RefueledBeacon` appears in no preset (E3StartOfAct7 has `SeenBeacon`, `DeliveredFlag`): possibly cleared

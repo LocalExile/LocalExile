@@ -839,8 +839,7 @@ public static class MercenaryEquipment
         var (armour, evasion, energyShield) = Program.Items.Defences(bt) is { } defs
             ? ItemDefences.Calculate(item, defs, Program.Items.Mods)
             : (0, 0, 0);
-        int block = Program.Items.ShieldBlock(bt)
-            + ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalAdditionalBlockChancePct);
+        int block = ItemModStats.ShieldBlock(Program.Items, item, bt);
         return (armour, evasion, energyShield, block);
     }
 }

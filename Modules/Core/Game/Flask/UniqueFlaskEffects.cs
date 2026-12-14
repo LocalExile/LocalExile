@@ -152,17 +152,18 @@ public static partial class Game
 
     internal static void SyncFlaskSelfShockLocked(Player player, double now, Func<uint, int> get)
     {
-        UtilityFlasks.Active? activeShock = null;
+        // Each Vessel of Vinktar use rolls once. An avoided use cannot cancel another flask's Shock.
+        double until = now;
         foreach (var effect in player.UtilityFlaskEffects.All())
         {
-            if (effect.Ends > now && effect.LocalStats?.GetValueOrDefault(Stat.LocalUniqueFlaskShockedDuringFlaskEffect) > 0)
-                if (activeShock is null || effect.Ends > activeShock.Ends)
-                    activeShock = effect;
+            if (effect.Ends <= now || effect.LocalStats?.GetValueOrDefault(Stat.LocalUniqueFlaskShockedDuringFlaskEffect) is not > 0)
+                continue;
+            // The panel already includes base Shock avoidance and avoidance of all elemental ailments.
+            effect.SelfShockAvoided ??= RandomRolls.Chance(get(Stat.AvoidShockPct), 100, AreaRng(player));
+            if (!effect.SelfShockAvoided.Value)
+                until = Math.Max(until, effect.Ends);
         }
-        if (activeShock is not null)
-            player.ElementalAilments.HoldShock(FlaskShockHolder, 50, activeShock.Ends, now, get);
-        else
-            player.ElementalAilments.HoldShock(FlaskShockHolder, 0, now, now, get);
+        player.ElementalAilments.HoldShock(FlaskShockHolder, until > now ? 50 : 0, until, now, get);
     }
 
     internal static IEnumerable<UtilityFlasks.Source> DynamicUniqueFlaskSources(Player player, double now)

@@ -82,7 +82,7 @@ public static partial class Game
         var from = player.Walk.Position(now);
         if (CommitBodyswapSacrifice(player, target, from, gem.Effect, source.Stats, now) is not { } release) return;
         var (to, radius, minionLife) = release;
-        player.Walk.Teleport(to.X, to.Y, now);
+        player.Walk.TeleportForSkill(to.X, to.Y, now);
         session.World(player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Bodyswap of Sacrifice landing");
         Hit(from);
         Hit(to);

@@ -599,7 +599,7 @@ public static partial class Game
                     && (context.TriggeredCurrent is not null || state.PaidVaal is not { Executed: true })) return false;
                 var source = CaptureExertedAreaAttack(player, skillId, state.AdmittedGem, state.Hand, state.Weapon, state.OffCritical,
                     state.DamageMore, state.DamageMore, "fissure", state.CryExerted == true, state.OtherWarcries, state.RallyingDamage, state.CriticalRoll);
-                ScheduleSnakingFissureLocked(player, skillId, gem, source, state.From, state.To, now, fissureAction,
+                ScheduleSnakingFissureLocked(player, skillId, gem, source, state.OffCritical, state.OwnSlam, state.From, state.To, now, fissureAction,
                     context.Sequence, context.Repeat, state.RadiusMore * state.ChargeRadius, state.CriticalRoll,
                     state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage, state.PaidVaal, state.AreaStats);
                 return false;
@@ -903,7 +903,8 @@ public static partial class Game
                 state.FissureEnd = VolcanicFissureSweep.End(player.Layout, state.From, state.To, state.Radius);
                 ScheduleFissureEruption(player, ProjectilesFor(player), skillId, gem, state.From, state.FissureEnd,
                     now, state.Epoch, state.CriticalRoll, context.Sequence, context.Repeat, state.DamageMore,
-                    state.CryExerted == true, state.SeismicExerted, state.RadiusMore, state.RallyingDamage, overlay.FistArea);
+                    state.CryExerted == true, state.SeismicExerted, state.RadiusMore, state.RallyingDamage, overlay.FistArea,
+                    slam: state.OwnSlam ? state.AdmittedGem : null, hand: state.Hand, weapon: state.Weapon, offCritical: state.OffCritical);
             }
             state.Targets = [.. found.Select(f => (f.Key, f.Value))];
             if (state.VaalSweep && state.OwnerContact && state.SkillStat(global::Stat.VaalSweepAdditionalBaseRadiusForPush) is > 0 and var extraPushRadius)
@@ -913,9 +914,11 @@ public static partial class Game
                 double pushRadius = SkillArea.Radius(pushBase, pushStats.GetValueOrDefault, spell: false) * state.RadiusMore * state.ChargeRadius;
                 PushVaalSweepOuterRingLocked(player, state.Centre, state.Radius, pushRadius, now, state.SkillStats);
             }
-            if (!state.TravellingSweep && state.TargetId == 0 && overlay.ContactTargets is null && overlay.TargetFilter is null
+            bool nova = overlay.TargetFilter is not null && ShockNovaEffect(SkillsFor(player).EffectId(gem.Effect));
+            if (!state.TravellingSweep && state.TargetId == 0 && overlay.ContactTargets is null && (overlay.TargetFilter is null || nova)
                 && state.OwnerContact && player.ProjectileRuntime is { Active: true } hydroRuntime)
-                hydroRuntime.HydrospheresInArea(skillId, gem.Effect, state.Centre, state.Radius, state.Spell, state.CriticalRoll);
+                hydroRuntime.HydrospheresInArea(skillId, gem.Effect, state.Centre, state.Radius, state.Spell, state.CriticalRoll,
+                    overlay.TargetFilter, nova ? state.DamageMore * state.HitAndAilmentMore : 1, overlay.ExtraShockChance);
 
             state.Struck = state.Targets.Select(t => t.Id).ToHashSet();
             foreach (uint id in state.Spirit)

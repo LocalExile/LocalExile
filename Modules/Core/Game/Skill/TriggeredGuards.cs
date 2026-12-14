@@ -233,7 +233,8 @@ public static partial class Game
 
     // Called immediately after the use's successful payment, under the connection lock: a guard skill cast from the
     // skill bar arrives here as well as a triggered one (Cast When Damage Taken).
-    public static void StartTriggeredGuard(Player player, ProjectileSession session, ushort skill, double now)
+    public static void StartTriggeredGuard(Player player, ProjectileSession session, ushort skill, double now,
+        bool cooldownReset = false)
     {
         var gem = SupportedSkill(player, skill);
         string? effect = SkillsFor(player).EffectId(gem.Effect);
@@ -241,7 +242,7 @@ public static partial class Game
         bool vaal = effect == VaalMoltenShellEffect;
         SingleUseCooldownState? cooldown = null;
         var playerStats = CharacterPlayerStats(player);
-        if (!vaal)
+        if (!vaal && !cooldownReset)
         {
             var plan = CooldownForSkill(player, skill) ?? new SingleUseCooldown(
                 SkillsFor(player).CooldownMs(gem.Effect, gem.Level),
@@ -272,7 +273,7 @@ public static partial class Game
         guard.Physical = guard.Elemental = 1;
         guard.Percent = guard.Remaining = guard.InitialRemaining = guard.Absorbed = guard.AbsorbedSincePulse = guard.Armour = guard.Reflection
             = guard.LightningDamage = guard.LifeRegenPerMinute = 0;
-        if (cooldown is not null) guard.CooldownVersion = cooldown.UseVersion;
+        guard.CooldownVersion = cooldown?.UseVersion ?? -1;
         double duration = GuardDuration(Own(Stat.BaseSkillEffectDuration), name => GolemStat(playerStats, name), Own);
         uint arcaneCloakManaSpent = 0;
         if (guard.Effect == "QuickGuard")
