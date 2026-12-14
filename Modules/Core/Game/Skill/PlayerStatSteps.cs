@@ -401,6 +401,11 @@ public static partial class Game
                 && auras.Any(a => a.IsHerald && a.AffectsSelf && a.ExternalEffectPct is null
                     && AuraCatalog.Family(a.EffectId) == "HeraldOfPurity"))
                 AddTo(stats, Stat.BaseAdditionalPhysicalDamageReductionPct, purityReduction);
+            // Scavenged shield affix: spell leech needs the equipped shield's own block chance to be at least 30%.
+            if (GetIn(stats, Stat.LifeLeechFromSpellDamagePermyriadIfShieldHas30PctBlockChance) is int shieldLeech and not 0
+                && ActiveOffHand(player) is { Type.Class: "Shield" } shield
+                && ItemModStats.ShieldBlock(ItemsFor(player), shield.Item, shield.Type) >= 30)
+                AddTo(stats, Stat.BaseLifeLeechFromSpellDamagePermyriad, shieldLeech);
             var minionAuras = SelectMinionAuras(player, player.Id, auras, player.Pools.AuraEffectPct);
             var personalAuras = WithHeraldScaledOwnAuras(auras.Where(a => a.AffectsSelf), SkillsFor(player), auraPerHerald, heralds);
             bool loneMessenger = GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0;
