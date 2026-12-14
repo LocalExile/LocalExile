@@ -430,6 +430,9 @@ public static partial class Game
                 targetSplit = curseTargetSplit ??= SplitFromCurse;
             var seeded = use with { Seed = ++seed, TargetSplit = targetSplit };
             long useId = Runtime.Release(seeded);
+            if (useId != 0 && seeded.Profile.Count > 0 && seeded.Emitter.Id == Player.Id
+                && seeded.Payload is ProjectileOffense { OwnerAttackProjectile: true, ActualCaster: null, Mirage: false, FromTotem: false, FromTrapOrMine: false })
+                NotePlayerAttackProjectile(Player);
             if (seeded.Payload is HostileProjectileOffense hostile && StagedShot(hostile.Monster, hostile.Attack)
                 && (!seeded.Profile.Lobbed || hostile.Attack.Effect == PitStriderSpear))
                 ShareStagedProjectile(this, seeded, hostile);

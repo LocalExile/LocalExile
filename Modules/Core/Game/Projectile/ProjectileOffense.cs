@@ -15,6 +15,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal Game.ArrowDistanceCritical? DistanceCritical { get; init; }
     public bool WeaponAttack { get; init; }
     internal bool FiresWandProjectiles { get; init; }
+    internal bool OwnerAttackProjectile { get; init; }
     internal bool DirectAttackContact { get; init; }
     internal bool Secondary { get; init; }
     internal bool FinalSpellRepeat { get; init; }

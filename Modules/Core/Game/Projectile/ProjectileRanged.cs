@@ -159,6 +159,7 @@ public static partial class Game
             DistanceCritical = distanceCritical,
             WeaponAttack = true,
             CloseArrowHitMorePct = wand ? 0 : Get(Stat.UniqueChinSolCloseRangeBowDamagePlusPctFinal),
+            OwnerAttackProjectile = true,
             WeaponClass = sourceWeapon.ItemClass,
             BowKillTrigger = CaptureBowKillTrigger(player, sourceWeapon, character),
             DirectAttackContact = true,

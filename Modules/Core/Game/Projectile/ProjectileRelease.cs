@@ -1015,6 +1015,8 @@ public static partial class Game
             && Get(Stat.SkillCanFireWandProjectiles) != 0 && Get(Stat.ProjectilesAreNotFired) == 0
             && use.Payload is ProjectileOffense wandShot)
             use = use with { Payload = wandShot with { FiresWandProjectiles = true } };
+        if (ownerAttack && projectileDamage && sacrifice?.Triggered != true && use.Payload is ProjectileOffense ownerShot)
+            use = use with { Payload = ownerShot with { OwnerAttackProjectile = true } };
         if (use.Profile.SequentialDelay > 0 && use.CanEmit is null)
             use = use with
             {

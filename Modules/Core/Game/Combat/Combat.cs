@@ -665,7 +665,6 @@ public static partial class Game
             return;
         }
         bool cryExerted;
-        NotePlayerAttack(player);
         using var celestialAttack = PlayerActionCurrent(player, action) ? BeginCelestialAttack(player, use.SkillId) : null;
         var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
             still: () => PlayerActionCurrent(player, action), attack: true);
