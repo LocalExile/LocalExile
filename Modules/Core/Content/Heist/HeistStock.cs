@@ -91,6 +91,8 @@ static class HeistStock
             finite[id] = entry.Token;
             x += type.Width;
         }
-        return new([new("Contracts", page)], key, finite, Labelled: true);
+        // Whakano's tab is the client's own numbered one ("-1-" in retail, the user's screenshot): the same 12 × 11
+        // grid, sent without a name.
+        return new([new("Contracts", page)], key, finite, Labelled: !column);
     }
 }
