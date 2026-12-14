@@ -94,7 +94,10 @@ public sealed class LeagueCatalog
 
     /// <param name="mods">The ids of the mods that are on; null: not checked.</param>
     public LeagueCatalog(IEnumerable<League> leagues, IReadOnlyList<string>? errors = null, IReadOnlyDictionary<string, ModuleLimits>? limits = null,
-        IReadOnlySet<string>? mods = null)
+        IReadOnlySet<string>? mods = null) : this(leagues, errors, limits, mods, null) { }
+
+    LeagueCatalog(IEnumerable<League> leagues, IReadOnlyList<string>? errors, IReadOnlyDictionary<string, ModuleLimits>? limits,
+        IReadOnlySet<string>? mods, string? disabled)
     {
         var errs = new List<string>(errors ?? []);
         var list = new List<League>();
@@ -129,6 +132,8 @@ public sealed class LeagueCatalog
             if (limits is not null && ModFolders.Clash(l.Modules, limits) is { } clash) { errs.Add($"{l.Name}: {clash}"); continue; }
             good.Add(l);
         }
+        // Only validated leagues can keep a card available on the create screen.
+        if (disabled is not null && File.Exists(disabled)) good = Disable(good, File.ReadAllText(disabled), errs);
         Loaded = good;
         Errors = errs;
         All = [.. good.Where(l => l.Creatable && !l.Ended && !l.Disabled)];
@@ -154,9 +159,8 @@ public sealed class LeagueCatalog
             catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or IOException) { errors.Add($"{Path.GetFileName(dir)}: {e.Message}"); }
         }
         if (moduleChanges is not null && File.Exists(moduleChanges)) leagues = ChangeModules(leagues, File.ReadAllText(moduleChanges), errors, limits);
-        if (disabled is not null && File.Exists(disabled)) leagues = Disable(leagues, File.ReadAllText(disabled), errors);
         return new(leagues.OrderBy(l => !l.Name.Equals(Standard, StringComparison.OrdinalIgnoreCase)), errors, limits,
-            mods?.Select(m => Path.GetFileName(m)!).ToHashSet(StringComparer.OrdinalIgnoreCase));
+            mods?.Select(m => Path.GetFileName(m)!).ToHashSet(StringComparer.OrdinalIgnoreCase), disabled);
     }
 
     /// <summary>The user's own lists, over the leagues' <c>modules.json</c> and "mods" (which stay as they ship):
