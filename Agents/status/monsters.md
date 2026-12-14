@@ -349,6 +349,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Nucleus and Ruleset 112 memory game), The Infinite Hunger (drown swamp), The Black Star (astral polarity), The Eater
   of Worlds (energising orbs), The Searing Exarch (ball phase), and the Zana Memory Incarnations of Neglect, Fear, and
   Dread run dedicated multi-phase controllers with `world.db` `drop_boss_items` tables.
+  In Seething Chyme, both Infinite Hunger intermissions use the side room and its exit. A 3.29.3d client
+  returned on the 14-second timer and by reaching the exit. The server applies damage and slow without
+  the Drowning visual that crashed the client during submersion.
   Code: `Modules/Core/Game/Monster/PinnacleBosses/`, `ItemDrops.cs`, `sql/updates/pending_world/`.
   Docs: [21](../docs/protocol/21-hideouts.md).
 - Memory Incarnations use staged attacks. Moving under Mark of the Synthete draws turret fire in Augmented Memory.
