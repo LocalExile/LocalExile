@@ -144,7 +144,18 @@ public static partial class Game
         bool OnLowLife(IReadOnlyDictionary<uint, int> player) => CriticalOnLowLife(inputs.PlayerLife, inputs.PlayerMaxLife, player);
         int AttackMultiplier(IReadOnlyDictionary<uint, int> player) =>
             AttackCriticalMultiplier(pools, Profile().Unarmed, MeleeAttack(), spell: false, player);
-        int mainAccuracy = PlayerAccuracyModifiers.Unselected(pools, Get(PlayerAccuracyModifiers.BootsMore), inputs.BlindLess);
+        int ScopedAccuracy(WeaponProfile equipped, WeaponProfile selected, long localDifference)
+        {
+            if (selected == equipped && localDifference == 0)
+                return PlayerAccuracyModifiers.Unselected(pools, Get(PlayerAccuracyModifiers.BootsMore), inputs.BlindLess);
+            long Raw(uint key) => Get(key);
+            long flatDifference = selected == equipped ? 0
+                : AccuracyRating.Flat(selected, Raw, includeLocal: false) - AccuracyRating.Flat(equipped, Raw, includeLocal: false);
+            long increaseDifference = selected == equipped ? 0
+                : AccuracyRating.Increased(selected, Raw) - AccuracyRating.Increased(equipped, Raw);
+            return PlayerAccuracyModifiers.Selected(pools, selected, _ => 0,
+                Get(PlayerAccuracyModifiers.BootsMore), localDifference, inputs.BlindLess, flatDifference, increaseDifference);
+        }
 
         if (stage == StatSnapshotStage.Panels)
         {
@@ -266,7 +277,10 @@ public static partial class Game
                     stats[plainKey] = 1;
             // Publish the default attack's hit for each hand that can swing.
             if (Stat.SkillUsesMainHand is var usesMainHand) stats[usesMainHand] = 1;
+            var equipped = Profile();
             var mainWeapon = WeaponFor();
+            var mainProfile = AttackWeaponProfile(equipped, mainWeapon);
+            int mainAccuracy = ScopedAccuracy(equipped, mainProfile, localDifference: 0);
             var attackConversion = SupportedAttackDamage.WithWeaponGains(
                 DamageStats.Conversion(stats, Stats, attack: true), mainWeapon, Get);
             var attack = AttackHitConverted(mainWeapon, stats, MeleeAttack(), attackConversion, new(mainAccuracy));
@@ -280,11 +294,12 @@ public static partial class Game
                 SupportedAttackDamage.Raw(mainWeapon, Get, new(mainAccuracy), melee: ailmentContext.Melee), attackConversion, Get);
             if (OffhandWeaponFor() is { } offWeapon)
             {
-                long localDifference = (long)offLocal.GetValueOrDefault(Stat.LocalAccuracyRating) - mainLocal.GetValueOrDefault(Stat.LocalAccuracyRating);
-                // Sword Mastery: Off Hand Accuracy equals Main Hand Accuracy while wielding a Sword.
-                if (Get(Stat.OffHandAccuracyEqualToMainHandAccuracyWhileWieldingSword) != 0 && Profile().Sword) localDifference = 0;
-                int offAccuracy = PlayerAccuracyModifiers.Selected(pools, Profile(), _ => 0,
-                    Get(PlayerAccuracyModifiers.BootsMore), localDifference, inputs.BlindLess);
+                bool offHandMatchesMain = equipped.DualWield && equipped.Sword
+                    && Get(Stat.OffHandAccuracyEqualToMainHandAccuracyWhileWieldingSword) != 0;
+                long localDifference = offHandMatchesMain ? 0
+                    : (long)offLocal.GetValueOrDefault(Stat.LocalAccuracyRating) - mainLocal.GetValueOrDefault(Stat.LocalAccuracyRating);
+                var offAccuracyProfile = AttackWeaponProfile(equipped, offHandMatchesMain ? mainWeapon : offWeapon);
+                int offAccuracy = ScopedAccuracy(equipped, offAccuracyProfile, localDifference);
                 var offConversion = SupportedAttackDamage.WithWeaponGains(
                     DamageStats.Conversion(stats, Stats, attack: true), offWeapon, Get);
                 var offHit = AttackHitConverted(offWeapon, stats, ailmentContext.Melee, offConversion, new(offAccuracy));
@@ -312,9 +327,37 @@ public static partial class Game
         // The conditions as they are now: full life, full Energy Shield and moving are stat conditions, and "hit an
         // enemy recently" marks and times the step (StatInput.EnemyHit).
         foreach (uint key in SuppressionChanceKeys) stats[key] = inputs.SuppressionChance;
+        var criticalEquipped = Profile();
+        var criticalMainWeapon = WeaponFor();
+        var criticalMainProfile = AttackWeaponProfile(criticalEquipped, criticalMainWeapon);
+        int criticalMainAccuracy = ScopedAccuracy(criticalEquipped, criticalMainProfile, localDifference: 0);
+        int baseAttackMultiplier = AttackMultiplier(stats);
+        long mainFamilyMultiplier = criticalMainProfile == criticalEquipped ? 0
+            : AttackFamilyCriticalMultiplier(criticalMainProfile, Get) - AttackFamilyCriticalMultiplier(criticalEquipped, Get);
         if (Stat.MainHandCriticalStrikeMultiplier is var multiplier)
-            stats[multiplier] = AttackMultiplier(stats);
-        var accuracy = OrdinaryAccuracy(inputs.Skills, inputs.AttackEffectId, pools, stats, mainLocal) with { Rating = mainAccuracy };
+            stats[multiplier] = mainFamilyMultiplier == 0 ? baseAttackMultiplier
+                : CriticalHitMultiplier((long)baseAttackMultiplier + mainFamilyMultiplier, stats);
+        if (criticalMainProfile != criticalEquipped)
+        {
+            stats[Stat.MainHandAccuracyRating] = criticalMainAccuracy;
+            if (Get(Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance) == 0)
+            {
+                int RawCritical(uint key) => IsCriticalProhibition(key) ? 0 : Get(key);
+                long mainFamilyCrit = AttackBaseCriticalStrike.IncreasedSum(criticalMainProfile, key => RawCritical(key))
+                    - AttackBaseCriticalStrike.IncreasedSum(criticalEquipped, key => RawCritical(key));
+                long mainCritIncrease = AttackCriticalIncreaseForAccuracy(pools,
+                        Get(Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating), criticalMainAccuracy)
+                    + mainFamilyCrit + JewelRound5AttackCriticalChanceBonusPct(stats, AttackHand.Main);
+                int mainBasis = AttackBaseCriticalStrike.OfMainHand(!criticalMainProfile.Unarmed, criticalMainProfile.Critical, RawCritical);
+                int mainCritChance = AttackBaseCriticalStrike.ChanceOfBase(mainBasis, mainCritIncrease, RawCritical,
+                    skill: null, meleeMore: criticalMainWeapon.Melee ? inputs.MeleeCriticalMore : 0);
+                if (CriticalProhibitedBy(stats, attack: true, own: null)) mainCritChance = 0;
+                else if (mainCritChance > 0 && Get(Stat.AlwaysCrit) != 0) mainCritChance = 10_000;
+                else if (LimitedCriticalChance(stats, own: null)) mainCritChance = Math.Min(mainCritChance, 5_000);
+                stats[Stat.MainHandCriticalStrikeChance] = mainCritChance;
+            }
+        }
+        var accuracy = OrdinaryAccuracy(inputs.Skills, inputs.AttackEffectId, pools, stats, mainLocal) with { Rating = criticalMainAccuracy };
         foreach (var (name, evasion) in new[]
         {
             (Stat.MainHandChanceToHitPct, Monsters.BaseEvasion(pools.Level) ?? 0),
@@ -324,10 +367,10 @@ public static partial class Game
                 stats[key] = accuracy.Chance(evasion, false, false);
         // The Off Hand rows of a dual-wielded default attack; the flag clears when nothing is swung with the off hand.
         if (Stat.SkillUsesOffHand is var usesOffHand) stats[usesOffHand] = 0;
-        foreach (var (name, value) in OffHandPanelStats(OffhandWeaponFor, AttackOffHand, () => pools, Profile, inputs.Items,
-            () => AttackMultiplier(stats), stats, mainLocal, offLocal, stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPct),
+        foreach (var (name, value) in OffHandPanelStats(OffhandWeaponFor, AttackOffHand, () => pools, () => criticalEquipped, inputs.Items,
+            () => baseAttackMultiplier, stats, mainLocal, offLocal, stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPct),
             own: null, blindLess: inputs.BlindLess, elusiveActive: false, extraCriticalMultiplier: 0,
-            meleeCriticalMore: inputs.MeleeCriticalMore) ?? [])
+            meleeCriticalMore: inputs.MeleeCriticalMore, mainHandWeapon: () => criticalMainWeapon) ?? [])
             if (name is var key) stats[key] = value;
         if (Stat.VirtualOnLowLife is var lowLife)
             stats[lowLife] = OnLowLife(stats) ? 1 : 0;

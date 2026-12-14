@@ -24,7 +24,9 @@ static partial class Game
         };
         double flightFactor = Math.Max(.01, 1 + (ordinarySpeed + speedBonus) / 100d)
             * Math.Max(.01, 1 + context.Own(Stat.SupportSlowerProjectilesProjectileSpeedPlusPctFinal) / 100d)
-            * Math.Max(.01, 1 + context.Get(Stat.ActiveSkillProjectileSpeedPlusPctFinal) / 100d);
+            * Math.Max(.01, 1 + context.Get(Stat.ActiveSkillProjectileSpeedPlusPctFinal) / 100d)
+            * Math.Max(.01, 1 + context.PlayerStat(Stat.PassiveMasteryMoreProjectileSpeedPlusPctFinal) / 100d)
+            * Math.Max(.01, 1 + context.PlayerStat(Stat.PassiveMasteryLessProjectileSpeedPlusPctFinal) / 100d);
         double speedFactor = Math.Max(1d, 100 + ordinarySpeed + speedBonus) / Math.Max(1d, 100 + ordinarySpeed);
         ProjectileProfile ShapeArrow(ProjectileProfile arrow) => arrow with
         {

@@ -722,7 +722,9 @@ public static partial class Game
         var handWeapon = shield ?? OffHandSwing(player, swingHand);
         int? handCritical = SwingWeaponCritical(player, swingHand, playerStats);
 
-        int addedChaos = sacrifice?.AddedChaos() ?? 0;
+        int addedChaos = totem is not null && spell
+            ? SacrificeTotemLifeLocked(session, totem, own)
+            : sacrifice?.AddedChaos() ?? 0;
         string hand = spell ? "spell" : "main_hand";
         var hitInputs = SupportedHitInputsFor(player, skillId, area: false, weapon: handWeapon, capturedGem: admittedGem,
             projectile: true, addedChaos: addedChaos, totem: totem is not null, projectileTotemLife: totem?.MaxLife);
@@ -788,6 +790,9 @@ public static partial class Game
             CloseArrowHitMorePct = projectileAttack && firesArrows
                 && hitInputs is { WieldingBow: true, Secondary: false }
                 ? Get(Stat.UniqueChinSolCloseRangeBowDamagePlusPctFinal) : 0,
+            FarArrowHitMorePct = projectileAttack && firesArrows
+                && hitInputs is { WieldingBow: true, Secondary: false }
+                ? Get(Stat.UniqueFoulbornChinSolNotCloseRangeBowDamagePlusPctFinal) : 0,
             FinalSpellRepeat = spell && repeat > 0 && repeatsLeft == 0,
             DirectAttackContact = hitInputs is { Attack: true, Secondary: false },
             Secondary = hitInputs?.Secondary == true,
@@ -1012,6 +1017,8 @@ public static partial class Game
             && Get(Stat.SkillCanFireWandProjectiles) != 0 && Get(Stat.ProjectilesAreNotFired) == 0
             && use.Payload is ProjectileOffense wandShot)
             use = use with { Payload = wandShot with { FiresWandProjectiles = true } };
+        if (ownerAttack && projectileDamage && sacrifice?.Triggered != true && use.Payload is ProjectileOffense ownerShot)
+            use = use with { Payload = ownerShot with { OwnerAttackProjectile = true } };
         if (use.Profile.SequentialDelay > 0 && use.CanEmit is null)
             use = use with
             {

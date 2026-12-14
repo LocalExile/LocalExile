@@ -10,8 +10,12 @@ public static partial class Game
             || active.Any(item => ReferenceEquals(item, e.Item.Item))).ToArray();
         var result = new Dictionary<string, int>();
         result["equipped_total"] = qualified.Length;
+        // Check the reflected slot before conditional stats are folded to their plain names.
+        var reflected = RingReflections(qualified, static _ => true, catalog.Mods).FirstOrDefault();
         foreach (var influence in Enum.GetValues<ItemInfluence>().Where(i => i != ItemInfluence.None))
-            result["equipped_" + influence.ToString().ToLowerInvariant()] = qualified.Count(e => e.Item.Item.Influences.HasFlag(influence));
+            result["equipped_" + influence.ToString().ToLowerInvariant()] =
+                qualified.Count(e => e.Item.Item.Influences.HasFlag(influence))
+                + (reflected?.Influences.HasFlag(influence) == true ? 1 : 0);
         foreach (var rarity in new[] { ItemRarity.Normal, ItemRarity.Magic, ItemRarity.Rare, ItemRarity.Unique })
             result["equipped_" + rarity.ToString().ToLowerInvariant()] = qualified.Count(e => e.Item.Item.Rarity == rarity);
         result["magic_ring_equipped"] = qualified.Count(e => e.Row is 6 or 7 && e.Item.Item.Rarity == ItemRarity.Magic);

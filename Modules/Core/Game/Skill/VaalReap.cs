@@ -8,7 +8,7 @@ public static partial class Game
     const int VaalReapGroundVariation = 4;
 
     // The expiration belongs to this cast, so an overlapping use can refresh without the first timeout clearing it.
-    sealed record VaalReapCapacity(int BaseMaximum, long Expires);
+    sealed record VaalReapCapacity(int BaseMaximum, long Expires, double ExpiryRate, ushort Skill);
     static readonly RuleTable<Player, VaalReapCapacity> VaalReapCapacities = new();
 
     static void ReleasePlayerVaalReapLocked(Player player, SupportedGem gem, ushort skill,
@@ -24,27 +24,51 @@ public static partial class Game
         int baseCapacity = Math.Max(0, BloodChargeMaximum(caster) - player.BloodChargeCapacityBonus);
         if (bonus > 0 && duration > 0)
         {
-            var capacity = new VaalReapCapacity(baseCapacity, session.Runtime.Now + ProjectileRuntime.Time(duration));
-            VaalReapCapacities.AddOrUpdate(player, capacity);
+            double rate = RecipientEffectTime.Rate(1, caster.GetValueOrDefault);
+            long at = session.Runtime.Now;
+            var capacity = new VaalReapCapacity(baseCapacity, at + ProjectileRuntime.Time(duration / rate), rate, skill);
             player.BloodChargeCapacityBonus = bonus;
             MarkPlayerStats(player, PlayerStatStep.TailPanels);
-            player.Area.Buffs.Set(player.Id, new(VaalReapCapacityRow, player.Id, skill,
-                Values: [(uint)bonus], U68: Buff.Seconds(duration), KeepInstance: true));
-            session.ScheduleContact(capacity.Expires, () => session.Active && VaalReapCapacities.TryGetValue(player, out var current)
-                && ReferenceEquals(current, capacity), () =>
-            {
-                using var expiryStats = new PlayerStatScope(player, fresh: true);
-                int maximum = Math.Max(0, BloodChargeMaximum(CharacterPlayerStats(player)) - player.BloodChargeCapacityBonus);
-                ResetVaalReapCapacity(player);
-                player.BloodCharges = Math.Min(player.BloodCharges, maximum);
-                session.Enqueue(() => SendBloodCharges(player, "Vaal Reap expired", capacityChanged: true));
-            });
+            ScheduleVaalReapCapacity(player, session, capacity, at);
         }
         if (Own(Stat.VaalReapGainMaximumBloodChargesToOnUse) != 0)
             player.BloodCharges = ActorScale.Saturate((long)baseCapacity + player.BloodChargeCapacityBonus);
         session.Enqueue(() => SendBloodCharges(player, "Vaal Reap", capacityChanged: bonus > 0 && duration > 0));
         PlaceVaalReapGround(player, session, gem, skill, caster, centre, radius,
             more * BloodChargeDamageMore(player, Own), now);
+    }
+
+    static void RetimeVaalReapCapacity(Player player, double now, double rate)
+    {
+        if (!VaalReapCapacities.TryGetValue(player, out var existing) || existing.ExpiryRate == rate) return;
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (!VaalReapCapacities.TryGetValue(player, out var capacity) || capacity.ExpiryRate == rate) return;
+            var session = ProjectilesFor(player);
+            if (!session.Active) return;
+            long at = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now));
+            if (capacity.Expires <= at) return;
+            long expiry = Math.Max(at + 1, (long)Math.Round(
+                RecipientEffectTime.RetimedDeadline(capacity.Expires, at, capacity.ExpiryRate, rate)));
+            ScheduleVaalReapCapacity(player, session, capacity with { Expires = expiry, ExpiryRate = rate }, at);
+        }
+    }
+
+    static void ScheduleVaalReapCapacity(Player player, ProjectileSession session, VaalReapCapacity capacity, long at)
+    {
+        VaalReapCapacities.AddOrUpdate(player, capacity);
+        double seconds = (capacity.Expires - at) / (double)ProjectileRuntime.QuantaPerSecond;
+        player.Area.Buffs.Set(player.Id, new(VaalReapCapacityRow, player.Id, capacity.Skill,
+            Values: [(uint)player.BloodChargeCapacityBonus], U68: Buff.Seconds(seconds), KeepInstance: true));
+        session.ScheduleContact(capacity.Expires, () => session.Active && VaalReapCapacities.TryGetValue(player, out var current)
+            && ReferenceEquals(current, capacity), () =>
+        {
+            using var expiryStats = new PlayerStatScope(player, fresh: true);
+            int maximum = Math.Max(0, BloodChargeMaximum(CharacterPlayerStats(player)) - player.BloodChargeCapacityBonus);
+            ResetVaalReapCapacity(player);
+            player.BloodCharges = Math.Min(player.BloodCharges, maximum);
+            session.Enqueue(() => SendBloodCharges(player, "Vaal Reap expired", capacityChanged: true));
+        });
     }
 
     static void ResetVaalReapCapacity(Player player)

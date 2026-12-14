@@ -14,15 +14,10 @@ public static partial class Game
         // These restrictions belong to the player using the skill himself, not to the mirage.
         foreach (uint name in new[] { Stat.KeystoneAncestralBond, Stat.DealNoDamageYourself })
             caster.Remove(name);
-        return shot with
+        return shot.ScaleHitAndAilmentDamage(factor) with
         {
             MirageSource = null, Mirage = true, CriticalTrigger = null, ClientPredicted = false,
-            ActualCaster = caster, Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),
-            Hit = shot.Hit.Scale(factor), AreaHit = shot.AreaHit?.Scale(factor),
-            Ignite = shot.Ignite.ScaleDamage(factor),
-            Poison = shot.Poison.ScaleDamage(factor),
-            Bleed = shot.Bleed with { Min = shot.Bleed.Min * factor, Max = shot.Bleed.Max * factor,
-                CriticalMin = shot.Bleed.CriticalMin * factor, CriticalMax = shot.Bleed.CriticalMax * factor }
+            ActualCaster = caster, Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty)
         };
     }
 
@@ -256,19 +251,27 @@ public static partial class Game
             archers.Add(current);
             double factor = Math.Max(.01, 1 + Own(Stat.SupportMirageArcherAttackSpeedPlusPctFinal) / 100d);
             StartMirage(current, factor);
-            long Interval() => Math.Max(ProjectileRuntime.TickQuanta, ProjectileRuntime.Time(SupportedAttackSeconds(this.Player, current.Skill) / factor));
+            bool scourge = IsChannelledScourgeArrow(source.Effect);
+            int scourgeStages = scourge ? ScourgeMaxStages(source) : 0;
+            // The mirage releases Scourge Arrow after channelling all stages at its own attack speed.
+            long Interval() => Math.Max(ProjectileRuntime.TickQuanta,
+                ProjectileRuntime.Time(SupportedAttackSeconds(Player, current.Skill) / factor)) * Math.Max(1, scourgeStages);
+            bool CanFire() => archers.Contains(current) && Runtime.Now < current.Expires && Player.PlayerLife != 0
+                && WeaponProfileFor(Player, activeSet: true).Bow
+                && SameTriggerSource(current.Source, SupportedSkill(Player, current.Skill));
+
             current.NextAttack = Runtime.Now + Interval();
             void Fire()
             {
                 if (!archers.Contains(current)) return;
-                if (Runtime.Now >= current.Expires || this.Player.PlayerLife == 0 || !WeaponProfileFor(this.Player, activeSet: true).Bow
-                    || !SameTriggerSource(current.Source, SupportedSkill(this.Player, current.Skill)))
+                if (!CanFire())
                 {
                     EndMirage(current);
                     return;
                 }
                 if (Runtime.Now >= current.NextAttack)
                 {
+                    long interval = Interval();
                     double now = Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
                     var from = current.Attached ? this.Player.Walk.Position(now) : current.Origin;
                     var target = MirageTarget(Player.Area, from, now);
@@ -291,18 +294,33 @@ public static partial class Game
                             // Occupying Force: a detached archer shoots from where it stands, so the volley's travel (Arrow
                             // Nova's payload) and a rain's line (Artillery) start there, not at the player.
                             (int X, int Y)? detachedFrom = current.Attached ? null : (from.X, from.Y);
-                            if (ArrowRain(SkillsFor(this.Player).EffectId(gem.Effect)))
+                            string? effect = SkillsFor(Player).EffectId(gem.Effect);
+                            if (ArrowRain(effect))
                                 ReleaseArrowRain(this, current.Skill, gem, aim, crit, 0, mirage: true, from: detachedFrom);
+                            else if (IsBarrageGem(effect))
+                            {
+                                ushort sequence = unchecked((ushort)++seed);
+                                ScheduleBarrage(Player, this, current.Skill, gem.Effect, now,
+                                    interval / (double)ProjectileRuntime.QuantaPerSecond, sequence, CanFire, firstRelease =>
+                                    {
+                                        var use = CaptureGemProjectile(Player, this, current.Skill, gem, aim, crit, sequence,
+                                            releaseDelay: firstRelease, from: detachedFrom, fromMirage: true);
+                                        return use with { Profile = MirageDrawn(use.Profile, SkillArtVariation(Player, gem.Gem)),
+                                            Payload = MirageShot((ProjectileOffense)use.Payload!) };
+                                    });
+                            }
                             else if (ResolveProjectileDefinition(gem.Effect) is not null)
                             {
                                 var use = CaptureGemProjectile(this.Player, this, current.Skill, gem, aim, crit,
                                     from: detachedFrom, fromMirage: true);
+                                var shot = (ProjectileOffense)use.Payload!;
+                                if (scourge) shot = ScourgeWithStages(shot, scourgeStages, scourgeStages);
                                 Runtime.Release(use with { Seed = ++seed, Profile = MirageDrawn(use.Profile, SkillArtVariation(Player, gem.Gem)),
-                                    Payload = MirageShot((ProjectileOffense)use.Payload!) });
+                                    Payload = MirageShot(shot) });
                             }
                         }
                     }
-                    current.NextAttack = Runtime.Now + (target is null ? ProjectileRuntime.QuantaPerSecond / 10 : Interval());
+                    current.NextAttack = Runtime.Now + (target is null ? ProjectileRuntime.QuantaPerSecond / 10 : interval);
                 }
                 Runtime.Schedule(Math.Min(current.Expires, current.NextAttack), Fire);
             }

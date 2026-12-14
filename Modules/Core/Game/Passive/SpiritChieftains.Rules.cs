@@ -6,6 +6,10 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    const int AkoyaSpiritVariety = 9986;
+    const int AkoyaJadeSpray = 3882;
+    const int AkoyaRockExplosion = 7531;
+
     // The node and tattoo stats that name a Spirit chieftain trigger with an event the server has. The Ascendancy
     // nodes grant their Summon Spirit skills directly; the Loyalty tattoos grant the level 1 ones from
     // PassiveSkillOverrides.Effect and carry the same trigger stat in their TattooStats row.
@@ -307,8 +311,7 @@ public static partial class Game
     /// The chieftain minions, after a trigger and as a stat presentation. One whose time is up, or whose owner died, dies (0x1b1
     /// at 0) and its body goes a second later (0x2bd); a queued summon then rises next to the living player: the chieftain's
     /// MonsterVarieties row (AncestralEmbraceVariations) at its level, on his team, as his minion (is_player_minion), with
-    /// his minion modifiers (minion_damage_+%, minion_attack_speed_+%, minion_attack_and_cast_speed_+%,
-    /// minion_movement_speed_+%) as its own, until its Leadership ends. It is immortal: nothing on the server damages it.
+    /// his minion speed modifiers as its own, until its Leadership ends. Damage modifiers are read at contact. It is immortal: nothing on the server damages it.
     /// </summary>
     public static async Task SpiritChieftainMinion(Player player)
     {
@@ -354,17 +357,54 @@ public static partial class Game
             return;
         }
         int Player(uint k) => playerStats.GetValueOrDefault(k);
-        // shortcut: the player's minion modifiers are taken at the summon, not followed for its 12 s.
+        // shortcut: speed modifiers are captured at summon until the minion action and movement clocks can update live.
         var mods = MonsterModSet.None with { Effects = new(new Dictionary<uint, int>
         {
-            [Stat.DamagePlusPct] = Player(Stat.MinionDamagePlusPct),
             [Stat.AttackSpeedPlusPct] = Player(Stat.MinionAttackSpeedPlusPct) + Player(Stat.MinionAttackAndCastSpeedPlusPct),
             [Stat.BaseMovementVelocityPlusPct] = Player(Stat.MinionMovementSpeedPlusPct),
         }) };
-        (int X, int Y) at;
-        at = NextToPlayer(player);
+        IReadOnlyList<MonsterKitSkill>? kit = null;
+        IReadOnlyList<GrantedSkill>? skills = null;
+        if (variety.Row == AkoyaSpiritVariety)
+        {
+            var catalog = SkillsFor(player);
+            if (catalog.MonsterProjectile(AkoyaJadeSpray) is { } projectile && variety.GrantedEffects is [int meleeEffect, ..])
+            {
+                int level = catalog.MaxLevelAt(AkoyaJadeSpray, summon.Level);
+                var rock = BossKits.AttackFor(player, variety, summon.Level, AkoyaRockExplosion, 0x4002);
+                var melee = BossKits.AttackFor(player, variety, summon.Level, meleeEffect, 0x4000);
+                double castSpeed = Math.Max(.01, 1 + (Player(Stat.MinionCastSpeedPlusPct)
+                    + Player(Stat.MinionAttackAndCastSpeedPlusPct)) / 100d);
+                var spray = BossKits.AttackFor(player, variety, summon.Level, AkoyaJadeSpray, 0x4001);
+
+                // GeometryAttack Id 1076 supplies the 15-cell impact, and the volley itself has base_deal_no_damage.
+                var volley = projectile with { Lobbed = true, AreaRadius = 15 };
+                double clipSeconds = catalog.MonsterContactPool(variety.Id, projectile.AnimationKey ?? "SpellProjectile") is { Length: > 0 } clips
+                    ? clips.Max(clip => clip.LengthMs) / 1000d : spray.Seconds;
+                kit =
+                [
+                    new(meleeEffect, melee with { Effect = meleeEffect, Damage = mods.Effects.Hit(melee.Damage, summon.Level),
+                        Seconds = mods.Effects.AttackSeconds(melee.Seconds, false) }, 0),
+                    new(AkoyaJadeSpray, spray with
+                    {
+                        Effect = AkoyaJadeSpray,
+                        Seconds = clipSeconds / castSpeed,
+                        Damage = mods.Effects.Hit(rock.Damage, summon.Level),
+                        Projectile = volley,
+                        ReleaseEffect = AkoyaJadeSpray,
+                        Release = MonsterReleaseFor(player, variety, AkoyaJadeSpray, summon.Level, volley),
+                        Spell = true,
+                        Ranged = true,
+                    }, catalog.CooldownMs(AkoyaJadeSpray, level) / 1000d)
+                    { CooldownGroup = catalog.CooldownGroup(AkoyaJadeSpray, level) },
+                ];
+                skills = BossKits.SkillsOf(player, variety, summon.Level, [.. kit, new(AkoyaRockExplosion, rock, 0)]);
+                System.Diagnostics.Debug.Assert(skills.Count == 3 && !rock.Damage.IsZero);
+            }
+        }
+        var at = NextToPlayer(player);
         await SpawnMonster(player, variety, summon.Level, MonsterRarity.Normal, at.X, at.Y, friendly: true, mods: mods,
-            extraStats: MinionStats, owned: (id, m) =>
+            extraStats: MinionStats, ownedKit: kit, ownedSkills: skills, owned: (id, m) =>
             {
                 if (ReferenceEquals(player.SpiritChieftains.Pending, summon)) player.SpiritChieftains.Pending = null;
                 m.Aggro = true;

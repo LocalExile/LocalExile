@@ -91,6 +91,10 @@ public static partial class Game
     public static Task HoldPlayerDebuff(Player player, object holder, ushort row, uint caster, IReadOnlyDictionary<uint, int> stats) =>
         ApplyPlayerDebuff(player, row, caster, stats, double.PositiveInfinity, holder);
 
+    internal static Task HoldStackedPlayerDebuff(Player player, object holder, ushort row, uint caster,
+        IReadOnlyDictionary<uint, int> stats, ushort stacks) =>
+        ApplyPlayerDebuff(player, row, caster, stats, double.PositiveInfinity, holder, endsOnDeath: true, displayStacks: stacks);
+
     /// <summary>Ends the debuffs <paramref name="holder"/> keeps.</summary>
     public static async Task ReleasePlayerDebuff(Player player, object holder)
     {
@@ -342,7 +346,7 @@ public static partial class Game
 
     static async Task ApplyPlayerDebuff(Player player, ushort row, uint caster, IReadOnlyDictionary<uint, int> stats,
         double seconds, object? holder, bool endsOnDeath = false, int casterIncreased = 0, double casterMore = 1,
-        bool canReflect = true, bool allowLinkRedirect = true)
+        bool canReflect = true, bool allowLinkRedirect = true, ushort? displayStacks = null)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player) || seconds <= 0) return;
         double now = AreaTime(player);
@@ -525,7 +529,7 @@ public static partial class Game
             if (!isCurse && !exposure)
             {
                 var buff = BuffRows.Spec(row, caster, stats, holder is null ? seconds : null, instance);
-                player.Area.Buffs.Set(player.Id, stacks is null ? buff : buff with { Stacks = stacks });
+                player.Area.Buffs.Set(player.Id, (displayStacks ?? stacks) is { } count ? buff with { Stacks = count } : buff);
             }
             Console.WriteLine($"[gateway] the player gets {info?.Id ?? row.ToString()} from 0x{caster:x}" + (holder is null ? $" for {seconds:0.#} s" : " while in it"));
         }
@@ -734,7 +738,9 @@ public static partial class Game
         ReconcileActivePlayerExposures(player, set, now);
         player.Pools = PoolsFor(player, player.Pools.Level);
         var stats = PlayerStatValues(player);
-        RetimeTriggeredGuard(player, now, RecipientEffectTime.Rate(1, stats.GetValueOrDefault));
+        double buffExpiryRate = RecipientEffectTime.Rate(1, stats.GetValueOrDefault);
+        RetimeVaalReapCapacity(player, now, buffExpiryRate);
+        RetimeTriggeredGuard(player, now, buffExpiryRate);
         player.IncomingAilments.SetExpiryRate(now, stats.GetValueOrDefault);
         RefreshDebuffDegenerationLocked(player, set);
         if (!PublishByFrame(player, PlayerStatChange.Sources))

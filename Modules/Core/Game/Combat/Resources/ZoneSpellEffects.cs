@@ -78,7 +78,7 @@ public static partial class Game
 
     sealed class SigilZone(Player owner, ushort skill, int effect, GemSourceLifetimes.SourceLifetime source,
         (int X, int Y) centre, int radius, double placed, double duration, IReadOnlyDictionary<uint, int> stats,
-        IReadOnlyDictionary<uint, int> areaStats)
+        IReadOnlyDictionary<uint, int> areaStats, bool fromProxy)
         : ZoneSpell(owner, skill, effect, source, centre, radius, placed, duration)
     {
         public readonly int MaxStages = stats.GetValueOrDefault(Stat.CircleOfPowerMaxStages);
@@ -90,6 +90,7 @@ public static partial class Game
         public readonly int LightningMin = stats.GetValueOrDefault(Stat.CircleOfPowerMinAddedLightningPerStage);
         public readonly int LightningMax = stats.GetValueOrDefault(Stat.CircleOfPowerMaxAddedLightningPerStage);
         public readonly int EnemyDamage = stats.GetValueOrDefault(Stat.CircleOfPowerEnemyDamagePlusPctFinalAtMaxStages);
+        public readonly bool UsesOwnerMana = !fromProxy;
         public long Mana;
         public double NextStage = placed + 1;
 
@@ -98,9 +99,13 @@ public static partial class Game
         public override ushort Buff => SigilOfPowerBuff;
     }
 
-    internal static bool? CastZoneSpell(Player player, string? id, ushort skill, (int X, int Y) target, Func<bool> current)
+    internal static bool? CastZoneSpell(Player player, string? id, ushort skill, (int X, int Y) target, Func<bool> current) =>
+        (id is FrostShieldEffect or SigilOfPowerEffect) && !IsTotemSkill(player, skill)
+            ? CreateZoneSpell(player, id, skill, target, current) : null;
+
+    static bool CreateZoneSpell(Player player, string id, ushort skill, (int X, int Y) target, Func<bool> current,
+        bool fromProxy = false)
     {
-        if (id is not (FrostShieldEffect or SigilOfPowerEffect) || IsTotemSkill(player, skill)) return null;
         if (player.Instance is not { } instance) return false;
         using var mutation = ProjectileMutation(player, advance: false);
         if (!current() || player.Closed || player.LeavingArea || player.PlayerLife == 0 || InTown(player)) return false;
@@ -127,6 +132,7 @@ public static partial class Game
         {
             if (state.Shields.Remove(player, out var old)) EndZoneSpell(old, now);
             var shield = new FrostShieldZone(player, skill, gem.Effect, source, centre, radius, now, duration, gem.Stats, area);
+            if (fromProxy) shield.Draining = false;
             state.Shields.Add(player, shield);
             ShowZoneSpell(shield, "Metadata/Effects/Spells/FrostGlobe/shield/FrostGlobe.ao", basis);
             StepFrostShield(shield, now);
@@ -135,7 +141,7 @@ public static partial class Game
         else
         {
             if (state.Sigils.Remove(player, out var old)) EndZoneSpell(old, now);
-            var sigil = new SigilZone(player, skill, gem.Effect, source, centre, radius, now, duration, gem.Stats, area)
+            var sigil = new SigilZone(player, skill, gem.Effect, source, centre, radius, now, duration, gem.Stats, area, fromProxy)
             {
                 SelfOnly = StatSourceValues(player).GetValueOrDefault(Stat.BuffAurasDontAffectAllies) != 0,
             };
@@ -257,8 +263,10 @@ public static partial class Game
             if (delta > 0 && zone.DrainPerSecond > 0)
             {
                 var energyShield = zone.Owner.EnergyShield;
-                double drainedFor = Math.Min(delta, energyShield.Current / zone.DrainPerSecond);
+                uint before = energyShield.Current;
+                double drainedFor = Math.Min(delta, before / zone.DrainPerSecond);
                 energyShield.Lose(drainedFor * zone.DrainPerSecond, ref zone.DrainCarry);
+                if (energyShield.Current < before) energyShield.Interrupt(now);
                 zone.Owner.Frames.Area?.Life.Changed(zone.Owner);
                 zone.DrainSeconds += drainedFor;
                 if (zone.StageInterval > 0)
@@ -383,7 +391,8 @@ public static partial class Game
     static void SigilManaSpent(Player player, uint amount, double now)
     {
         if (!TryZoneSpellArea(player, out var area) || !area.Sigils.TryGetValue(player, out var sigil)
-            || !sigil.Active(now) || sigil.Stages >= sigil.MaxStages || !sigil.Contains(player.Walk.Position(now))) return;
+            || !sigil.UsesOwnerMana || !sigil.Active(now) || sigil.Stages >= sigil.MaxStages
+            || !sigil.Contains(player.Walk.Position(now))) return;
         sigil.Mana = Math.Min((long)sigil.ManaPerStage * (sigil.MaxStages - sigil.Stages), sigil.Mana + amount);
         if (sigil.Mana < sigil.ManaPerStage || now < sigil.NextStage) return;
         sigil.Mana -= sigil.ManaPerStage;
@@ -392,7 +401,7 @@ public static partial class Game
         UpdateZoneRecipients(sigil, now, changedStage: true);
     }
 
-    static double SigilEnemyDamageFactor(Player player, SpawnedMonster attacker, double now)
+    internal static double SigilEnemyDamageFactor(Player player, SpawnedMonster attacker, double now)
     {
         if (!attacker.Hostile || !TryZoneSpellArea(player, out var area) || area.Sigils.Count == 0) return 1;
         int modifier = 0;

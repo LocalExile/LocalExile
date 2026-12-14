@@ -27,6 +27,8 @@ public static partial class Game
             session.Schedule(ProjectileRuntime.Time(startedAt + first + i * interval), valid, () =>
             {
                 var use = captured ??= capture(first);
+                if (ordinal > 0 && use.Payload is ProjectileOffense { OwnerAttackProjectile: true } barrageShot)
+                    use = use with { Payload = barrageShot with { OwnerAttackProjectile = false } };
                 var profile = use.Profile with
                 {
                     Count = groupCount,

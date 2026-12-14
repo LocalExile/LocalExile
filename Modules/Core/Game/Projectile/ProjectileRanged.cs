@@ -159,6 +159,7 @@ public static partial class Game
             DistanceCritical = distanceCritical,
             WeaponAttack = true,
             CloseArrowHitMorePct = wand ? 0 : Get(Stat.UniqueChinSolCloseRangeBowDamagePlusPctFinal),
+            OwnerAttackProjectile = true,
             WeaponClass = sourceWeapon.ItemClass,
             BowKillTrigger = CaptureBowKillTrigger(player, sourceWeapon, character),
             DirectAttackContact = true,
@@ -213,6 +214,7 @@ public static partial class Game
             LocalStunThresholdReduction = sourceWeapon.LocalSources?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
             AlwaysHits = AttackAccuracyProfile.AlwaysHits(Get, null, sourceWeapon.LocalSources), FarShot = Get(Stat.PlayerFarShot) != 0,
             PointBlank = Get(Stat.KeystonePointBlank) != 0,
+            FarArrowHitMorePct = wand ? 0 : Get(Stat.UniqueFoulbornChinSolNotCloseRangeBowDamagePlusPctFinal),
             ReturnMultiplier = ProjectileReturn.DamageMore(Get), Blind = BlindHitInput.Capture(character, weaponLocal: sourceWeapon.LocalSources),
             // The object flies at the height the clip releases it (the bow's nock, the wand's tip).
             Presentation = (wand ? OrdinaryWandPresentation : OrdinaryArrowPresentation) with { LaunchHeight = release?.HeightSteps },

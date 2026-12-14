@@ -13,6 +13,11 @@ public static partial class Game
     {
         public bool Active;
         public ushort Sequence;
+        public double HitFactor = 1;
+
+        public void UpdateHitFactor(SupportedGem skill) => HitFactor = !skill.RequirementsMet ? 1
+            : Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.SupportStormBarrierDamageTakenWhenHitPlusPctFinalWhileChannelling) / 100d);
+
         public double StartedAt;
         public int Pulses;
         public int StartingStages;
@@ -37,6 +42,7 @@ public static partial class Game
             || IsChannelledSpellTotemEffect(player, effect) || IsStormbind(player, effect) || Supports.Of(effect)?.Types.Contains(47) != true)
         && (TotemSummon(player, effect) is not null || GolemData.Find(SkillsFor(player).EffectId(effect)) is not null
             || SkillsFor(player).EffectId(effect) is BloodOfferingEffect or CorpseBodyswapEffect or BodyswapSacrificeEffect or WitherEffect or ForceWallEffect or FlameWallEffect
+                or FrostShieldEffect or SigilOfPowerEffect
             || IsChannelledSpellTotemEffect(player, effect) || VolatileDeadEffect(SkillsFor(player).EffectId(effect)) || IsStormbind(player, effect)
             || CurseCatalog.All.ContainsKey(SkillsFor(player).EffectId(effect) ?? "")
             || IsContagionEffect(SkillsFor(player).EffectId(effect))
@@ -250,6 +256,7 @@ public static partial class Game
         double now, double interval, (int X, int Y) aim, out TotemChannel channel)
     {
         channel = TotemChannels.GetValue(totem, static _ => new());
+        channel.UpdateHitFactor(SupportedSkill(player, totem.SkillId));
         totem.NextCast = now + interval;
         if (!channel.Active)
         {
@@ -546,6 +553,7 @@ public static partial class Game
             var summon = TotemSummon(player, gem.Effect);
             var golem = GolemData.Find(effect);
             bool nova = SpellTotemNova(player, gem.Effect);
+            bool zone = effect is FrostShieldEffect or SigilOfPowerEffect;
             bool nativeChannel = effect == WitherEffect || NativeProjectileTotem(player, gem.Effect);
             bool righteousFire = IsRighteousFireTotem(effect);
             int burnRadius = 0;
@@ -570,7 +578,7 @@ public static partial class Game
                 range = Math.Min(range, SkillRadius(player, 26, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
             FormationTargets.TryGetValue(totem, out var formation);
             bool preferSight = !nova && summon is null && golem is null;
-            var target = formation is null
+            var target = formation is null && !zone
                 ? PickSpellTotemTarget(player, totem, Math.Max(range, movement?.AggroRange ?? 0), now, preferSight)
                 : default;
             if (movement is not null && target.Monster is not null)
@@ -612,7 +620,7 @@ public static partial class Game
                     TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
                 continue;
             }
-            if ((formation is null && target.Monster is null && summon is null && golem is null)
+            if ((formation is null && target.Monster is null && summon is null && golem is null && !zone)
                 || TotemCastSeconds(player, totem, now) is not double seconds)
             {
                 if (nativeChannel) StopTotemChannel(player, totem, bytes);
@@ -667,7 +675,9 @@ public static partial class Game
             }
             var session = ProjectilesFor(player);
             ushort sequence = ++totem.Sequence;
-            totem.NextCast = now + seconds;
+            int scourgeStages = totem.Ballista && IsChannelledScourgeArrow(gem.Effect)
+                ? ScourgeMaxStages(SupportedSkill(player, totem.SkillId)) : 0;
+            totem.NextCast = now + seconds * Math.Max(1, scourgeStages);
             bool arc = ArcProxyEffect(effect);
             bool hexblast = IsHexblastEffect(effect);
             bool shockNova = ShockNovaEffect(effect);
@@ -675,13 +685,21 @@ public static partial class Game
             var curse = CurseCatalog.All.GetValueOrDefault(effect);
             bytes.World(totem.Id, InstanceProtocol.ActionStarted(totem.Id, totem.At.X, totem.At.Y, aim.X, aim.Y,
                 0x4000, sequence, player.MonsterOrderFlags, targetObjectId: arc || hexblast || curse?.Mark == true ? target.Id : null));
-            if (nativeChannel)
+            if (nativeChannel || scourgeStages > 0)
             {
                 var channel = TotemChannels.GetValue(totem, static _ => new());
                 channel.Active = true;
                 channel.Sequence = sequence;
+                channel.UpdateHitFactor(SupportedSkill(player, totem.SkillId));
             }
             var lifetime = CombatLifetime;
+            if (zone)
+            {
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                session.ScheduleContact(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast)), Current,
+                    () => CreateZoneSpell(player, effect, totem.SkillId, totem.At, Current, fromProxy: true));
+                continue;
+            }
             if (warchief)
             {
                 session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast)), () =>
@@ -1149,6 +1167,13 @@ public static partial class Game
                         CaptureSkillCriticalRoll(player, totem.SkillId), sequence, totem: totem);
                     if (formation is not null)
                         use = use with { Profile = use.Profile with { Range = 3 * Dist(totem.At, aim) } };
+                    if (scourgeStages > 0)
+                    {
+                        if (TotemChannels.TryGetValue(totem, out var scourgeChannel) && scourgeChannel.Sequence == sequence)
+                            scourgeChannel.Active = false;
+                        session.World(totem.Id, InstanceProtocol.ChannelFinished(totem.Id, sequence));
+                        use = use with { Payload = ScourgeWithStages((ProjectileOffense)use.Payload!, scourgeStages, scourgeStages) };
+                    }
                     return ClientDrawnVolley(player, session, totem.SkillId, gem, use, sequence, 0);
                 }, released: formation is null ? null : () => totem.Until = Math.Min(totem.Until, AreaTime(player)));
         }

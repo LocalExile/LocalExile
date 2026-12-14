@@ -143,4 +143,25 @@ public static class EmptySocketPools
             }
         }
     }
+
+    public static void ApplySocketedRedGemRecoup(IReadOnlyList<Item> active, ItemCatalog catalog, Dictionary<uint, int> sources)
+    {
+        const uint source = Stat.DamageTakenRecoupedAsLifePctPerSocketedRedGem;
+        const uint target = Stat.DamageTakenGoesToLifeOver4SecondsPct;
+        if (!sources.ContainsKey(source)) return;
+
+        foreach (var item in active)
+        {
+            if (item.Sockets.Count == 0) continue;
+            int recovery = Game.PlainItemSum(item, catalog.Mods).GetValueOrDefault(source);
+            if (recovery <= 0) continue;
+            int count = 0;
+            foreach (var socket in item.Sockets)
+                if (socket.Gem is { } gem && catalog.ByHash(gem.TypeHash) is { } type
+                    && catalog.Gem(type)?.Colour == (int)SocketColour.Red)
+                    count++;
+            if (count > 0)
+                sources[target] = ActorScale.Saturate(sources.GetValueOrDefault(target) + (long)recovery * count);
+        }
+    }
 }

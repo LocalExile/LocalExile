@@ -665,7 +665,6 @@ public static partial class Game
             return;
         }
         bool cryExerted;
-        NotePlayerAttack(player);
         using var celestialAttack = PlayerActionCurrent(player, action) ? BeginCelestialAttack(player, use.SkillId) : null;
         var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
             still: () => PlayerActionCurrent(player, action), attack: true);
@@ -895,7 +894,12 @@ public static partial class Game
                 double partyScale = m.Hostile ? PartyOutgoingDamageFactor(player) : 1;
                 if (partyScale < 1) ownRolled = ownRolled.Scale(partyScale);
                 if (exertedMore != 1) ownRolled = ownRolled.Scale(exertedMore);
-                long weaponMultiplier = (long)AttackCriticalMultiplier(player, playerStats)
+                var equipped = WeaponProfileFor(player, activeSet: true);
+                var selected = AttackWeaponProfile(equipped, weapon);
+                long familyMultiplier = selected == equipped ? 0
+                    : AttackFamilyCriticalMultiplier(selected, playerStats.GetValueOrDefault)
+                        - AttackFamilyCriticalMultiplier(equipped, playerStats.GetValueOrDefault);
+                long weaponMultiplier = AttackCriticalMultiplier(player, playerStats) + familyMultiplier
                     + ClawDaggerCriticalBonus(weapon, playerStats, ownPenetration) + criticalRoll.AmbushCritMultiplier
                     + JewelRound5HandCriticalMultiplierBonus(playerStats, hand)
                     + (weapon.Melee
@@ -946,6 +950,7 @@ public static partial class Game
                         HitLeechSources(playerStats, true, ownPenetration, weapon.LocalSources, weapon.Melee),
                         playerStats, weapon, hand == AttackHand.Off),
                     targetId, critical);
+                bool impaledBeforeBowHit = weapon.Bow && m.Impale.LiveStacks(at) > 0;
                 (damage, stored, impaled) = WithImpaleHitLocked(player, m, damage, ownRolled, critical,
                     ActorScale.Saturate((long)sourceCriticalMultiplier + LifeCriticalMultiplier(m, playerStats, ownPenetration)),
                     WeaponImpaleRules(playerStats, Stats, attack: true, ownPenetration, weapon, critical, melee: weapon.Melee), splashDamageMore);
@@ -974,6 +979,7 @@ public static partial class Game
                         }
                     };
                 }
+                bool targetFrozen = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, at) > 0;
                 uint lifeBefore = m.Life;
                 uint shieldBefore = CaptureMonsterShieldForHitLocked(player.Area, m);
                 int initialChaosDamage = chaosDamage;
@@ -1101,7 +1107,7 @@ public static partial class Game
                 }
                 if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, at, critical);
                 TriggerGloveEnchantsOnHitLocked(player, m, attack: true, critical, at);
-                TriggerItemElementalOnHitLocked(player, m, attack: true, critical, at, melee: weapon.Melee);
+                TriggerItemElementalOnHitLocked(player, m, attack: true, critical, at, targetFrozen, melee: weapon.Melee, impaledBeforeBowHit);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
                 if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
                 if (player.TinctureEffects.AnyEffective)

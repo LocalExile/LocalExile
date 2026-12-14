@@ -19,6 +19,9 @@ static partial class Game
         .Where(a => a.IsHerald && a.AffectsSelf && a.ExternalEffectPct is null)
         .Select(a => a.EffectId).Distinct(StringComparer.Ordinal).Count();
 
+    static bool AffectedByHeraldOfIce(IEnumerable<AuraCatalog.Aura> auras) => auras.Any(aura =>
+        aura.IsHerald && aura.AffectsSelf && AuraCatalog.Family(aura.EffectId) == "HeraldOfIce");
+
     internal static int HeraldBuffEffectPct(AuraCatalog.Aura aura, StatMap stats) => !aura.IsHerald ? 0 : AuraCatalog.Family(aura.EffectId) switch
     {
         "HeraldOfAsh" => stats.GetValueOrDefault(Stat.HeraldOfAshBuffEffectPlusPct),

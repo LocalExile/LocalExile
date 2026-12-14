@@ -437,7 +437,7 @@ abstract class AtlasBossFight
     protected static double Distance((int X, int Y) a, (int X, int Y) b) =>
         Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
 
-    protected static double LineDistance((int X, int Y) p, (int X, int Y) a, (int X, int Y) b)
+    internal static double LineDistance((int X, int Y) p, (int X, int Y) a, (int X, int Y) b)
     {
         double dx = b.X - a.X, dy = b.Y - a.Y;
         double lenSq = dx * dx + dy * dy;

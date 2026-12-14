@@ -25,6 +25,7 @@ public static partial class Game
         (Stat.CurseOnHitPctElementalWeakness, "ElementalWeakness"),
         (Stat.CurseOnHitPctConductivity, "Conductivity"),
         (Stat.CurseOnHitPctFrostbite, "Frostbite"),
+        (Stat.CurseWithPunishmentOnHitPct, "Punishment"),
     ];
 
     sealed class CriticalKillMarker

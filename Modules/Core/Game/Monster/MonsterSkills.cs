@@ -980,7 +980,9 @@ public static partial class MonsterSkills
         var own = GolemData.Skill(SkillsFor(player), effect, monster.Level).Stats;
         int baseDamage = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute);
         if (baseDamage <= 0) return;
-        int damage = (int)Math.Clamp(Math.Round(monster.Mods.Effects.OverTime(baseDamage, DamageType.Fire)), 0, int.MaxValue);
+        double outgoing = monster.Mods.Effects.OverTime(baseDamage, DamageType.Fire)
+            * SigilEnemyDamageFactor(player, monster, AreaTime(player));
+        int damage = (int)Math.Clamp(Math.Round(outgoing), 0, int.MaxValue);
         double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
             key => monster.Effects[key], key => own.GetValueOrDefault(key));
         if (damage <= 0 || duration <= 0) return;
