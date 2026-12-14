@@ -260,11 +260,15 @@ public static class LabyrinthTrials
         w.Positioned(x, y, angle, team: 14);                                // Positioned: the .ot's team 14
         w.U8(1).WStr32(model);                                              // Animated (BaseEvents reads nothing)
         w.Stats(null).U32(0).U32(0).U8(0);                                  // Stats
-        w.U16(0);                                                           // Buffs
+        w.U16(0);                                                          // Buffs
         w.U8(0).I32(x).I32(y).U32(0).U32(0).U32(0).U32(0).U8(0).U8(0);      // Movement
         if (type != FlyingRoomba) w.U8(state);                              // Transitionable: 1 active
         return w.U8(0).ToArray();                                           // tasks
     }
+
+    // Display the room marker as a movable effect with its own model.
+    public const string KeyDeliveryModel = "Metadata/Terrain/Labyrinth/Traps/key_delivery.ao";
+    public const string KeyDelivery = "Metadata/Terrain/Labyrinth/Traps/LabyrinthTrapKeyDelivery";
 
     /// <summary>Transitionable's index in a roomba's or sawblade's components (<see cref="RoombaBlob"/>).</summary>
     public const byte RoombaTransitionableIndex = 6;

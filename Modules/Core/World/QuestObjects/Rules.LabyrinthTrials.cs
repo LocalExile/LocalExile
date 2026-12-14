@@ -117,7 +117,7 @@ static partial class QuestobjectsRules
             BarStaticHull(player, id, rail.Type, rail.Model, rail.X, rail.Y, rail.Angle, 1);
         }
         await SpawnRoombas(player,
-            [.. all.Where(o => o.Type is LabyrinthTrials.Roomba or LabyrinthTrials.FlyingRoomba or LabyrinthTrials.Spinner || LabyrinthTrials.IsSawblade(o.Type))],
+            [.. all.Where(o => o.Type is LabyrinthTrials.KeyDelivery or LabyrinthTrials.Roomba or LabyrinthTrials.FlyingRoomba or LabyrinthTrials.Spinner || LabyrinthTrials.IsSawblade(o.Type))],
             [.. all.Where(o => o.Type is LabyrinthTrials.Rail or LabyrinthTrials.VisibleRail || LabyrinthTrials.IsRailSwitch(o.Type))],
             [.. all.Where(o => o.Type == LabyrinthTrials.Switch).Select(o => (o.X, o.Y))],
             all.FirstOrDefault(o => o.Type == LabyrinthTrials.IntroDoor) is { } entrance ? (entrance.X, entrance.Y) : default,
@@ -1796,6 +1796,47 @@ static partial class QuestobjectsRules
     // pulled lever (Switch) stops in this instance starts stopped (LabyrinthTrials.SwitchedSaws: the levers and the
     // trial's door). With the room links, the rails join as they link (next, previous, teleport), and a roomba with a
     // reset rail goes its links' way from there (LabyrinthTrials.LinkedPath).
+    static readonly RuleTable<InstanceState, Dictionary<(int, int), BeaconCart>> KeyCarts = new();
+
+    static async Task RunKeyDelivery(Player player, uint id, BeaconCart cart, (int X, int Y) end)
+    {
+        var instance = player.Instance;
+        ((int, int), bool, bool)? shown = null;
+        try
+        {
+            while (!player.Closed && !player.LeavingArea && player.Instance == instance)
+            {
+                await AreaDelay(player, .1);
+                if (player.Closed || player.LeavingArea || player.Instance != instance) return;
+                double now = AreaTime(player);
+                if (now > cart.LastUpdate && !cart.Walk.Complete)
+                {
+                    var escorts = instance.PlayersExcept(player.Id).Append(player)
+                        .Where(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && !p.Paused && p.Instance == instance)
+                        .Select(p => p.Walk.Position(now)).ToArray();
+                    cart.Update(Math.Min(.25, now - cart.LastUpdate), escorts);
+                    cart.LastUpdate = now;
+                }
+                var move = (cart.CommandTarget, cart.Moving, cart.RollingBack);
+                if (shown != move)
+                {
+                    shown = move;
+                    var target = cart.CommandTarget;
+                    await global::Game.SendWorldRecord(player, id, InstanceProtocol.MoveTo(id, target.X, target.Y,
+                        (float)Math.Max(.05, cart.CommandSeconds), InstanceProtocol.FollowTerrain), null);
+                }
+                if (!cart.Walk.Complete) continue;
+                if (NearestTrialObject(player, LabyrinthTrials.Door, end, closed: true) is { } door
+                    && Math.Pow(door.Object.X - end.X, 2) + Math.Pow(door.Object.Y - end.Y, 2) <= 24 * 24
+                    && instance.Transition(cart.Start.Type, cart.Start.X, cart.Start.Y))
+                    await OpenTrialObject(player, door.Id, door.Object);
+                await global::Game.SendWorldRemoval(player, id, $"0x02bd delivered Labyrinth payload 0x{id:x}");
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+    }
+
     static async Task SpawnRoombas(Player player,
         List<AreaPopulation.RoomObject> roombas, List<AreaPopulation.RoomObject> rails, List<(int X, int Y)> switches, (int X, int Y) entrance,
         List<(int X, int Y)>? scratches, List<AreaPopulation.RoomObject> all, List<PlacedLink> links)
@@ -1841,6 +1882,22 @@ static partial class QuestobjectsRules
         {
             var r = roombas[i];
             uint id = player.TakeObjectId();
+            if (r.Type == LabyrinthTrials.KeyDelivery)
+            {
+                if (paths[i] is { Ring: false, Rails.Count: >= 2 } route && !player.Instance.Transitioned(r.Type, r.X, r.Y))
+                {
+                    var points = route.TowardNearerEnd((r.X, r.Y)).Rails.Reverse().ToList();
+                    if (points[0] != (r.X, r.Y)) points.Insert(0, (r.X, r.Y));
+                    var carts = KeyCarts.GetValue(player.Instance, _ => new());
+                    if (!carts.TryGetValue((r.X, r.Y), out var cart))
+                        carts[(r.X, r.Y)] = cart = new(new(r.Type, r.Model, r.X, r.Y, r.Angle, null, 0), new RailEscort(points, BeaconSpeed), AreaTime(player));
+                    var pos = cart.Walk.Position;
+                    await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                        new EffectObject((int)Math.Round(pos.X), (int)Math.Round(pos.Y), LabyrinthTrials.KeyDeliveryModel).Blob()), null, wake: true, awaitBirth: false);
+                    _ = RunKeyDelivery(player, id, cart, points[^1]);
+                }
+                continue;
+            }
             bool stopped = halted.Contains(i), spinner = r.Type == LabyrinthTrials.Spinner;
             await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(r.Type), spinner
                 ? LabyrinthTrials.SpinnerBlob(r.X, r.Y, r.Angle, r.Model)
