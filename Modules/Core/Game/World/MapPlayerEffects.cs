@@ -2,6 +2,8 @@ using System.Globalization;
 
 public static partial class Game
 {
+    static int MapSkillCostPerUse(Player player) =>
+        MapModsOf(player)?.Get(Stat.MapPlayersCostPlusPctPerSkillUsedRecently) ?? 0;
     /// <summary>A map's stats that act on the players in it, as the player stats they are (GameEvents.PlayerStatSources):
     /// movement speed, debuff expiry and character size. ("Players cannot gain Flask Charges" and "no Experience" are hard
     /// blocks where charges and experience are gained.) Outside a map, or with none of them, the sources come back
