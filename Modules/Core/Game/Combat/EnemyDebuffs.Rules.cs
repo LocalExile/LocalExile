@@ -709,6 +709,27 @@ public static partial class Game
         else if (player.Area.Buffs.Has(id, LifeReservationBuffRow, id)) player.Area.Buffs.Clear(id, LifeReservationBuffRow, id);
     }
 
+    static void ClearNearbyLifeReservationOnDeathLocked(GameArea area, uint id, SpawnedMonster m)
+    {
+        if (m.HasSourceValues && m.HasSourceValue(NearbyLifeReservationSourceKey))
+        {
+            uint[] sources = [.. m.SourceValues(NearbyLifeReservationSourceKey).Select(e => e.Source)];
+            foreach (uint source in sources) m.SetSourceValue(source, NearbyLifeReservationSourceKey, 0);
+        }
+        if (m.LifeReservedPct > 0) m.LifeReservedPct = 0;
+        if (id != 0 && area.Buffs.Has(id, LifeReservationBuffRow, id)) area.Buffs.Clear(id, LifeReservationBuffRow, id);
+    }
+
+    static void ClearMaledictionOnDeathLocked(GameArea area, uint id, SpawnedMonster m)
+    {
+        if (m.HasSourceValues && m.HasSourceValue(NearbyMaledictionSourceKey))
+        {
+            uint[] sources = [.. m.SourceValues(NearbyMaledictionSourceKey).Select(e => e.Source)];
+            foreach (uint source in sources) m.SetSourceValue(source, NearbyMaledictionSourceKey, 0);
+        }
+        if (id != 0 && area.Buffs.Has(id, MaledictionBuffRow, id)) area.Buffs.Clear(id, MaledictionBuffRow, id);
+    }
+
     static EnemyDebuffScope PrepareEnemyDebuffs(Player player, double now, IReadOnlyList<PassiveBuffAuras.Aura> current,
         ushort[] currentNodes, bool hardMode, DebuffSteps steps)
     {
@@ -974,7 +995,8 @@ public static partial class Game
                 (steps.Scope, steps.Stepped) = (scope.Hash, true);
                 ids = everyone ? [.. player.Area.Monsters.Keys,
                     .. steps.NearbyChills.Keys.Where(id => !player.Area.Monsters.ContainsKey(id)),
-                    .. steps.NearbyFlaskShocks.Keys.Where(id => !player.Area.Monsters.ContainsKey(id))] : [.. steps.Changed];
+                    .. steps.NearbyFlaskShocks.Keys.Where(id => !player.Area.Monsters.ContainsKey(id)),
+                    .. player.Area.DormantMonsters.Keys.Where(id => !player.Area.Monsters.ContainsKey(id))] : [.. steps.Changed];
                 steps.Changed.Clear();
             }
             var bytes = new List<byte>();
@@ -987,7 +1009,17 @@ public static partial class Game
                 {
                     if (steps.NearbyChills.Remove(id, out var departed)) steps.RemoveNearbyChill(departed, now);
                     if (steps.NearbyFlaskShocks.Remove(id, out var departedShock)) steps.RemoveNearbyFlaskShock(departedShock);
-                    if (player.Area.DormantMonsters.TryGetValue(id, out var dormant)) ForgetMalignantMadnessSource(player, dormant, now);
+                    if (player.Area.DormantMonsters.TryGetValue(id, out var dormant))
+                    {
+                        ForgetMalignantMadnessSource(player, dormant, now);
+                        if (dormant.HasSourceValues && dormant.HasSourceValue(player.Id, NearbyLifeReservationSourceKey))
+                            SetNearbyLifeReservation(player, id, dormant, 0);
+                        if (dormant.HasSourceValues && dormant.HasSourceValue(player.Id, NearbyMaledictionSourceKey))
+                        {
+                            dormant.SetSourceValue(player.Id, NearbyMaledictionSourceKey, 0);
+                            PresentMaledictionLocked(player, id, dormant, now);
+                        }
+                    }
                 }
             }
             ReconcileBlinds(player, now, scope.CursedCorpses, scope.MarkBlind, counts);

@@ -82,6 +82,7 @@ public static partial class Game
     {
         if (state.Until <= 0) return;
         state.Until = 0;
+        InvalidatePlayerStatSources(player);
         int key = state.CooldownKey;
         int version = state.CooldownVersion;
         state.CooldownVersion = -1;
@@ -127,7 +128,12 @@ public static partial class Game
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PendingTransfer is not null
             || player.Paused || player.PlayerLife == 0 || InTown(player)
-            || !HasPassiveShadeFormWhenHitGrant(player) || ShadeFormActiveAt(player, now)) return;
+            || !HasPassiveShadeFormWhenHitGrant(player)) return;
+
+        using var mutation = ProjectileMutation(player, advance: false);
+        var session = ProjectilesFor(player);
+        if (!session.Active || ShadeFormActiveAt(player, now)) return;
+
         ushort skillId = 0;
         uint host = 0;
         bool matched = false;
@@ -141,9 +147,6 @@ public static partial class Game
             }
         if (!matched) return;
 
-        using var mutation = ProjectileMutation(player, advance: false);
-        var session = ProjectilesFor(player);
-        if (!session.Active) return;
         var gem = SupportedSkill(player, skillId);
         ActivateShadeFormLocked(player, session, skillId, gem, host,
             gem.Stats.GetValueOrDefault(Stat.CastWhenHitPct), now, "being hit");

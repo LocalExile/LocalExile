@@ -18,9 +18,10 @@ public static partial class Game
     static void ElementalAdaptationOnHitLocked(Player player, DamagePacket taken, double now,
         IReadOnlyDictionary<uint, int> stats)
     {
-        if (player.PlayerLife == 0 || player.Frames.Area is not { } area
+        if (player.PlayerLife == 0
             || stats.GetValueOrDefault(Stat.DamageTakenPlusPctToAnElementFor4SecondsWhenHitByDamageFromAnElement) == 0)
             return;
+        var area = player.Frames.Area ?? player.Area;
         int mask = 0;
         for (int i = 0; i < ElementalAdaptations.Length; i++)
             if (taken[ElementalAdaptations[i].Type].Min > 0) mask |= 1 << i;
@@ -46,7 +47,7 @@ public static partial class Game
         if (player.PlayerLife == 0) return stats;
         int taken = stats.GetValueOrDefault(Stat.DamageTakenPlusPctToAnElementFor4SecondsWhenHitByDamageFromAnElement);
         if (taken == 0 || !ElementalAdaptation.TryGetValue(player, out var windows)
-            || !ReferenceEquals(windows.Area, player.Frames.Area)) return stats;
+            || !ReferenceEquals(windows.Area, player.Frames.Area ?? player.Area)) return stats;
         double now = AreaTime(player);
         double nextExpiry = double.PositiveInfinity;
         int activeMask = 0;

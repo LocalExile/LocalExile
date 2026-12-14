@@ -80,6 +80,7 @@ public static partial class Game
                 int elemental = Math.Max(0, dealt - physicalDealt - chaosDealt);
                 RecoverElementalDamageAsLife(player, elemental, stats.GetValueOrDefault);
                 dealt -= elemental;
+                ailmentTaken = ailmentTaken.Select((part, range) => DamageTypes.IsElemental(part) ? default : range);
                 recouped = recouped.Select((part, range) => DamageTypes.IsElemental(part) ? default : range);
             }
             RecoupHitLocked(player, recouped, now, stats);
@@ -105,6 +106,8 @@ public static partial class Game
             UnhingedHitRecoveryLocked(player, now, stats);
             if (player.PlayerLife > 0 && stats.GetValueOrDefault(Stat.DamageTakenPlusPctToAnElementFor4SecondsWhenHitByDamageFromAnElement) != 0)
                 ElementalAdaptationOnHitLocked(player, ailmentTaken, now, stats);
+            if (player.PlayerLife > 0)
+                TryTriggerShadeFormWhenHitLocked(player, now);
             RageWhenHitLocked(player);
             if (source is not null && report.Taken is { } hitTaken)
                 GameEvents.RunMonsterHitTaken(new(player, source.ObjectId, source, shifted, hitTaken, report.Damage, blocked, now));
