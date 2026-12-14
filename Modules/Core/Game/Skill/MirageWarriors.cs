@@ -938,6 +938,7 @@ public static partial class Game
                                 Exerted: false, MirageAttack: attack);
                             ApplyInfernalBlowContact(player, id, m, use, immolation: false, splash: false, playerStats, now);
                         }
+                        ExcommunicateOnMeleeHit(player, m, skillStats, now);
                         AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
                             AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
                             sourceEffect: gem.Effect, poison: damageMore == 1 ? poison : RepeatAilment(poison, damageMore),
