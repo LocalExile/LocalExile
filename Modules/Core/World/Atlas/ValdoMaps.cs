@@ -280,7 +280,9 @@ public static class ValdoMaps
         if (ValdoRuinFailed(player)) return;
         var state = Clears.GetValue(instance, _ => new ClearState());
         double now = AreaTime(player);
-        int living = LivingMonstersLocked(player);
+        int living = player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values)
+            .Count(m => MonsterLiving(m) && !IsValdoMapHazard(m.Variety?.Row))
+            + HeldBackLocked(player).Count(m => !IsValdoMapHazard(m.Variety));
         int peak;
         // Every player of the instance ticks: one check a second, and the reward once.
         lock (state)
@@ -292,8 +294,8 @@ public static class ValdoMaps
         if (peak == 0) return;
         // Rares and uniques must all be dead: those the area still holds back (far, not yet created) count as alive.
         bool eliteLeft = player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values)
-                .Any(m => MonsterLiving(m) && m.Rarity >= MonsterRarity.Rare)
-            || HeldBackLocked(player).Any(m => m.Rarity >= MonsterRarity.Rare);
+                .Any(m => MonsterLiving(m) && !IsValdoMapHazard(m.Variety?.Row) && m.Rarity >= MonsterRarity.Rare)
+            || HeldBackLocked(player).Any(m => !IsValdoMapHazard(m.Variety) && m.Rarity >= MonsterRarity.Rare);
         // At least 90% dead: at most a tenth of the most ever alive still living (integers: exactly 90% counts).
         if (eliteLeft || (long)living * ClearedDivisor > peak) return;
         lock (state)

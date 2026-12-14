@@ -752,6 +752,8 @@ public static partial class Game
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
         movement ??= MonsterMovement.Default;
+        bool mapStorm = !friendly && Sirus.IsMapStorm(variety);
+        nonBlocking |= mapStorm;
         var modulePlan = !friendly && rarity == MonsterRarity.Unique && !scripted
             ? GameEvents.ResolveScriptedMonster(player, variety, level) : null;
         if (modulePlan is not null)
@@ -1339,7 +1341,9 @@ public static partial class Game
                 SkillIds = skillIds, Hostile = !friendly, Level = level, Rarity = rarity, Movement = movement,
                 // The native Transitionable makes this actor collidable once its descent completes.
                 Variety = dropBear ? variety with { PositionedBlocking = true } : variety,
-                Scripted = scripted || !friendly && atlas,
+                Scripted = scripted || !friendly && atlas || mapStorm,
+                DamageImmune = mapStorm,
+                NoRewards = mapStorm,
                 NonBlocking = nonBlocking || noBodyUntilReleased || (dropBear && waits),
                 AlliedMinion = isAlliedMinion,
                 OwnerId = isAlliedMinion ? player.Id : null,
@@ -1373,6 +1377,7 @@ public static partial class Game
                 }
                 if (added.Hostile)
                     RegisterForScheduler(player.Area, id, added, AreaTime(player));
+                if (mapStorm) Sirus.RegisterMapStorm(player, id, added);
                 if (owned is not null) owned(id, added);
                 if (!friendly) ApplyPackLeaderMinionModsLocked(player.Area, added);
                 register?.Invoke(id);
