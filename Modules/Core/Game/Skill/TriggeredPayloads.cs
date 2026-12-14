@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
@@ -13,31 +14,26 @@ public static partial class Game
         effect is "FleshOffering" or "BoneOffering" or "SpiritOffering" or BloodOfferingEffect
         || IsContagionEffect(effect) || CurseCatalog.All.ContainsKey(effect ?? "");
 
-    public static bool TriggerPayloadAvailable(Player player, SupportedGem gem)
-    {
-        if (SkillsFor(player).IsRetaliation(gem.Effect)) return false;
-        string? effect = SkillsFor(player).EffectId(gem.Effect);
-        if (effect is null) return false;
-        var lookup = new TriggerPayloadLookup(player, 0, gem, effect);
-        foreach (var route in TriggerPayloadRoutes)
-            if (route.Matches(lookup) && route.Excluded?.Invoke(lookup) is null) return true;
-        return false;
-    }
+    // Legacy availability wrapper used by the capability profile (no skill instance): resolve through the gem's
+    // inferred trigger family and the same source validation as the release path.
+    public static bool TriggerPayloadAvailable(Player player, SupportedGem gem) =>
+        TriggerPayloadExecutableForGem(player, 0, gem);
 
     // Prepare without payment or a player action. The caller commits the primary cast's cost before release.
     internal static Action? PrepareTriggeredPayload(Player player, ProjectileSession session, ushort id,
         (int X, int Y) aim, Func<bool> current, (int X, int Y)? brandOrigin = null, SpawnedMonster? brandedTarget = null,
         uint triggerTarget = 0, bool allowDead = false, bool triggerbotsMayReplaceOrigin = false,
-        TriggerSourceFamily family = TriggerSourceFamily.Spell)
+        TriggerSourceFamily family = TriggerSourceFamily.Spell, TriggerPayloadOptions? options = null)
     {
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
         if (skill.Name is null) return null;
         var resolution = ResolveTriggerPayload(player, id, gem, family);
         if (!resolution.Available || resolution.Route?.Prepare is null) return null;
-        if (resolution.Route.WrapTriggerbots && (brandOrigin is null || triggerbotsMayReplaceOrigin)
+        var opts = options ?? DefaultTriggerPayloadOptions;
+        if (resolution.Route.WrapTriggerbots && opts.WrapTriggerbots && (brandOrigin is null || triggerbotsMayReplaceOrigin)
             && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget,
-                out var botRelease, allowDead, family))
+                out var botRelease, allowDead, family, opts))
             return botRelease;
         var context = new TriggerPayloadContext
         {
@@ -54,6 +50,7 @@ public static partial class Game
             PreferredTarget = triggerTarget != 0 ? triggerTarget : brandedTarget?.ObjectId ?? 0,
             AllowDead = allowDead,
             TriggerbotsMayReplaceOrigin = triggerbotsMayReplaceOrigin,
+            Options = opts,
         };
         return resolution.Route.Prepare(context);
     }
@@ -71,6 +68,15 @@ public static partial class Game
             ctx.PreferredTarget, ctx.Aim, ctx.Current, ctx.BrandedTarget);
     }
 
+    static (int X, int Y) TriggeredTargetAim(Player player, TriggerPayloadContext ctx, double now)
+    {
+        if (ctx.PreferredTarget != 0 && player.Area.Monsters.TryGetValue(ctx.PreferredTarget, out var target)
+            && target is { Hostile: true, Dead: false, Life: > 0 })
+            return target.Walk.Position(now);
+        if (ctx.BrandedTarget is { } branded) return branded.Walk.Position(now);
+        return ctx.Aim;
+    }
+
     static Action? PrepareFrostblinkRoute(TriggerPayloadContext ctx)
     {
         var player = ctx.Player;
@@ -80,12 +86,7 @@ public static partial class Game
         if (playerStats.GetValueOrDefault(Stat.YourMovementSkillsAreDisabled) != 0) return null;
         double now = ProjectileWorldTime(player);
         var origin = player.Walk.Position(now);
-        var targetAim = ctx.Aim;
-        if (ctx.PreferredTarget != 0 && player.Area.Monsters.TryGetValue(ctx.PreferredTarget, out var target)
-            && target is { Hostile: true, Dead: false, Life: > 0 })
-            targetAim = target.Walk.Position(now);
-        else if (ctx.BrandedTarget is { } branded)
-            targetAim = branded.Walk.Position(now);
+        var targetAim = TriggeredTargetAim(player, ctx, now);
         int travelPct = ActorScale.Saturate((long)gem.Stats.GetValueOrDefault(Stat.SkillMaximumTravelDistancePlusPct)
             + playerStats.GetValueOrDefault(Stat.SkillMaximumTravelDistancePlusPct));
         var landing = ctx.Family == TriggerSourceFamily.Automation
@@ -103,6 +104,9 @@ public static partial class Game
                 QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel);
                 LoyaltyTravelSkillTriggered(player);
             }
+            // IceDash's nearby-enemy cooldown recovery belongs to the trigger source's cooldown ledger/ticket.
+            ctx.Options.FrostblinkRecovery?.Invoke(
+                FrostblinkRecoveryBonus(player, ctx.SkillId, gem.Effect, origin, landing));
             ctx.Session.Enqueue(async () =>
             {
                 if (ctx.Current())
@@ -118,14 +122,8 @@ public static partial class Game
         if (ctx.AllowDead) return null;
         double now = ProjectileWorldTime(player);
         var origin = player.Walk.Position(now);
-        var targetAim = ctx.Aim;
-        if (ctx.PreferredTarget != 0 && player.Area.Monsters.TryGetValue(ctx.PreferredTarget, out var target)
-            && target is { Hostile: true, Dead: false, Life: > 0 })
-            targetAim = target.Walk.Position(now);
-        else if (ctx.BrandedTarget is { } branded)
-            targetAim = branded.Walk.Position(now);
-        var landing = FlameDashLanding(player, origin, targetAim, ctx.SkillId, minRange: 25);
-        if (landing == origin) return null;
+        var targetAim = TriggeredTargetAim(player, ctx, now);
+        if (!TryResolveFlameDashDestination(player, ctx.SkillId, origin, targetAim, out _)) return null;
         var critical = CaptureSkillCriticalRoll(player, ctx.SkillId);
         var sacrifice = new SacrificeUse(player, ctx.SkillId, ctx.Skill.Effect, ctx.Skill.Gem, triggered: true);
         return () => ctx.Session.Enqueue(async () =>
@@ -133,11 +131,13 @@ public static partial class Game
             if (!ctx.Current() || player.PlayerLife == 0 || InTown(player)) return;
             var at = ProjectileWorldTime(player);
             var departure = player.Walk.Position(at);
-            var to = FlameDashLanding(player, departure, targetAim, ctx.SkillId, minRange: 25);
-            if (to == departure) return;
+            if (!TryResolveFlameDashDestination(player, ctx.SkillId, departure, targetAim, out var to)) return;
             if (await CommitTravelLanding(player, to, ctx.Current) is not { } from) return;
-            player.Walk.Face(from, to);
-            PlaceFlameDashGround(player, from, to, ctx.SkillId, gem.Effect, ProjectileWorldTime(player));
+            RecordFlameDashTravelUse(player, gem, ctx.SkillId, to, AreaTime(player));
+            ushort sequence = TriggeredActionSequence(player);
+            RegisterFlameDashGround(player, ctx.SkillId, gem, from, to, ProjectileWorldTime(player));
+            EmitFlameDashGroundSegment(player, ctx.Session, ctx.SkillId, gem, from, to, sequence,
+                $"0x02c8 triggered Flame Dash burning ground ({from.X}, {from.Y}) -> ({to.X}, {to.Y})");
             await AreaSkillHit(player, ctx.SkillId, ctx.Skill, from, to, immediate: true,
                 criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: ctx.Current);
         });
@@ -177,7 +177,9 @@ public static partial class Game
         var critical = CaptureSkillCriticalRoll(ctx.Player, ctx.SkillId);
         return () =>
         {
-            if (ctx.Current()) ReleaseArrowRain(ctx.Session, ctx.SkillId, ctx.Skill, ctx.Aim, critical, 0);
+            if (ctx.Current()) ReleaseArrowRain(ctx.Session, ctx.SkillId, ctx.Skill, ctx.Aim, critical, 0,
+                transform: ctx.Options.OffenseTransform,
+                podDamageFactor: ctx.Options.ArrowRainPodDamageFactor);
         };
     }
 
@@ -295,7 +297,24 @@ public static partial class Game
 
     static Action? PrepareChaosDebuffRoute(TriggerPayloadContext ctx) => PrepareUtilityReleaseRoute(ctx);
 
-    static Action? PrepareCurseRoute(TriggerPayloadContext ctx) => PrepareUtilityReleaseRoute(ctx);
+    static Action? PrepareCurseRoute(TriggerPayloadContext ctx)
+    {
+        var player = ctx.Player;
+        string? effect = SkillsFor(player).EffectId(ctx.Gem.Effect);
+        if (effect is null || !CurseCatalog.All.ContainsKey(effect)) return null;
+        if (ctx.Options.CurseTarget is null && ctx.Options.CurseCascadeFrom is null)
+            return PrepareUtilityReleaseRoute(ctx);
+        var target = ctx.Options.CurseTarget;
+        bool fromPlacement = ctx.Options.CurseFromPlacement;
+        var cascadeFrom = ctx.Options.CurseCascadeFrom;
+        double? at = ctx.Options.At;
+        return () =>
+        {
+            if (!ctx.Current()) return;
+            ReleaseCursePayloadLocked(player, ctx.SkillId, ctx.Gem, effect, ctx.Aim, ctx.PreferredTarget,
+                target, at ?? AreaTime(player), fromPlacement, cascadeFrom);
+        };
+    }
 
     static Action? PrepareSummonRoute(TriggerPayloadContext ctx) =>
         () => ctx.Session.Enqueue(() => ReleaseTriggeredSummon(ctx.Player, ctx.Session, ctx.SkillId, ctx.Aim, ctx.Current,
@@ -373,24 +392,36 @@ public static partial class Game
 
     static Action? PrepareProjectileRoute(TriggerPayloadContext ctx)
     {
-        var sacrifice = new SacrificeUse(ctx.Player, ctx.SkillId, ctx.Skill.Effect, ctx.Skill.Gem, triggered: true);
+        var sacrifice = ctx.Options.UseSacrifice
+            ? new SacrificeUse(ctx.Player, ctx.SkillId, ctx.Skill.Effect, ctx.Skill.Gem, triggered: true) : null;
         var critical = CaptureSkillCriticalRoll(ctx.Player, ctx.SkillId);
-        return () => ctx.Session.Schedule(ctx.Session.Runtime.Now, () => ctx.Current() && sacrifice.Current, () =>
+        bool Valid() => ctx.Current() && (sacrifice is null || sacrifice.Current);
+        ProjectileUse? Build()
         {
             var use = CaptureGemProjectile(ctx.Player, ctx.Session, ctx.SkillId, ctx.Skill, ctx.Aim, critical,
                 from: ctx.BrandOrigin, sacrifice: sacrifice);
-            use = ClientDrawnVolley(ctx.Player, ctx.Session, ctx.SkillId, ctx.Skill, use, 0, 0);
+            if (ctx.Options.ClientDrawnVolley)
+                use = ClientDrawnVolley(ctx.Player, ctx.Session, ctx.SkillId, ctx.Skill, use, 0, 0);
             if (ctx.AllowDead && use.CanEmit is not null)
-                use = use with { CanEmit = () => ctx.Current() && sacrifice.Current };
+                use = use with { CanEmit = Valid };
+            var offense = (ProjectileOffense)use.Payload!;
+            if (ctx.Options.OffenseTransform is { } transform) offense = transform(offense);
             return use with
             {
-                Payload = ((ProjectileOffense)use.Payload!) with
+                Payload = offense with
                 {
                     ClientPredicted = false,
                     BrandedTarget = ctx.BrandedTarget,
                 }
             };
-        });
+        }
+        if (ctx.Options.ImmediateProjectileRelease)
+            return () =>
+            {
+                if (!Valid()) return;
+                if (Build() is { } use) ctx.Session.ReleaseNow(use);
+            };
+        return () => ctx.Session.Schedule(ctx.Session.Runtime.Now, Valid, Build);
     }
 
     static Action? PrepareSpatialRoute(TriggerPayloadContext ctx)

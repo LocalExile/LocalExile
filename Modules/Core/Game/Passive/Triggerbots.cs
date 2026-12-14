@@ -98,7 +98,8 @@ public static partial class Game
     /// </summary>
     public static bool TryWrapTriggerbotsPayload(Player player, ProjectileSession session, ushort id,
         (int X, int Y) aim, Func<bool> current, SpawnedMonster? brandedTarget, uint triggerTarget,
-        out Action? release, bool allowDead = false, TriggerSourceFamily family = TriggerSourceFamily.Spell)
+        out Action? release, bool allowDead = false, TriggerSourceFamily family = TriggerSourceFamily.Spell,
+        TriggerPayloadOptions? options = null)
     {
         release = null;
         if (!HasActiveTriggerbots(player)) return false;
@@ -117,7 +118,7 @@ public static partial class Game
         {
             var single = PrepareTriggeredPayload(player, session, id, aim, current,
                 brandOrigin: pos, brandedTarget: brandedTarget, triggerTarget: triggerTarget, allowDead: allowDead,
-                family: family);
+                family: family, options: options);
             if (single is not null) releases.Add(single);
         }
         if (releases.Count == 0) return false;

@@ -378,11 +378,29 @@ public static partial class Game
         bool isolatedImposed = imposed is not null && TriggeredSpellCooldownMilliseconds(player, skillId, gem, 0) <= 0;
         if (!current() || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now, sharedLinkedReady: !isolatedImposed)
             || imposed is not null && now < imposed.GetValueOrDefault(triggerKey)) return false;
+        double rate = 0;
+        int milliseconds = 0;
+        bool reset = false;
+        double ledgerReadyAt = 0;
+        void StoreReadyAt(double value)
+        {
+            ledgerReadyAt = value;
+            // A support-imposed cooldown belongs to CwDT copies. Intrinsic spell cooldowns remain shared.
+            if (isolatedImposed) imposed![triggerKey] = value;
+            else LinkedTriggersOf(player).ReadyAt[triggerKey] = value;
+        }
         var release = PrepareTriggeredPayload(player, session, skillId, aim, current, triggerTarget: triggerTarget,
-            allowDead: allowDead, family: family);
+            allowDead: allowDead, family: family,
+            options: new()
+            {
+                FrostblinkRecovery = bonus =>
+                {
+                    if (bonus > 0) StoreReadyAt(TriggeredReadyAt(now, milliseconds, rate, reset, bonus));
+                },
+            });
         if (release is null || !PayMana(player, skillId, out uint mana, out uint life, 100, triggered: true, allowDead: allowDead)) return false;
         var playerStats = CharacterPlayerStats(player);
-        int milliseconds = TriggeredSpellCooldownMilliseconds(player, skillId, gem,
+        milliseconds = TriggeredSpellCooldownMilliseconds(player, skillId, gem,
             support is { } trigger ? SkillsFor(player).CooldownMs(trigger.Gem.Effect, trigger.Gem.Level) : 0);
         long speedPct = (long)playerStats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
             + gem.Stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
@@ -392,15 +410,12 @@ public static partial class Game
         if (SkillsFor(player).IsSpell(gem.Effect))
             speedPct += (long)playerStats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct)
                 + gem.Stats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct);
-        double rate = Math.Max(0, 1 + speedPct / 100d);
-        bool reset = milliseconds > 0 && support?.Effect.Id == DamageTakenTriggerSupport
+        rate = Math.Max(0, 1 + speedPct / 100d);
+        reset = milliseconds > 0 && support?.Effect.Id == DamageTakenTriggerSupport
             && CooldownResetTriggered(player, gem.Effect, skillId, AreaRng(player));
-        readyAt = reset ? now : now + SingleUseCooldown.EffectiveSeconds(milliseconds, rate, uses: 1);
-        // A support-imposed cooldown belongs to CwDT copies. Intrinsic spell cooldowns remain shared.
-        if (imposed is not null && TriggeredSpellCooldownMilliseconds(player, skillId, gem, 0) <= 0)
-            imposed[triggerKey] = readyAt;
-        else LinkedTriggersOf(player).ReadyAt[triggerKey] = readyAt;
+        StoreReadyAt(TriggeredReadyAt(now, milliseconds, rate, reset, 0));
         release();
+        readyAt = ledgerReadyAt;
         if (mana > 0 || life > 0) session.Enqueue(() => SendSkillCost(player, life, label + " cost"));
         return true;
     }
@@ -490,7 +505,15 @@ public static partial class Game
                     && player.PlayerLife > 0 && !player.LeavingArea && player.PendingTransfer is null
                     && SameTriggerSource(gem, SupportedSkill(player, spellId));
 
-                var release = PrepareTriggeredPayload(player, session, spellId, aim, Current);
+                var release = PrepareTriggeredPayload(player, session, spellId, aim, Current, options: new()
+                {
+                    FrostblinkRecovery = bonus =>
+                    {
+                        if (bonus > 0)
+                            state.ReadyAt[CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level)] =
+                                TriggeredReadyAt(now, cdMs, rate, reset: false, bonus);
+                    },
+                });
                 if (release is null) continue;
 
                 if (!PayMana(player, spellId, out uint cost, out uint lifeCost, 100, triggered: true))

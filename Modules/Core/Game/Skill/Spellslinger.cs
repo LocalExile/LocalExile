@@ -94,9 +94,16 @@ public static partial class Game
                     TryReleaseAutomaticPayload(player, session, skillId, gem, support, aim, Current, now, SpellslingerEffect, out _);
                 continue;
             }
-            var release = PrepareTriggeredPayload(player, session, skillId, aim, Current);
+            CooldownUseTicket? ticket = null;
+            var release = PrepareTriggeredPayload(player, session, skillId, aim, Current, options: new()
+            {
+                FrostblinkRecovery = bonus =>
+                {
+                    if (ticket is { } use) FinishFrostblinkCooldown(player, skillId, use, bonus);
+                },
+            });
             if (release is null || !TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { },
-                    out var ticket, null, true, null, skillId, Current,
+                    out ticket, null, true, null, skillId, Current,
                     reserveAttack: false, triggered: true, advanceProjectiles: false)
                 || ticket?.TryExecute(player, gem.Effect) != true) continue;
             ticket.CommitNativeUse(player, skillId);

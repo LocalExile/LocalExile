@@ -316,7 +316,7 @@ public static partial class Game
             data |= SkillExecutionCaps.Trigger;
             bool triggerExecutable = skillId != 0
                 ? TriggerPayloadExecutableForGem(player, skillId, gem)
-                : id is not null && IsTriggerableByData(effect) && TriggerPayloadAvailable(player, gem);
+                : id is not null && TriggerPayloadAvailable(player, gem);
             if (triggerExecutable) executable |= SkillExecutionCaps.Trigger;
             else triggerRefusal = "this trigger payload has no server executor";
         }

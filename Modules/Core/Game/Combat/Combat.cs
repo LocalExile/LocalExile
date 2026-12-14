@@ -2422,16 +2422,30 @@ public static partial class Game
     static readonly RuleTable<Player, PendingBlink> PendingBlinks = new();
 
     static void FinishFrostblinkCooldown(Player player, ushort skillId, CooldownUseTicket blink,
-        (int X, int Y) from, (int X, int Y) to)
+        (int X, int Y) from, (int X, int Y) to) =>
+        FinishFrostblinkCooldown(player, skillId, blink,
+            FrostblinkRecoveryBonus(player, skillId, blink.Effect, from, to));
+
+    // Applies IceDash's nearby-enemy recovery percentage to the cooldown ticket and defers the native refresh
+    // (including the zero-bonus case, so trigger-ticket paths match the manual/Automation ticket behavior).
+    static void FinishFrostblinkCooldown(Player player, ushort skillId, CooldownUseTicket blink, int recoveryBonus)
     {
         if (blink is { CooldownReset: false, State: { } cooldown })
         {
             double now = AreaTime(player);
-            cooldown.ApplyUseRecoveryBonus(now, blink.UseVersion,
-                FrostblinkRecoveryBonus(player, skillId, blink.Effect, from, to));
+            cooldown.ApplyUseRecoveryBonus(now, blink.UseVersion, recoveryBonus);
             player.SkillReadyAt[CooldownKey(player, blink.Effect, skillId)] = now + cooldown.RemainingSeconds;
         }
         DeferFrostblinkRefresh(player, blink);
+    }
+
+    // Ticket-less trigger cooldown ledgers store an absolute ready time computed from base ms and recovery rate.
+    // IceDash's bonus adds its percentage to that recovery rate, matching SingleUseCooldownState.ApplyUseRecoveryBonus.
+    static double TriggeredReadyAt(double now, int milliseconds, double rate, bool reset, int recoveryBonus)
+    {
+        if (reset) return now;
+        return now + SingleUseCooldown.EffectiveSeconds(milliseconds,
+            recoveryBonus > 0 ? rate + recoveryBonus / 100.0 : rate, uses: 1);
     }
 
     static void DeferFrostblinkRefresh(Player player, CooldownUseTicket blink)

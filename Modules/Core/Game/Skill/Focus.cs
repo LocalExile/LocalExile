@@ -147,9 +147,16 @@ public static partial class Game
             bool Current() => CurrentGameWork && player.ProjectileActive(epoch) && session.Active
                 && !player.Paused && !player.LeavingArea && player.PendingTransfer is null && player.PlayerLife > 0
                 && SameTriggerSource(gem, SupportedSkill(player, source.Id));
-            var release = PrepareTriggeredPayload(player, session, source.Id, aim, Current);
+            CooldownUseTicket? ticket = null;
+            var release = PrepareTriggeredPayload(player, session, source.Id, aim, Current, options: new()
+            {
+                FrostblinkRecovery = bonus =>
+                {
+                    if (ticket is { } use) FinishFrostblinkCooldown(player, source.Id, use, bonus);
+                },
+            });
             if (release is null || !TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { },
-                    out var ticket, null, true, null, source.Id, Current, reserveAttack: false,
+                    out ticket, null, true, null, source.Id, Current, reserveAttack: false,
                     triggered: true, advanceProjectiles: false) || ticket?.TryExecute(player, gem.Effect) != true) continue;
             ticket.CommitNativeUse(player, source.Id);
             if (!TriggerGuardSpell(player, gem))
