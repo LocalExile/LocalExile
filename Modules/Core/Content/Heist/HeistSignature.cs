@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 
@@ -26,7 +27,26 @@ static class HeistSignature
         catch (JsonException) { return null; }
     }
 
-    public static bool Pending(Player p, string? token) => token is not null && Read(p)?.Token == token;
+    // The kept token by player, so the harbour's per-second checks do not read and parse the save. Every write here
+    // forgets it (also on a rolled-back save); the next check reads the save again.
+    sealed class Cached(string? token)
+    {
+        public readonly string? Token = token;
+    }
+    static readonly ConditionalWeakTable<Player, Cached> tokens = new();
+
+    static void Forget(Player p) => tokens.Remove(p);
+
+    public static bool Pending(Player p, string? token)
+    {
+        if (token is null) return false;
+        if (!tokens.TryGetValue(p, out var cached))
+        {
+            cached = new(Read(p)?.Token);
+            tokens.AddOrUpdate(p, cached);
+        }
+        return cached.Token == token;
+    }
 
     public static Signature? Kept(Player p)
     {
@@ -62,6 +82,8 @@ static class HeistSignature
             var record = new Record(token, CharacterSaves.ToSaved(held.Item, ItemsFor(p).Mods), cost, row, Convert.ToHexString(crew), hardMode);
             if (!CharacterSaves.ChangeModuleData(CharacterName(p), Key, _ => JsonSerializer.Serialize(record, CharacterSaves.Opts)))
                 throw new InvalidOperationException("Heist signature could not be saved");
+            Forget(p);
+            Saves.Db.OnRollback(() => Forget(p));
             taken = true;
         });
         if (!taken) return null;
@@ -73,8 +95,13 @@ static class HeistSignature
     }
 
     /// <summary>Spends the signature as the owner first arrives, inside the caller's save.</summary>
-    public static bool Redeem(Player p, string? token) =>
-        Pending(p, token) && CharacterSaves.RemoveModuleData(CharacterName(p), Key);
+    public static bool Redeem(Player p, string? token)
+    {
+        if (token is null || Read(p)?.Token != token || !CharacterSaves.RemoveModuleData(CharacterName(p), Key)) return false;
+        Forget(p);
+        Saves.Db.OnRollback(() => Forget(p));
+        return true;
+    }
 
     /// <summary>Gives the kept item and Markers back to the main inventory; <paramref name="token"/> null for any kept
     /// signature. A full inventory keeps the record for the next try.</summary>
@@ -94,6 +121,8 @@ static class HeistSignature
             if (items.TryReceive(back, ShapeOf) is not { } received) return;
             if (!CharacterSaves.RemoveModuleData(CharacterName(p), Key))
                 throw new InvalidOperationException("Heist signature could not be cleared");
+            Forget(p);
+            Saves.Db.OnRollback(() => Forget(p));
             change = received;
         });
         if (change is null)
