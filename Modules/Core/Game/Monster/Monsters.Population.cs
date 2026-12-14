@@ -162,11 +162,16 @@ public static partial class Game
         // A boss a quest brings (an NPC that turns into it, a second form, an object's use: Quests.QuestSpawned) is not
         // placed with the area.
         var vinktar = layout.Id == VinktarSquare.Area ? VinktarSquare.Plan(layout.Level) : null;
+        bool olmec = layout.Id == OlmecsSanctum.Area && OlmecsSanctum.BossPoint(layout.Level?.RoomObjects) is not null;
+        bool cowardsTrial = layout.Id == UniqueMapFloors.CowardsTrial
+            && UniqueMapFloors.BossPoint(layout.Level?.RoomObjects) is not null;
         bool Spawnable(int row) => Monsters.Find(row.ToString()) is { Supported: true } v && Emerges.CanPlace(v)
             && !(vinktar is not null && (v.Row == VinktarSquare.AvatarRow || VinktarSquare.IsGuardian(v.Row)))
             && !(layout.Id == BossForms.MaelstromArea && v.Id == BossForms.MaelstromSecond)
             // The Apex Assembly rises once its three arms are augmented (Machinarium.cs).
             && !Machinarium.HoldsBoss(layout.Id, v.Id)
+            && !(olmec && v.Id == OlmecsSanctum.CentralBoss)
+            && !(cowardsTrial && v.Id == UniqueMapFloors.TrialBoss)
             && !(taxEncounter && DeathAndTaxes.IsAvatar(v.Id))
             && !(maoKunEncounter && v.Id == MaoKun.Boss)
             && !(twilightTemple && TwilightTemple.IsBoss(v.Row))
@@ -187,6 +192,11 @@ public static partial class Game
         points.AddRange(AreaPopulation.SpawnerPoints(area, objects, row => Monsters.Find(row.ToString())?.Id));
         if (layout.Level?.TileBossSpawners is { Count: > 0 } tileSpawners)
             points.AddRange(AreaPopulation.SpawnerPoints(area, tileSpawners, row => Monsters.Find(row.ToString())?.Id));
+        // Whakawairua Tuahu has a ring of spawners in the arena, not a named mapboss point.
+        if (layout.Id == "MapWorldsStrandUnique" && layout.Level is { } strand)
+            foreach (var obj in strand.RoomObjects)
+                if (obj.Type == "Metadata/Terrain/EndGame/MapShipGraveyardCagan/Objects/BossSpawner")
+                    points.Add(new("mapboss", obj.X, obj.Y, obj.Rotation));
         // A shrine the level generator placed is guarded (ShrineGuards): its own pack rows when the Shrines row names
         // them, else one of the area's packs at that pack's own count. A shrine too close to an entrance or waypoint is not
         // guarded (the 1.0.0d note). The guards are planned with the area's monsters, so an instance keeps them and a
@@ -243,14 +253,18 @@ public static partial class Game
         if (layout.Level?.Records is { Count: > 0 } records)
         {
             var directPacks = area.Direct();
-            var (extraPoints, directMonsters) = AreaPopulation.LayoutRoomPoints(records, directPacks.ContainsKey);
+            // The Precinct's seven exiles share a single named pack marker in the generated boss room.
+            bool precinct = layout.Id == "MapWorldsPrecinct";
+            bool NamedPack(string name) => directPacks.ContainsKey(name) || precinct && name == "mapbossexilepack";
+            var (extraPoints, directMonsters) = AreaPopulation.LayoutRoomPoints(records,
+                precinct ? NamedPack : directPacks.ContainsKey);
             foreach (var ep in extraPoints)
             {
                 // The captured room index has no directly named pack points, so a captured room still gives those.
-                bool captured = ep.Room is { } cr && capturedSet.Contains(cr) && !directPacks.ContainsKey(ep.Name);
+                bool captured = ep.Room is { } cr && capturedSet.Contains(cr) && !NamedPack(ep.Name);
                 if (InFeatureArea(ep.X, ep.Y) || captured || ep.Room is { } r && trialSet.Contains(r)) continue;
                 if (!points.Any(existing => existing.Name == ep.Name && Math.Abs(existing.X - ep.X) <= 3 && Math.Abs(existing.Y - ep.Y) <= 3))
-                    points.Add(ep);
+                    points.Add(precinct && ep.Name == "mapbossexilepack" ? ep with { Name = "mapboss" } : ep);
             }
             layoutDirectMonsters = directMonsters;
         }
