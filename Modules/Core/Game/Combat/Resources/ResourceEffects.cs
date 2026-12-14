@@ -184,12 +184,8 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         // explicit/source/death/connection retirement keeps the existing copied-effect cleanup policy.
         if (player is not null && (Rules is not { IsActive: false } || Source is { IsActive: false }
             || player.Closed || player.RageRetired))
-        {
             foreach (var effect in player.FlaskEffects.End(e => e.CopyManaToLife))
                 if (effect.Buff != 0) retired.Add((player.Id, effect.Buff));
-            // A recovery unique flask's own icon goes with the last of its use's effects.
-            if (player.Frames.Area is not null) Game.EndRecoveryUniqueFlaskBuffs(player);
-        }
         Mana.Clear(); PlayerBlind.Clear(); Targets.Clear(); DelayedHitLifeLoss.Clear(); TransferCheckpoint = null;
     }
 }

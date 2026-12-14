@@ -194,7 +194,7 @@ public static partial class Game
     // stops the client's too); any change of action speed re-times the walk.
     public static void PlayerAilmentsChangedLocked(Player player, double previousAction, double now)
     {
-        double frozenUntil = player.ElementalAilments.ActionHeldUntil(now);
+        double frozenUntil = player.ElementalAilments.FreezeUntil(now);
         if (player.ElementalAilments.ActionFactor(now) == 0 && (previousAction != 0 || frozenUntil > player.FreezeHeldUntil))
         {
             player.FreezeGeneration++;
@@ -229,7 +229,6 @@ public static partial class Game
         {
             DissolutionOfTheFlesh.Reset(player);
             player.ElementalAilments.Clear();
-            player.ElementalAilments.ReleaseActionStops();
             player.RuleAilments.Clear();
             player.IncomingAilments.Clear();
             ClearFlaskMovementImmunity(player);
@@ -709,7 +708,11 @@ public static partial class Game
 
     public static bool PlayerActionBlocked(Player player, double requestedAt, double now, bool instant = false) =>
         player.HitRecovery.BlocksInput(requestedAt, now) || player.ElementalAilments.ActionFactor(now) == 0
+        || FlaskPetrified(player, now) && EffectivePlayerActionFactor(player) <= 0
         || !instant && VaalArcticArmourActive(player, now);
+
+    static bool FlaskPetrified(Player player, double now) => player.UtilityFlaskEffects.Any
+        && player.UtilityFlaskEffects.HasActiveLocalStat(Stat.LocalFlaskIsPetrified, now);
 
     /// <summary>The signed <c>action_speed_-%</c> from the character's raw sources and dev overrides: positive is slower.
     /// The client's own action-speed bucket, and the planned ActionSpeed/EffectClock contract (#246), keep it separate
@@ -763,7 +766,7 @@ public static partial class Game
                 && AffectingAuras(player).Any(a => AuraCatalog.Family(a.EffectId) == "Haste")
             || get(Stat.UnaffectedByCursesWhileAffectedByZealotry) != 0
                 && AffectingAuras(player).Any(a => AuraCatalog.Family(a.EffectId) == "Zealotry");
-        double factor = player.ElementalAilments.TotalActionFactor(now, get(Stat.ActionSpeedMinusPct) - extra,
+        double factor = FlaskPetrified(player, now) ? 0 : player.ElementalAilments.TotalActionFactor(now, get(Stat.ActionSpeedMinusPct) - extra,
             get(Stat.ActionSpeedMinusPctFromChill))
             * (unaffectedByTc ? 1 : TemporalChainsActionFactor(get(Stat.TemporalChainsActionSpeedPlusPctFinal)));
         if (get(Stat.ActionSpeedCannotBeReducedBelowBase) != 0) factor = Math.Max(1, factor);
