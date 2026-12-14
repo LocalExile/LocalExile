@@ -808,7 +808,8 @@ public static partial class Game
     static double BaseOverTimeFactor(DamageType type, Func<uint, int> get, bool inCausticCloud)
     {
         long inc = (long)get(Stat.BaseDamageTakenPlusPct) + get(Stat.DegenEffectPlusPct)
-            + TypedDotIncreasedPct(type, get, inCausticCloud);
+            + TypedDotIncreasedPct(type, get, inCausticCloud)
+            + (get(Stat.OnLowLife) != 0 ? get(Stat.DamageTakenPlusPctOnLowLife) : 0);
         double factor = Math.Max(0, 1 + inc / 100.0);
         if (type == DamageType.Physical)
             factor *= Math.Max(0, 1 - Math.Clamp(ChargeEffects.Reduction(get).Physical, 0, 100) / 100.0);

@@ -378,7 +378,9 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (conn, _) => { MapBeyond.Leave(conn); return Task.CompletedTask; });
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, MapBeyond.PlayerStats);
         GameEvents.StateBuilding.Add(module.Manifest.Id, MapBeyond.Describe);
+        GameEvents.AreaTick.Add(module.Manifest.Id, global::Game.MapHexfieldBinding);
         GameEvents.AreaTick.Add(module.Manifest.Id, global::Game.CreepingAgonyBinding);
+        GameEvents.PlayerHitMonster.Add(module.Manifest.Id, global::Game.ApplyPlayerPunishmentOnHit);
         module.Lifetime.Own(IncomingResourceDefences.HandOverFinalTaken([MapBeyond.BossLessDamageStat, Stat.SoulLinkGrantsDamageTakenPlusPctFinal,
             Stat.DamageTakenPlusPctIfNotHitRecentlyFinal, Stat.DamageTakenPlusPctFinalIfYouHaveAnActiveTotemFromAbyssBloodline,
             RageStats.PainshedTakenFinal]));

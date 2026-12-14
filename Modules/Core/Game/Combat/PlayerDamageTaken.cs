@@ -227,7 +227,8 @@ public static class PlayerDamageTaken
 
     internal static int IncreasedPct(DamageType type, bool melee, Func<uint, int> get, bool spell, bool projectile)
     {
-        int genericInc = get(Increased), typedInc = get(TypedIncreased(type));
+        int genericInc = get(Increased) + (get(Stat.OnLowLife) != 0 ? get(Stat.DamageTakenPlusPctOnLowLife) : 0),
+            typedInc = get(TypedIncreased(type));
         long elemInc = DamageTypes.IsElemental(type) ? (long)get(ElementalIncreased) + get(ItemChargeDefences.ElementalHitTaken) : 0;
         int meleeInc = melee ? get(MeleeIncreased) : 0, spellInc = spell ? get(SpellIncreased) : 0,
             projInc = projectile ? get(Stat.ProjectileDamageTakenPlusPct) : 0,
