@@ -1223,9 +1223,13 @@ public static partial class Game
         var from = g.Monster.Walk.Position(now);
         var to = target.Walk.Position(now);
         var cull = Cull.Of(effects.Stats, a.Stats, critical, a.Attack.Spell).WithWeapon(g.Weapon?.LocalSources);
+        bool conditionalWeaponCull = !a.Attack.Spell && !a.Attack.Secondary
+            && (effects[Stat.CullingStrikeOnBurningEnemies] != 0 && BurningTarget(player, target)
+                || effects[Stat.CullingStrikeOnFrozenEnemies] != 0
+                    && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0);
         cull = cull with
         {
-            Threshold = Math.Max(cull.Threshold, MinionCullLocked(player, g, from, now).Threshold),
+            Threshold = Math.Max(conditionalWeaponCull ? 10 : 0, Math.Max(cull.Threshold, MinionCullLocked(player, g, from, now).Threshold)),
             MinionRecipient = g,
             CannotKill = cull.CannotKill || MinionIgniteKillRule(currentPlayer, target, now).CannotKill,
         };
