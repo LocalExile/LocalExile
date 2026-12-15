@@ -185,6 +185,7 @@ public sealed class HeistMissionController
             if (startSeconds > 0) await Timer(peer, startSeconds);
             if (finished) await Timer(peer, 0);
             await PlayerOf(peer).Send(packet, $"0x0164 Heist wing {plan.WingIndex} alert level {alert:0.000}");
+            if (triggered || finished) await HeistContractTracker.Refresh(peer, plan);
             if (finished || (int)(before * 4) != (int)(alert * 4)) await HeistAlertModifiers.Apply(peer, plan, state);
         });
         if ((triggered || finished) && LiveAreaPlayer(player, player.Instance) is { } runner)
@@ -265,6 +266,7 @@ public sealed class HeistMissionController
         {
             if (sec == 0) await HeistAlertModifiers.Apply(peer, plan, state);
             await Timer(peer, sec);
+            if (sec == 0) await HeistContractTracker.Refresh(peer, plan);
         });
     }
 }

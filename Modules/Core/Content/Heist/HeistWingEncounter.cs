@@ -111,8 +111,9 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
     {
         var encounter = new HeistWingEncounter(missions, contractRules);
         string id = module.Manifest.Id;
-        GameEvents.PlayerEntered.Add(id, encounter.Enter);
-        GameEvents.LocalGateUsed.Add(id, encounter.Enter);
+        GameEvents.AreaQuestFlags.Add(id, p => HeistContractTracker.Flags(p, missions));
+        GameEvents.PlayerEntered.Add(id, p => encounter.Enter(p, initial: true));
+        GameEvents.LocalGateUsed.Add(id, p => encounter.Enter(p, initial: false));
         GameEvents.AreaTick.Add(id, start => HeistTables.IsMissionArea(start.Layout.Id, start.Layout.Hash) ? HeistWingGuards.Follow : null);
         HeistWingGuards.Register(module);
         HeistBarriers.Register(module, missions);
@@ -135,7 +136,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
             if (HeistTrip.Current(p) is not { } plan) return Task.CompletedTask;
             var prompt = died && plan.Quest != null ? HeistQuest.RestorePrompt(p) : Task.CompletedTask;
             HeistExtraction.Forfeit(p);
-            return prompt;
+            return died && plan.Quest is null ? HeistContractTracker.Refresh(p, plan) : prompt;
         }
     }
 
@@ -146,33 +147,44 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
             && (plan.Blueprint || HeistRewards.Objective(p, plan) is { Supported: true }))
         && ItemsFor(p).Find(HeistTables.HeistCoinPath) is { Supported: true };
 
-    async Task Enter(Player p)
+    async Task Enter(Player p, bool initial)
     {
         if (HeistTrip.Current(p) is not { } run || p.LeavingArea || p.Closed) return;
-        // Each admitted player can direct the crew. Target selection and the
-        // payout remain restricted to the leader in Use and HeistExtraction.
+        var instance = p.Instance;
+        if (initial) await HeistProgress.SendState(p, reason: "entered Heist");
+        var plan = HeistTrip.WingAt(p);
+        if (plan is not null)
+        {
+            if (plan.Quest is not null) await HeistQuest.Enter(p, plan);
+            await Activate(p, plan);
+        }
+        else if (!run.Blueprint && run.Quest is null) await HeistWingGuards.EntranceCrew(p, run);
+        if (p.Closed || p.LeavingArea || p.Instance != instance) return;
+
+        // A regular contract already has a crew at its entrance. A shared blueprint
+        // entrance must instead forget the previous wing before enabling controls.
+        var roster = plan ?? (!run.Blueprint && run.Quest is null ? run : null);
+        var crew = roster is null ? [] : Crew(p, roster);
+        await PlayerOf(p).Send(InstanceHeist.ContractCrew(contractRules, crew), $"Heist crew ({crew.Length})");
+        await PlayerOf(p).Send(InstanceHeist.ContractActor(contractRules, 0), "Heist clear job controls");
+        if (initial && !run.Blueprint && run.Quest is null && HeistRewards.Objective(p, run) is { } target)
+            await PlayerOf(p).Send(HeistContractTracker.Packet(target.Row), "0x015f Heist contract tracker");
+        await HeistContractTracker.Refresh(p, run);
+        if (p.Closed || p.LeavingArea || p.Instance != instance) return;
         await PlayerOf(p).Send(InstanceHeist.ContractActor(contractRules, p.Id), "Heist job controls");
         await missions.OnPlayerEntered(p);
-        if (HeistTrip.WingAt(p) is not { } plan)
-        {
-            await PlayerOf(p).Send(InstanceHeist.ContractCrew(contractRules, []), "Heist entrance crew cleared");
-            if (!await HeistExtraction.Collect(p, run))
-                await PlayerOf(p).Tell("Make room in your inventory, then use the exit portal to collect your reward.");
-            return;
-        }
-        if (plan.Quest is not null) await HeistQuest.Enter(p, plan);
-        var instance = p.Instance;
-        await Activate(p, plan);
-        if (p.Closed || p.LeavingArea || p.Instance != instance) return;
-        await HeistTrinket.Show(p, plan);
+        if (plan is not null) await HeistTrinket.Show(p, plan);
+        else if (!await HeistExtraction.Collect(p, run))
+            await PlayerOf(p).Tell("Make room in your inventory, then use the exit portal to collect your reward.");
+    }
+
+    static InstanceHeist.Companion[] Crew(Player p, HeistContractPlan plan) =>
         // The hired NPC is one companion even when the blueprint assigns several jobs.
-        var crew = plan.Wing.Jobs.Select((job, slot) => (job.Row, Npc: plan.Wing.Crew[slot]))
+        plan.Wing.Jobs.Select((job, slot) => (job.Row, Npc: plan.Wing.Crew[slot]))
             .GroupBy(j => j.Npc)
             .Select(g => new InstanceHeist.Companion(HeistWingGuards.CompanionId(p, plan, g.Key),
                 g.Key, 1, g.Select(j => j.Row).Distinct().ToArray()))
-            .Where(c => c.EntityId != 0).ToArray();
-        await PlayerOf(p).Send(InstanceHeist.ContractCrew(contractRules, crew), $"Heist wing {plan.WingIndex} crew ({crew.Length})");
-    }
+            .Where(c => c.EntityId != 0 && p.Area.Monsters.TryGetValue(c.EntityId, out var ally) && !ally.Dead).ToArray();
 
     async Task Activate(Player p, HeistContractPlan plan)
     {
@@ -461,6 +473,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 int display = box.Display.Components.ToList().IndexOf("HeistRewardDisplay");
                 await SendWorldRecord(p, box.Id, InstanceEntities.RewardDisplayUpdate(box.Id, (byte)display,
                     new RewardDisplayData(target, OpenAttempts: 1)), $"Heist display {box.Id} cracked");
+                await HeistContractTracker.Found(p, plan);
                 return;
             }
             bool avoided = false;

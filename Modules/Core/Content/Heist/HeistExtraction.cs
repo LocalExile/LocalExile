@@ -14,6 +14,15 @@ static class HeistExtraction
     static string Secured(HeistContractPlan plan) => $"Heist.secured.{plan.WingIndex}";
     static string Paid(HeistContractPlan plan) => $"Heist.paid.{plan.WingIndex}";
     static string Member(HeistContractPlan plan, Player p) => $"Heist.participant.{plan.WingIndex}.{CharacterName(p)}";
+    static string Claim(Player p, HeistContractPlan plan) =>
+        HeistTrip.IsOwner(p) ? Paid(plan) : Paid(plan) + "." + CharacterName(p);
+
+    internal static string? Phase(Player p, HeistContractPlan plan)
+    {
+        if (p.Instance.HasState(Claim(p, plan))) return "HeistMissionComplete";
+        if (p.Instance.HasState(Lost(plan))) return "HeistMissionFailed";
+        return CanCollect(p, plan) ? "HeistMissionAcquiredObjective" : null;
+    }
 
     public static bool Taken(Player p, HeistContractPlan plan) => Taken(p.Instance, plan);
     public static bool Taken(InstanceState instance, HeistContractPlan plan) =>
@@ -176,7 +185,7 @@ static class HeistExtraction
             if (!CanCollect(p, plan)) continue;
             bool owner = HeistTrip.IsOwner(p);
             if (owner) instance.SetState(Secured(plan));
-            string claim = owner ? Paid(plan) : Paid(plan) + "." + CharacterName(p);
+            string claim = Claim(p, plan);
             if (instance.HasState(claim)) continue;
             var items = ItemsOf(p);
             bool needsItem = owner && HeistQuest.GrantsItem(plan);
@@ -248,6 +257,7 @@ static class HeistExtraction
                 if (owner && plan.Quest is not null) await HeistQuest.Complete(p, plan);
             }
             await HeistProgress.SendState(p, progress, "Heist wing complete");
+            await HeistContractTracker.Refresh(p, plan);
         }
         return complete;
     }

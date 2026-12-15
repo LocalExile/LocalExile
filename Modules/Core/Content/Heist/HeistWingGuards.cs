@@ -299,6 +299,20 @@ static partial class HeistWingGuards
         p.Instance.ContentState.TryGetValue(CompanionSlot(plan, hired), out var value) && uint.TryParse(value, out uint id)
             ? id : 0;
 
+    internal static async Task EntranceCrew(Player p, HeistContractPlan plan)
+    {
+        var instance = p.Instance;
+        foreach (byte hired in plan.Wing.Crew.Distinct())
+        {
+            if (p.Instance != instance || p.Closed || p.LeavingArea) return;
+            await Companion(p, plan, hired);
+            // Do not recall a shared rogue while another member is still inside.
+            if (p.Instance == instance && !p.Frames.Players().Any(peer => peer != p && peer.Instance == instance
+                && !peer.Closed && !peer.LeavingArea && HeistTrip.WingAt(peer) is not null))
+                await FollowRogue(p, p, CompanionId(p, plan, hired), recover: false);
+        }
+    }
+
     // Some door animations and objective-only effects have nonzero damage.
     // Keep only the rogue attacks, with their own client cooldowns. As for
     // Einhar, minimum range is measured to the player by the kit selector.
