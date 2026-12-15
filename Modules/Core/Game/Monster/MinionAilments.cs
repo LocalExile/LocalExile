@@ -85,10 +85,13 @@ public static partial class Game
         double igniteMore = controlledBlaze ? ControlledBlazeIgniteFactor(
             GolemStat(own, Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinal),
             GolemStat(own, Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinalMaximum), recentIgnites) : 1;
+        bool alwaysIgnites = minion.Monster.Effects[Stat.AlwaysIgniteWhileBurning] != 0
+            && BurningTarget(player, minion.Monster, now);
         var ignite = profile.Ignite with
         {
             Loot = loot,
-            Chance = ActorScale.Saturate((long)profile.Ignite.Chance + target.Effects[Stat.ChanceToBeIgnitedPct]),
+            Chance = alwaysIgnites && minion.Monster.Effects[Stat.NeverIgnite] == 0
+                ? 100 : ActorScale.Saturate((long)profile.Ignite.Chance + target.Effects[Stat.ChanceToBeIgnitedPct]),
             Seconds = profile.Ignite.Seconds * MonsterIgnites.SelfDuration(n => target.Effects[n]),
             Min = profile.Ignite.Min * igniteMore, Max = profile.Ignite.Max * igniteMore,
             CriticalMin = profile.Ignite.CriticalMin * igniteMore, CriticalMax = profile.Ignite.CriticalMax * igniteMore,
