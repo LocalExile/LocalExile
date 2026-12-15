@@ -293,6 +293,8 @@ public static partial class Game
         int sweepMultiplier = (overlay.RetainedAttack?.CriticalMultiplier ?? overlay.SuspendedSpell?.CriticalMultiplier
                 ?? SupportedCriticalMultiplier(player, skillId, sourceWeapon))
             + state.FlurryBonus.CriticalMultiplier;
+        if (state.FinalSpellRepeat)
+            sweepMultiplier = CriticalStrikePolicy.FinalRepeatMultiplier(sweepMultiplier, playerStats, skillStats);
         AttackAccuracyProfile accuracy = default;
         AttackAccuracyProfile offHandAccuracy = default;
         if (!state.Spell)
@@ -1256,6 +1258,8 @@ public static partial class Game
         }
         long targetExtraCrit = (snap.VsBleedingCritIncrease != 0 && m.Bleeds.IgnitedAt(hitAt) ? snap.VsBleedingCritIncrease : 0)
             + (snap.VsFullLifeCritIncrease != 0 && m.MaxLife > 0 && m.Life >= m.MaxLife ? snap.VsFullLifeCritIncrease : 0);
+        if (state.FinalSpellRepeat)
+            targetExtraCrit += CriticalStrikePolicy.FinalRepeatIncrease(playerStats, skillStats);
         if (state.Hand == AttackHand.Both && state.OffCritical is int offCritical && !state.Spell)
         {
             var both = BothHandCritCaches.GetOrCreateValue(snap);

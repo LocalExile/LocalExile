@@ -762,6 +762,10 @@ public static partial class Game
         bool trackTrajectoryDamage = damagePerChain != 0 || damagePerPierce != 0 || damagePerRemainingChain != 0
             || damagePerPreviousHit != 0 || distanceDamage.HasIncrease;
         int criticalMultiplier = SupportedCriticalMultiplier(player, skillId, handWeapon, hand: swingHand);
+        bool finalSpellRepeat = spell && repeat > 0 && repeatsLeft == 0;
+        long repeatCrit = finalSpellRepeat ? CriticalStrikePolicy.FinalRepeatIncrease(playerStats, own) : 0;
+        if (finalSpellRepeat)
+            criticalMultiplier = CriticalStrikePolicy.FinalRepeatMultiplier(criticalMultiplier, playerStats, own);
         if (!spell && criticalRoll.AmbushExerted)
             criticalMultiplier = ActorScale.Add(Stat.BaseCriticalStrikeMultiplier, criticalMultiplier, criticalRoll.AmbushCritMultiplier);
         if (concoction.CriticalMultiplier != 0)
@@ -774,7 +778,7 @@ public static partial class Game
             ? Get(Stat.ArrowCriticalStrikeChancePlusPctMaxAsDistanceTravelledIncreases) : 0;
         ArrowDistanceCritical? distanceCritical = null;
         int chance = arrowDistanceCrit <= 0
-            ? SupportedCriticalChanceFor(player, skillId, release: true, extraIncrease: 0,
+            ? SupportedCriticalChanceFor(player, skillId, release: true, extraIncrease: repeatCrit,
                 weaponCritical: handCritical, extraBaseCrit: exertedBaseCrit, projectileContact: true)
             : SupportedCriticalChanceFor(player, SupportedSkill(player, skillId), release: true, extraIncrease: 0,
                 weaponCritical: handCritical, extraBaseCrit: exertedBaseCrit, caster: null, projectileContact: true,
@@ -792,7 +796,7 @@ public static partial class Game
             FarArrowHitMorePct = projectileAttack && firesArrows
                 && hitInputs is { WieldingBow: true, Secondary: false }
                 ? Get(Stat.UniqueFoulbornChinSolNotCloseRangeBowDamagePlusPctFinal) : 0,
-            FinalSpellRepeat = spell && repeat > 0 && repeatsLeft == 0,
+            FinalSpellRepeat = finalSpellRepeat,
             DirectAttackContact = hitInputs is { Attack: true, Secondary: false },
             Secondary = hitInputs?.Secondary == true,
             FreezingBowTrigger = weaponAttack && totem is null && swingHand == AttackHand.Main && attackSource?.Bow == true
@@ -807,8 +811,8 @@ public static partial class Game
             NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(playerStats, own),
             // Child stages and release specialization can introduce areas after this root is resolved.
             AreaHit = areaHitInputs is null ? DamagePacket.Empty : SupportedHitFrom(areaHitInputs, suppress: false, additionalIncreased: exertedIncreased),
-            VsBlindedCriticalChance = SupportedCriticalChanceVsBlinded(player, skillId, release: true, handCritical, extraIncrease: 0, extraBaseCrit: exertedBaseCrit, projectileContact: true),
-            VsGroundCriticalChance = SupportedCriticalChanceVsGround(player, skillId, release: true, handCritical, extraIncrease: 0, extraBaseCrit: exertedBaseCrit, stats: playerStats, projectileContact: true),
+            VsBlindedCriticalChance = SupportedCriticalChanceVsBlinded(player, skillId, release: true, handCritical, extraIncrease: repeatCrit, extraBaseCrit: exertedBaseCrit, projectileContact: true),
+            VsGroundCriticalChance = SupportedCriticalChanceVsGround(player, skillId, release: true, handCritical, extraIncrease: repeatCrit, extraBaseCrit: exertedBaseCrit, stats: playerStats, projectileContact: true),
             ActualCaster = actualCaster,
             FromTotem = totem is not null, FromTrapOrMine = placedMine.HasValue, FromMine = placedMine == true,
             Effect = gem.Effect, Level = gem.Level, Quality = gem.Quality, SourceSkill = skillId, Gem = gem.Gem,

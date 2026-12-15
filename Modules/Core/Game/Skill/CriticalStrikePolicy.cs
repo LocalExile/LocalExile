@@ -85,9 +85,22 @@ public static class CriticalStrikePolicy
                 [chancePerMyriad, extraRolls, bifurcate ? 1 : 0]), 0, 10_000);
     }
 
+    internal static long FinalRepeatIncrease(IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int> own) =>
+        (long)stats.GetValueOrDefault(Stat.SpellSkillsCriticalStrikeChancePlusPctOnFinalRepeat)
+        + own.GetValueOrDefault(Stat.SpellSkillsCriticalStrikeChancePlusPctOnFinalRepeat);
+
+    internal static int FinalRepeatMultiplier(int ordinary, IReadOnlyDictionary<uint, int> stats,
+        IReadOnlyDictionary<uint, int> own)
+    {
+        long bonus = (long)stats.GetValueOrDefault(Stat.SpellSkillsCriticalStrikeMultiplierPlusOnFinalRepeat)
+            + own.GetValueOrDefault(Stat.SpellSkillsCriticalStrikeMultiplierPlusOnFinalRepeat);
+        return bonus == 0 ? ordinary : Game.CriticalHitMultiplier(ordinary + bonus, stats, own);
+    }
+
     // Average the original cast and its repeats. A forced final repeat bypasses luck and the second roll.
     internal static (int Chance, int Effective, int Twice, double Factor) SpellPanel(IReadOnlyDictionary<uint, int> stats,
-        IReadOnlyDictionary<uint, int> own, int chance, int multiplier, int luck, bool bifurcate, int repeats)
+        IReadOnlyDictionary<uint, int> own, int chance, int multiplier, int luck, bool bifurcate, int repeats,
+        int? finalChance = null)
     {
         bool Has(uint key) => stats.GetValueOrDefault(key) != 0 || own.GetValueOrDefault(key) != 0;
         bool finalOnly = Has(Stat.SpellSkillsNeverCritExceptOnFinalRepeat);
@@ -97,11 +110,13 @@ public static class CriticalStrikePolicy
         int effective = EffectiveChance(ordinary, luck, bifurcate);
         int twice = DoubleCriticalChance(ordinary, luck, bifurcate);
         double factor = DamageFactor(stats, ordinary, multiplier, luck, bifurcate: bifurcate);
-        if (repeats <= 0 || !finalOnly && !forced) return (ordinary, effective, twice, factor);
+        if (repeats <= 0) return (ordinary, effective, twice, factor);
+        int lastMultiplier = FinalRepeatMultiplier(multiplier, stats, own);
+        int final = forced ? 10_000 : finalChance ?? chance;
+        if (!forced && final == ordinary && lastMultiplier == multiplier) return (ordinary, effective, twice, factor);
 
         int Average(int initial, int last) => (int)Math.Round(((double)initial * repeats + last) / (repeats + 1d));
-        int final = forced ? 10_000 : chance;
-        double lastFactor = DamageFactor(stats, final, multiplier, luck, bifurcate: !forced && bifurcate);
+        double lastFactor = DamageFactor(stats, final, lastMultiplier, luck, bifurcate: !forced && bifurcate);
         return (Average(ordinary, final), Average(effective, EffectiveChance(final, luck, bifurcate)),
             Average(twice, forced ? 0 : DoubleCriticalChance(final, luck, bifurcate)),
             (factor * repeats + lastFactor) / (repeats + 1d));
