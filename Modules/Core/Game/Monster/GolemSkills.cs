@@ -80,6 +80,26 @@ public static partial class Game
         return new(Capped(DamageType.Fire), Capped(DamageType.Cold), Capped(DamageType.Lightning), Capped(DamageType.Chaos));
     }
 
+    // Include the same family inputs in the live refresh key and in the initial summon.
+    static (int Damage, int Resistance, int Speed, int Life, int Area, int PhysicalDot) SummonFamilyStats(
+        string kind, IReadOnlyDictionary<uint, int> owner)
+    {
+        int Get(uint key) => GolemStat(owner, key);
+        return kind switch
+        {
+            "Spectre" => (Get(Stat.SpectreDamagePlusPct), Get(Stat.SpectreElementalResistancesPct),
+                Get(Stat.SpectreAttackAndCastSpeedPlusPct), Get(Stat.SpectreMaximumLifePlus), 0, 0),
+            "AnimatedGuardian" => (Get(Stat.AnimateGuardianDamagePlusPct), Get(Stat.AnimateGuardianElementalResistancesPct), 0, 0, 0, 0),
+            "AnimatedWeapon" or "VaalAnimatedWeapon" => (Get(Stat.AnimateWeaponDamagePlusPct), 0, 0, 0, 0, 0),
+            "Skeleton" or "VaalSkeleton" => (Get(Stat.SkeletonsDamagePlusPct), 0, 0, 0, 0, 0),
+            "Reaper" => (Get(Stat.SummonedReaperDamagePlusPct), 0, 0, 0, 0, Get(Stat.SummonedReaperPhysicalDotMultiplierPlus)),
+            "Absolution" or "VaalAbsolution" => (0, 0, 0, 0, Get(Stat.AbsolutionMinionAreaOfEffectPlusPct), 0),
+            _ when kind == "VaalDomination" || kind.StartsWith("Dominating", StringComparison.Ordinal)
+                => (Get(Stat.DominatingBlowMinionDamagePlusPct), 0, 0, 0, 0, 0),
+            _ => default,
+        };
+    }
+
     public static MonsterModSet GolemModifiers(Player player, GolemState.Golem golem,
         IReadOnlyDictionary<uint, int> playerStats, double at = double.NegativeInfinity,
         GolemOwnerResistances? ownerResistances = null)
@@ -415,6 +435,13 @@ public static partial class Game
             values.Remove(Stat.BasePhysicalDamageReductionRating);
         if (!golem.Definition.IsGolem)
         {
+            var summon = SummonFamilyStats(golem.Definition.Kind, playerStats);
+            AddStat(Stat.DamagePlusPct, summon.Damage);
+            AddStat(Stat.BaseResistAllElementsPct, summon.Resistance);
+            AddStat(Stat.AttackAndCastSpeedPlusPct, summon.Speed);
+            AddStat(Stat.BaseMaximumLife, summon.Life);
+            AddStat(Stat.BaseSkillAreaOfEffectPlusPct, summon.Area);
+            AddStat(Stat.PhysicalDotMultiplierPlus, summon.PhysicalDot);
             if (golem.Definition.Kind == "RagingSpirit" && Get(Stat.RagingSpiritDamagePlusPct) is int spiritDamage and not 0)
                 values[Stat.DamagePlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.DamagePlusPct) + spiritDamage);
             if (golem.Definition.Kind == ArbalistFamily)
@@ -1069,6 +1096,7 @@ public static partial class Game
         hash.Add(MinionOwnerAttackCritical(player, playerStats));
         hash.Add(SharedMinionStrength(playerStats));
         hash.Add(GuardianAnimatedWeaponDamage(player, golem, playerStats));
+        if (!golem.Definition.IsGolem) hash.Add(SummonFamilyStats(golem.Definition.Kind, playerStats));
         if (golem.Definition.Kind == "HolyRelic")
             hash.Add(GolemStat(playerStats, Stat.HolyRelicCooldownRecoveryPlusPct));
         if (golem.Definition.Kind == "RagingSpirit")
