@@ -296,9 +296,13 @@ public static partial class Game
                     && ReferenceEquals(state.Rules, CombatLifetime) && session.Active && !player.Paused
                     && player.PlayerLife > 0 && !player.LeavingArea && player.PendingTransfer is null
                     && SameTriggerSource(gem, SupportedSkill(player, skillId));
-                if (TryReleaseAutomaticPayload(player, session, skillId, gem, support, request.Aim, Current, now,
-                    label, out double readyAt, request.Target,
-                    imposed: kind == IncomingTriggerKind.DamageTaken ? state.ImposedReadyAt : null))
+                double readyAt = now;
+                bool released = DamageTakenNaturalCooldown(player, kind, skillId, gem, support) is { } cooldown
+                    ? TryReleaseDamageTakenNaturalPayload(player, session, skillId, gem, cooldown, request.Aim, Current, now, request.Target)
+                    : TryReleaseAutomaticPayload(player, session, skillId, gem, support, request.Aim, Current, now,
+                        label, out readyAt, request.Target,
+                        imposed: kind == IncomingTriggerKind.DamageTaken ? state.ImposedReadyAt : null);
+                if (released)
                 {
                     counter.ReadyAt = readyAt;
                     dispatched++;
@@ -365,6 +369,36 @@ public static partial class Game
                     "Cast on Death", out _, resolved.Value.Target, allowDead: true);
             }
         }
+    }
+
+    // CWDT adds a cooldown only where the spell has a shorter one. Guards already manage their shared uses.
+    static SingleUseCooldown? DamageTakenNaturalCooldown(Player player, IncomingTriggerKind kind, ushort skill,
+        SupportedGem gem, GemSupports.Applied support) =>
+        kind == IncomingTriggerKind.DamageTaken && !TriggerGuardSpell(player, gem)
+        && CooldownForSkill(player, skill) is { } cooldown
+        && cooldown.BaseMilliseconds >= SkillsFor(player).CooldownMs(support.Gem.Effect, support.Gem.Level) ? cooldown : null;
+
+    static bool TryReleaseDamageTakenNaturalPayload(Player player, ProjectileSession session, ushort skillId, SupportedGem gem,
+        SingleUseCooldown cooldown, (int X, int Y) aim, Func<bool> current, double now, uint target)
+    {
+        if (!current()) return false;
+        CooldownUseTicket? ticket = null;
+        var release = PrepareTriggeredPayload(player, session, skillId, aim, current, triggerTarget: target, options: new()
+        {
+            FrostblinkRecovery = bonus =>
+            {
+                if (ticket is { } use) ApplyFrostblinkCooldownRecovery(player, skillId, use, bonus);
+            },
+        });
+        if (release is null || !TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { },
+                out ticket, null, true, null, skillId, current, reserveAttack: false, triggered: true,
+                advanceProjectiles: false, cooldownAt: now) || ticket?.TryExecute(player, gem.Effect) != true) return false;
+        ticket.CommitNativeUse(player, skillId, synchronizeProgress: true);
+        release();
+        if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
+            session.Enqueue(() => SendSkillCost(player, paid.Life, "CWDT cost"));
+        session.Enqueue(() => SendNativeCooldownRefresh(player));
+        return true;
     }
 
     static bool TryReleaseAutomaticPayload(Player player, ProjectileSession session, ushort skillId, SupportedGem gem,

@@ -260,11 +260,17 @@ public static partial class Game
             && Marked(player, PlayerStatStep.Onslaught);
     }
 
-    static bool OnslaughtOnKill(Player player, double now, bool taunted)
+    sealed record AttackKillOnslaught(int Chance);
+    static readonly RuleTable<SpawnedMonster, AttackKillOnslaught> AttackKillOnslaughts = new();
+
+    static bool OnslaughtOnKill(Player player, double now, bool taunted, SpawnedMonster? victim = null)
     {
         if (player.PlayerLife == 0) return false;
         var onslaught = KillOnslaughtOf(player);
         bool gained = onslaught.Kill(now, AreaRng(player));
+        if (victim is not null && AttackKillOnslaughts.TryGetValue(victim, out var attack)
+            && AttackKillOnslaughts.Remove(victim) && RandomRolls.Chance(attack.Chance, 100, AreaRng(player)))
+            gained |= onslaught.Gain(now, 4);
         if (taunted) gained |= onslaught.Gain(now, onslaught.TauntedKillMs / 1000d);
         return gained && Marked(player, PlayerStatStep.Onslaught);
     }

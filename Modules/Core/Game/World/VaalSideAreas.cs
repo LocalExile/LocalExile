@@ -244,6 +244,7 @@ public static partial class VaalSideAreas
                 || !GameServer.Core.World.PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (state.X, state.Y), 1))
                 return true;
             if (!instance.OpenChest(state.X, state.Y)) return true;
+            RecordOpenedChest(player);
             uint oldId = state.Id;
             uint openedId = instance.World.TakeObjectId();
             state.Id = openedId;

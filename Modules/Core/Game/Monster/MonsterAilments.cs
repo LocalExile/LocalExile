@@ -299,6 +299,22 @@ public static partial class Game
         }
     }
 
+    static void ApplyShockManaLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        int percent = stats.GetValueOrDefault(Stat.RecoverPctMaximumManaWhenEnemyShocked);
+        if (percent == 0 || player.PlayerLife == 0 || player.Pools.Mana == 0) return;
+        if (percent > 0 && (stats.GetValueOrDefault(Stat.NoManaRecovery) != 0 || ManaRecoveryBlocked(player, now)))
+            return;
+
+        var leech = LeechOf(player);
+        uint before = player.PlayerMana;
+        player.PlayerMana = RecoveryPool.Advance(before, (uint)UnreservedMana(player),
+            player.Pools.Mana * (double)percent / 100, ref leech.ManaInstantCarry);
+        if (player.PlayerMana == before) return;
+        leech.InstantManaChanged = true;
+        if (player.PlayerMana > before) TrimLeechLocked(player);
+    }
+
     static void RecoverLifeOnNewChillLocked(Player player, SpawnedMonster monster, MonsterElementalAilments.Effect effect,
         IReadOnlyDictionary<uint, int>? playerStats = null)
     {
@@ -888,6 +904,9 @@ public static partial class Game
         if (critical && owned && m.Hostile && !m.Invulnerable)
         {
             OverwhelmingMaliceOnCritLocked(player, playerStats, now, random);
+            if (player.PlayerLife > 0 && Player(Stat.ChanceToGainChaoticMightOnCritFor4SecondsPct) is int might and > 0
+                && RandomRolls.Chance(might, 100, random))
+                GrantChaoticMight(player, now, 4);
             if (player.PlayerLife > 0)
                 SpectralCompanionsOnCriticalLocked(player, m, sourceEffect, playerStats, now);
             if (Player(Stat.LosePctOfEsOnCrit) is > 0 and var shieldLoss && player.PlayerLife > 0)
@@ -996,15 +1015,22 @@ public static partial class Game
                 + Skill(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0;
         var galvanic = playerHit ? player.ProjectileRuntime?.GalvanicShockBonus() ?? default : default;
         Func<uint, int> skillStat = Skill;
-        bool prismaticSap = false;
-        if (playerAilmentOwned && Player(Stat.PrismaticSkillsAlwaysInflictSapped) != 0)
+        bool prismatic = false;
+        if (playerAilmentOwned && (Player(Stat.PrismaticSkillsAlwaysInflictSapped) != 0
+            || Player(Stat.PrismaticSkillsAlwaysScorch) != 0 || Player(Stat.PrismaticSkillsAlwaysInflictFrostburn) != 0))
         {
             int effect = sourceEffect >= 0 ? sourceEffect : sourceSkill != 0 ? SupportedSkill(player, sourceSkill).Effect : -1;
-            prismaticSap = effect >= 0 && SkillsFor(player).EffectHasGemTag(effect, "random_element");
+            prismatic = effect >= 0 && SkillsFor(player).EffectHasGemTag(effect, "random_element");
         }
         int Attacker(uint name)
         {
-            if (name == Stat.VirtualAlwaysInflictSapped && prismaticSap) return 1;
+            if (prismatic && name switch
+            {
+                Stat.VirtualAlwaysInflictSapped => Player(Stat.PrismaticSkillsAlwaysInflictSapped) != 0,
+                Stat.VirtualAlwaysInflictScorch => Player(Stat.PrismaticSkillsAlwaysScorch) != 0,
+                Stat.VirtualAlwaysInflictFrostburn => Player(Stat.PrismaticSkillsAlwaysInflictFrostburn) != 0,
+                _ => false,
+            }) return 1;
             int value = Player(name) + PanelStats.Of(name, skillStat);
             if (name == Stat.ChillMinimumSlowPct)
             {
@@ -1156,6 +1182,7 @@ public static partial class Game
             else if (effect.Kind == Kind.Shock)
             {
                 player.RecentEvents.Record(StatConditions.ShockedEnemy, now);
+                if (owned && playerAilmentOwned && m.Hostile) ApplyShockManaLocked(player, playerStats, now);
                 if (playerHit) player.ProjectileRuntime?.GalvanicOnShock(m, now);
                 if (owned && stormrider > 0 && chilledBeforeHit)
                     OnShockEnemyLocked(player, m, stormrider, chilledBeforeHit, random);
@@ -1235,6 +1262,13 @@ public static partial class Game
         int ContactStat(uint name)
         {
             int value = Player(name) + Skill(name);
+            if (!spell && name == Stat.MaimOnHitPct)
+            {
+                const uint againstBlind = Stat.AttackChanceToMaimOnHitPctVsBlindedEnemies;
+                long bonus = (long)Player(againstBlind) + Skill(againstBlind);
+                if (bonus != 0 && MonsterBlindValue(player, targetId, m, now).Less > 0)
+                    value = ActorScale.Saturate(value + bonus);
+            }
             return name == Stat.CoverInAshOnHitPct && owned && !m.Invulnerable
                 ? ActorScale.Saturate((long)value + BurningAshChance(player, playerStats, now)) : value;
         }

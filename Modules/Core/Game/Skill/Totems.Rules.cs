@@ -564,12 +564,12 @@ public static partial class Game
         TotemState.Aura? aura = null;
         if (SkillsFor(player).EffectId(effect) is { } id && TotemAuras.TryGetValue(id, out var source))
         {
-            var area = MergeSkillStats(AreaPlayerStats(player), own);
+            var area = SkillAreaStats(player, own, effect, CharacterPlayerStats(player));
             int Area(uint name) => (name == Stat.SkillAreaOfEffectPlusPct ? player.Pools.AuraAreaPct : 0)
                 + area.GetValueOrDefault(name);
             var buffStats = TotemBuffStats.GetValueOrDefault(source.Buff) ?? [];
             aura = new(source.Buff, SkillArea.Radius(source.Radius, Area, spell: true),
-                [.. buffStats.Where(own.ContainsKey).Select(s => (s, own[s])).Where(s => s.Item2 != 0)])
+                RejuvenationAuraStats(buffStats, own, Get(Stat.RejuvenationTotemPctLifeRegenerationAddedAsManaRegeneration)))
             {
                 HitRedirectPercent = own.GetValueOrDefault(Stat.VaalRejuvenationTotemPctDamageTakenAppliedToTotemInstead),
                 SkillAuraEffectPct = own.GetValueOrDefault(Stat.AuraEffectPlusPct),
@@ -1229,8 +1229,8 @@ public static partial class Game
     static bool TotemTargetable(SpawnedMonster m) =>
         m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, OwnerId: null, Asleep: false } && MinionMayTarget(m);
 
-    // Devouring Totem: while the player is missing Life or Mana it eats the nearest corpse within its totem range once
-    // per cast (1.0 s base, over its cast speed), giving the gem's own life and mana. The corpse is the totem's, not the
+    // Devouring Totem eats the nearest corpse and can roll one extra meal on the same cast.
+    // Each meal gives the gem's own life and mana. The corpse is the totem's, not the
     // player's: as for a totem's summon (SpellTotems.cs, playerConsumesCorpse: false) it meets no "consumed a corpse"
     // condition of his. The corpse the client holds goes with 0x2bd, and the totem plays its action at it.
     static void TotemDevourLocked(Player player, TotemState.Totem totem, TotemState.Devour devour, double now,
@@ -1248,26 +1248,34 @@ public static partial class Game
         mana &= GolemStat(playerStats, Stat.Of("cannot_recover_mana")) == 0;
         if (!life && !mana) return;
         double range = TotemTargetRange(player, totem.SkillId);
-        uint corpseId = 0; SpawnedMonster? corpse = null; (int X, int Y) at = totem.At; double nearest = double.MaxValue;
-        foreach (var (id, m) in player.Area.Monsters)
+        int extra = GolemStat(playerStats, Stat.DevouringTotemPctChanceToConsumeAdditionalCorpse);
+        int recovery = GolemStat(playerStats, Stat.DevouringTotemLeechPerSecondPlusPct);
+        for (int meal = 0; meal < 2; meal++)
         {
-            if (!IsCorpse(m)) continue;
-            var cell = m.Walk.Position(now);
-            double distance = Dist(cell, totem.At);
-            if (distance > range || distance >= nearest) continue;
-            nearest = distance; corpseId = id; corpse = m; at = cell;
+            uint corpseId = 0; SpawnedMonster? corpse = null; (int X, int Y) at = totem.At; double nearest = double.MaxValue;
+            foreach (var (id, m) in player.Area.Monsters)
+            {
+                if (!IsCorpse(m)) continue;
+                var cell = m.Walk.Position(now);
+                double distance = Dist(cell, totem.At);
+                if (distance > range || distance >= nearest) continue;
+                nearest = distance; corpseId = id; corpse = m; at = cell;
+            }
+            if (corpse is null) break;
+            ConsumeSummonCorpseLocked(player, corpse, playerConsumesCorpse: false);
+            player.Area.Monsters.Remove(corpseId);
+            ApplyOwnedLeechLocked(player, leech, life ? devour.Life : 0, mana ? devour.Mana : 0,
+                ProjectileWorldTime(player), increasedPerSecond: recovery);
+            if (meal == 0 && totem.GrantedId != 0)
+                bytes.Presentation(totem.Id, InstanceProtocol.ActionStarted(totem.Id, totem.At.X, totem.At.Y, at.X, at.Y,
+                    totem.GrantedId, ++totem.Sequence, 0x0408));
+            if (!corpse.CreatedAsCorpse) bytes.Remove(corpseId);
+            Console.WriteLine($"[gateway] totem 0x{totem.Id:x} devours corpse 0x{corpseId:x} at ({at.X}, {at.Y}): "
+                + $"leech {(life ? devour.Life : 0)} life, {(mana ? devour.Mana : 0)} mana");
+            if (meal != 0) break;
+            devour.NextUse = now + (TotemCastSeconds(player, totem, now) ?? 1);
+            if (extra <= 0 || !RandomRolls.Chance(extra, 100, AreaRng(player))) break;
         }
-        if (corpse is null) return;
-        ConsumeSummonCorpseLocked(player, corpse, playerConsumesCorpse: false);
-        player.Area.Monsters.Remove(corpseId);
-        ApplyOwnedLeechLocked(player, leech, life ? devour.Life : 0, mana ? devour.Mana : 0, ProjectileWorldTime(player));
-        if (totem.GrantedId != 0)
-            bytes.Presentation(totem.Id, InstanceProtocol.ActionStarted(totem.Id, totem.At.X, totem.At.Y, at.X, at.Y,
-                totem.GrantedId, ++totem.Sequence, 0x0408));
-        if (!corpse.CreatedAsCorpse) bytes.Remove(corpseId);
-        devour.NextUse = now + (TotemCastSeconds(player, totem, now) ?? 1);
-        Console.WriteLine($"[gateway] totem 0x{totem.Id:x} devours corpse 0x{corpseId:x} at ({at.X}, {at.Y}): "
-            + $"leech {(life ? devour.Life : 0)} life, {(mana ? devour.Mana : 0)} mana");
     }
 
     // A nova's contact, on the projectile runtime (under the XP gate and the area's frame): every targetable hostile
@@ -1402,7 +1410,7 @@ public static partial class Game
                 hitRolls.InvertsResistance(AreaRng(player), inversionChance), AreaRng(player),
                 cannotSuppress: TargetStateModifiers.CannotSuppressSpell(m, now, player.Id, caster, skill.Stats));
             int sourceMultiplier = crit ? SupportedCriticalMultiplier(player, totem.SkillId) : 100;
-            int criticalMultiplier = crit ? CriticalMultiplierOn(m, sourceMultiplier, now, caster, skill.Stats, player) : 100;
+            int criticalMultiplier = crit ? CriticalMultiplierOn(m, sourceMultiplier, now, caster, skill.Stats, player, weaponLocal) : 100;
             if (crit) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(criticalMultiplier, twiceCritical));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: !attack, now, damage, takenRules);
             bool shockwave = SkillsFor(player).EffectId(skill.Effect) is "ShockwaveTotem" or "ShockwaveTotemAltX";

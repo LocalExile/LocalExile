@@ -24,6 +24,14 @@ sealed partial class HeistTravel(HeistMissionController missions)
         public double NextCheck;
         public readonly SemaphoreSlim Gate = new(1, 1);
         public volatile Passage? Adiyah;
+        // The viewer's MissionEntryPortal (0 until created); written under Gate.
+        public volatile uint Stand;
+        // A signature whose portal waits for the retired one's closing; Signing names the latest, so an older wait drops.
+        // Written under Gate, read by Tick outside it.
+        public volatile int Signing, Signed;
+        // When the retired portal started closing (Environment.TickCount64), for the next one's wait.
+        public long ClosedAt;
+        public bool Placing => Signing != Signed;
     }
 
     static readonly ConcurrentDictionary<InstanceState, Route> Routes = new();
@@ -82,8 +90,18 @@ sealed partial class HeistTravel(HeistMissionController missions)
             Routes.TryRemove(instance, out _);
         });
         instance.ContentState[Number] = player.InstanceNumber.ToString();
-        if (Read(instance) is { } route) Routes.TryAdd(instance, route);
+        if (Read(instance) is not { } route) return;
+        Routes.TryAdd(instance, route);
+        // A new contract replaces the owner's earlier one: its Harbour portal closes for good.
+        foreach (var (other, old) in Routes)
+            if (other != instance && string.Equals(old.Run.Owner, route.Run.Owner, StringComparison.OrdinalIgnoreCase)
+                && Routes.TryRemove(other, out _))
+                other.ContentState.TryRemove(Number, out _);
     }
+
+    // While the owner's Adiyah offers a newly signed contract, none of their earlier ones stand beside it.
+    static bool Replaced(Player p, Harbour view, Route route) =>
+        (view.Placing || view.Adiyah is { Trip: null }) && Same(p, route.Run.Owner);
 
     bool Locked(InstanceState instance, HeistContractPlan plan) =>
         HeistExtraction.Taken(instance, plan) || missions.For(instance, plan).LockdownFinished;
@@ -129,7 +147,13 @@ sealed partial class HeistTravel(HeistMissionController missions)
             && HeistTables.IsRogueHarbour(p.Layout.Id) ? [OpenFlag] : []);
         GameEvents.PlayerLeaving.Add(id, (p, reason) =>
         {
-            if (harbours.Remove(p)) p.Instance.ContentState.TryRemove(PortalKey(p), out _);
+            // A module reload starts a new table, so the keys go even without a view.
+            harbours.Remove(p);
+            if (HeistTables.IsRogueHarbour(p.Layout.Id))
+            {
+                p.Instance.ContentState.TryRemove(PortalKey(p), out _);
+                p.Instance.ContentState.TryRemove(OpenKey(p), out _);
+            }
             return Task.CompletedTask;
         });
         GameEvents.AreaTick.Add(id, start => HeistTables.IsRogueHarbour(start.Layout.Id) ? Tick : null);
@@ -140,7 +164,7 @@ sealed partial class HeistTravel(HeistMissionController missions)
             // before the wing's entry callback spawns crew or sends the mission timer.
             if (!EnteredClosedWing(p)) return;
             await FadeTeleportPlayer(p, p.Layout.Anchor, "Heist lockdown");
-            await PlayerOf(p).Tell("That Heist wing is in lockdown.");
+            await SendLockdownRefusal(p);
         });
     }
 
@@ -159,11 +183,9 @@ sealed partial class HeistTravel(HeistMissionController missions)
         if (view.NextCheck > now) return;
         view.NextCheck = now + 1;
         if (view.Adiyah is { } active && !Valid(p, active)) await ClosePortal(p, view, active);
-        else if (view.Adiyah is null && p.Instance.ContentState.ContainsKey(PortalKey(p)))
-            await ClosePortal(p, view, null);
         foreach (var (id, portal) in view.Portals)
         {
-            if (!Available(p, portal.Trip)) await Remove(p, view, id);
+            if (!Available(p, portal.Trip) || Replaced(p, view, portal.Trip)) await Remove(p, view, id);
             else if (!portal.Listed)
             {
                 // The client's portal list can arrive before the queued world create is processed.
@@ -171,9 +193,15 @@ sealed partial class HeistTravel(HeistMissionController missions)
                 portal.Listed = true;
             }
         }
+        // The owner's signed, not yet entered Heist stands open again on every harbour arrival, and replaces their
+        // earlier paid routes until it is entered (MarkPaid then retires them).
+        bool signed = Signed(p, out var signature);
+        if (signed && view.Adiyah is null && !view.Placing) await Offer(p, signature.Visit, null, signature.Token);
         foreach (var (_, route) in Routes)
         {
-            if (!Available(p, route) || view.Adiyah?.Trip == route || view.Portals.Values.Any(e => e.Trip == route)) continue;
+            if (signed && Same(p, route.Run.Owner)) continue;
+            if (view.Placing || !Available(p, route) || Replaced(p, view, route) || view.Adiyah?.Trip == route
+                || view.Portals.Values.Any(e => e.Trip == route)) continue;
             if (view.Adiyah is null && await Offer(p, Visit(route), route)) continue;
             // Harbour instances are public. The object, label and click handler belong only to this viewer.
             int i = 0;
@@ -201,6 +229,8 @@ sealed partial class HeistTravel(HeistMissionController missions)
             }
             finally { Program.ViewOf.Value = previous; }
         }
+        // After the routes, so a paid route's portal is created standing open rather than opening.
+        if (view.Stand == 0) await ShowStand(p, view);
     }
 
     static async Task Remove(Player player, Harbour view, uint id)
@@ -265,7 +295,15 @@ sealed partial class HeistTravel(HeistMissionController missions)
         // member has sealed that wing, send the escapee back to the common entrance.
         if (!HeistTrip.AtEntrance(p, run) && await WorldOf(p).WalkUpTo(gate.GridX, gate.GridY, 10, at))
             await FadeTeleportPlayer(p, p.Layout.Anchor, "Heist escape corridor");
-        await PlayerOf(p).Tell("That Heist wing is in lockdown.");
+        await SendLockdownRefusal(p);
         return true;
     }
+
+    // BackendErrors HeistAlarmError (0-based row 545, 1-based id 546): "Error: cannot join a Heist area that is in
+    // Lockdown". Estimated: no retail capture of a refused wing entry; this is the client's only lockdown refusal text.
+    const ushort HeistAlarmError = 546;
+
+    static Task SendLockdownRefusal(Player p) =>
+        PlayerOf(p).Send(InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError, HeistAlarmError),
+            "0x0018 HeistAlarmError (wing in lockdown)");
 }

@@ -764,7 +764,8 @@ public static class PanelStats
     }
 
     public static double ManaLossPerMinute(Func<uint, int> get, uint maxMana) =>
-        maxMana * (double)Math.Max(0, get(Stat.ManaDegenerationPerMinutePct)) / 100;
+        Math.Max(0, get(Stat.ManaDegenerationPerMinute))
+        + maxMana * (double)Math.Max(0, get(Stat.ManaDegenerationPerMinutePct)) / 100;
 
     /// <summary>
     /// Character.ot's <see cref="BaseManaRegenPctPerMinute"/> plus <c>mana_regeneration_rate_per_minute_%</c> of maximum

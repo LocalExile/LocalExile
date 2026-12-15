@@ -17,7 +17,10 @@ public static partial class Game
         get(Stat.ActiveSkillChillEffectPlusPctFinal), get(Stat.ActiveSkillShockDurationPlusPctFinal),
         get(Stat.ActiveSkillIgniteDamagePlusPctFinal))
     {
-        NeverFreeze = get(Stat.NeverFreeze) != 0,
+        NeverIgnite = MonsterElementalAilments.CannotInflict("ignite", get),
+        NeverChill = MonsterElementalAilments.CannotInflict("chill", get),
+        NeverFreeze = MonsterElementalAilments.CannotInflict("freeze", get),
+        NeverShock = MonsterElementalAilments.CannotInflict("shock", get),
         MinimumChill = Math.Max(get(Stat.ChillMinimumSlowPct), get(Stat.ChillMinimumSlowPctFromSkill)),
         MinimumShock = get(Stat.ShockMinimumDamageTakenIncreasePct),
         AllDamageCanChill = get(Stat.AllDamageCanChill) != 0,
@@ -68,6 +71,9 @@ public static partial class Game
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         int extraChance = Get(Stat.ChanceToBeFrozenShockedIgnitedPct);
+        int shieldPct = Get(Stat.ChillAndFreezeDurationBasedOnPctEnergyShield);
+        if (shieldPct > 0)
+            settings = settings with { ColdThreshold = Math.Max(1, player.EnergyShield.Maximum * (double)shieldPct / 100) };
         settings = settings with
         {
             IgniteChance = ActorScale.Saturate((long)settings.IgniteChance + extraChance + Get(Stat.ChanceToBeIgnitedPct)),

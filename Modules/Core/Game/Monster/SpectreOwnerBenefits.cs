@@ -43,7 +43,9 @@ public static partial class Game
         int ms = GolemStat(boon.Stats, Stat.BaseSkillEffectDuration);
         if (player.PlayerLife == 0 || ms <= 0 || !GolemCurrent(player, spectre)
             || Dist(spectre.Monster.Walk.Position(now), player.Walk.Position(now)) > boon.Attack.Range) return;
-        double seconds = ms / 1000d;
+        double seconds = SkillDurationModifiers.Seconds(ms, _ => 0,
+            key => GolemStat(boon.Stats, key) + GolemStat(spectre.Own, key), DurationKinds(player, boon.Effect));
+        if (seconds <= 0) return;
         var grant = new SpectreBoon(now + seconds);
         SpectreBoons.AddOrUpdate(spectre, grant);
         var area = player.Area;

@@ -22,9 +22,15 @@ public static partial class Game
         TryGrantUnholyMight3SecondsOnKillLocked(player, stats, now);
         if (!RandomRolls.Chance(stats.GetValueOrDefault(Stat.ChanceToGainOldUnholyMightOnKillFor10SecondsPct), 100, AreaRng(player)))
             return;
+        GrantChaoticMight(player, now, 10);
+    }
+
+    static void GrantChaoticMight(Player player, double now, double seconds)
+    {
         var state = ChaoticMight.GetOrCreateValue(player);
+        if (state.Epoch == player.IncomingHitEpoch && state.Until >= now + seconds) return;
         state.Epoch = player.IncomingHitEpoch;
-        state.Until = now + 10;
+        state.Until = now + seconds;
         MarkPlayerStats(player, PlayerStatStep.Sources);
         PresentStats(player);
     }

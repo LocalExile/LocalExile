@@ -143,6 +143,24 @@ public static class ObjectTypes
             { TimerNames = [.. timers] };
     }
 
+    sealed record WaypointTypes(ClientTable? Table, HashSet<string> Types);
+    static WaypointTypes? _waypoints;
+
+    /// <summary>Whether <paramref name="type"/> is the waypoint type or extends it (its .ot chain names it), such as the
+    /// Rogue Harbour's Gondolier, <c>Heist/Hub/Objects/DogTraderHub</c>.</summary>
+    public static bool IsWaypoint(string type)
+    {
+        if (type == WaypointObject.MetadataPath) return true;
+        var table = ClientTables.TableOrNull("object_types");
+        var cached = Volatile.Read(ref _waypoints);
+        if (cached is null || !ReferenceEquals(cached.Table, table))
+        {
+            cached = new(table, table is null ? [] : [.. table.Where(r => r.Texts("chain").Contains(WaypointObject.MetadataPath)).Select(r => r.Text("type")!)]);
+            Volatile.Write(ref _waypoints, cached);
+        }
+        return cached.Types.Contains(type);
+    }
+
     /// <summary>The types by their path (Metadata/...), with each row.</summary>
     public static IEnumerable<(string Type, ClientRow Row)> All() =>
         ClientTables.TableOrEmpty("object_types").Select(r => (r.Text("type")!, r));

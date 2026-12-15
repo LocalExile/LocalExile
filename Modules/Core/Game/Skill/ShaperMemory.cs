@@ -152,7 +152,7 @@ public static partial class Game
             var ailmentStats = WithWeaponAilmentStats(own, weapon.LocalSources);
             var blind = BlindHitInput.Capture(playerStats, own, weapon.LocalSources);
             var rolls = HitRollsFor(playerStats).ForSkill(own.GetValueOrDefault, spell: false).ForWeapon(weapon.LocalSources);
-            var resistance = HitResistMods(playerStats, own);
+            var resistance = HitResistMods(playerStats, own, weapon.LocalSources);
             var penetration = Penetration.Of(playerStats, Stats, attack: true, own);
             var context = new AilmentPanelStats.Context("main_hand", Spell: false, Melee: true) { WeaponStats = weapon.LocalSources };
             (MonsterIgnites.Settings Ignite, MonsterPoisons.Settings Poison) Ailments(DamagePacket basis)
@@ -216,7 +216,7 @@ public static partial class Game
                     double physical = rolled[DamageType.Physical].Min;
                     if (critical)
                     {
-                        int multiplier = CriticalMultiplierOn(enemy, critMultiplier, now, playerStats, own, player);
+                        int multiplier = CriticalMultiplierOn(enemy, critMultiplier, now, playerStats, own, player, weapon.LocalSources);
                         damage = DamageModel.CriticalDamage(damage, multiplier);
                         physical *= Math.Max(0, critMultiplier + (double)ImpaleCriticalBonus(enemy, playerStats, own, now, player)) / 100d;
                     }

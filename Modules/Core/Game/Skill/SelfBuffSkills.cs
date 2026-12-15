@@ -244,7 +244,11 @@ public static partial class Game
         var charges = ChargesOf(player);
         int removable = charges.Converted(ChargeType.Frenzy) ? 0 : Math.Max(0,
             charges.Effective(ChargeType.Frenzy) - charges.Limits(ChargeType.Frenzy).Minimum);
-        if (removable > 0) charges.State.Lose(ChargeType.Frenzy, removable, charges.Limits(ChargeType.Frenzy));
+        // Phase Run's duration uses removable charges even when the enchantment preserves them.
+        int preserve = PlayerStat(Stat.PhaseRunPctChanceToNotConsumeFrenzyCharges)
+            + Own(Stat.PhaseRunPctChanceToNotConsumeFrenzyCharges);
+        int consumed = removable > 0 && preserve > 0 && RandomRolls.Chance(preserve, 100, AreaRng(player)) ? 0 : removable;
+        if (consumed > 0) charges.State.Lose(ChargeType.Frenzy, consumed, charges.Limits(ChargeType.Frenzy));
         int perCharge = Own(Stat.SkillEffectDurationPlusPctPerRemovableFrenzyCharge);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), PlayerStat,
             key => Own(key) + (key == SkillDurationModifiers.IncreasedDuration ? perCharge * removable : 0));
@@ -257,8 +261,8 @@ public static partial class Game
         buff.Stats[Stat.BaseMovementVelocityPlusPct] = Own(Stat.BaseMovementVelocityPlusPct);
         buff.Stats[Stat.StealthPlusPct] = Own(Stat.StealthPlusPct);
         if (Own(Stat.PhaseThroughObjects) != 0) player.PhasingUntil = Math.Max(player.PhasingUntil, buff.Until);
-        if (removable > 0) ProjectilesFor(player).PresentCharges();
-        Console.WriteLine($"[gateway] {player.Connection.Remote} Phase Run: {seconds:0.###} s ({removable} Frenzy Charges consumed), "
+        if (consumed > 0) ProjectilesFor(player).PresentCharges();
+        Console.WriteLine($"[gateway] {player.Connection.Remote} Phase Run: {seconds:0.###} s ({consumed} Frenzy Charges consumed), "
             + $"+{buff.Stats[Stat.BaseMovementVelocityPlusPct]}% movement speed, phasing");
         await ShowSelfBuff(player, buff, PhaseRunBuffRow, "Phase Run");
     }

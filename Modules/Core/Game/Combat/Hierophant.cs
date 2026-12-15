@@ -94,12 +94,11 @@ public static class Hierophant
         state.LastTick = now;
         bool alive = player.PlayerLife > 0;
         int lifePerTotem = Raw(player, LifeRegenPerTotem);
-        int ownRegen = Raw(player, Stat.TotemsRegeneratePctLifePerMinute);
         // Counted for everyone: the client reads number_of_active_totems for its own per-totem stats (the skill
         // tooltip's damage), as Slayer's nearby enemies.
         int totems = alive ? player.Totems.Living(now).Count() : 0;
         // "You and your Totems Regenerate 1% of Life per second for each Summoned Totem": the totems' part.
-        long regeneration = (long)lifePerTotem * totems + ownRegen;
+        long regeneration = (long)lifePerTotem * totems;
         if (totems > 0 && regeneration > 0 && elapsed > 0)
             foreach (var totem in player.Totems.Living(now))
             {

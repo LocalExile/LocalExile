@@ -152,7 +152,8 @@ public sealed class GemSupports
         var types = target.Types.ToHashSet();
         if (extraSkillTypes is { Count: > 0 }) types.UnionWith(extraSkillTypes);
         var minionTypes = target.MinionTypes.ToHashSet();
-        var activeWeapons = allOneHandMelee ? skills.WeaponRestrictions(active) : null;
+        // Determine whether a compatible hand exists in principle. Equipment gates use, not linking.
+        var activeWeapons = skills.WeaponRestrictions(active);
         var all = candidates.Where(c => Of(c.Effect) is { Support: true } support
                 && (sourceIsGem || !support.SupportsGemsOnly))
             .Where(c => Of(c.Effect)?.Id != "SupportCastWhenDamageTaken"
@@ -169,7 +170,7 @@ public sealed class GemSupports
         {
             changed = false;
             foreach (var c in all)
-                if (CompatibleTypes(c.Effect, types, minionTypes, weaponClass, allOneHandMelee))
+                if (CompatibleTypes(c.Effect, types, minionTypes))
                 {
                     foreach (int t in c.Effect.Added) changed |= types.Add(t);
                     foreach (int t in c.Effect.AddedMinionTypes) changed |= minionTypes.Add(t);
@@ -177,7 +178,7 @@ public sealed class GemSupports
         } while (changed);
         var result = new List<Applied>();
         foreach (var c in all.OrderBy(c => c.Gem.Socket))
-            if (CompatibleTypes(c.Effect, types, minionTypes, weaponClass, allOneHandMelee)
+            if (CompatibleTypes(c.Effect, types, minionTypes)
                 && Level(c.Gem.Effect, c.Gem.Level) is { } level)
                 result.Add(new(c.Gem, c.Effect, level.Row, level.Cost,
                     skills.EffectStats(c.Gem.Effect, c.Gem.Level, c.Gem.Quality)));
@@ -194,14 +195,12 @@ public sealed class GemSupports
     /// <summary>The game's support eligibility: the skill types (or its minions') must satisfy the support's allowed
     /// expression, must not match its excluded one, and the weapon restriction must fit.</summary>
     public static bool Compatible(Effect support, IReadOnlySet<int> types, int[] minionTypes, int? weapon) =>
-        CompatibleTypes(support, types, minionTypes.ToHashSet(), weapon);
+        CompatibleTypes(support, types, minionTypes.ToHashSet()) && WeaponIdentity.Allows(support.Weapons, weapon);
 
-    static bool CompatibleTypes(Effect support, IReadOnlySet<int> types, IReadOnlySet<int> minionTypes, int? weapon,
-        bool allOneHandMelee = false) =>
+    static bool CompatibleTypes(Effect support, IReadOnlySet<int> types, IReadOnlySet<int> minionTypes) =>
         (Matches(support.Allowed, types, true) || !support.IgnoreMinions && minionTypes.Count > 0
             && Matches(support.Allowed, minionTypes, false))
-        && !Matches(support.Excluded, types, false)
-        && WeaponIdentity.Allows(support.Weapons, weapon, allOneHandMelee);
+        && !Matches(support.Excluded, types, false);
 
     (uint Row, int Cost, int Speed)? Level(int effect, int level)
     {

@@ -86,7 +86,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? stats = null)
     {
         if (payment == 0) return;
-        player.RecentEvents.Record(StatConditions.SpentLife, now);
+        player.RecentEvents.RecordAmount(StatConditions.SpentLife, now, payment);
         CorruptingFeverOnLifeSpentLocked(player, payment, state.Skill, now);
         LifeSpentForArcaneSurge(player, payment, stats ?? PlayerStatValues(player), now);
     }

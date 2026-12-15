@@ -154,7 +154,11 @@ public static partial class Game
             if (linksEnded) { LinksChangedLocked(player); aurasChanged = true; }
             if (bytes.Count > 0) player.Minions.OutputQueue.Add(new([.. bytes], "links to refunded minions end"));
             if (aurasChanged) player.Minions.StatRevision++;
-            foreach (var minion in ended) CommitMinionExplosionLocked(player, minion, now);
+            foreach (var minion in ended)
+            {
+                RecoverSurvivingMinionsOnDeathLocked(player, minion.Id, PlayerStatValues(player));
+                CommitMinionExplosionLocked(player, minion, now);
+            }
         }
         await PublishMinionOutcomesFor(player, rules);
         if (!Current()) return;
@@ -276,6 +280,8 @@ public static partial class Game
         at = NextToPlayer(player, Math.Clamp(variety.ObjectSize - 1, 0, 127));
         var aura = RelicAura(player, variety, level);
         bool teleports = variety.GrantedEffects?.Any(e => SkillsFor(player).EffectId(e) == "RelicTeleport") == true;
+        int explosionRadius = SkillArea.Radius(RelicExplosionRadius,
+            key => key == SkillArea.BaseIncreased ? Player(Stat.MinionAreaOfEffectPlusPct) : 0, spell: false);
         int increasedLife = Player(Stat.MinionMaximumLifePlusPct);
         int reaperLife = Player(Stat.ActiveSkillNonReaperMinionMaximumLifePlusPctFinal);
         var mods = increasedLife == 0 && reaperLife == 0 ? MonsterModSet.None : MonsterModSet.None with
@@ -292,7 +298,7 @@ public static partial class Game
                 player.Minions.PendingRelics--;
                 player.Minions.Add(new(id, m, skill, element.ToString())
                 {
-                    Until = now + seconds, OwnerAura = aura, Explodes = new(element, lifePct, RelicExplosionRadius), Teleports = teleports,
+                    Until = now + seconds, OwnerAura = aura, Explodes = new(element, lifePct, explosionRadius), Teleports = teleports,
                 });
                 MarkPlayerStats(player, PlayerStatStep.Golems);   // the active-minion counts
             }, ownedCurrent: () => player.PlayerLife > 0 && player.Minions.PendingRelics > 0
@@ -340,9 +346,11 @@ public static partial class Game
             QueueUtilityEffect(player, at, "Metadata/Effects/Spells/infernal_blow/new_explosion_small.ao", 1.5,
                 "Minion death explosion");
             amount = (int)Math.Min(int.MaxValue, minion.Monster.MaxLife * (long)blast.LifePct / 100);
-            var packet = DamagePacket.Of(blast.Type, amount, amount);
             var ownerStats = PlayerStatValues(player);
             bool coldOnly = ownerStats.GetValueOrDefault(Stat.MinionDealNoNonColdDamage) != 0;
+            double scaled = amount * Math.Max(0, 1 + ownerStats.GetValueOrDefault(Stat.MinionDamagePlusPct) / 100d);
+            var packet = DamagePacket.Of(blast.Type, scaled, scaled);
+            int cursedPenetration = ownerStats.GetValueOrDefault(Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies);
             var rng = AreaRng(player);
             foreach (var (id, m) in player.Area.Monsters.ToArray())
             {
@@ -350,7 +358,8 @@ public static partial class Game
                 int physical = PoachersAddedPhysical(m, now).Roll(rng);
                 var contact = packet.Add(DamageType.Physical, new(physical, physical));
                 if (coldOnly) contact = ColdOnlyMinionHit(contact);
-                var resisted = MitigateMonsterHit(m, contact, now);
+                var penetration = MinionCursedEnemyPenetration(default, m, now, cursedPenetration);
+                var resisted = MitigateMonsterHit(m, contact, now, penetration);
                 int damage = MonsterTakesMitigated(m, resisted, spell: false, now);
                 var cull = MinionIgniteKillRule(ownerStats, m, now);
                 int chaosDamage = MonsterHitChaosDamage(m, resisted, spell: false, now, damage);

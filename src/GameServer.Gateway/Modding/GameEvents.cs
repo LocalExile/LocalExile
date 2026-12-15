@@ -1274,6 +1274,14 @@ public static class GameEvents
     /// <summary>Whether an NPC opts into NPCTalk league quest flag filtering, automatic conversation matching, and
     /// league-flag updates (<c>__col15/__col16/__col17/__col18</c>); false leaves other NPCs untouched.</summary>
     public static readonly GameEvent<Func<Player, NpcCatalog.Npc, bool>> NpcUsesLeagueFlags = new();
+    /// <summary>The content data (<see cref="Item.ContentData"/>) a new item of this base starts with, for a base that is
+    /// nothing without it; null when the base is not this subscriber's. <see cref="ItemCatalog.Create"/> has no
+    /// connection, so every subscriber is asked and the first answer is used.</summary>
+    public static readonly GameEvent<Func<ItemCatalog.BaseType, Random, IReadOnlyDictionary<string, string>?>> NewItemContent = new();
+    /// <summary>A new item of a base whose typed component the client cannot read empty (a Heist Blueprint's wings),
+    /// completed with that data; null when the base is not this subscriber's. Asked by <see cref="ItemCatalog.Create"/>
+    /// like <see cref="NewItemContent"/>; the first answer is used.</summary>
+    public static readonly GameEvent<Func<ItemCatalog.BaseType, Item, Random, Item?>> NewItemCompleted = new();
     /// <summary>A read of client messages was handled.</summary>
     public static readonly GameEvent<Func<Player, IReadOnlyList<ushort>, Task>> MessagesHandled = new();
     public static readonly GameEvent<Func<Player, InstanceItems.PickUpItem, Task<bool>>> InventoryPick = new();
@@ -1673,6 +1681,28 @@ public static class GameEvents
     {
         foreach (var (owner, run) in MapCompleted.Subscribers(player))
             await GameEventOwners.Guard(owner, nameof(MapCompleted), () => run(player));
+    }
+
+    public static Item CompleteNewItem(ItemCatalog.BaseType type, Item item, Random random)
+    {
+        foreach (var subscriber in NewItemCompleted.Snapshot)
+        {
+            Item? answer = null;
+            GameEventOwners.Guard(subscriber.Owner, nameof(NewItemCompleted), () => answer = subscriber.Run(type, item, random));
+            if (answer is not null) return answer;
+        }
+        return item;
+    }
+
+    public static IReadOnlyDictionary<string, string>? ContentOfNewItem(ItemCatalog.BaseType type, Random random)
+    {
+        foreach (var subscriber in NewItemContent.Snapshot)
+        {
+            IReadOnlyDictionary<string, string>? answer = null;
+            GameEventOwners.Guard(subscriber.Owner, nameof(NewItemContent), () => answer = subscriber.Run(type, random));
+            if (answer is not null) return answer;
+        }
+        return null;
     }
 
     public static bool UsesNpcLeagueFlags(Player player, NpcCatalog.Npc npc)

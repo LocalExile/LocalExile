@@ -35,6 +35,7 @@ public static partial class Game
             LeechFromMinionDamageLocked(player, monster, damage, now, fighter?.Player,
                 fighter is { Definition.Kind: "Zombie" } && ReferenceEquals(source, fighter.Monster));
         CommitAcceptedHitLocked(player, id, monster, hit, damage, now, by, playerKill: false, stun: stun, skill: skill,
+            damageOverTime: damageOverTime,
             extraKillIiq: minionGearIiq, extraKillIir: minionGearIir, killerId: slayer != 0 ? slayer : fighter?.Id ?? source?.ObjectId ?? 0, destroyCorpse: destroyCorpse);
         if (!damageOverTime && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
             ReleaseIntuitiveLinkLocked(player, fighter, monster.Walk.Position(now), now);
@@ -120,6 +121,16 @@ public static partial class Game
     static void MinionUnholyMightOnKillLocked(Player player, GolemState.Golem fighter, double now)
     {
         int chance = fighter.Monster.Effects[Stat.ChanceToGainUnholyMightOnKillFor4SecondsPct];
+        TryGrantMinionUnholyMightLocked(player, fighter, chance, now);
+    }
+
+    static void MinionUnholyMightOnSpellHitLocked(Player player, GolemState.Golem fighter, bool spell, int chance, double now)
+    {
+        if (spell) TryGrantMinionUnholyMightLocked(player, fighter, chance, now);
+    }
+
+    static void TryGrantMinionUnholyMightLocked(Player player, GolemState.Golem fighter, int chance, double now)
+    {
         if (chance <= 0 || fighter.Monster.Dead || !GolemCurrent(player, fighter)
             || !GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player))) return;
         if (fighter.UnholyMightUntil >= now + 4) return;
@@ -220,7 +231,7 @@ public static partial class Game
             if (chargeBatch is not null) chargeBatch.Add(charge);
             else killEvent = CommitAcceptedChargeBatchLocked(player, [charge], CharacterPlayerStats(player), afterKillRecovery: false);
             if (monster.TauntedAtDeath) RecordTauntedKillLocked(player, now);
-            if (OnslaughtOnKill(player, now, monster.TauntedAtDeath))
+            if (OnslaughtOnKill(player, now, monster.TauntedAtDeath, monster))
                 ProjectilesFor(player).EnqueueLater(() => SendKillOnslaught(player));
             GainChaoticMightOnKill(player, now);
             if (GrantKillBuffsLocked(player, monster, meleeKill: false, now, AreaRng(player)))

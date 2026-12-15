@@ -1264,6 +1264,25 @@ public static partial class Game
     public static int SupportedMainHandAttackSpeedPct(Player player, ushort skillId) =>
         SupportedAttackTiming(player, skillId, null, clampToTick: true, proxy: false).Increased;
 
+    static int BallistaSpeedPenalty(Player player, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        int siege = stats.GetValueOrDefault(Stat.TotemsFromThisSkillGrantSiegeBallistaAttackSpeedMinusPct);
+        int shrapnel = stats.GetValueOrDefault(Stat.TotemsFromThisSkillGrantShrapnelBallistaAttackSpeedMinusPct);
+        if (siege == 0 && shrapnel == 0) return 0;
+        long total = 0;
+        foreach (var totem in player.Totems.Living(now))
+        {
+            if (totem.EffectRow < 0) continue;
+            total += SkillsFor(player).EffectId(totem.EffectRow) switch
+            {
+                "SiegeBallista" or "SiegeBallistaAltX" or "SiegeBallistaAltY" or "SiegeBallistaRoyale" => siege,
+                "ShrapnelBallista" or SteelShrapnelBallistaEffect or "ShrapnelBallistaAltY" => shrapnel,
+                _ => 0
+            };
+        }
+        return ActorScale.Saturate(total);
+    }
+
     static (double Seconds, int Increased, double More) SupportedAttackTiming(Player player, ushort skillId, SkillCatalog.Unarmed? offHand,
         bool clampToTick, bool proxy, int? doubleStrikeStages = null, bool startingPair = false)
     {
@@ -1327,7 +1346,8 @@ public static partial class Game
         if (proxy && Stat.MainHandAttackSpeedPlusPct is var proxySpeed)
             stats[proxySpeed] = stats.GetValueOrDefault(proxySpeed) + Get(Stat.TotemSkillAttackSpeedPlusPct)
                 + Get(Stat.TotemsAttackSpeedPlusPctPerActiveTotem) * player.Totems.Living(AreaTime(player)).Count()
-                + Get(Stat.AttackSpeedPlusPctPerMaximumTotem) * TotemLimit(player, skillId);
+                + Get(Stat.AttackSpeedPlusPctPerMaximumTotem) * TotemLimit(player, skillId)
+                - BallistaSpeedPenalty(player, stats, AreaTime(player));
         double more = Supports.AttackSpeedMultiplier(gem.Effect, gem.Level)
             * Math.Max(.01, 1 + Get(Stat.EssenceSupportAttackAndCastSpeedPlusPctFinal) / 100d)
             * Math.Max(.01, 1 + Get(Stat.SupportMeleePhysicalDamageAttackSpeedPlusPctFinal) / 100.0)

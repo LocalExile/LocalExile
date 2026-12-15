@@ -63,6 +63,19 @@ public static class ResistanceOvercap
     internal static int? Fixed(IReadOnlyDictionary<uint, int> sources, uint key) =>
         sources.GetValueOrDefault(key) is int value and not 0 ? value : null;
 
+    internal static CharacterStats.ResistanceScaling Modifiers(IReadOnlyDictionary<uint, int> sources)
+    {
+        int Get(uint key) => sources.GetValueOrDefault(key);
+        int all = Get(Stat.AllDamageResistancePlusPct);
+        long elemental = (long)all + Get(Stat.ElementalDamageResistancePlusPct);
+        int fire = Get(Stat.FireDamageResistancePlusPct);
+        long shared = (long)fire * Get(Stat.ModifiersToFireResistanceAlsoApplyToColdLightningResistanceAtPctValue) / 100;
+        return new(ActorScale.Saturate(elemental + fire),
+            ActorScale.Saturate(elemental + shared + Get(Stat.ColdDamageResistancePlusPct)),
+            ActorScale.Saturate(elemental + shared + Get(Stat.LightningDamageResistancePlusPct)),
+            all, Get(Stat.ChaosDamageResistanceIsDoubled) != 0);
+    }
+
     public static CharacterStats.Bonus Applied(CharacterStats.Bonus bonus, IReadOnlyDictionary<uint, int> sources,
         int penalty, StatCatalog stats)
     {
@@ -79,19 +92,23 @@ public static class ResistanceOvercap
             fireMax = coldMax = lightningMax = Math.Max(fireMax, Math.Max(coldMax, lightningMax));
         bool tempered = StatOf(Stat.KeystoneTemperedByWar) != 0;
         bool zeroElemental = StatOf(Stat.ZeroElementalResistance) != 0;
-        int Tempered(int raw)
+        var scaling = Modifiers(sources);
+        int Adjust(GameServer.Core.World.DamageType type, int raw) =>
+            scaling.Apply(type, ActorScale.Saturate((long)raw + penalty));
+        int Tempered(GameServer.Core.World.DamageType type, int raw)
         {
-            int code = tempered ? (int)(((long)raw + penalty) / 2) : ActorScale.Saturate((long)raw + penalty);
+            int adjusted = Adjust(type, raw);
+            int code = tempered ? adjusted / 2 : adjusted;
             return !Quantities.HasOverrides ? code
                 : (int)Math.Clamp(Quantities.Of("overcap_tempered_resistance", code, TemperedInputs, [raw, penalty, tempered ? 1 : 0]), int.MinValue, int.MaxValue);
         }
         int coldForOvercap = Fixed(sources, Stat.ColdDamageResistanceIsPct)
-            ?? Tempered(coldRaw);
+            ?? Tempered(GameServer.Core.World.DamageType.Cold, coldRaw);
         int lightningForOvercap = Fixed(sources, Stat.LightningDamageResistanceIsPct)
-            ?? Tempered(lightningRaw);
+            ?? Tempered(GameServer.Core.World.DamageType.Lightning, lightningRaw);
         // Tempered by War halves only Cold and Lightning resistance, never Fire.
         int fireForOvercap = Fixed(sources, Stat.FireDamageResistanceIsPct)
-            ?? bonus.FireResistance + penalty;
+            ?? Adjust(GameServer.Core.World.DamageType.Fire, bonus.FireResistance);
         var derived = zeroElemental ? Derived.None : Increases(coldForOvercap, coldMax,
             Enabled(stats, sources, ColdEvasionFlag), lightningForOvercap, lightningMax,
             Enabled(stats, sources, LightningCritFlag), fireForOvercap, fireMax, Enabled(stats, sources, FireArmourFlag));
@@ -116,7 +133,7 @@ public static class ResistanceOvercap
             manaIncrease = (int)Math.Clamp(Quantities.Of("overcap_mana_increase", manaIncrease, ManaIncreaseInputs, [lightningOvercap, manaDivisor]), int.MinValue, int.MaxValue);
         int chaosIncrease = StatOf(Stat.EnergyShieldIncreasedByChaosResistance) == 0
             || StatOf(Stat.ZeroChaosResistance) != 0 ? 0
-            : GameServer.Core.World.DamageModel.Capped(bonus.ChaosResistance + penalty,
+            : GameServer.Core.World.DamageModel.Capped(Adjust(GameServer.Core.World.DamageType.Chaos, bonus.ChaosResistance),
                 GameServer.Core.World.DamageModel.DefaultMaxResistance + bonus.ChaosMaxResistance);
         return bonus with
         {
@@ -141,6 +158,8 @@ public static class ResistanceOvercap
         or Stat.BaseFireDamageResistancePct or Stat.FireDamageResistancePlusPct or Stat.FireAndChaosDamageResistancePct
         or Stat.BaseColdDamageResistancePct or Stat.BaseLightningDamageResistancePct or Stat.BaseResistAllElementsPct
         or Stat.BaseChaosDamageResistancePct or Stat.BaseMaximumChaosDamageResistancePct
+        or Stat.ColdDamageResistancePlusPct or Stat.LightningDamageResistancePlusPct
+        or Stat.AllDamageResistancePlusPct or Stat.ElementalDamageResistancePlusPct or Stat.ChaosDamageResistanceIsDoubled
         or Stat.ElementalResistancesAreLimitedByHighestMaximumElementalResistance or Stat.BaseMaximumFireDamageResistancePct
         or Stat.BaseMaximumColdDamageResistancePct or Stat.BaseMaximumLightningDamageResistancePct
         or Stat.AdditionalMaximumAllResistancesPct or Stat.AdditionalMaximumAllElementalResistancesPct

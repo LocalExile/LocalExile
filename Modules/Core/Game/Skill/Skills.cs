@@ -856,8 +856,12 @@ public static partial class Game
                         accuracy.Chance(Monsters.BaseEvasion(player.Pools.Level) ?? 0, false, false));
                 else
                 {
+                    int finalChance = criticalChance;
+                    if (repeats > 0 && CriticalStrikePolicy.FinalRepeatIncrease(characterInputs, own) is long extra and not 0
+                        && !CriticalProhibitedBy(characterInputs, attack: false, own))
+                        finalChance = SupportedCriticalChanceFor(player, id, release: false, extraIncrease: extra);
                     var projection = CriticalStrikePolicy.SpellPanel(characterInputs, own, criticalChance, criticalMultiplier,
-                        luck, BifurcatesSpellCritical(characterInputs, own), repeats);
+                        luck, BifurcatesSpellCritical(characterInputs, own), repeats, finalChance);
                     damageFactor = projection.Factor;
                     criticalChance = projection.Chance;
                     stats[Stat.SpellEffectiveTotalChancePermyriadForHitToBeCritical] = projection.Effective;
@@ -976,7 +980,7 @@ public static partial class Game
             // lookup (0x141ef22b0) refuses too; skill_unusable sets only the not-by-hand flag (+0xb1). A trigger that
             // cannot cast it (Automation) or a weapon that disables it keeps skill_disabled_by_stat.
             bool triggerablePact = IsPactSkill(player, effect) && TriggerPayloadExecutableForGem(player, id, supported)
-                && SupportWeaponDisabledReason(player, effect, own) is null;
+                && SupportWeaponDisabledReason(player, effect, supported) is null;
             uint triggerOnly = triggerablePact ? Stat.SkillUnusable : OwnAuraRestriction.SkillDisabled;
             if (GolemStat(own, Stat.SpellHasTriggerFromCraftedItemMod) != 0
                 || supported.Supports.Any(s => s.Effect.Id == "SupportTriggerSpellOnSkillUse"))
@@ -993,7 +997,7 @@ public static partial class Game
                 && supported.WornGrant is not { EffectId: GoreShockwaveEffect or StormCascadeEffect or ConsecrateEffect }
                 && own.GetValueOrDefault(Stat.TriggeredByDivineCry) == 0
                 && own.GetValueOrDefault(Stat.TriggeredPrismaticBurst) == 0 && TriggerOnlyReason(player, supported) is not null
-                || SupportWeaponDisabledReason(player, effect, own) is not null)
+                || SupportWeaponDisabledReason(player, effect, supported) is not null)
                 stats[triggerOnly] = 1;
             // These display aliases use the same raw snapshot as the character derivation. Apply them after
             // runtime radius calculations so an already-derived selected AoE alias cannot count its base twice.
@@ -1773,15 +1777,19 @@ public static partial class Game
             return "Spellslinger requires a linked spell";
         if (SkillsFor(player).EffectId(effect) == ManaInfusedStaffEffect && player.Pools.Mana == 0)
             return "Mana-Infused Staff requires mana to reserve";
-        if ((SupportWeaponDisabledReason(player, effect, gem.Stats)
+        if ((SupportWeaponDisabledReason(player, effect, gem)
                 ?? ActorSkillInstanceDisabled(player, effect, skillId) ?? WeaponRestricted(player, effect)
                 ?? GemRequirementsUnmet(player, gem.SourceGem)) is { } disabled)
             return disabled;
         return SkillsFor(player).EffectId(effect) is { } effectId ? ProjectileDefinition(effectId)?.Unavailable?.Invoke(player) : null;
     }
 
-    static string? SupportWeaponDisabledReason(Player player, int effect, IReadOnlyDictionary<uint, int> own)
+    static string? SupportWeaponDisabledReason(Player player, int effect, SupportedGem gem)
     {
+        var own = gem.Stats;
+        for (int i = 0; i < gem.Supports.Count; i++)
+            if (gem.Supports[i].Effect.Weapons.Length > 0 && HandsFit(player, gem) is (false, false))
+                return "the equipped weapon cannot use this supported skill";
         if (own.GetValueOrDefault(Stat.DisableSkillIfMeleeAttack) != 0
             && SkillsFor(player).IsAttack(effect)
             && (SkillsFor(player).IsMelee(effect) || WeaponProfileFor(player, activeSet: true).Melee))

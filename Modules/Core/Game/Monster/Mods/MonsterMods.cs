@@ -754,8 +754,10 @@ public static partial class Game
             noExtra || player is not null && CriticalHitsDealNoExtraDamage(player, own));
 
     static int CriticalMultiplierOn(SpawnedMonster m, int multiplier, double at,
-        IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int>? own = null, Player? source = null) =>
-        CriticalMultiplierOn(m, multiplier, TargetCriticalBonuses.From(player, own), at, CriticalHitsDealNoExtraDamage(player, own), source);
+        IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int>? own = null, Player? source = null,
+        IReadOnlyDictionary<uint, int>? weaponLocal = null) =>
+        CriticalMultiplierOn(m, multiplier, TargetCriticalBonuses.From(player, own), at,
+            CriticalHitsDealNoExtraDamage(player, own, weaponLocal), source);
 
     static int CriticalMultiplierOn(SpawnedMonster m, int multiplier, TargetCriticalBonuses bonuses, double at, bool noExtra,
         Player? source = null)
@@ -806,13 +808,19 @@ public static partial class Game
     public static double MonsterDotTaken(SpawnedMonster m, DamageType type, double now = double.NaN) =>
         MonsterDotTaken(m, type, now, maimTaken: null);
 
-    static double MonsterDotTaken(SpawnedMonster m, DamageType type, double now, int? maimTaken)
+    static DamageModel.ResistanceValue MonsterDotResistance(SpawnedMonster m, DamageType type, double now)
     {
-        if (m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.Effects.IsImmuneTo(type)) return 0;
         var resistance = MonsterHitResistance(m, type, default, now);
         // Ramako, Sun's Light: nearby enemies' Fire Resistance against Damage over Time is -20% (0% in Hardmode) while stationary.
         if (type == DamageType.Fire && RamakoFireDotResistance(m) is int ramakoResist)
             resistance = resistance with { Value = ramakoResist };
+        return resistance;
+    }
+
+    static double MonsterDotTaken(SpawnedMonster m, DamageType type, double now, int? maimTaken)
+    {
+        if (m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.Effects.IsImmuneTo(type)) return 0;
+        var resistance = MonsterDotResistance(m, type, now);
         double increasedTaken = type switch
         {
             DamageType.Physical => (double)m.Effects[Stat.PhysicalDamageTakenPlusPct] + MaimedPhysicalTaken(m, now) + FortifyPhysicalTakenPct(m),
