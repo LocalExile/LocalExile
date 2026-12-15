@@ -441,19 +441,25 @@ public static partial class Game
     // and "Gain # Flask Charges when you take a Critical Strike" (local_recharge_on_take_crit).
     public static Task GainFlaskChargesWhenHit(Player player) => GainFlaskChargesWhenHit(player, critical: false);
 
-    public static Task GainFlaskChargesWhenHit(Player player, bool critical)
+    public static Task GainFlaskChargesWhenHit(Player player, bool critical) =>
+        GainFlaskChargesWhenHit(player, 1, critical ? 1 : 0);
+
+    static Task GainFlaskChargesWhenHit(Player player, int hits, int criticalHits)
     {
-        // The character rolls once per received critical hit. Local gains still belong to each flask.
-        int bonus = 0;
-        if (critical)
+        // One character roll per received critical hit, shared by every flask in the batch.
+        double bonus = 0;
+        if (criticalHits > 0)
         {
             var stats = PlayerStatValues(player);
             int amount = stats.GetValueOrDefault(Stat.GainFlaskChargeWhenCritAmount);
-            if (amount > 0 && GameServer.Core.World.RandomRolls.Chance(stats.GetValueOrDefault(Stat.GainFlaskChargeWhenCritPct), 100, AreaRng(player)))
-                bonus = amount;
+            int chance = stats.GetValueOrDefault(Stat.GainFlaskChargeWhenCritPct);
+            if (amount > 0 && chance > 0)
+                for (int i = 0; i < criticalHits; i++)
+                    if (GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player))) bonus += amount;
         }
-        return GainFlaskCharges(player, (_, local) => (double)bonus + local.GetValueOrDefault(Stat.LocalFlaskGainXChargesWhenHit)
-            + (critical ? local.GetValueOrDefault(Stat.LocalRechargeOnTakeCrit) : 0), "hit");
+        return GainFlaskCharges(player, (_, local) => bonus
+            + (double)hits * local.GetValueOrDefault(Stat.LocalFlaskGainXChargesWhenHit)
+            + (double)criticalHits * local.GetValueOrDefault(Stat.LocalRechargeOnTakeCrit), "hit");
     }
 
     // "Flasks gain # charges every 3 seconds" (FlaskCharges.PerThreeSeconds: every flask, utility, life, life on low life,
