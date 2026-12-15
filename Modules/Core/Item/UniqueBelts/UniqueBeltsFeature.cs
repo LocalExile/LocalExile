@@ -199,21 +199,30 @@ static class UniqueBeltsFeature
             return;
         }
         var random = AreaRng(player);
+        var map = MapModsOf(player);
         if (stats.GetValueOrDefault(StolenMods.SourceStat) > 0)
         {
             player.StolenMods.Steal(m.Mods, catalog, now);
             RecordStolenSpecials(player, StolenMods.EligibleAffixes(m.Mods, catalog), catalog, now, StolenMods.Seconds);
         }
-        // A map's "Players gain the Modifiers of Rare Monsters they kill for 20 seconds" (Valdo Maps' MapSupporter mod).
-        else if (MapModsOf(player) is { } map && map.Get(Stat.MapPlayersGainRareMonsterModsOnKillPctChance) is int mapChance and > 0
-            && RandomRolls.Chance(mapChance, 100, random))
+        // A timed grant applies even without the independent chance to steal for 20 seconds.
+        else if (map is not null)
         {
             int ms = map.Get(Stat.MapPlayersGainRareMonsterModsOnKillMs);
-            double seconds = ms > 0 ? ms / 1000.0 : 20;
-            player.StolenMods.Steal(m.Mods, catalog, now, seconds);
-            RecordStolenSpecials(player, StolenMods.EligibleAffixes(m.Mods, catalog), catalog, now, seconds);
+            if (RandomRolls.Chance(map.Get(Stat.MapPlayersGainRareMonsterModsOnKillPctChance), 100, random))
+                ms = Math.Max(ms, 20_000);
+            if (ms > 0)
+            {
+                double seconds = ms / 1000.0;
+                player.StolenMods.Steal(m.Mods, catalog, now, seconds);
+                RecordStolenSpecials(player, StolenMods.EligibleAffixes(m.Mods, catalog), catalog, now, seconds);
+            }
         }
         int randomCount = stats.GetValueOrDefault(StolenMods.RandomSourceStat);
+        int randomMs = Math.Max(stats.GetValueOrDefault(Stat.Gain1RandomRareMonsterModOnKillMs),
+            map?.Get(Stat.MapPlayersGain1RandomRareMonsterModOnKillMs) ?? 0);
+        if (randomMs == 20_000) randomCount = ActorScale.Saturate((long)randomCount + 1);
+        else if (randomMs > 0) StealRandomSpecials(1, randomMs / 1000d);
         if (RandomRolls.Chance(stats.GetValueOrDefault(Stat.Gain1RareMonsterModsOnKillFor20SecondsPct), 100, random))
             randomCount = ActorScale.Saturate((long)randomCount + 1);
         StealRandomSpecials(randomCount, seconds: 20);
@@ -783,7 +792,13 @@ static class UniqueBeltsFeature
 
     static async Task<bool> StepStolenSpecials(Player player, double now, bool dead)
     {
-        if (!Specials.TryGetValue(player, out var state)) return false;
+        // The map grants Shroud Walker without a prior kill. Recheck its scope without extending a stolen timer.
+        bool mapShroud = !dead && MapModsOf(player)?.Get(Stat.MapPlayersHaveShroudWalker) > 0;
+        if (!Specials.TryGetValue(player, out var state))
+        {
+            if (!mapShroud) return false;
+            state = Specials.GetValue(player, _ => new());
+        }
         if (dead)
         {
             bool hadStats = state.AppliedRecovery || state.AppliedTemporal || state.AppliedSoulEater;
@@ -812,7 +827,7 @@ static class UniqueBeltsFeature
         }
 
         // Shroud Walker ("Ambushes" / MonsterModShroudWalker): blink onto a nearby hostile enemy every ~4 s + Smoke Cloud.
-        if (state.ShroudWalkerUntil > now && now - state.LastShroudWalkerAt >= ShroudWalkerInterval)
+        if ((mapShroud || state.ShroudWalkerUntil > now) && now - state.LastShroudWalkerAt >= ShroudWalkerInterval)
         {
             (int X, int Y)? ambushAt = null;
             using (global::Game.ProjectileMutation(player, advance: false))

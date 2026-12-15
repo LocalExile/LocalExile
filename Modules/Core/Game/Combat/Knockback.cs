@@ -217,6 +217,7 @@ static partial class Game
         if (!guaranteed && !leapSlamForced && (area || skill?.GetValueOrDefault(global::Stat.IsAreaDamage) > 0))
             chance = ActorScale.Saturate((long)chance + Stat(global::Stat.AreaSkillKnockbackChancePct));
         if (Stat(global::Stat.GlobalKnockback) == 0 && !leapSlamForced && !RandomRolls.Chance(chance, 100, random)) return false;
+        if (RandomRolls.Chance(m.Effects[global::Stat.AvoidKnockbackPct], 100, random)) return false;
         var at = m.Walk.Position(now);
         var from = origin ?? player.Walk.Position(now);
         bool reversed = Stat(KnockbackReversedStat) != 0;

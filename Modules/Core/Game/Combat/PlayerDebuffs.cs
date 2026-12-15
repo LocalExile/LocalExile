@@ -48,6 +48,7 @@ public static partial class Game
         double Until, object? Holder)
     {
         public bool EndsOnDeath { get; init; }
+        internal double ExpiryRate { get; init; } = 1;
         internal IReadOnlyDictionary<uint, int>? RawCurseStats { get; set; }
         internal IReadOnlyDictionary<uint, int>? RawHinderStats { get; init; }
         internal int CurseCasterIncreased { get; init; }
@@ -436,8 +437,10 @@ public static partial class Game
         }
         if (isCurse && holder is null && defence is not null)
         {
-            seconds *= Math.Max(0, 1 + defence.GetValueOrDefault(Stat.SelfCurseDurationPlusPct) / 100d);
-            if (seconds <= 0) return;
+            // Scale once on the final recipient, including redirected and reflected hexes.
+            int duration = defence.GetValueOrDefault(Stat.SelfCurseDurationPlusPct);
+            if (duration <= -100) return;
+            seconds *= 1 + duration / 100d;
         }
         // Curses on the player (both hexes and marks) take the player's own CurseEffectOnSelfPlusPct (+Final), additive
         // with any caster curse effect (e.g. Shackles of the Wretched reflection). Boolean curse flag stats stay intact so
@@ -452,8 +455,13 @@ public static partial class Game
             appliedSelfFinalEffect = defence.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPctFinal);
             stats = ScalePlayerCurseStats(stats, appliedSelfEffect, appliedSelfFinalEffect, casterIncreased, casterMore);
         }
-        if (row == MaimedBuffRow && holder is null)
-            seconds /= RecipientEffectTime.Rate(2, PlayerStatValues(player).GetValueOrDefault);
+        double expiryRate = 1;
+        if (holder is null && double.IsFinite(seconds) && row != PacifyPlayerBuffRow)
+        {
+            expiryRate = RecipientEffectTime.Rate(isCurse ? 5 : 2, (defence ?? PlayerStatValues(player)).GetValueOrDefault,
+                temporalChains: row == TemporalChainsPlayerBuffRow);
+            seconds /= expiryRate;
+        }
         var set = DebuffsOf.GetValue(player, _ => new());
         var info = BuffRows.Of(row);
         List<PlayerDebuff> replaced = [];
@@ -564,6 +572,7 @@ public static partial class Game
             set.Active.Add(new(instance, row, caster, stats, until, holder)
             {
                 EndsOnDeath = cancelOnDeath,
+                ExpiryRate = expiryRate,
                 RawCurseStats = rawCurseStats,
                 RawHinderStats = row == HinderedBuffRow ? stats : null,
                 CurseCasterIncreased = casterIncreased,
@@ -628,6 +637,31 @@ public static partial class Game
         return false;
     }
 
+    // Only the remaining portion follows changes in the recipient's clock. Keep held sources and
+    // Pacify independent of that clock, and never let Temporal Chains slow its own countdown.
+    static void RetimePlayerDebuffs(Player player, PlayerDebuffSet set, double now)
+    {
+        double? ordinary = null, chains = null;
+        bool reconcile = false;
+        for (int i = 0; i < set.Active.Count; i++)
+        {
+            var d = set.Active[i];
+            if (d.Holder is not null || !double.IsFinite(d.Until) || d.Until <= now || d.Row == PacifyPlayerBuffRow) continue;
+            double rate = d.Row == TemporalChainsPlayerBuffRow
+                ? chains ??= RecipientEffectTime.Rate(5, PlayerStatValues(player).GetValueOrDefault, temporalChains: true)
+                : ordinary ??= RecipientEffectTime.Rate(2, PlayerStatValues(player).GetValueOrDefault);
+            if (rate == d.ExpiryRate) continue;
+            double until = RecipientEffectTime.RetimedDeadline(d.Until, now, d.ExpiryRate, rate);
+            set.Active[i] = d with { Until = until, ExpiryRate = rate };
+            if (IsPlayerCurseRow(d.Row) || IsPlayerExposureRow(d.Row)) reconcile = true;
+            else if (d.Row != 0 && player.Area.Buffs.Get(player.Id, d.Row, d.Caster, tag: d.Instance) is { } buff)
+                player.Area.Buffs.Set(player.Id, buff with { U68 = Buff.Seconds(until - now) });
+        }
+        if (!reconcile) return;
+        ReconcileActivePlayerCurses(player, set, now);
+        ReconcileActivePlayerExposures(player, set, now);
+    }
+
     /// <summary>Each AI step: the debuffs whose time is up end; after an area change the old area's are dropped (the new
     /// instance has none of their looks to remove).</summary>
     internal static async Task PlayerDebuffsTick(Player player)
@@ -677,6 +711,7 @@ public static partial class Game
                 i++;
             }
         }
+        if (!areaChanged) RetimePlayerDebuffs(player, set, now);
         bool selfCursesChanged = StepSelfCurseAuras(player, set, now, selfCurseAura && !gluttonyImmune);
         bool scaledCursesChanged = StepScaledPlayerCurses(player, set);
         // The resistances the degeneration is less of can change with anything else the player has.

@@ -2095,7 +2095,7 @@ public static partial class Game
                     player.EnergyShield.Gain(leeched.EnergyShield + shieldRecovery + periodicEs + periodicShield
                         + divineShieldEs + itemEsRegen + coruscatingEs, esCeiling);
                     double fortificationLife = fortification.TakeRecovery(fortificationTime, now);
-                    int expiredFortification = fortification.TakeExpiredStacks(fortificationTime);
+                    int expiredFortification = SettleFortificationLossLocked(player, fortification, fortificationTime, RecoveryStat);
                     if (convertLifeRegen) player.EnergyShield.Gain(fortificationLife, esCeiling);
                     var (wardBreakLifeRaw, stunEnergyShield) = player.WardBreak.TakeLifeAndEnergyShieldRecovery(now);
                     if (stunEnergyShield > 0)
@@ -2435,6 +2435,7 @@ public static partial class Game
         LeechOf(player).TakeRecovery(now);
         FortificationOf(player).TakeRecovery(now);
         FortificationOf(player).TakeExpiredStacks(now);
+        FortificationOf(player).State.TakeEnds();
         player.WardBreak.TakeLifeAndEnergyShieldRecovery(now);
         player.Unhinged.HitRecovery.Take(now);
         player.HitRegenRecovery.Take(now);

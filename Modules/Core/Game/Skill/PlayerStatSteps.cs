@@ -727,6 +727,15 @@ public static partial class Game
         {
             int Get(uint name) => GetIn(stats, name);
             double statsAt = AreaTime(player);
+            // The later Rampage step runs after the recovery baseline has been captured.
+            if (Get(Stat.LifeRegenerationRatePerMinutePctPer25RampageStacks) is int per25 and not 0
+                && CurrentRampageWork && player.PlayerLife > 0 && RampageSource(player, stats)
+                && player.Rampage.Current is { ExpiresAt: double rampageEnd, Stacks: >= 25 } streak
+                && ProjectileWorldTime(player) < rampageEnd)
+            {
+                AddTo(stats, Stat.LifeRegenerationRatePerMinutePct, (long)(streak.Stacks / 25) * per25);
+                StatsChangeAt(rampageEnd, () => ProjectileWorldTime(player));
+            }
             // The recovery baseline and later offence rules both need the current buff count.
             DynamicScalingStats.ApplyActiveBuffStats(player, stats, statsAt);
             // Altar choices contribute their coefficient after charge sources have already been expanded.
