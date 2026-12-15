@@ -2,7 +2,7 @@ using GameServer.Core.World;
 
 /// <summary>Killing-blow corpse consumption: the Kitava Heart Eater tattoo's "Killing Blows have X% chance to Consume
 /// Corpses to recover 10% of Maximum Life" (the roll and the life share) and Devour Support's corpse (whose recovery
-/// happens when the hit lands). Consuming the corpse also takes it from summoning, explosions and warcries
+/// follows a successful consumption). Consuming the corpse also takes it from summoning, explosions and warcries
 /// (SpawnedMonster.CorpseConsumed), and records the consumed-corpse recently event the conditional items read.</summary>
 static partial class Game
 {
@@ -89,8 +89,8 @@ static partial class Game
     }
 
     /// <summary>The Devour-supported killing blow's corpse: true when it was consumed (the caller removes the corpse
-    /// object). The support's life/mana recovery already happened when the hit landed; this takes the corpse from
-    /// summoning, explosions and warcries and records the consumed-corpse recently event. A shattered or already
+    /// object). This takes the corpse from summoning, explosions and warcries, applies the support's life and mana
+    /// recovery, and records the consumed-corpse recently event. A shattered or already
     /// consumed corpse is not consumed again. Call in the area's frame.</summary>
     internal static bool ConsumeDevouredCorpseLocked(Player player, uint id, SpawnedMonster m, double now, bool playerConsumes = true)
     {
@@ -98,11 +98,25 @@ static partial class Game
         m.DevourCorpse = false;
         int soulChance = m.DevourSoulChancePerPower;
         m.DevourSoulChancePerPower = 0;
+        (int life, int mana) = (m.DevourLife, m.DevourMana);
+        m.DevourLife = m.DevourMana = 0;
         if (m.Ailments.Shattered || !IsCorpse(m)) return false;
         m.CorpseConsumed = true;
         player.Area.Monsters.Remove(id);
         if (playerConsumes)
         {
+            if (player.PlayerLife > 0 && (life > 0 || mana > 0))
+            {
+                var recovery = LeechOf(player);
+                uint oldLife = player.PlayerLife, oldMana = player.PlayerMana;
+                if (life > 0 && !LifeRecovery.NonLeechBlocked(CharacterPlayerStats(player).GetValueOrDefault))
+                    player.PlayerLife = PetrifiedBlood.RecoverLife(player, oldLife, life,
+                        ref recovery.LifeInstantCarry);
+                if (mana > 0 && !ManaRecoveryBlocked(player, now))
+                    player.PlayerMana = (uint)Math.Min(UnreservedMana(player), (long)player.PlayerMana + mana);
+                recovery.InstantLifeChanged |= oldLife != player.PlayerLife;
+                recovery.InstantManaChanged |= oldMana != player.PlayerMana;
+            }
             NoteCorpseConsumedLocked(player, m);
             player.RecentEvents.Record(StatConditions.ConsumedCorpse, now);
             if (player.PlayerLife > 0 && RollDevouredSoul(player, m, soulChance))

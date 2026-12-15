@@ -1612,7 +1612,7 @@ public static partial class Game
             if (ElementalOverloadCritLocked(Player, shot.SourceSkill, null, player, critical) is { } eoBuff)
                 Packet(eoBuff, $"elemental overload on skill 0x{shot.SourceSkill:x4}");
             // Cruelty: a player projectile's hit grants its skill's buff (a totem's or a monster's never does).
-            if (shot.ActualCaster is null && target.Hostile)
+            if (ownHit && target.Hostile)
                 CrueltyOnHitLocked(Player, shot.SourceSkill, damage, lifeBefore, target.MaxLife, shot.SkillStats, at);
             if (!shot.Spell) ReleaseCriticalTrigger(Player, this, shot.CriticalTrigger, critical, target.Hostile,
                 target.Walk.Position(at), at);
@@ -1793,6 +1793,8 @@ public static partial class Game
                 };
             }
             CommitProjectileHit(this, contact, target, hit.Value, damage, shot, critical, projStun);
+            if (hit.Value.Life == 0 && target.Hostile && shot.FromTrapOrMine && shot.SkillStats is not null)
+                ReleasePlacedAnnihilationLocked(Player, contact.Target.Id, target, shot.Effect, shot.SkillStats, player, at);
             if (froze && ownHit && target.Hostile && shot.FreezingBowTrigger is { } freezingBow)
                 ReleaseFreezingBowTriggerLocked(Player, this, freezingBow, target.Walk.Position(at), at);
             if (ownHit && critical) Enqueue(() => MaybeCreateProfaneGround(Player, target.Walk.Position(at)));
@@ -1813,7 +1815,7 @@ public static partial class Game
             if (value.Kind == ProjectileEventKind.End && !valid) breakSegmentOrigin.Remove(p.Id);
             if (p.Use.Payload is ProjectileOffense { CausticTrail: not null } trail)
                 VaalCausticTrailEvent(value, trail, valid);
-            if (value.Kind == ProjectileEventKind.Spawn && p.ParentId == 0
+            if (value.Kind == ProjectileEventKind.Spawn && p.Profile.DirectDamage && !p.ContinuesFlight
                 && p.Use.Payload is ProjectileOffense { ScourgePods: > 0 } scourge)
                 ScheduleScourgePods(p, scourge);
             int x = (int)Math.Round(value.Position.X), y = (int)Math.Round(value.Position.Y);
@@ -1886,6 +1888,9 @@ public static partial class Game
                         await GameEvents.RunBreakablesHit(Player, (bx, by), 3);
                     });
                 }
+                if (value.Reason is ProjectileEndReason.Distance or ProjectileEndReason.Terrain
+                    && p.Use.Payload is ProjectileOffense { VoidShotArrival: { } arrive })
+                    arrive((x, y), value.At / (double)ProjectileRuntime.QuantaPerSecond);
                 if (value.Reason == ProjectileEndReason.Returned && p.Use.Payload is ProjectileOffense { VenomGyre: { } caught })
                     CatchVenomGyre(p.Use, caught);
                 if (value.Reason == ProjectileEndReason.Landing && p.Use.Payload is ProjectileOffense { Unearth: { } corpse })

@@ -169,6 +169,10 @@ public static partial class Game
         {
             if (value != 0) values[stat] = ActorScale.Saturate((long)values.GetValueOrDefault(stat) + value);
         }
+        var deathWish = DeathWishMinionSpeeds(player, golem.Id);
+        AddStat(Stat.AttackSpeedPlusPct, deathWish.Attack);
+        AddStat(Stat.CastSpeedPlusPct, deathWish.Cast);
+        AddStat(Stat.BaseMovementVelocityPlusPct, deathWish.Move);
         if (GolemStat(golem.Own, ClawCritChanceAppliesToMinion) != 0)
             AddStat(Stat.CriticalStrikeChancePlusPct, GolemStat(playerStats, ClawCriticalStrikeChancePlusPct));
         if (GolemStat(golem.Own, ClawCritMultiplierAppliesToMinion) != 0)
@@ -1006,6 +1010,7 @@ public static partial class Game
         hash.Add(PresentMinionDevouredSoulsLocked(player, golem, now));
         hash.Add(MinionSoulEaterAuraActiveLocked(golem, now));
         hash.Add(FreshMeatActive(golem, now));
+        hash.Add(DeathWishMinionSpeeds(player, golem.Id));
         hash.Add(ExemplarAttackCriticals(player, golem, now));
         hash.Add(MinionHasOnslaught(golem, playerStats, now));
         hash.Add(now < golem.UnholyMightUntil);

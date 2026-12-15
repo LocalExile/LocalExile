@@ -7,6 +7,81 @@ public static partial class Game
 {
     static int MapFlaskChargeGain(Player player) => MapModsOf(player)?.Get(Stat.MapPlayerChargesGainedPlusPct) ?? 0;
 
+    sealed class MonsterFlaskDrain
+    {
+        public int HitEpoch;
+        public double Expires, NextPulse;
+        public int ChargesPerPulse, Pending;
+
+        public bool IsCurrent(Player player) => ChargesPerPulse > 0 && HitEpoch == player.IncomingHitEpoch;
+
+        public void Accrue(double now)
+        {
+            double through = Math.Min(now, Expires);
+            if (NextPulse > through) return;
+            int pulses = (int)Math.Floor((through - NextPulse) / 3) + 1;
+            Pending = ActorScale.Saturate((long)Pending + (long)ChargesPerPulse * pulses);
+            NextPulse += 3.0 * pulses;
+        }
+    }
+
+    static readonly RuleTable<Player, MonsterFlaskDrain> MonsterFlaskDrains = new();
+
+    static void ApplyMonsterFlaskDrainLocked(Player player, SpawnedMonster source, double now)
+    {
+        int charges = source.Effects[Stat.DrainXFlaskChargesOverTimeOnHitFor6Seconds];
+        if (charges <= 0) return;
+        var drain = MonsterFlaskDrains.GetOrCreateValue(player);
+        lock (drain)
+        {
+            bool current = drain.IsCurrent(player);
+            if (current) drain.Accrue(now);
+            else drain.Pending = 0;
+            if (!current || now >= drain.Expires) drain.NextPulse = now + 3;
+            drain.HitEpoch = player.IncomingHitEpoch;
+            drain.Expires = now + 6;
+            drain.ChargesPerPulse = charges;
+        }
+    }
+
+    static bool MonsterFlaskDrainBlocksGain(Player player, double now)
+    {
+        if (!MonsterFlaskDrains.TryGetValue(player, out var drain)) return false;
+        lock (drain) return drain.IsCurrent(player) && now < drain.Expires;
+    }
+
+    static Task AdvanceMonsterFlaskDrain(Player player, double now)
+    {
+        if (!MonsterFlaskDrains.TryGetValue(player, out var drain) || player.PlayerLife == 0) return Task.CompletedTask;
+        lock (drain)
+            if (!drain.IsCurrent(player) || (drain.Pending == 0 && (drain.NextPulse > now || drain.NextPulse > drain.Expires)))
+                return Task.CompletedTask;
+        return ApplyPendingMonsterFlaskDrain(player, drain, now);
+    }
+
+    static Task ApplyPendingMonsterFlaskDrain(Player player, MonsterFlaskDrain drain, double now) =>
+        ChangeFlaskBar(player, inventory =>
+        {
+            int debit;
+            lock (drain)
+            {
+                if (!drain.IsCurrent(player) || player.PlayerLife == 0) return null;
+                drain.Accrue(now);
+                debit = drain.Pending;
+                drain.Pending = 0;
+            }
+            if (debit <= 0) return null;
+            var catalog = ItemsFor(player);
+            List<InventoryItem> changed = [];
+            foreach (var flask in inventory.Items(PlayerInventories.Flask))
+                if (flask.Item.Charges > 0 && catalog.ByHash(flask.Item.TypeHash) is { } type
+                    && catalog.FlaskChargesOf(type) is not null
+                    && inventory.ChangeUnsaved(PlayerInventories.Flask, flask.Id,
+                        item => item with { Charges = Math.Max(0, item.Charges - debit) }) is { } updated)
+                    changed.Add(updated);
+            return ([.. changed.Select(item => item.Id)], changed);
+        }, changed => $"0x00c6 flask drain affected {changed.Count} flasks");
+
     // Apply the flask's area-entry rule before publishing the inventory. An entry reset takes priority over a refill.
     static void SettleAreaEntryFlasks(Player player, PlayerInventories inventory)
     {
@@ -215,11 +290,12 @@ public static partial class Game
         // "Players cannot gain Flask Charges" (map_players_cannot_gain_flask_charges): a hard block, whatever increases
         // the character's flask charge gain.
         if (MapModsOf(player)?.Get(Stat.MapPlayersCannotGainFlaskCharges) > 0) return false;
+        double now = AreaTime(player);
+        if (MonsterFlaskDrainBlocksGain(player, now)) return false;
         playerStats ??= PlayerStatValues(player);
         if (playerStats.GetValueOrDefault(Stat.CannotGainFlaskCharges) != 0) return false;
         var activeEffect = player.UtilityFlaskEffects.Of(flask.Id);
         local ??= FlaskLocalStats(player, flask.Item);
-        double now = AreaTime(player);
         if (local.GetValueOrDefault(ChaliceBlocksCharges) != 0
             && player.UtilityFlaskEffects.FirstWithLocalStat(ChaliceBlocksCharges, effect => effect.Ends > now) is not null)
             return false;
