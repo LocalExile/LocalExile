@@ -547,6 +547,8 @@ public static partial class Game
             if (type == DamageType.Physical) return resistance;
             return resistance with
             {
+                Value = resistance.Value + (type == DamageType.Fire && MonsterOnLowLife(m)
+                    ? m.Effects[Stat.FireDamageResistancePctWhenOnLowLife] : 0),
                 Maximum = Math.Clamp(resistance.Maximum
                     + m.Effects[Stat.Of($"base_maximum_{type.ToString().ToLowerInvariant()}_damage_resistance_%")]
                     + maxResWithoutEndurance, 0, 90),
