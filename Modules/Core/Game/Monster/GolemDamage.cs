@@ -522,7 +522,16 @@ public static partial class Game
                 bool ignitedImmunity = effects[Stat.ImmuneToFreezeAndChillWhileIgnited] != 0 && m.Ignites.Until > now;
                 int Defender(uint stat) => ignitedImmunity && stat is (Stat.ImmuneToChill or Stat.ImmuneToFreeze)
                     ? 1 : effects[stat];
-                m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, Defender, random);
+                var ailments = m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, Defender, random);
+                int reflectRadius = effects[Stat.ReflectShocksToEnemiesInRadius];
+                if (reflectRadius > 0 && ailments.FirstOrDefault(e => e.Kind == MonsterElementalAilments.Kind.Shock) is { } reflectedShock)
+                {
+                    var at = m.Walk.Position(now);
+                    foreach (var (_, enemy) in player.Area.MonstersNear(at, reflectRadius))
+                        if (MinionMayTarget(enemy) && !enemy.WorldHidden && Dist(at, enemy.Walk.Position(now)) <= reflectRadius)
+                            enemy.Ailments.ApplyAura(MonsterElementalAilments.Kind.Shock, g.Id, reflectedShock.Until - now,
+                                now, _ => 0, key => enemy.Effects[key], (int)Math.Round(reflectedShock.Magnitude));
+                }
             }
             if (EqualisingPercent(player, source) is > 0 and var equalising)
             {
