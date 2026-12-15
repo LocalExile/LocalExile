@@ -65,6 +65,7 @@ public static partial class Game
     {
         public readonly double Until = until;
         public double Carry;
+        public AreaTimer? Timer;
     }
 
     sealed class ItemBowDotState
@@ -88,8 +89,10 @@ public static partial class Game
         public required int Radius;
         public required double EndsAt;
         public required int BaseShockPct;
+        public required int Epoch;
         public required IReadOnlyDictionary<uint, int> PlayerStats;
-        public readonly HashSet<SpawnedMonster> Contacts = [];
+        public HashSet<SpawnedMonster> Contacts = [];
+        public HashSet<SpawnedMonster> Scratch = [];
 
         public void Clear(SpawnedMonster monster) =>
             monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, SourceId);
@@ -98,6 +101,7 @@ public static partial class Game
         {
             foreach (var monster in Contacts) Clear(monster);
             Contacts.Clear();
+            Scratch.Clear();
         }
     }
 
@@ -652,6 +656,7 @@ public static partial class Game
             Radius = radius,
             EndsAt = now + duration,
             BaseShockPct = baseShock,
+            Epoch = player.ProjectileEpoch,
             PlayerStats = playerStats,
         };
         var list = ItemShockedGrounds.GetOrCreateValue(player);
@@ -681,19 +686,6 @@ public static partial class Game
         }
 
         ApplyItemShockedGroundPulseLocked(player, patch, now);
-        int epoch = player.ProjectileEpoch;
-        EveryFrameAsPlayer(player,
-            () => player.ProjectileActive(epoch) && list.Contains(patch) && AreaTime(player) < patch.EndsAt,
-            p =>
-            {
-                ApplyItemShockedGroundPulseLocked(p, patch, AreaTime(p));
-                return Task.CompletedTask;
-            },
-            stopped: () =>
-            {
-                patch.ClearContacts();
-                list.Remove(patch);
-            });
 
         var action = InstanceProtocol.InstantAction(player.Id, skillId, centre.X, centre.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
@@ -702,9 +694,26 @@ public static partial class Game
         return true;
     }
 
+    internal static void TickItemShockedGroundsLocked(Player player, double now)
+    {
+        if (!ItemShockedGrounds.TryGetValue(player, out var list) || list.Count == 0) return;
+        for (int i = list.Count - 1; i >= 0; i--)
+        {
+            var patch = list[i];
+            if (!player.ProjectileActive(patch.Epoch) || now >= patch.EndsAt)
+            {
+                patch.ClearContacts();
+                list.RemoveAt(i);
+                continue;
+            }
+            ApplyItemShockedGroundPulseLocked(player, patch, now);
+        }
+    }
+
     static void ApplyItemShockedGroundPulseLocked(Player player, ItemShockedGroundPatch patch, double now)
     {
-        HashSet<SpawnedMonster> standing = [];
+        var standing = patch.Scratch;
+        standing.Clear();
         int AttackerStat(uint stat) => patch.PlayerStats.GetValueOrDefault(stat);
         foreach (var (_, monster) in player.Area.MonstersNear(patch.Centre, patch.Radius))
         {
@@ -718,7 +727,7 @@ public static partial class Game
         foreach (var monster in patch.Contacts)
             if (!standing.Contains(monster)) patch.Clear(monster);
         patch.Contacts.Clear();
-        patch.Contacts.UnionWith(standing);
+        (patch.Contacts, patch.Scratch) = (standing, patch.Contacts);
     }
 
     static bool ExecuteItemBowDotLocked(Player player, ushort skillId, SupportedGem gem, string effectId,
@@ -742,8 +751,7 @@ public static partial class Game
         double dps = perMin / 60d;
         if (isFire)
         {
-            var stats = MergeSkillStats(playerStats, gem.Stats);
-            int Get(uint stat) => stats.GetValueOrDefault(stat);
+            int Get(uint stat) => ActorScale.Saturate((long)playerStats.GetValueOrDefault(stat) + gem.Stats.GetValueOrDefault(stat));
             double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct)
                 + Get(Stat.ElementalDamagePlusPct) + Get(Stat.DamageOverTimePlusPct)
                 + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct);
@@ -758,8 +766,19 @@ public static partial class Game
         var stacks = isFire ? dotState.Fire : dotState.Physical;
         ushort buff = isFire ? CinderflameBuffRow : WeepingBlackBuffRow;
         int limit = isFire ? CinderflameLimit : WeepingBlackLimit;
-        stacks.RemoveAll(entry => entry.Until <= now);
-        if (stacks.Count == limit) stacks.RemoveAt(0);
+        for (int i = stacks.Count - 1; i >= 0; i--)
+            if (stacks[i].Until <= now)
+            {
+                var expired = stacks[i];
+                stacks.RemoveAt(i);
+                expired.Timer?.Cancel();
+            }
+        if (stacks.Count == limit)
+        {
+            var evicted = stacks[0];
+            stacks.RemoveAt(0);
+            evicted.Timer?.Cancel();
+        }
         var stack = new BowDotStack(endsAt);
         stacks.Add(stack);
         ShowBowDot(player.Area, target.ObjectId, buff, stacks, now);
@@ -776,6 +795,7 @@ public static partial class Game
         void PruneStack(double at)
         {
             if (!stacks.Remove(stack)) return;
+            stack.Timer = null;
             if (!target.Dead && target.Life > 0
                 && area.Monsters.TryGetValue(targetId, out var live) && ReferenceEquals(live, target))
                 ShowBowDot(area, targetId, buff, stacks, at);
@@ -785,25 +805,31 @@ public static partial class Game
         {
             double FallbackTime() => !double.IsNaN(frames.Time) ? frames.Time : now + offset;
             long delayFrames = AreaDelayFrames(delay);
-            InArea(player, a => a.Timers.Add(new AreaTimer
+            InArea(player, a =>
             {
-                EndFrame = a.Frame + delayFrames,
-                Owner = new EntityId(player.Id),
-                Source = CombatLifetime,
-                OnEnd = timer =>
+                var timer = new AreaTimer
                 {
-                    if (!CurrentGameWork || player.Closed || player.LeavingArea
-                        || !ReferenceEquals(player.Area, area)
-                        || player.PlayerUpdatesState is not PlayerUpdatesState updates
-                        || !PlayerUpdatesCurrent(player, updates))
+                    EndFrame = a.Frame + delayFrames,
+                    Owner = new EntityId(player.Id),
+                    Source = CombatLifetime,
+                    OnEnd = fired =>
                     {
-                        PruneStack(FallbackTime());
-                        return;
-                    }
-                    _ = AsPlayer(player, updates, () => RunTick(player, offset, elapsed));
-                },
-                OnCancel = () => PruneStack(FallbackTime()),
-            }, a.Frame));
+                        if (ReferenceEquals(stack.Timer, fired)) stack.Timer = null;
+                        if (!CurrentGameWork || player.Closed || player.LeavingArea
+                            || !ReferenceEquals(player.Area, area)
+                            || player.PlayerUpdatesState is not PlayerUpdatesState updates
+                            || !PlayerUpdatesCurrent(player, updates))
+                        {
+                            PruneStack(FallbackTime());
+                            return;
+                        }
+                        _ = AsPlayer(player, updates, () => RunTick(player, offset, elapsed));
+                    },
+                    OnCancel = () => PruneStack(FallbackTime()),
+                };
+                stack.Timer = timer;
+                a.Timers.Add(timer, a.Frame);
+            });
         }
 
         async Task RunTick(Player p, double offset, double elapsed)
@@ -883,9 +909,16 @@ public static partial class Game
 
     static void ShowBowDot(GameArea area, uint target, ushort buff, List<BowDotStack> stacks, double now)
     {
-        var active = stacks.Where(stack => stack.Until > now).ToArray();
-        if (active.Length == 0) area.Buffs.Clear(target, buff, target);
-        else area.Buffs.Set(target, new(buff, target,
-            U68: Buff.Seconds(active.Max(stack => stack.Until) - now), Stacks: (ushort)active.Length));
+        int count = 0;
+        double maxUntil = double.NegativeInfinity;
+        for (int i = 0; i < stacks.Count; i++)
+        {
+            double until = stacks[i].Until;
+            if (until <= now) continue;
+            count++;
+            if (until > maxUntil) maxUntil = until;
+        }
+        if (count == 0) area.Buffs.Clear(target, buff, target);
+        else area.Buffs.Set(target, new(buff, target, U68: Buff.Seconds(maxUntil - now), Stacks: (ushort)count));
     }
 }
