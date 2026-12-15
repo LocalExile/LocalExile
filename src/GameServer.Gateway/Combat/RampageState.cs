@@ -73,15 +73,19 @@ public sealed class RampageState
     public Carried Carry(double now)
     {
         Advance(now);
-        var result = new Carried(stacks, Current.RemainingSeconds(now));
+        // A transfer timestamp can trail the last projectile contact. Never rewind the streak.
+        var result = new Carried(stacks, Current.RemainingSeconds(acceptedThrough));
         Clear();
         return result;
     }
-    public void Restore(Carried carried, double now)
+    public void Restore(Carried carried, double now) => TryRestore(carried, now);
+
+    internal bool TryRestore(Carried carried, double now)
     {
-        if (!AcceptTime(now)) return;
+        if (!AcceptTime(now)) return false;
         stacks = carried.Remaining > 0 ? Math.Clamp(carried.Stacks, 0, MaximumStacks) : 0;
         expiresAt = stacks > 0 ? now + Math.Clamp(carried.Remaining, 0, DurationSeconds) : null;
+        return true;
     }
 
     /// <summary>
