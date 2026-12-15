@@ -76,9 +76,11 @@ public static partial class Game
             : default;
         int chaosDamage = MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage,
             ignorePhysicalReduction: ignorePhysicalReduction);
+        ImpaleContact? impale = player.Companion?.EntityId == sourceId && target.Impale.Stacks > 0
+            ? new(0, now, default, random) : null;
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: source.Walk.Position(now), cull: cull, cullPlayer: null, chaosDamage: chaosDamage,
-            impale: null) is not { } hit) return false;
+            impale: impale) is not { } hit) return false;
         if (hit.StageStarts)
         {
             CommitBossStage(player, targetId, target, now);
