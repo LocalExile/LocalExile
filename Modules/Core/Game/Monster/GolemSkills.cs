@@ -305,6 +305,13 @@ public static partial class Game
         {
             int frenzy = golem.CombatCharges?.Held(ChargeType.Frenzy) ?? 0;
             int endurance = golem.CombatCharges?.Held(ChargeType.Endurance) ?? 0;
+            if (frenzy > 0 && GolemStat(golem.Gear, Stat.AttacksChanceToPoisonPctOnMaxFrenzyCharges) is > 0 and var poisonChance)
+            {
+                int? inheritedMaximum = golem.ChargesFollowOwner || Get(Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
+                    ? ChargeMaxima.Of(ChargeType.Frenzy, Get) : null;
+                var limits = Charges.LimitsOf(ChargeType.Frenzy, key => GolemStat(values, key), frenzy, inheritedMaximum);
+                if (frenzy == limits.Maximum) AddStat(Stat.ChanceToPoisonOnHitWithAttacksPct, poisonChance);
+            }
             AddStat(Stat.BaseMovementVelocityPlusPct, ActorScale.Saturate((long)frenzy
                 * GolemStat(golem.Gear, Stat.MovementVelocityPlusPctPerFrenzyCharge)));
             AddStat(Stat.BaseLifeRegenerationRatePerMinute, ActorScale.Saturate((long)endurance
