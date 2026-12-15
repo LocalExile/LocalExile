@@ -984,6 +984,8 @@ public static partial class Game
                 counts[key] = counts.GetValueOrDefault(key) + value;
         }
         var passives = new Dictionary<uint, int>();
+        var classJewelStats = JewelPathEffects.PureTalentStats(tree, catalog.Mods, family, c.IntegerId, allocated, treeJewels);
+        foreach (var (key, value) in classJewelStats) passives[key] = value;
         foreach (ushort node in nodes)
         {
             if (nodeStats.TryGetValue(node, out var stats))
@@ -1096,7 +1098,7 @@ public static partial class Game
             foreach (var (key, value) in forbiddenStats)
                 if (AttributeModifiers.IsInput(key))
                     passiveAttributes[key] = passiveAttributes.GetValueOrDefault(key) + value;
-        foreach (var (key, value) in scalingStats.Concat(copiedSmallStats))
+        foreach (var (key, value) in scalingStats.Concat(copiedSmallStats).Concat(classJewelStats.Select(pair => new KeyValuePair<uint, int>(pair.Key, pair.Value))))
             if (AttributeModifiers.IsInput(key))
                 passiveAttributes[key] = passiveAttributes.GetValueOrDefault(key) + value;
         foreach (var (key, value) in MasteryCounts.Apply(passives, nodes, tree))
