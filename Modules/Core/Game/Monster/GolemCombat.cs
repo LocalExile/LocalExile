@@ -382,8 +382,9 @@ public static partial class Game
         SpawnedMonster? victim, (int X, int Y) aim, double now)
     {
         var m = g.Monster;
-        if (!ability.Attack.Spell && g.Definition.Kind == "AnimatedGuardian"
-            && m.Effects[Stat.PhysicalDamagePctToAddAsRandomElement] > 0)
+        if (m.Effects[Stat.BaseConvertPctPhysicalDamageToRandomElement] > 0
+            || !ability.Attack.Spell && g.Definition.Kind == "AnimatedGuardian"
+                && m.Effects[Stat.PhysicalDamagePctToAddAsRandomElement] > 0)
         {
             var element = (DamageType)(AreaRng(player).Next(3) + (int)DamageType.Lightning);
             ability = GolemAbilities(player, m.Variety!, m.Level, g, g.Player, now, randomAddedElement: element)

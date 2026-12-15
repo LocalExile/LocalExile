@@ -193,7 +193,10 @@ public static partial class Game
         if (MatchingGolemImpale(player, golem, playerStats))
             AddStat(Stat.AttacksImpaleOnHitPctChance, 100);
         if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton" or "HolyRelic")
+        {
             AddStat(Stat.NonDamagingAilmentEffectPlusPct, GolemStat(playerStats, Stat.SkeletonsAndHolyRelicsPlusPctEffectOfNonDamagingAilments));
+            AddStat(Stat.BaseConvertPctPhysicalDamageToRandomElement, GolemStat(playerStats, Stat.SkeletonsAndHolyRelicsConvertPctPhysicalDamageToARandomElement));
+        }
         var deathWish = DeathWishMinionSpeeds(player, golem.Id);
         AddStat(Stat.AttackSpeedPlusPct, deathWish.Attack);
         AddStat(Stat.CastSpeedPlusPct, deathWish.Cast);
@@ -710,6 +713,8 @@ public static partial class Game
                 damage = damage.Add(DamageType.Physical, new(golemMin, golemMax));
             }
             var conversion = new DamageConversion();
+            if (randomAddedElement is { } convertedElement)
+                conversion.AddGlobal(DamageType.Physical, convertedElement, mods[Stat.BaseConvertPctPhysicalDamageToRandomElement]);
             foreach (var type in DamageTypes.ConversionOrder.Where(t => t != DamageType.Physical))
             {
                 string slug = type.ToString().ToLowerInvariant();
@@ -866,7 +871,7 @@ public static partial class Game
             double cd = catalog.CooldownMs(effect, skillLevel) / 1000.0 / Math.Max(.01, 1 + cooldownRecovery / 100.0);
             var ability = new GolemState.Ability(effect, skill, id, attack, raw, radius, cd, Math.Max(1, catalog.CooldownUses(effect, skillLevel)),
                 Math.Clamp(contactFraction ?? .5, .05, 1), projectile, crit)
-            { RandomAddedElement = !spell ? randomAddedElement : null };
+            { RandomAddedElement = !spell || mods[Stat.BaseConvertPctPhysicalDamageToRandomElement] > 0 ? randomAddedElement : null };
             result.Add(ability);
             bool spiritAlwaysIgnites = golem.Definition.Kind == "RagingSpirit"
                 && GolemStat(playerStats, Stat.RagingSpiritsAlwaysIgnite) != 0;
@@ -1077,7 +1082,10 @@ public static partial class Game
         hash.Add(now < golem.RaisedAdrenalineUntil);
         hash.Add(MatchingGolemImpale(player, golem, playerStats));
         if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton" or "HolyRelic")
+        {
             hash.Add(GolemStat(playerStats, Stat.SkeletonsAndHolyRelicsPlusPctEffectOfNonDamagingAilments));
+            hash.Add(GolemStat(playerStats, Stat.SkeletonsAndHolyRelicsConvertPctPhysicalDamageToARandomElement));
+        }
         hash.Add(DeathWishMinionSpeeds(player, golem.Id));
         hash.Add(ExemplarAttackCriticals(player, golem, now));
         hash.Add(MinionHasOnslaught(golem, playerStats, now));
