@@ -1000,14 +1000,15 @@ public static partial class Game
                     HitWithAddedDamage = canAddDamage ? WithAddedDamage : null,
                 };
 
-                DamagePacket WithAddedDamage(DamageRange physical, DamageRange fire, DamageRange chaos)
+                DamagePacket WithAddedDamage(DamageRange physical, DamageRange fire, DamageRange chaos, int hitIncrease)
                 {
                     var additional = rawDamage;
                     if (!chaos.IsZero) additional = additional.Add(DamageType.Chaos, chaos.Scale(addedDamageEffectiveness));
                     if (!physical.IsZero) additional = additional.Add(DamageType.Physical, physical.Scale(addedDamageEffectiveness));
                     if (!fire.IsZero) additional = additional.Add(DamageType.Fire, fire.Scale(addedDamageEffectiveness));
-                    var (hit, ignitedHit) = ResolveDamage(additional, extraDamage);
-                    if (extraDamage != 0) hit = ignitedHit;
+                    int increase = ActorScale.Saturate((long)extraDamage + hitIncrease);
+                    var (hit, conditionalHit) = ResolveDamage(additional, increase);
+                    if (increase != 0) hit = conditionalHit;
                     return spell ? hit : Volatility.Apply(hit, name => mods[name] + Raw(name));
                 }
             }
