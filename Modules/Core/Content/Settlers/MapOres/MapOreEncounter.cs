@@ -729,13 +729,15 @@ public sealed class MapOreEncounter
 
     // ---- 2. Orichalcum (Demon Copper) ----
 
-    internal static StateMachineData OrichalcumState(OreNodeState node)
+    internal static StateMachineData OrichalcumState(OreNodeState node) => node.Stage switch
     {
-        bool claimed = node.Stage is NodeStage.Claimed or NodeStage.Failed;
-        return MapOreTables.MakeStates(MapOreTables.DemonCopperStates,
-            ("activated", claimed ? 1 : 2), ("in_progress", claimed ? 0 : 1), ("ore_empty", claimed ? 1 : 0),
-            ("encounter", node.Stage == NodeStage.Ready ? 0 : 1), ("type", node.Variant), ("lights", claimed ? 2 : 1));
-    }
+        NodeStage.Ready => MapOreTables.MakeStates(MapOreTables.DemonCopperStates,
+            ("activated", 0), ("in_progress", 0), ("ore_empty", 0), ("encounter", 0), ("type", node.Variant), ("lights", 0)),
+        NodeStage.Active => MapOreTables.MakeStates(MapOreTables.DemonCopperStates,
+            ("activated", 2), ("in_progress", 1), ("ore_empty", 0), ("encounter", 1), ("type", node.Variant), ("lights", 1)),
+        _ => MapOreTables.MakeStates(MapOreTables.DemonCopperStates,
+            ("activated", 1), ("in_progress", 0), ("ore_empty", 1), ("encounter", 1), ("type", node.Variant), ("lights", 2)),
+    };
 
     static Task ClearCopperInteraction(Player player, uint id) =>
         Shared(player, member => SendWorldRecord(member, id,
