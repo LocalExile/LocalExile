@@ -847,7 +847,7 @@ public static partial class Game
 
     // A trap or mine that has gone off stays for its activation to play, then is removed (0.6 s, a local value):
     // removed in the packet that started the action, it vanished without showing it.
-    static void RetirePlacedLocked(Player player, PlacedSkills.Placed placed, double now, WorldRecordBuilder bytes)
+    static void RetirePlacedLocked(Player player, PlacedSkills.Placed placed, double now, WorldRecordBuilder bytes, double warpDelay)
     {
         if (!player.Placed.All.Remove(placed.Id)) return;
         RemoveEnemyMineAura(player.Area, placed.Id);
@@ -861,7 +861,7 @@ public static partial class Game
         if (SeismicTraps.TryGetValue(placed, out var seismic))
             displaySeconds += Math.Max(SeismicFirstWaveSeconds, seismic.Seconds) + SeismicFissureSeconds;
         if (IsSiphoningTrap(SkillsFor(player).EffectId(placed.Effect))) displaySeconds += placed.EffectDurationSeconds;
-        if (!player.Placed.Grounds.Any(g => g.Object == placed.Id)) player.Placed.Leaving.Add((placed.Id, now + displaySeconds));
+        if (!player.Placed.Grounds.Any(g => g.Object == placed.Id)) player.Placed.Leaving.Add((placed.Id, now + displaySeconds + warpDelay));
         bool detonation = CanDetonateMines(player);
         bytes.World(player.Id, InstanceEntities.PlayerMinionsChange(player.Id,
             [new(placed.Id, 0, PlacedMinionType(placed.Mine))], detonation));
@@ -1224,7 +1224,7 @@ public static partial class Game
     }
 
     static void PlacedDamageLocked(Player player, PlacedSkills.Placed original, double now,
-        KeyValuePair<uint, SpawnedMonster> triggeringEnemy, WorldRecordBuilder bytes)
+        KeyValuePair<uint, SpawnedMonster> triggeringEnemy, WorldRecordBuilder bytes, ref double warpDelay)
     {
         bool vaalSkeletons = SkillsFor(player).EffectId(original.Effect) == "VaalSummonSkeletons";
         bool vaal = SkillsFor(player).IsVaal(original.Effect);
@@ -1745,7 +1745,7 @@ public static partial class Game
                 var critical = CaptureSkillCriticalRoll(player, placed.Skill);
                 var castAim = aim;
                 ReleaseProxyLightningWarp(player, session, payload, placedGem, placed.At, castAim, Current, placedCaster,
-                    (at, reach) =>
+                    out double delay, (at, reach) =>
                     {
                         if (Current())
                             PlacedAreaDamageLocked(player, placed, at, reach, ProjectileWorldTime(player), releaseMore,
@@ -1760,10 +1760,15 @@ public static partial class Game
                     },
                     to =>
                     {
+                        // A new placement can evict a rearming proxy while its warp is in flight.
+                        if (!player.Placed.All.ContainsKey(placed.Id)
+                            && !player.Placed.Leaving.Any(l => l.Object == placed.Id)) return;
                         RelocatePlaced(player, placed, to);
                         session.World(placed.Id, InstanceProtocol.Teleport(placed.Id, to.X, to.Y,
                             worldZ: InstanceProtocol.FollowTerrainZ), "Lightning Warp trap landing");
                     });
+                // A double detonation can schedule two arrivals for this actor.
+                if (effect != VaalLightningWarpEffect) warpDelay = Math.Max(warpDelay, delay);
             }
             else if (vaalColdSnap && Current())
             {
@@ -2430,10 +2435,11 @@ public static partial class Game
                             && ChargeGains.Rolls(chance, AreaRng(player)))
                             ChargesOf(player).Enqueue(new ChargeEvent.Grant((ChargeType)AreaRng(player).Next(3), 1, "Slavedriver's Hand"));
                     }
+                    double warpDelay = 0;
                     if (placed.Mine && effect == SmokeMineEffect)
                         TriggerSmokeMine(player, PrepareInventionRelease(releasePlaced, now, bytes, out _, out _), now, bytes);
                     else if (conversion) TriggerConversionTrap(player, placed, trigger, now, bytes);
-                    else PlacedDamageLocked(player, releasePlaced, now, trigger, bytes);
+                    else PlacedDamageLocked(player, releasePlaced, now, trigger, bytes, ref warpDelay);
                     PlacedChargesLocked(player, releasePlaced, enemyForCharges);
                     OnPlacedTriggerArcaneSurgeLocked(player, placed.Mine, placed.Mine ? enemyForCharges : triggeredByEnemy, now, ownerStats ?? PlayerStatValues(player));
                     // A repeated mine release keeps the original chain position and does not roll again.
@@ -2444,7 +2450,7 @@ public static partial class Game
                         player.RecentEvents.RecordAmount(StatConditions.DetonatedMine, now);
                         if (effect == SmokeMineEffect)
                             TriggerSmokeMine(player, PrepareInventionRelease(releasePlaced, now, bytes, out _, out _), now, bytes);
-                        else PlacedDamageLocked(player, releasePlaced, now, trigger, bytes);
+                        else PlacedDamageLocked(player, releasePlaced, now, trigger, bytes, ref warpDelay);
                         PlacedChargesLocked(player, releasePlaced, enemyForCharges);
                     }
                     if (ownerStats is not null)
@@ -2460,11 +2466,12 @@ public static partial class Game
                         TrapFogOfWarLocked(player, placed.At, now, ownerStats);
                     }
                     bool rearmMine = skitter && placed.Mine && !releasePlaced.VaalPayloadUsed
+                        && (warpDelay == 0 || now + warpDelay + PlacedArmSeconds < placed.Until)
                         && GolemStat(placed.Own, Stat.MineCannotRearm) == 0;
                     double armedAt = 0;
                     bool rearmTrap = placed.TrapRepeatChance > 0 && !releasePlaced.VaalPayloadUsed
                         && placed.TrapRearmAt == 0 && !expired
-                        && (armedAt = TrapRepeatReadyAt(placed, effect, now)) < placed.Until
+                        && (armedAt = TrapRepeatReadyAt(placed, effect, now) + warpDelay) < placed.Until
                         && RandomRolls.Chance(placed.TrapRepeatChance, 100, AreaRng(player));
                     Console.WriteLine($"[gateway] placed skill 0x{placed.Id:x} {(skitter ? "Skitterbot" : nearby ? "proximity" : expired ? "duration" : "chain")} trigger; rearm={rearmMine || rearmTrap}");
                     if (rearmMine)
@@ -2472,7 +2479,7 @@ public static partial class Game
                         RemoveEnemyMineAura(player.Area, placed.Id);
                         var rearming = WithPlacedDistiller(placed, placed with
                         {
-                            Armed = now + PlacedArmSeconds,
+                            Armed = now + PlacedArmSeconds + warpDelay,
                             SkitterTriggered = true,
                             DetonateAt = double.PositiveInfinity,
                             Landed = false,
@@ -2489,7 +2496,7 @@ public static partial class Game
                             Console.WriteLine($"[gateway] trap 0x{placed.Id:x} rearming at t={armedAt:0.000} "
                                 + $"after trigger at t={now:0.000}");
                     }
-                    else RetirePlacedLocked(player, placed, now, bytes);
+                    else RetirePlacedLocked(player, placed, now, bytes, warpDelay);
                 }
                 foreach (var leaving in player.Placed.Leaving.Where(l => now >= l.At || player.PlayerLife == 0).ToArray())
                 {

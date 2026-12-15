@@ -121,17 +121,18 @@ public static partial class Game
     internal static bool ReleaseProxyLightningWarp(Player player, ProjectileSession session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
         (int X, int Y) origin, (int X, int Y) aim, Func<bool> current, IReadOnlyDictionary<uint, int> caster,
-        Action<(int X, int Y), double> hit,
+        out double delay, Action<(int X, int Y), double> hit,
         Action<(int X, int Y), double, IReadOnlyDictionary<uint, SpawnedMonster>>? hitTargets = null,
         Action<(int X, int Y)>? teleport = null, Action? completed = null)
     {
+        delay = 0;
         if (!session.Active || !current()) return false;
         string? effect = SkillsFor(player).EffectId(gem.Effect);
         bool vaal = effect == VaalLightningWarpEffect;
         var landing = MovementLanding(player, gem.Effect, origin, aim, source.Stats, caster);
         if (landing == origin || player.Walk.Speed <= 0) return false;
         int radius = SkillRadius(player, SkillArea.BaseRadius(effect, source.Stats.GetValueOrDefault), source.Stats, spell: true, gem.Effect, caster);
-        double delay = ProxyLightningWarpDelay(player, source, caster, origin, landing);
+        delay = ProxyLightningWarpDelay(player, source, caster, origin, landing);
         session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(delay),
             () => session.Active && current(), () =>
             {
@@ -141,9 +142,13 @@ public static partial class Game
                     completed?.Invoke();
                     return;
                 }
-                teleport?.Invoke(landing);
-                hit(origin, radius);
-                if (landing != origin) hit(landing, radius);
+                // A door can close after the warp was scheduled. A blocked landing still ends the cast.
+                if (player.Layout.WalkableFor(landing.X, landing.Y, 0) && !player.Barrier.Contains(landing))
+                {
+                    teleport?.Invoke(landing);
+                    hit(origin, radius);
+                    hit(landing, radius);
+                }
                 completed?.Invoke();
             });
         return true;

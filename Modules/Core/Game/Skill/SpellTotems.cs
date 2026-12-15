@@ -915,7 +915,7 @@ public static partial class Game
                     var critical = CaptureSkillCriticalRoll(player, totem.SkillId);
                     var spell = SupportedSkill(player, totem.SkillId);
                     bool released = ReleaseProxyLightningWarp(player, session, gem, spell, totem.At, castAim, Current,
-                        caster,
+                        caster, out _,
                         (at, radius) => TotemNovaLocked(player, session, totem, at, radius, sequence,
                             sharedCritical: critical),
                         (at, radius, targets) => TotemNovaLocked(player, session, totem, at, radius, sequence,
