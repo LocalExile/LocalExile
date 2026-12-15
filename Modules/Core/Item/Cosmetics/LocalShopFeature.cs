@@ -400,12 +400,15 @@ public static class LocalShopFeature
                 failure = $"Local microtransaction grant limit ({MaxLocalGrants}) reached.";
                 return null;
             }
-            newId = Math.Max(FirstLocalGrantId, save.NextId);
-            if (newId > uint.MaxValue - (uint)count || save.Grants.Any(g => g.Id >= newId))
+            ulong nextId = Math.Max(FirstLocalGrantId, save.NextId);
+            foreach (var g in save.Grants)
+                if ((ulong)g.Id + 1 > nextId) nextId = (ulong)g.Id + 1;
+            if (nextId > uint.MaxValue - (ulong)count)
             {
                 failure = "Local microtransaction record IDs are unavailable.";
                 return null;
             }
+            newId = (uint)nextId;
             for (uint i = 0; i < count; i++)
                 save.Grants.Add(new LocalGrant(newId + i, rewards[i]));
             var next = new LocalGrantSave(newId + (uint)count, save.Grants);
