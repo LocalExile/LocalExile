@@ -309,7 +309,10 @@ public static partial class Game
         if (guard.Effect == "QuickGuard")
         {
             guard.Percent = Math.Clamp(Own(Stat.QuickGuardDamageAbsorbedPct), 0, 100);
-            guard.Remaining = Math.Max(0, Own(Stat.QuickGuardDamageAbsorbLimit));
+            long limit = Math.Max(0, Own(Stat.QuickGuardDamageAbsorbLimit));
+            long scale = Math.Clamp(100L + Own(Stat.SteelskinDamageLimitPlusPct)
+                + GolemStat(playerStats, Stat.SteelskinDamageLimitPlusPct), 0, uint.MaxValue);
+            guard.Remaining = ActorScale.Saturate(limit * scale / 100);
         }
         else if (guard.Effect == ArcaneCloakEffect)
         {
