@@ -253,7 +253,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   `fx_aura_effects`, `fx_rules`) and league-scoped `ModFxData` overlays drive conditional stats, charge scaling, aura
   effects, aliases, per-attribute stats, slot-gated item local stats, skill-specific stats, area modifiers, projected
   bundle `fx_rules` (`Bundles.ResolveBundleRules`, `MonsterRules` / `Grants` / `AreaGrants` with `include_rules`
-  guard), and 183 active built effect rules, including Energy Shield recovery from Evasion on block.
+  guard), rule-source/post-trigger hooks (`EffectRules.RegisterSourceProvider` / `RegisterPostTrigger`), Blasphemer's
+  Grasp (`all_equipped_elder` + `random_ailment`), `cast_on_gain_skill:BlindingAura` (`source_is`), and `#2086` aura
+  radii, Domain 29 monster consecration, Eye of Malice, and `taunted_enemy` fixes.
+- Effect-rule triggers (`area_enter`, `interval`), conditions (`count` min/max/eq, `during_flask` kinds/bases,
+  `flask_kind`, strict modeled `self_state`, `source_is` provenance, pre-hit `was_not_chilled_before`, player-only
+  `worn_slot`), and owner-scoped `EffectRules.RegisterTrigger` / `RegisterCondition` / `RuleCounterValue` hooks work.
 - Supporting fx table audit (`fx_aliases`, `fx_item_local`, `fx_aura_effects`, `fx_per_attribute`, `fx_skill_stats`):
   wired live consumers for Lab skill enchants (Vortex Frostbolt AoE, Steelskin absorb, RF spell damage, Rallying Cry
   buff effect, Lancing Steel pierce, Blade Vortex crit multi, Incinerate stage damage, Shock Nova ring damage,
