@@ -348,6 +348,7 @@ public sealed record ProjectileProfile(string Id)
 public sealed record ProjectileUse(ProjectileProfile Profile, ProjectileActorKey Owner, ProjectileActorKey Emitter,
     int Team, ProjectileVector Origin, ProjectileVector Aim)
 {
+    internal Func<int>? AllocateContinuationIndex { get; init; }
     public Func<bool>? CanEmit { get; init; }
     public ProjectileActorKey? ReturnAnchor { get; init; }
     /// <summary>A fixed return location that stays valid after the emitting object is removed.</summary>
@@ -417,7 +418,8 @@ public sealed class ProjectileEntity
     public ProjectileVector Position { get; internal set; }
     public ProjectileVector Direction { get; internal set; }
     public long CreatedAt { get; }
-    /// <summary>The arrow's index in its release volley; the terminal RNG's mother-derived byte is 2 + this.</summary>
+    /// <summary>Per-use emitter slot for terminal projectile randomness.</summary>
+    public int ContinuationIndex { get; internal init; }
     public int VolleyIndex { get; internal set; }
     public long ExpiresAt { get; internal set; }
     public int Phase { get; internal set; }

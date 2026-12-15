@@ -494,7 +494,7 @@ public static class GatewayProjectileSkillProfiles
     }
 
     static ProjectileVector TornadoShotBaseDirection(ProjectileEntity parent) =>
-        TornadoShotBaseDirection(parent.Use.Sequence, (uint)(2 + parent.VolleyIndex), parent.Use.Owner.Id,
+        TornadoShotBaseDirection(parent.Use.Sequence, (uint)(2 + parent.ContinuationIndex), parent.Use.Owner.Id,
             parent.Use.RepeatsLeft);
 
     // The native bounded draw (0x1404d0990): reject the incomplete top bucket, then take the remainder.

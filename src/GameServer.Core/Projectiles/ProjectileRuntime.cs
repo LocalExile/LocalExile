@@ -67,7 +67,10 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         // One sample per released use, independent of spread, damage and child RNG streams.
         int returnRoll = new Random(unchecked(use.Seed * 397 ^ (int)useId ^ 0x3172c85d)).Next(100);
         var unresolved = use.Profile;
-        use = use with { Profile = ResolveReturn(use.Profile, returnRoll) };
+        use = use with { Profile = ResolveReturn(use.Profile, returnRoll),
+            AllocateContinuationIndex = use.Profile.EndEmission is null ? null : ContinuationSlots(use.Profile.Count) };
+
+        static Func<int> ContinuationSlots(int next) => () => next++;
         bool independentSeries = use.Profile.SequentialDelay > 0 && !use.Profile.ShareSequentialHits && use.Profile.Count > 1;
         var launchArea = use.Profile.LaunchArea;
         if (!independentSeries && launchArea is { } area && use.CanEmit?.Invoke() != false)
@@ -215,7 +218,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         }
         var p = new ProjectileEntity(++sequence, useId, emission, parent, use, position, direction, Now)
         {
-            VolleyIndex = index, HasSplit = split || continuing?.HasSplit == true,
+            VolleyIndex = index, ContinuationIndex = split ? use.AllocateContinuationIndex?.Invoke() ?? index : index,
+            HasSplit = split || continuing?.HasSplit == true,
             SharedChainTargets = sharedChainTargets ?? continuing?.SharedChainTargets,
             ContinuesFlight = continuing is not null, Distance = initialDistance,
         };
