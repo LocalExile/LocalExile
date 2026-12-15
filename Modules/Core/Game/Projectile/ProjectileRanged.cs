@@ -320,7 +320,8 @@ public static partial class Game
         if (character.GetValueOrDefault(Stat.ModifiersToClawAttackSpeedAlsoAffectUnarmedMeleeAttackSpeed) != 0
             || character.GetValueOrDefault(Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal) != 0
             || character.GetValueOrDefault(Stat.HollowPalmTechniqueMeleeSkillAttackSpeedPlusPctFinalFromKeystone) != 0
-            || character.GetValueOrDefault(Stat.SuppressingFireDebuffNonMeleeAttackSpeedPlusPctFinal) != 0)
+            || character.GetValueOrDefault(Stat.SuppressingFireDebuffNonMeleeAttackSpeedPlusPctFinal) != 0
+            || character.GetValueOrDefault(Stat.AttacksYouUseYourselfAttackSpeedPlusPctFinalFromLioneyeGlare) != 0)
         {
             var weapon = WeaponFor(player);
             int speed = weapon.IncreasedAttackSpeed(character);

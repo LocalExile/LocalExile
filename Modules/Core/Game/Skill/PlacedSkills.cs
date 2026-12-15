@@ -2087,7 +2087,8 @@ public static partial class Game
             }
             if (IsBarrageGem(effect))
                 ScheduleBarrage(player, session, placed.Skill, placed.Effect, now,
-                    SupportedAttackSeconds(player, placed.Skill, sequence), sequence,
+                    AttackSecondsForHand(player, placed.Skill, AttackHandFor(player, placed.Skill, sequence), startingPair: false,
+                        selfUsed: false), sequence,
                     () => RuntimeCurrent() && player.PlayerLife > 0
                         && (placed.Source is null || player.GemSourceLifetimes.IsCurrent(placed.Source)),
                     _ => Capture());

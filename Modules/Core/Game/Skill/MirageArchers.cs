@@ -144,7 +144,8 @@ public static partial class Game
             if (Stat.SkillUsedByMirageArcher is var mirage) stats[mirage] = 1;
             stats[Stat.SkillIsNonPathing] = 1;
             if (SkillsFor(Player).IsAttack(source.Effect))
-                AddProxyAttackStats(Player, stats, SupportedAttackSeconds(Player, skillId) / Math.Max(.01, attackSpeedFactor));
+                AddProxyAttackStats(Player, stats, SupportedAttackSecondsFor(Player, skillId, null, selfUsed: false)
+                    / Math.Max(.01, attackSpeedFactor));
             var skill = SkillsFor(Player).FindByRow(MirageActionSkill, source.Effect, source.Level,
                 [.. stats.Select(p => (p.Key, p.Value))]) is { } granted ? granted with { Parent = (Player.Id, skillId) } : null;
             var looks = Looks(Player, ItemsOf(Player));
@@ -255,7 +256,7 @@ public static partial class Game
             int scourgeStages = scourge ? ScourgeMaxStages(source) : 0;
             // The mirage releases Scourge Arrow after channelling all stages at its own attack speed.
             long Interval() => Math.Max(ProjectileRuntime.TickQuanta,
-                ProjectileRuntime.Time(SupportedAttackSeconds(Player, current.Skill) / factor)) * Math.Max(1, scourgeStages);
+                ProjectileRuntime.Time(SupportedAttackSecondsFor(Player, current.Skill, null, selfUsed: false) / factor)) * Math.Max(1, scourgeStages);
             bool CanFire() => archers.Contains(current) && Runtime.Now < current.Expires && Player.PlayerLife != 0
                 && WeaponProfileFor(Player, activeSet: true).Bow
                 && SameTriggerSource(current.Source, SupportedSkill(Player, current.Skill));

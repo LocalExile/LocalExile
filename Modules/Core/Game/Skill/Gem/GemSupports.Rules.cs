@@ -1248,7 +1248,8 @@ public static partial class Game
     }
 
     public static double SupportedAttackSecondsFor(Player player, ushort skillId, SkillCatalog.Unarmed? offHand,
-        bool clampToTick = true, bool proxy = false) => SupportedAttackTiming(player, skillId, offHand, clampToTick, proxy).Seconds;
+        bool clampToTick = true, bool proxy = false, bool selfUsed = true) =>
+        SupportedAttackTiming(player, skillId, offHand, clampToTick, proxy, selfUsed: selfUsed).Seconds;
 
     /// <summary>The supported off-hand attack's duration and speed components: increased % (combined_off_hand_attack_speed_+%),
     /// more/less % (combined_off_hand_attack_speed_+%_final) and final % (off_hand_attack_speed_+%, 0x127).</summary>
@@ -1286,7 +1287,7 @@ public static partial class Game
     }
 
     static (double Seconds, int Increased, double More) SupportedAttackTiming(Player player, ushort skillId, SkillCatalog.Unarmed? offHand,
-        bool clampToTick, bool proxy, int? doubleStrikeStages = null, bool startingPair = false)
+        bool clampToTick, bool proxy, int? doubleStrikeStages = null, bool startingPair = false, bool selfUsed = true)
     {
         var stats = new Dictionary<uint, int>(SupportedStats(player, skillId));
         int Get(uint k) => stats.GetValueOrDefault(k);
@@ -1361,7 +1362,8 @@ public static partial class Game
             * (proxy ? Math.Max(.01, 1 + Get(Stat.SupportAncestorSlamTotemAttackSpeedPlusPctFinal) / 100.0) : 1.0);
         if (offHand is not null) more *= OffHandRunegraftSpeedMultiplier(stats);
         if (!proxy && skills.IsAttack(gem.Effect))
-            more *= SkillAttackTiming.SuppressingFireAttackFactor(skills.IsMelee(gem.Effect), stats);
+            more *= selfUsed ? SkillAttackTiming.SelfUsedAttackFactor(skills.IsMelee(gem.Effect), stats)
+                : SkillAttackTiming.SuppressingFireAttackFactor(skills.IsMelee(gem.Effect), stats);
         if (unarmedMelee)
             more *= UnarmedMeleeAttackSpeedMultiplier(Get);
         if (proxy)
