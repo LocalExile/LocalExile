@@ -594,16 +594,22 @@ public static partial class Game
                 stats[critInc] = (int)Math.Clamp((long)stats.GetValueOrDefault(critInc) + overCrit, int.MinValue, int.MaxValue);
             bool firePenetration = GetIn(stats, Stat.OvercappedFireResistanceGainAsFirePenetration) != 0;
             int coldDot = GetIn(stats, Stat.ColdDamageOverTimeMultiplierPlusPer4PctOvercappedColdResistance);
+            bool fireStun = GetIn(stats, Stat.StunThresholdIncreasedByOvercappedFireResistance) != 0;
+            int coldArea = GetIn(stats, Stat.Take20PctLessAreaDamageFromHitsPctChancePer2PctOvercappedColdResistance);
             int missingResistanceDamage = GetIn(stats, Stat.ElementalDamagePlusPctPerMissingLightningColdFireResistance);
             int fireMissing = GetIn(stats, Stat.FireDamagePlusPctPerMissingFireResistance);
             int coldMissing = GetIn(stats, Stat.ColdDamagePlusPctPerMissingColdResistance);
-            if (firePenetration)
-                AddTo(stats, Stat.BaseReduceEnemyFireResistancePct,
-                    Math.Min(200, DamageModel.Overcap(Resistance(player, DamageType.Fire), MaxResistance(player, DamageType.Fire))));
-            if (coldDot != 0)
+            if (firePenetration || fireStun)
+            {
+                int overcap = DamageModel.Overcap(Resistance(player, DamageType.Fire), MaxResistance(player, DamageType.Fire));
+                if (firePenetration) AddTo(stats, Stat.BaseReduceEnemyFireResistancePct, Math.Min(200, overcap));
+                if (fireStun) AddTo(stats, Stat.StunThresholdPlusPct, overcap);
+            }
+            if (coldDot != 0 || coldArea != 0)
             {
                 int overcap = DamageModel.Overcap(Resistance(player, DamageType.Cold), MaxResistance(player, DamageType.Cold));
-                AddTo(stats, Stat.ColdDotMultiplierPlus, (long)coldDot * (overcap / 4));
+                if (coldDot != 0) AddTo(stats, Stat.ColdDotMultiplierPlus, (long)coldDot * (overcap / 4));
+                if (coldArea != 0) AddTo(stats, Stat.VirtualTake20PctLessAreaDamageFromHitsPctChance, (long)coldArea * (overcap / 2));
             }
             if (missingResistanceDamage != 0 || fireMissing != 0 || coldMissing != 0)
             {
@@ -617,7 +623,7 @@ public static partial class Game
                     AddTo(stats, Stat.ElementalDamagePlusPct, Math.Clamp(missing * missingResistanceDamage, -450, 450));
                 }
             }
-            if (firePenetration || coldDot != 0 || missingResistanceDamage != 0 || fireMissing != 0 || coldMissing != 0)
+            if (firePenetration || fireStun || coldDot != 0 || coldArea != 0 || missingResistanceDamage != 0 || fireMissing != 0 || coldMissing != 0)
             {
                 double now = AreaTime(player);
                 if (player.RuleAilments.NextExpiry((int)AlternateKind.Scorch, now) is double expiry)

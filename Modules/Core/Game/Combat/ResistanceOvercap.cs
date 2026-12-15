@@ -95,6 +95,19 @@ public static class ResistanceOvercap
         var derived = zeroElemental ? Derived.None : Increases(coldForOvercap, coldMax,
             Enabled(stats, sources, ColdEvasionFlag), lightningForOvercap, lightningMax,
             Enabled(stats, sources, LightningCritFlag), fireForOvercap, fireMax, Enabled(stats, sources, FireArmourFlag));
+        // A forced zero overrides both the uncapped value and any fixed resistance.
+        if (StatOf(Stat.ZeroColdResistance) != 0) derived = derived with { EvasionPct = 0 };
+        if (StatOf(Stat.ZeroLightningResistance) != 0)
+        {
+            derived = derived with { CriticalStrikeChancePct = 0 };
+            lightningForOvercap = 0;
+        }
+        if (StatOf(Stat.ZeroFireResistance) != 0) derived = derived with { ArmourPct = 0 };
+        else if (!zeroElemental && StatOf(Stat.ArmourIncreasedByXPctOfOvercappedFireResistance) is > 0 and var armourScale)
+        {
+            int excess = GameServer.Core.World.DamageModel.Overcap(fireForOvercap, fireMax);
+            derived = derived with { ArmourPct = ActorScale.Saturate(derived.ArmourPct + (long)excess * armourScale / 100) };
+        }
         int manaDivisor = StatOf(Stat.ManaIncreasedPerXOvercappedLightningResistanceChoirOfTheStorm);
         int lightningOvercap = !zeroElemental && manaDivisor > 0
             ? GameServer.Core.World.DamageModel.Overcap(lightningForOvercap, lightningMax) : 0;
@@ -121,6 +134,8 @@ public static class ResistanceOvercap
     }
 
     public static bool IsInput(uint name) => name is ColdEvasionFlag or LightningCritFlag or FireArmourFlag
+        or Stat.ArmourIncreasedByXPctOfOvercappedFireResistance
+        or Stat.ZeroFireResistance or Stat.ZeroColdResistance or Stat.ZeroLightningResistance
         or ColdAndLightningResistance
         or Stat.FireAndColdDamageResistancePct or Stat.FireAndLightningDamageResistancePct
         or Stat.BaseFireDamageResistancePct or Stat.FireDamageResistancePlusPct or Stat.FireAndChaosDamageResistancePct
