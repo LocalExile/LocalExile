@@ -655,6 +655,8 @@ public static class MercenaryEquipment
             {
                 AddRingStat(item, Stat.LocalRightRingSlotBaseEnergyShieldRegenerationRatePerMinutePct,
                     Stat.BaseEnergyShieldRegenerationRatePerMinutePct);
+                const uint polaricFrost = Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy;
+                AddRingStat(item, polaricFrost, polaricFrost);
             }
             if (!hasActionSpeedFloorAura
                 && ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalDisplayNearbyAlliesActionSpeedCannotBeReducedBelowBase) != 0)

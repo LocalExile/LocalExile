@@ -95,7 +95,12 @@ public static partial class Game
         int seconds = Math.Max(PolaricRingDebuffSeconds(player, PlayerInventories.Ring2,
             Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy),
             CharacterPlayerStats(player).GetValueOrDefault(Stat.CoverInFrostForXSecondsWhenFreezingEnemy));
-        if (seconds <= 0) return false;
+        return ApplyPolaricFrostOnFreezeLocked(m, now, seconds);
+    }
+
+    static bool ApplyPolaricFrostOnFreezeLocked(SpawnedMonster m, double now, int seconds)
+    {
+        if (seconds <= 0 || m.Dead || m.Life == 0 || !m.Hostile) return false;
         m.CoveredInFrostUntil = Math.Max(m.CoveredInFrostUntil, now + seconds / m.RecipientDebuffRate);
         m.PresentationChanged?.Invoke();
         return true;

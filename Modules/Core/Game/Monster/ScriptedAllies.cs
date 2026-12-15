@@ -144,6 +144,10 @@ public static partial class Game
                     ? ActorScale.Saturate((long)MonsterHitAilmentStat(source.Effects, name) + frozenShockChance)
                     : MonsterHitAilmentStat(source.Effects, name),
                 name => target.Effects[name], random);
+            if (player.Companion?.EntityId == sourceId
+                && elementalAilments.Any(effect => effect.Kind == MonsterElementalAilments.Kind.Freeze))
+                ApplyPolaricFrostOnFreezeLocked(target, now,
+                    source.Effects[Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy]);
         }
         return true;
     }
