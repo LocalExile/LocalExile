@@ -181,6 +181,7 @@ public static partial class Game
         }
         int chance = spell
             ? GolemStat(golem.Player, Stat.MinionAdditionalSpellBlockPct) + effects[Stat.BaseSpellBlockPct]
+                + (MonsterOnLowLife(golem.Monster) ? effects[Stat.SpellBlockPctWhileOnLowLife] : 0)
                 + (player.RecentEvents.Happened(StatConditions.CastSpell, now)
                     ? GolemStat(golem.Player, Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently) : 0)
             : GolemStat(golem.Player, Stat.MinionBlockPct) + effects[Stat.MonsterBaseBlockPct]
