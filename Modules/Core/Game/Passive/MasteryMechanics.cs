@@ -301,6 +301,20 @@ public static partial class Game
                 Add(Stat.VirulentArrowAdditionalSporesAtMaxStages, raw.GetValueOrDefault(Stat.VirulentArrowAdditionalSporesAtMaxStages));
                 Add(Stat.VirulentArrowChanceToPoisonPctPerStage, raw.GetValueOrDefault(Stat.VirulentArrowChanceToPoisonPctPerStage));
             }
+            if (skills.IsAttack(effect))
+            {
+                Add(Stat.DamageOverTimePlusPct, Read(Stat.DamageOverTimePlusPctWithAttackSkills));
+                if (skills.IsArea(effect))
+                    Add(Stat.AccuracyRatingPlusPct, Read(Stat.AreaSkillAccuracyRatingPlusPct));
+                if (skills.IsChannelled(effect))
+                {
+                    Add(Stat.AttackSpeedPlusPct, Read(Stat.AttackSpeedPlusPctWithChannellingSkills));
+                    Add(Stat.AttackDamagePlusPct, Read(Stat.AttackDamagePlusPctWithChannellingSkills));
+                }
+            }
+            if (Read(Stat.CriticalStrikeMultiplierPlusWithHeraldSkills) is long herald and not 0
+                && skills.EffectId(effect) is { } heraldId && IsHeraldAura(heraldId))
+                Add(Stat.BaseCriticalStrikeMultiplierPlus, herald);
             if (skills.RequiresShield(effect))
             {
                 long perBlock = Read(Stat.DamagePlusPctWithShieldSkillsPer2PctAttackBlock);

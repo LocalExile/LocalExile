@@ -49,6 +49,8 @@ public static partial class Game
             typed = ActorScale.Saturate((long)typed + retaliationArea);
         if (known && skills.EffectId(effect) is { } id)
         {
+            if (Get(Stat.ChaosSkillsAreaOfEffectPlusPct) is int chaosArea and not 0 && skills.HasType(effect, "Chaos"))
+                typed = ActorScale.Saturate((long)typed + chaosArea);
             if (IsHeraldAura(id)) typed += Get(Stat.AreaOfEffectPlusPctWithHeraldSkills);
             if (id == "InfernalCry") typed += Get(Stat.InfernalCryAreaOfEffectPlusPct);
             if (IsBlightChannel(id) || id == VaalBlightEffect) typed += Get(Stat.BlightRadiusPlusPct);
