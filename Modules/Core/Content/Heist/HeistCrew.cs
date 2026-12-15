@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Data.Terrain.Generation;
 
 namespace GameServer.Modules.Heist;
 
@@ -13,10 +14,23 @@ static class HeistCrew
     static readonly JsonSerializerOptions Json = new() { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() };
     static readonly ConditionalWeakTable<MapDevice.Run, Dictionary<byte, Dictionary<uint, int>>> Stats = new();
 
-    public static void Capture(Player p, HeistContractPlan plan, Dictionary<string, string> ticket) =>
-        Capture(p, plan.Wings.SelectMany(w => w.Wing.Crew).Distinct(), ticket);
+    // HeistNPCStats.__col4 selects wing effects. Resolve the referenced Stats.dat names
+    // in this build, keeping player/ally combat effects out of the terrain lists.
+    static readonly Lazy<HashSet<uint>> WingStats = new(() => ClientTables.Table("HeistNPCStats")
+        .Where(r => r.Int("__col4") != 0)
+        .Select(r => Stat.Of(ClientTables.Table("Stats")[r.Int("StatsKey")].Text("Id")!))
+        .Where(key => key is > 0 and < StatCatalog.FirstServerId).ToHashSet());
 
-    public static void Capture(Player p, IEnumerable<byte> hired, Dictionary<string, string> ticket)
+    public static HeistLayout.Rogue[] Capture(Player p, HeistContractPlan plan, Dictionary<string, string> ticket)
+    {
+        var hired = plan.Wings.SelectMany(w => w.Wing.Crew).Distinct().ToArray();
+        var crew = Capture(p, hired, ticket);
+        return hired.Select(row => new HeistLayout.Rogue(row, crew.TryGetValue(row, out var stats)
+            ? stats.Where(s => s.Value != 0 && WingStats.Value.Contains(s.Key)).OrderBy(s => s.Key).ToDictionary()
+            : new Dictionary<uint, int>())).ToArray();
+    }
+
+    public static Dictionary<byte, Dictionary<uint, int>> Capture(Player p, IEnumerable<byte> hired, Dictionary<string, string> ticket)
     {
         var crew = new Dictionary<byte, Dictionary<uint, int>>();
         var perks = ClientTables.Table("HeistNPCStats");
@@ -39,6 +53,7 @@ static class HeistCrew
             crew[rogue] = bonus;
         }
         ticket[Key] = JsonSerializer.Serialize(crew, Json);
+        return crew;
     }
 
     public static int Bonus(Player p, HeistContractPlan plan, uint stat, byte? only = null)
