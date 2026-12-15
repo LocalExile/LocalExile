@@ -126,22 +126,33 @@ public static partial class Game
     {
         if (damage <= 0 || !HasAreaMonsterEs(area)) return damage;
         if (!MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0) return damage;
-        if (double.IsFinite(now)) state.LastHitAt = now;
-        state.RechargeCarry = 0;
-
+        var effects = m.Effects;
         chaosDamage = Math.Clamp(chaosDamage, 0, damage);
-        bool ci = m.Effects[Stat.KeystoneChaosInoculation] != 0;
-        if (ci)
+        if (chaosDamage > 0 && effects[Stat.KeystoneChaosInoculation] != 0)
         {
             damage -= chaosDamage;
+            if (damage == 0) return 0;
             chaosDamage = 0;
         }
-        bool chaosBypass = chaosDamage > 0
-            && m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
-            && m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0;
-
-        int shieldDamage = chaosBypass ? damage - chaosDamage : damage;
-        int bypassDamage = chaosBypass ? chaosDamage : 0;
+        bool divine = effects[Stat.KeystoneDivineFlesh] != 0;
+        if (!divine && (effects[Stat.VirtualEnergyShieldProtectsMana] != 0 || effects[Stat.KeystoneEldritchBattery] != 0))
+            return damage;
+        if (effects[Stat.EnergyShieldRechargeNotDelayedByDamage] == 0)
+        {
+            if (double.IsFinite(now)) state.LastHitAt = now;
+            state.RechargeCarry = 0;
+        }
+        if (divine) return damage;
+        int bypassDamage = (int)((long)(damage - chaosDamage) * Math.Clamp(effects[Stat.BaseNonChaosDamageBypassEnergyShieldPct], 0, 100) / 100);
+        if (chaosDamage > 0 && effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
+            && effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0
+            && (effects[Stat.ChaosDamageDoesNotBypassEnergyShieldWhileNotLowLife] == 0
+                || (long)m.Life * 100 <= (long)m.MaxLife * LowLifeThresholdPct(effects.Stats)))
+        {
+            long protectedPct = (long)effects[Stat.BaseChaosDamageDamagesEnergyShieldPct] + effects[Stat.ChaosDamageDamagesEnergyShieldPct];
+            bypassDamage += (int)(chaosDamage * Math.Clamp(100 - protectedPct, 0, 100) / 100);
+        }
+        int shieldDamage = damage - bypassDamage;
         uint absorbed = state.Current > 0 && shieldDamage > 0 ? Math.Min(state.Current, (uint)shieldDamage) : 0;
         if (absorbed > 0)
         {
