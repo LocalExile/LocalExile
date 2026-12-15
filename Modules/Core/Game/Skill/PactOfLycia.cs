@@ -42,7 +42,7 @@ public static partial class Game
 
     static void StartPactOfLycia(ProjectileSession session, ushort skill, SupportedGem source)
     {
-        int charges = Math.Clamp(source.Stats.GetValueOrDefault(Stat.SkillEmpowersNextXSpellsCast), 0, ushort.MaxValue);
+        int charges = PactEmpowerments(session.Player, source);
         if (charges == 0) return;
         long now = session.Runtime.Now;
         var pact = new LyciaEmpowerment(skill, source, now + pactEmpowermentTime, charges,

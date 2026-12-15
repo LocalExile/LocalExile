@@ -116,7 +116,7 @@ public static partial class Game
             ShowGhorrHunger(player, hunger, now, keepInstance: false);
             ScheduleGhorrTrigger(session, hunger, now + hunger.Interval);
         }
-        int charges = Math.Clamp(Own(Stat.SkillEmpowersNextXSpellsCast), 0, ushort.MaxValue);
+        int charges = PactEmpowerments(player, source);
         if (charges <= 0) return;
         var empowerment = new GhorrEmpowerment(id, source, now + pactEmpowermentTime, charges,
             Math.Max(0, 1 + Own(Stat.PactSkillGrantDamageOverTimePlusPctFinalToSpells) / 100d));
@@ -135,7 +135,9 @@ public static partial class Game
         session.ScheduleContact(Math.Min(trigger, hunger.Ends), () => session.HungerOfGhorr == hunger && hunger.Next == trigger, () =>
         {
             if (player.PlayerLife == 0 || !SameTriggerSource(hunger.Source, SupportedSkill(player, hunger.Skill))
-                || GemSkillInstanceDisabled(player, hunger.Source.Effect, hunger.Skill) is not null)
+                // Triggered: a Pact a trigger casts is trigger-only by hand, which must not end its Hunger. Death,
+                // unequipping, weapon and requirement checks still apply.
+                || GemSkillInstanceDisabled(player, hunger.Source.Effect, hunger.Skill, triggered: true) is not null)
             {
                 ClearGhorrHunger(player);
                 return;

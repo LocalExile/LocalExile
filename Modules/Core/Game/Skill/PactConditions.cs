@@ -61,6 +61,13 @@ public static partial class Game
 
     static bool IsPactSkill(Player player, int effect) => SkillsFor(player).HasType(effect, "Pact");
 
+    // The spells a Pact empowers, as the client counts them (virtual_skill_empowers_next_x_spells_cast, 0x1428ca5a0): its
+    // skill_empowers_next_x_spells_cast plus pact_empowers_next_x_spells_cast, the skill's and the player's.
+    static int PactEmpowerments(Player player, SupportedGem source) => Math.Clamp(
+        source.Stats.GetValueOrDefault(Stat.SkillEmpowersNextXSpellsCast)
+        + source.Stats.GetValueOrDefault(Stat.PactEmpowersNextXSpellsCast)
+        + CharacterPlayerStats(player).GetValueOrDefault(Stat.PactEmpowersNextXSpellsCast), 0, ushort.MaxValue);
+
     static bool SchedulePact(Player player, ushort skill, (int X, int Y)? aim, int castMs, int recovery,
         double? startedAt, Func<bool> current)
     {
