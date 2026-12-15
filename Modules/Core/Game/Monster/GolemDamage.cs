@@ -380,6 +380,8 @@ public static partial class Game
             }
             else if (DamageTypes.IsElemental(type))
                 value = (int)Math.Round(value * GolemElementalReductionFactor(effects));
+            if (type == DamageType.Fire)
+                value = (int)Math.Clamp((long)value + PlayerDamageTaken.Flat(type, attack: false, key => effects[key]), 0, int.MaxValue);
             value = (int)Math.Round(value * (type == DamageType.Physical ? physicalTaken : generalTaken) * taken
                 * GolemMeatShieldDamageFactor(g)
                 * GolemSaneDamageFactor(effects, type)
