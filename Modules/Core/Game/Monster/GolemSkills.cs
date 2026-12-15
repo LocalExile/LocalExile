@@ -305,6 +305,13 @@ public static partial class Game
         }
         if (golem.Definition.Kind == "AnimatedGuardian")
         {
+            int life = GolemStat(golem.Gear, Stat.LifePlusPctWithNoCorruptedEquippedItems);
+            int regen = GolemStat(golem.Gear, Stat.LifeRegenerationPerMinuteWithNoCorruptedEquippedItems);
+            if ((life != 0 || regen != 0) && !golem.Equipment.Values.Any(item => item.Corrupted))
+            {
+                AddStat(Stat.MaximumLifePlusPct, life);
+                AddStat(Stat.BaseLifeRegenerationRatePerMinute, regen);
+            }
             int frenzy = golem.CombatCharges?.Held(ChargeType.Frenzy) ?? 0;
             int endurance = golem.CombatCharges?.Held(ChargeType.Endurance) ?? 0;
             if (frenzy > 0 && GolemStat(golem.Gear, Stat.AttacksChanceToPoisonPctOnMaxFrenzyCharges) is > 0 and var poisonChance)
