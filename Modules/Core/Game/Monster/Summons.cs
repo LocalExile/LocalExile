@@ -565,6 +565,8 @@ public static partial class Game
     {
         if (!MinionFamilyAllowed(key => GolemStat(playerStats, key), definition.Family)) return 0;
         if (definition.LimitStat == 0) return definition.LimitWithoutStat;
+        if (definition.Family == "Phantasm" && GolemStat(playerStats, Stat.NumberOfSupportGhostsIsLimitedTo3) != 0)
+            return 3;
         uint final = definition.FinalLimitStat;
         long value = (long)GolemStat(skillStats, definition.LimitStat) + GolemStat(playerStats, definition.LimitStat)
             + GolemStat(playerStats, final) + ExtraDominatedLimit(definition, playerStats);

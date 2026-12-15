@@ -126,6 +126,14 @@ public static partial class Game
         int spent = (int)Math.Min(cost, state.Shards);
         state.Refill++;
         SetSteelShards(player, state, state.Shards - spent);
+        var stats = CharacterPlayerStats(player);
+        if (player.PlayerLife > 0 && stats.GetValueOrDefault(Stat.RecoverEnergyShieldPctOnConsumingSteelShard)
+            is int recovery and > 0)
+        {
+            double amount = (double)player.EnergyShield.Maximum * spent * recovery / 100;
+            player.EnergyShield.Gain(amount, EnergyShieldGainCeiling(player, stats));
+            TrimLeechLocked(player);
+        }
         if (steelwormProjectiles > 0 && ActiveOffHand(player)?.Item is { } quiver)
         {
             var worm = state.Steelworm;
