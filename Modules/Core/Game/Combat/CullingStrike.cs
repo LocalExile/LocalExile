@@ -136,8 +136,7 @@ public static partial class Game
         if (hit.Life > cullLife || m.Mods.Effects[Stat.ImmuneToCullingStrike] != 0) return Complete(hit);
         m.Life = hit.Life;
         hit = TakeOwnerDamageLocked(player, m, (int)Math.Min(int.MaxValue, hit.Life), rampageSource, playerStats, deferLifeLoss: true);
-        if (hit.Life == 0)
-            player.Frames.Area?.Life.Changed(m.ObjectId, InstanceProtocol.LifeReasonCull);
+
         if (hit.Life == 0 && m.Hostile)
         {
             if (cullStats is not null) player.RecentEvents.Record(StatConditions.Culled, AreaTime(player));
@@ -193,12 +192,15 @@ public static partial class Game
                 leech.InstantManaChanged |= before != player.PlayerMana;
             }
         }
-        return Complete(hit);
+        return Complete(hit, culled: hit.Life == 0);
 
-        (uint Life, bool StageStarts) Complete((uint Life, bool StageStarts) result)
+        (uint Life, bool StageStarts) Complete((uint Life, bool StageStarts) result, bool culled = false)
         {
             if (result.Life > 0 && result.Life < beforeHit)
                 GainFrenzyFromQuarterLifeLostLocked(player.Area, m, beforeHit, result.Life, ProjectileWorldTime(player));
+            if (result.Life < m.Life && m.ObjectId != 0)
+                player.Frames.Area?.Life.LosingLife(m, culled ? InstanceProtocol.LifeReasonCull : InstanceProtocol.LifeReasonHit,
+                    new(player.Id, HitLifeCheckpoint));
             return result;
         }
     }
