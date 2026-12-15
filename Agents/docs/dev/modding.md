@@ -286,6 +286,15 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 The other `GameEvents` entries (kills, damage, skills, items, travel, …) are the game module's hand-overs to the other
 modules; a mod subscribes to them the same way.
 
+These hooks are static properties with one holder and no league scope. A mod sets its own when it loads and, when it
+unloads, sets null if the property still holds it:
+
+| Property | Can change |
+|---|---|
+| `PassiveTree.StatsHook`, `PassiveTree.MasteryStatsHook`, `AtlasPassives.StatsHook` | the stats of a passive, a mastery effect or an Atlas passive (kept per node until the hook changes) |
+| `ClusterJewelStats.AlsoGrantHook` | the value of a cluster jewel's "Added Small Passive Skills also grant" mod |
+| `StatCaps.Hook` | a cap the server's code sets itself, by name (Corpse Pact's 200%) |
+
 Switches are plain Gateway members, held under the owner's id until it unloads:
 
 | Call | Does |

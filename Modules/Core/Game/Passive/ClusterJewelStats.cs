@@ -211,12 +211,22 @@ public static class ClusterJewelStats
             && Program.Passives.FindById(theme.Passive) is { } passive)
             foreach (var (key, value) in passive.Stats)
                 yield return (key, (int)Math.Floor(value * smalls * effect / 100.0));
+        var alsoGrant = AlsoGrantHook;
         foreach (var (stat, value) in entries)
         {
             if (!ThemeStats.TryGetValue(stat, out uint key)) continue;
-            yield return (key, (int)Math.Floor(value * smalls * effect / 100.0));
+            int granted = alsoGrant is null ? value : alsoGrant(key, value);
+            yield return (key, (int)Math.Floor(granted * smalls * effect / 100.0));
         }
     }
+
+    // ---- Mod hook: a mod sets it when it loads and puts null back when it unloads ----
+
+    /// <summary>What one small passive's "Added Small Passive Skills also grant" mod gives, before the jewel's small-passive
+    /// effect: the character stat it feeds and the mod's value. A mod returns the value to use. (The theme's own stats and
+    /// the notables come from their <c>PassiveSkills</c> rows, which <see cref="PassiveTree.StatsHook"/> already reaches.)
+    /// </summary>
+    public static Func<uint, int, int>? AlsoGrantHook { get; set; }
 
     /// <summary>The jewel's notables in the client's placement order: ascending Stats.dat row of their notable stat
     /// (Path of Building's notableSortOrder). The layout's notable positions take them in this order.</summary>

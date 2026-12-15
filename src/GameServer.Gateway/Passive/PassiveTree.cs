@@ -40,9 +40,67 @@ public sealed class PassiveTree
         // A property, not a positional parameter, so the constructor and Deconstruct compiled mods call stay as they
         // were.
         public bool IsAnointmentOnly { get; init; }
+
+        readonly IReadOnlyList<(uint Key, int Value)> _baseStats = Stats;
+
+        /// <summary>The node's stats as its <c>PassiveSkills</c> row has them, before <see cref="StatsHook"/>.</summary>
+        public IReadOnlyList<(uint Key, int Value)> BaseStats => _baseStats;
+
+        /// <summary>The node's stats: its row's, or what <see cref="StatsHook"/> makes of them.</summary>
+        public IReadOnlyList<(uint Key, int Value)> Stats
+        {
+            get => HookedStats(this, _baseStats);
+            init => _baseStats = value;
+        }
     }
 
-    public sealed record MasteryEffect(int Row, ushort Hash, string Id, IReadOnlyList<(uint Key, int Value)> Stats);
+    // ---- Mod hook: a mod sets it when it loads and puts null back when it unloads ----
+
+    /// <summary>A node's stats everywhere the server reads them (the node and its base stats): a mod returns other stats,
+    /// or null for the node's own. The result is kept per node until the hook changes.</summary>
+    public static Func<Node, IReadOnlyList<(uint Key, int Value)>, IReadOnlyList<(uint Key, int Value)>?>? StatsHook { get; set; }
+
+    sealed record HookedEntry(object Hook, IReadOnlyList<(uint Key, int Value)> Stats);
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node, HookedEntry> _hooked = new();
+
+    static IReadOnlyList<(uint Key, int Value)> HookedStats(Node node, IReadOnlyList<(uint Key, int Value)> stats)
+    {
+        if (StatsHook is not { } hook) return stats;
+        if (_hooked.TryGetValue(node, out var entry) && ReferenceEquals(entry.Hook, hook)) return entry.Stats;
+        var result = hook(node, stats) ?? stats;
+        _hooked.AddOrUpdate(node, new HookedEntry(hook, result));
+        return result;
+    }
+
+    public sealed record MasteryEffect(int Row, ushort Hash, string Id, IReadOnlyList<(uint Key, int Value)> Stats)
+    {
+        readonly IReadOnlyList<(uint Key, int Value)> _baseStats = Stats;
+
+        /// <summary>The effect's stats as its <c>PassiveSkillMasteryEffects</c> row has them, before <see cref="MasteryStatsHook"/>.</summary>
+        public IReadOnlyList<(uint Key, int Value)> BaseStats => _baseStats;
+
+        /// <summary>The effect's stats: its row's, or what <see cref="MasteryStatsHook"/> makes of them.</summary>
+        public IReadOnlyList<(uint Key, int Value)> Stats
+        {
+            get => HookedMasteryStats(this, _baseStats);
+            init => _baseStats = value;
+        }
+    }
+
+    /// <summary>A mastery effect's stats everywhere the server reads them: a mod returns other stats, or null for the
+    /// effect's own. The result is kept per effect until the hook changes.</summary>
+    public static Func<MasteryEffect, IReadOnlyList<(uint Key, int Value)>, IReadOnlyList<(uint Key, int Value)>?>? MasteryStatsHook { get; set; }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MasteryEffect, HookedEntry> _hookedMasteries = new();
+
+    static IReadOnlyList<(uint Key, int Value)> HookedMasteryStats(MasteryEffect effect, IReadOnlyList<(uint Key, int Value)> stats)
+    {
+        if (MasteryStatsHook is not { } hook) return stats;
+        if (_hookedMasteries.TryGetValue(effect, out var entry) && ReferenceEquals(entry.Hook, hook)) return entry.Stats;
+        var result = hook(effect, stats) ?? stats;
+        _hookedMasteries.AddOrUpdate(effect, new HookedEntry(hook, result));
+        return result;
+    }
 
     private readonly Dictionary<ushort, Node> _nodes;
     private readonly Dictionary<int, ushort> _rows;
