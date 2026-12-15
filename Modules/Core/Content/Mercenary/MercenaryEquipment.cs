@@ -566,7 +566,12 @@ public static class MercenaryEquipment
     /// <summary>Computes live server combat modifiers and client <c>0x1b3</c> Defence/Luminary stats for a hired mercenary.</summary>
     public static ComputedStats ComputeStats(Player player, MercenaryTables.Class kind, MercenaryTables.Build build,
         byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
-        IReadOnlyList<MercenaryTables.RolledSkill>? skills = null, IReadOnlyDictionary<uint, int>? receivedAuras = null)
+        IReadOnlyList<MercenaryTables.RolledSkill>? skills = null, IReadOnlyDictionary<uint, int>? receivedAuras = null) =>
+        ComputeStats(player, kind, build, mercLevel, areaLevel, items, isPermanent, skills, receivedAuras, esRecharging: false);
+
+    public static ComputedStats ComputeStats(Player player, MercenaryTables.Class kind, MercenaryTables.Build build,
+        byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
+        IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras, bool esRecharging)
     {
         var stats = MercenaryTables.EvaluateExtraStats(build, mercLevel, areaLevel);
         var equipped = items.Select(i => i.Item).ToArray();
@@ -879,9 +884,10 @@ public static class MercenaryEquipment
         int manaRegenFlat = stats.GetValueOrDefault(Stat.BaseManaRegenerationRatePerMinute);
         int manaRegenPerMinute = (int)Math.Min(int.MaxValue, Math.Max(0L,
             (long)Math.Floor(Math.Max(0, maxMana) * Math.Max(0, manaRegenPct) / 100.0) + manaRegenFlat));
-        int esRechargePct = stats.GetValueOrDefault(Stat.EnergyShieldRechargeRatePerMinutePct);
-        int esRechargePerMinute = (int)Math.Min(int.MaxValue, Math.Max(0L,
-            (long)Math.Floor(Math.Max(0, maxEs) * Math.Max(0, esRechargePct) / 100.0)));
+        int esRechargePerMinute = (int)Math.Clamp(Math.Floor(
+            EnergyShield.ShieldRechargePerMinute(maxEs, stat => stats.GetValueOrDefault(stat))), 0, int.MaxValue);
+        int esRecoveryPerMinute = (int)Math.Clamp(Math.Floor(
+            EnergyShield.PredictionPerMinute(maxEs, stat => stats.GetValueOrDefault(stat), esRecharging)), 0, int.MaxValue);
 
         clientStats[Stat.Level] = mercLevel;
         clientStats[Stat.MainHandWeaponType] = mainWeaponType;
@@ -902,7 +908,7 @@ public static class MercenaryEquipment
         clientStats[Stat.TotalManaRecoveryPerMinuteFromRegeneration] = manaRegenPerMinute;
         clientStats[Stat.ManaRecoveryPerMinute] = manaRegenPerMinute;
         clientStats[Stat.EnergyShieldRechargeRatePerMinute] = esRechargePerMinute;
-        clientStats[Stat.EnergyShieldRecoveryPerMinute] = esRechargePerMinute;
+        clientStats[Stat.EnergyShieldRecoveryPerMinute] = esRecoveryPerMinute;
         clientStats[Stat.OnLowLife] = 0;
         clientStats[Stat.MaximumLife] = (int)Math.Min(int.MaxValue, maxLife);
         clientStats[Stat.MaximumMana] = maxMana;

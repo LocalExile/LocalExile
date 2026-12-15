@@ -198,6 +198,13 @@ public sealed partial class MercenaryModule
         variety.StateMachine is { } machine && machine.SharedStates.Count == values.Count
             ? machine with { SharedStates = values, Overridden = Enumerable.Range(0, values.Count).ToHashSet() } : null;
 
+    static void UnregisterNpcForMembers(Player player, uint id)
+    {
+        lock (player.Npcs) player.Npcs.Remove(id);
+        foreach (var other in Members(player))
+            lock (other.Npcs) other.Npcs.Remove(id);
+    }
+
     static IEnumerable<Player> Members(Player player) => player.Instance.PlayersExcept(player.Id)
         .Prepend(player).Where(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, player.Instance)).Distinct();
 
@@ -277,11 +284,7 @@ public sealed partial class MercenaryModule
         {
             body.States = met;
             if (kit.Count > 0)
-            {
-                body.Kit = kit;
-                body.Attack = kit[0].Attack;
-                body.OwnedSkillEffects = [.. kit.Select(k => k.Effect)];
-            }
+                body.SetKit(kit, ownedEffects: [.. kit.Select(k => k.Effect)]);
             at = body.Walk.Position(AreaTime(player));
         }
         lock (run)
@@ -514,7 +517,7 @@ public sealed partial class MercenaryModule
         // Always initialize 0xa2 roster, Town/Hideout NPCs, or active combat companion on every area entry
         await EnterRoster(player);
 
-        if (Peek(player) is { } existing) RebindWilds(player, existing);
+        if (Peek(player) is { } existing) await RebindWilds(player, existing);
         if (Peek(player) is not { Stage: not Stage.None } run
             || MercenaryTables.ClassOf(run.Class) is not { } kind || MercenaryTables.BuildOf(run.Build) is not { } build) return;
 
@@ -913,37 +916,20 @@ public sealed partial class MercenaryModule
             run.Stage = Stage.Duel;
             run.Body = id;
         }
+        IReadOnlyList<MonsterKitSkill>? duelKit = null;
         if (body.Kit.Count == 0)
         {
             var mapStats = MercenaryEquipment.MapStatsOf(player);
-            var kit = MercenaryActorSkills.RemapKit(
+            var builtKit = MercenaryActorSkills.RemapKit(
                 KitOf(player, variety, build, run.Level, run.Seed, run.Skills, mapStats) ?? [], run.Skills, encounter: true);
-            if (kit.Count > 0)
-            {
-                body.Kit = kit;
-                body.Attack = kit[0].Attack;
-                body.OwnedSkillEffects = [.. kit.Select(k => k.Effect)];
-            }
+            if (builtKit.Count > 0) duelKit = builtKit;
         }
-        body.Hostile = true;
-        body.Scripted = false;
-        lock (player.Npcs) player.Npcs.Remove(id);
-        var present = Members(player);
-        foreach (var other in present)
-            lock (other.Npcs) other.Npcs.Remove(id);
-        var world = player.Instance.World;
-        if (world.MonsterOrigins.TryGetValue(id, out var origin))
-        {
-            var originStats = origin.Object.Stats;
-            if (originStats?.Any(s => s.Key == Stat.IsEncounterMercenary) == true)
-                originStats = [.. originStats.Where(s => s.Key != Stat.IsEncounterMercenary), (Stat.IsEncounterMercenary, 0)];
-            world.MonsterOrigins[id] = origin with
-            {
-                Object = origin.Object with { HasDialogue = false, NpcFlags = 0, Stats = originStats },
-            };
-        }
+        UnregisterNpcForMembers(player, id);
 
-        SetStats(player, id, [(Stat.IsEncounterMercenary, 0)]);
+        if (!await ActivateHostileMonster(player, id, body, kit: duelKit,
+            extraStats: [(Stat.IsEncounterMercenary, 0)], clearNpcDialogue: true))
+            return false;
+
         if (BuffRows.Find(MercenaryWire.DuelBuffId) is ushort buffRow and not 0)
             player.Area.Buffs.Set(id, BuffRows.Spec(buffRow, 0, null, MercenaryWire.DuelBuffSeconds));
         await SetStates(player, id, MercenaryWire.DuelStates, "(2, 0, 0, 1): the duel starts in place");
@@ -953,11 +939,6 @@ public sealed partial class MercenaryModule
             await Everyone(player, member => !member.Area.Monsters.TryGetValue(id, out var shown) || shown.Asleep ? Task.CompletedTask
                 : SendWorldRecord(member, id, InstanceEntities.ComponentUpdate(id, (byte)npcIndex, [0, 0]),
                     $"0x02bc mercenary 0x{id:x} NPC (0, 0)"));
-
-        double now = AreaTime(player);
-        global::Game.RegisterForScheduler(player.Area, id, live ?? body, now);
-        MonsterBrains.SetAggro(live ?? body, true);
-        MonsterBrains.Wake(live ?? body, now);
 
         await JoinEscorts(player, run);
         Save(player, run);
@@ -973,8 +954,8 @@ public sealed partial class MercenaryModule
         return true;
     }
 
-    /// <summary>The Trarthan Scarab of Infamy's two escorts join the duel as it starts: each idle body gives way to a hostile
-    /// one with its kit, where it stood (the wiki: they fight with the main Mercenary and go on if it is beaten).</summary>
+    /// <summary>The Trarthan Scarab of Infamy's two escorts join the duel as it starts: each idle body activates in place
+    /// on the same entity id (falling back to a fresh hostile spawn only if the idle body is missing).</summary>
     async Task JoinEscorts(Player player, Run run)
     {
         Wild[] escorts;
@@ -989,21 +970,43 @@ public sealed partial class MercenaryModule
             if (MercenaryTables.ClassOf(wild.Class) is not { } kind || MercenaryTables.BuildOf(wild.Build) is not { } build
                 || Monsters.Find(kind.Path) is not { Supported: true } variety) continue;
             uint oldBody = wild.Body;
-            var at = player.Area.Monsters.TryGetValue(oldBody, out var idle) ? idle.Walk.Position(AreaTime(player)) : (wild.X, wild.Y);
-            var looks = MercenaryEquipment.Looks(wild.Equipment, MercenaryGear.Of(kind, build, run.Level,
-                new Random(unchecked(run.Seed * 397 ^ build.Row))));
             var mapStats = MercenaryEquipment.MapStatsOf(player);
-            var duelMods = MercenaryEquipment.EncounterShrine(player, mapStats, run.Wilds.IndexOf(wild) + 1,
-                MercenaryEquipment.DuelEffects(build, run.Level, AreaLevelOf(player), wild.Equipment, wild.Difficulty, mapStats));
             var kit = MercenaryActorSkills.RemapKit(
                 KitOf(player, variety, build, run.Level, run.Seed, wild.Skills.Count > 0 ? wild.Skills : null, mapStats) ?? [],
                 wild.Skills, encounter: true);
+            if (oldBody != 0 && player.Area.Monsters.TryGetValue(oldBody, out var idle) && !idle.Dead && idle.Life > 0
+                && idle.Variety?.Id == kind.Path)
+            {
+                if (!await ActivateHostileMonster(player, oldBody, idle,
+                    kit: idle.Kit.Count == 0 && kit.Count > 0 ? kit : null,
+                    extraStats: [(Stat.IsEncounterMercenary, 0)], clearNpcDialogue: true))
+                    continue;
+                if (BuffRows.Find(MercenaryWire.DuelBuffId) is ushort buffRow and not 0)
+                    player.Area.Buffs.Set(oldBody, BuffRows.Spec(buffRow, 0, null, MercenaryWire.DuelBuffSeconds));
+                await SetStates(player, oldBody, MercenaryWire.DuelStates, "(2, 0, 0, 1): escort joins duel in place");
+                if (States(variety, MercenaryWire.DuelStates) is { } duelStates) idle.States = duelStates;
+                var atLive = idle.Walk.Position(AreaTime(player));
+                lock (run)
+                {
+                    if (run.Stage != Stage.Duel || wild.Paid) return;
+                    wild.X = atLive.X;
+                    wild.Y = atLive.Y;
+                    wild.Joined = true;
+                }
+                continue;
+            }
+
+            var at = (wild.X, wild.Y);
+            var looks = MercenaryEquipment.Looks(wild.Equipment, MercenaryGear.Of(kind, build, run.Level,
+                new Random(unchecked(run.Seed * 397 ^ build.Row))));
+            var duelMods = MercenaryEquipment.EncounterShrine(player, mapStats, run.Wilds.IndexOf(wild) + 1,
+                MercenaryEquipment.DuelEffects(build, run.Level, AreaLevelOf(player), wild.Equipment, wild.Difficulty, mapStats));
             IReadOnlyList<GrantedSkill>? actorSkills = wild.Skills.Count > 0
                 ? WithPortalOut(player, variety, run.Level,
                     MercenaryActorSkills.Build(player, variety, run.Level, wild.Skills, encounter: true, kit, duelMods.Effects))
                 : null;
             uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, at.X, at.Y, animationSeedFromId: true,
-                instanceOwned: true, ownedLooks: looks, extraMods: duelMods, extraStats: [(Stat.IsEncounterMercenary, 1)],
+                instanceOwned: true, ownedLooks: looks, extraMods: duelMods,
                 ownedSkills: actorSkills, ownedKit: kit.Count > 0 ? kit : null, shape: o => o with
                 {
                     Name = wild.Name, MercenaryBuild = build.Hash16, HideMinimapIcon = true, // as when idle (PlaceWilds)
@@ -1027,7 +1030,7 @@ public sealed partial class MercenaryModule
                 await Remove(player, id);
                 return;
             }
-            await Remove(player, oldBody);
+            if (oldBody != 0) await Remove(player, oldBody);
         }
     }
 
@@ -1511,9 +1514,10 @@ public sealed partial class MercenaryModule
             shape: m => m with
             {
                 Name = displayName, Team = MercenaryWire.AlliedTeam, IsMinion = true, StateMachine = hired, MercenaryBuild = build.Hash16,
-                NpcFlags = 0, InteractionFlags = 1, HideMinimapIcon = true,
+                NpcFlags = 0, InteractionFlags = 1, HideMinimapIcon = true, Stats = computed.ClientStats,
             });
         if (id == 0) return;
+        player.Area.Stats.Created(id, computed.ClientStats);
         if (player.Area.Monsters.TryGetValue(id, out var body)) body.States = hired;
         lock (run) run.Hired = id;
         Save(player, run);

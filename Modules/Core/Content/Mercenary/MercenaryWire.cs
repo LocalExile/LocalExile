@@ -48,10 +48,13 @@ public static class MercenaryWire
     /// green overhead bar; Positioned adds the 0x8000 Is Minion bit to the allied team).</summary>
     public const ushort MercenaryTeam = 70, AlliedTeam = 0;
 
+    /// <summary>BaseData key hash for <c>mercenary_owner</c> (paired with <see cref="MonsterObject.OwnerKey"/> on allied creates).</summary>
+    public const uint MercenaryOwnerKey = 0x797100de;
+
     /// <summary>Retail's two player-owner links on an allied mercenary's create BaseData (both carry the owner's object id;
-    /// 3.30 sends the second key 0x797100de where the first is <see cref="MonsterObject.OwnerKey"/>).</summary>
+    /// <c>owner</c> and <c>mercenary_owner</c>).</summary>
     public static IReadOnlyList<(uint Key, byte Kind, uint Value)> AlliedBaseData(uint ownerId) =>
-        [(MonsterObject.OwnerKey, 0, ownerId), (MonsterObject.OwnerLinkKey, 0, ownerId)];
+        [(MonsterObject.OwnerKey, 0, ownerId), (MercenaryOwnerKey, 0, ownerId)];
 
     /// <summary>The duel-start debuff: kitava_heart_damage_taken (3.29 BuffDefinitions row 919), duration 6 s, source 0.</summary>
     public const string DuelBuffId = "kitava_heart_damage_taken";

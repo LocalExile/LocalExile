@@ -825,113 +825,34 @@ public static partial class Game
             mods = mods with { Mods = [.. mods.Mods, .. spawnAffixes.Mods], Effects = mods.Effects.Plus(spawnAffixes.Effects) };
         // Passive species mods (ModsKeys + Special_ModsKeys + area-tier Part1/Part2/Endgame_ModsKeys) compose into
         // Effects once per monster (tracked by SpeciesApplied so SavedMonster re-entry never stacks them again).
-        if (!friendly && MonsterSpeciesModsEnabled && !mods.SpeciesApplied)
-        {
-            bool isMap = MapDevices.IsMapArea(player.Layout.Hash);
-            int tier = Monsters.AreaTier(player.Layout.Id, player.Layout.Hash, isMap);
-            var speciesRows = DaressoKaomEncounters.SelectGladiatorMods(player.Layout.Id, variety,
-                MonsterCatalog.SpeciesModsForArea(variety, tier));
-            var nextEffects = mods.Effects;
-            if (speciesRows.Count > 0)
-            {
-                var speciesEffects = MonsterModRolls.SpeciesEffects(speciesRows, AreaRng(player));
-                if (speciesEffects.Ids.Count > 0)
-                    nextEffects = nextEffects.Plus(speciesEffects);
-            }
-            mods = mods with { Effects = nextEffects, SpeciesApplied = true };
-        }
+        (Dictionary<uint, int>? Stats, List<ushort>? Rows) auras = default;
         if (!friendly)
         {
-            int? wisps = extraMods?.SpawnAreaStats?.TryGetValue(MapWisps.CountStat, out int count) == true ? count : null;
-            mods = MapWisps.ApplyForSpawn(player, variety, mods, packId, x, y, revivedFrom, wisps);
+            (mods, auras, _) = PrepareHostileMods(player, variety, level, rarity, mods, ref extraMods, packId, x, y, revivedFrom, freshMods);
         }
-        if (!friendly) mods = MapInfluence.MonsterMods(variety, mods, MapModsOf(player));
-        if (!friendly && rarity == MonsterRarity.Rare && MapModsOf(player)?.Get(Stat.MapRareMonstersShaperTouched) > 0)
-            mods = MapAmbushes.ShaperTouched(mods);
-        // Kept bodies already contain both the encounter and the map rolls. For a new body,
-        // install encounter shrines first so the map chooses only from the remaining templates.
-        bool rollShrines = mods.ShrineBuffRows is null;
-        if (extraMods?.ShrineBuffRows is { Count: > 0 } granted)
+        else if (extraMods is not null)
         {
-            if (rollShrines) mods = mods with { ShrineBuffRows = granted, Effects = mods.Effects.Plus(extraMods.Effects) };
+            if (mods.ShrineBuffRows is null && extraMods.ShrineBuffRows is { Count: > 0 } granted)
+                mods = mods with { ShrineBuffRows = granted, Effects = mods.Effects.Plus(extraMods.Effects) };
+            else
+                mods = mods with { Effects = mods.Effects.Plus(extraMods.Effects) };
             extraMods = null;
-        }
-        if (!friendly && rarity == MonsterRarity.Unique && rollShrines
-            && MapModsOf(player)?.Get(Stat.MapUniqueMonstersHaveXShrineEffects) is int shrineCount and > 0)
-            mods = RollMonsterShrineBuffs(mods, shrineCount, AreaRng(player));
-        // A hostile unique keeps its auras up (a Rogue Exile's Hatred, Haste): their stats are its own from the spawn, and
-        // a kept one keeps them in its mods.
-        var auras = !friendly && rarity == MonsterRarity.Unique ? MonsterSkills.Auras(SkillsFor(player), variety, level) : default;
-        if (freshMods && auras.Stats is { Count: > 0 }) mods = mods with { Effects = mods.Effects.Combine(auras.Stats) };
-        if (!friendly && freshMods && GameEvents.SpawnStatsOf(player, variety.Id, rarity) is { } spawnStats)
-            mods = mods with { Effects = mods.Effects.Combine(spawnStats) };
-        // Additional encounter scaling composes with rolled rarity and map effects.
-        if (extraMods is not null) mods = mods with { Effects = mods.Effects.Plus(extraMods.Effects) };
-        if (!friendly && MapModsOf(player) is { } mapMods)
-        {
-            var mapLeague = LeagueFor(player);
-            if (!HasAppliedSource(mods.AppliedSources, "MapMods"))
-            {
-                var mapEffects = mods.Effects;
-                // A workshop applies its explicit boss bonus to the area's own Omnitect.
-                // Temple runs don't qualify for the separate Atlas map-tier multipliers below.
-                if (rarity == MonsterRarity.Unique && mapMods.Get(Stat.MapPacksAreMechanicalTotems) > 0
-                    && !MapDevices.IsMapArea(player.Layout.Hash) && Packs.For(player.Layout.Id)?.Bosses.Contains(variety.Row) == true)
-                    mapEffects = mapEffects.Combine(MapBossEffects(mapMods));
-                int regen = rarity switch
-                {
-                    MonsterRarity.Normal => mapMods.Get(Stat.MapNormalMonsterLifeRegenerationRatePerMinutePct),
-                    MonsterRarity.Magic => mapMods.Get(Stat.MapMagicMonsterLifeRegenerationRatePerMinutePct),
-                    MonsterRarity.Rare => mapMods.Get(Stat.MapRareMonsterLifeRegenerationRatePerMinutePct),
-                    _ => 0,
-                };
-                if (regen != 0) mapEffects = mapEffects.Plus(Stat.LifeRegenerationRatePerMinutePct, regen);
-                if (MapMonsterEffects(mapMods, mapLeague) is { Count: > 0 } mapStats)
-                    mapEffects = mapEffects.Combine(mapStats);
-                if (AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash))
-                    mapEffects = global::VaalSideAreas.MonsterEffects(mapEffects, mapMods, rarity == MonsterRarity.Unique
-                        && global::VaalSideAreas.IsBoss(player.Layout.Id, variety, mapMods));
-                // "Monsters are Immune to a random Status Ailment or Stun" (Maelstrom of Chaos): one each, picked at its spawn.
-                if (mapMods.Get(Stat.MapMonstersImmuneToARandomStatusAilmentOrStun) > 0)
-                    mapEffects = mapEffects.Combine(RandomImmunityEffects[Random.Shared.Next(RandomImmunityEffects.Length)]);
-                mods = mods with { Effects = mapEffects, AppliedSources = [.. mods.AppliedSources, "MapMods"] };
-            }
-            RegisterAreaMapMods(player.Area, mapMods, mapLeague);
-        }
-        // Full life: the client derives the base from the level (MonsterCatalog.BaseLife); the mods' maximum goes on its Stats.
-        // A unique map boss also has the map's and the map-boss table's life and damage increases (MonsterMapBossDifficulty
-        // and MonsterMapDifficulty, both adding to map_hidden_monster_life_+%_final / map_hidden_monster_damage_+%_final):
-        // level 83 is 20.73× life (109 + 1864 = +1973%), 1.15× damage (15 + 0 = +15%), applied once via mods.Effects.
-        bool mapBoss = !friendly && rarity == MonsterRarity.Unique
-            // A tiered boss arena entered directly from a map retains the parent map's boss scaling.
-            && (MapDevices.IsMapArea(player.Layout.Hash)
-                || MapRunOf(player) is { DirectEntry: true, Area.TierStats: true, ReturnTo: { } parent }
-                    && MapDevices.IsMapArea(parent.Area))
-            && IsMapBossVariety(player, variety);
-        if (mapBoss && !HasAppliedSource(mods.AppliedSources, "MapBossDifficulty"))
-        {
-            var bossEffects = mods.Effects;
-            if (MapModsOf(player) is { } bossMap)
-                bossEffects = bossEffects.Combine(MapBossEffects(bossMap));
-            var (bossLifePct, bossDamagePct, mapLifePct, mapDamagePct) = Monsters.MapBossDifficultyPct(level);
-            bool hasMapTier = bossEffects[MonsterModCatalog.MapHiddenLifeStat] != 0
-                || bossEffects[MonsterModCatalog.MapHiddenDamageStat] != 0;
-            int addLife = bossLifePct + (hasMapTier ? 0 : mapLifePct);
-            int addDamage = bossDamagePct + (hasMapTier ? 0 : mapDamagePct);
-            if (addLife != 0) bossEffects = bossEffects.Plus(MonsterModCatalog.MapHiddenLifeStat, addLife);
-            if (addDamage != 0) bossEffects = bossEffects.Plus(MonsterModCatalog.MapHiddenDamageStat, addDamage);
-            mods = mods with { Effects = bossEffects, AppliedSources = [.. mods.AppliedSources, "MapBossDifficulty"] };
         }
         int baseLife = Monsters.BaseLife(variety, level) ?? 100;
         var soulPack = friendly ? null : UnionOfSoulsPackForSpawn(player, packId, rarity, mods.Effects);
         int soulStacks = soulPack?.Deaths ?? 0;
         // Corpse damage that uses unscaled life keeps the spawn's solo value even if party membership changes.
         uint? lifeWithoutParty = null;
-        int party = friendly ? 0 : PartyMonsterLife(player, rarity);
+        int party = friendly || mods.Effects[Stat.MonsterNoAdditionalPlayerScaling] != 0
+            || HasAppliedSource(mods.AppliedSources, "PartyLife") ? 0 : PartyMonsterLife(player, rarity);
         if (party > 0)
         {
             lifeWithoutParty = UnionOfSoulsMaximum(mods.Effects, baseLife, level, soulStacks);
-            mods = mods with { Effects = mods.Effects.Combine(new Dictionary<uint, int> { [Stat.MaximumLifePlusPct] = party }) };
+            mods = mods with
+            {
+                Effects = mods.Effects.Combine(new Dictionary<uint, int> { [Stat.MaximumLifePlusPct] = party }),
+                AppliedSources = [.. mods.AppliedSources, "PartyLife"],
+            };
         }
         uint life = UnionOfSoulsMaximum(mods.Effects, baseLife, level, soulStacks);
         if (ownedMaximumLife is uint ownLife) life = ownLife;
@@ -1239,7 +1160,7 @@ public static partial class Game
         ushort animationSeed = animationSeedFromId
             ? (ushort)(id & 0xffff)
             : (ushort)(((id * 2654435761u) ^ ((uint)variety.Hash16 << 16)) >> 16);
-        if (animationSeed == 0) animationSeed = 1;
+        if (!animationSeedFromId && animationSeed == 0) animationSeed = 1;
         bool isAlliedMinion = friendly && !instanceOwned && !scripted && owned is not null;
         if (GameEvents.MonsterName.Any) name = GameEvents.NameMonster(player, variety.Id, rarity, level, friendly, name);
         bool asleep = (owned is null || bulk) && FarFromPlayers(player, (x, y));
@@ -1428,6 +1349,237 @@ public static partial class Game
         // A monster the area did not have until now (a summon, a quest's, a kept instance's): the overlay's count changes.
         await SendRemainingMonsters(player);
         return id;
+    }
+
+    static (MonsterModSet Mods, (Dictionary<uint, int>? Stats, List<ushort>? Rows) Auras, IReadOnlyList<ushort>? NewShrineRows)
+        PrepareHostileMods(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
+            MonsterModSet mods, ref MonsterModSet? extraMods, int packId, int x, int y,
+            MonsterModSet? revivedFrom, bool freshMods)
+    {
+        if (MonsterSpeciesModsEnabled && !mods.SpeciesApplied)
+        {
+            bool isMap = MapDevices.IsMapArea(player.Layout.Hash);
+            int tier = Monsters.AreaTier(player.Layout.Id, player.Layout.Hash, isMap);
+            var speciesRows = DaressoKaomEncounters.SelectGladiatorMods(player.Layout.Id, variety,
+                MonsterCatalog.SpeciesModsForArea(variety, tier));
+            var nextEffects = mods.Effects;
+            if (speciesRows.Count > 0)
+            {
+                var speciesEffects = MonsterModRolls.SpeciesEffects(speciesRows, AreaRng(player));
+                if (speciesEffects.Ids.Count > 0)
+                    nextEffects = nextEffects.Plus(speciesEffects);
+            }
+            mods = mods with { Effects = nextEffects, SpeciesApplied = true };
+        }
+        int? wisps = extraMods?.SpawnAreaStats?.TryGetValue(MapWisps.CountStat, out int count) == true ? count : null;
+        mods = MapWisps.ApplyForSpawn(player, variety, mods, packId, x, y, revivedFrom, wisps);
+        mods = MapInfluence.MonsterMods(variety, mods, MapModsOf(player));
+        if (rarity == MonsterRarity.Rare && MapModsOf(player)?.Get(Stat.MapRareMonstersShaperTouched) > 0)
+            mods = MapAmbushes.ShaperTouched(mods);
+        // Kept bodies already contain both the encounter and the map rolls. For a new body,
+        // install encounter shrines first so the map chooses only from the remaining templates.
+        bool rollShrines = mods.ShrineBuffRows is null;
+        if (extraMods?.ShrineBuffRows is { Count: > 0 } granted)
+        {
+            if (rollShrines) mods = mods with { ShrineBuffRows = granted, Effects = mods.Effects.Plus(extraMods.Effects) };
+            extraMods = null;
+        }
+        IReadOnlyList<ushort>? newShrineRows = null;
+        if (rarity == MonsterRarity.Unique && rollShrines
+            && MapModsOf(player)?.Get(Stat.MapUniqueMonstersHaveXShrineEffects) is int shrineCount and > 0)
+        {
+            var beforeShrines = mods.ShrineBuffRows;
+            mods = RollMonsterShrineBuffs(mods, shrineCount, AreaRng(player));
+            if (beforeShrines is null && mods.ShrineBuffRows is { Count: > 0 } rolledShrines)
+                newShrineRows = rolledShrines;
+        }
+        // A hostile unique keeps its auras up (a Rogue Exile's Hatred, Haste): their stats are its own from the spawn, and
+        // a kept one keeps them in its mods.
+        var auras = rarity == MonsterRarity.Unique ? MonsterSkills.Auras(SkillsFor(player), variety, level) : default;
+        if (freshMods && !HasAppliedSource(mods.AppliedSources, "HostileSpawnGrants"))
+        {
+            var grantedEffects = mods.Effects;
+            bool changed = false;
+            if (auras.Stats is { Count: > 0 }) { grantedEffects = grantedEffects.Combine(auras.Stats); changed = true; }
+            if (GameEvents.SpawnStatsOf(player, variety.Id, rarity) is { } spawnStats)
+            {
+                grantedEffects = grantedEffects.Combine(spawnStats);
+                changed = true;
+            }
+            if (changed)
+                mods = mods with { Effects = grantedEffects, AppliedSources = [.. mods.AppliedSources, "HostileSpawnGrants"] };
+        }
+        // Additional encounter scaling composes with rolled rarity and map effects.
+        if (extraMods is not null)
+        {
+            mods = mods with { Effects = mods.Effects.Plus(extraMods.Effects) };
+            extraMods = null;
+        }
+        if (MapModsOf(player) is { } mapMods)
+        {
+            var mapLeague = LeagueFor(player);
+            if (!HasAppliedSource(mods.AppliedSources, "MapMods"))
+            {
+                var mapEffects = mods.Effects;
+                // A workshop applies its explicit boss bonus to the area's own Omnitect.
+                // Temple runs don't qualify for the separate Atlas map-tier multipliers below.
+                if (rarity == MonsterRarity.Unique && mapMods.Get(Stat.MapPacksAreMechanicalTotems) > 0
+                    && !MapDevices.IsMapArea(player.Layout.Hash) && Packs.For(player.Layout.Id)?.Bosses.Contains(variety.Row) == true)
+                    mapEffects = mapEffects.Combine(MapBossEffects(mapMods));
+                int regen = rarity switch
+                {
+                    MonsterRarity.Normal => mapMods.Get(Stat.MapNormalMonsterLifeRegenerationRatePerMinutePct),
+                    MonsterRarity.Magic => mapMods.Get(Stat.MapMagicMonsterLifeRegenerationRatePerMinutePct),
+                    MonsterRarity.Rare => mapMods.Get(Stat.MapRareMonsterLifeRegenerationRatePerMinutePct),
+                    _ => 0,
+                };
+                if (regen != 0) mapEffects = mapEffects.Plus(Stat.LifeRegenerationRatePerMinutePct, regen);
+                if (MapMonsterEffects(mapMods, mapLeague) is { Count: > 0 } mapStats)
+                    mapEffects = mapEffects.Combine(mapStats);
+                if (AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash))
+                    mapEffects = global::VaalSideAreas.MonsterEffects(mapEffects, mapMods, rarity == MonsterRarity.Unique
+                        && global::VaalSideAreas.IsBoss(player.Layout.Id, variety, mapMods));
+                // "Monsters are Immune to a random Status Ailment or Stun" (Maelstrom of Chaos): one each, picked at its spawn.
+                if (mapMods.Get(Stat.MapMonstersImmuneToARandomStatusAilmentOrStun) > 0)
+                    mapEffects = mapEffects.Combine(RandomImmunityEffects[Random.Shared.Next(RandomImmunityEffects.Length)]);
+                mods = mods with { Effects = mapEffects, AppliedSources = [.. mods.AppliedSources, "MapMods"] };
+            }
+            RegisterAreaMapMods(player.Area, mapMods, mapLeague);
+        }
+        // Full life: the client derives the base from the level (MonsterCatalog.BaseLife); the mods' maximum goes on its Stats.
+        // A unique map boss also has the map's and the map-boss table's life and damage increases (MonsterMapBossDifficulty
+        // and MonsterMapDifficulty, both adding to map_hidden_monster_life_+%_final / map_hidden_monster_damage_+%_final):
+        // level 83 is 20.73× life (109 + 1864 = +1973%), 1.15× damage (15 + 0 = +15%), applied once via mods.Effects.
+        bool mapBoss = rarity == MonsterRarity.Unique
+            // A tiered boss arena entered directly from a map retains the parent map's boss scaling.
+            && (MapDevices.IsMapArea(player.Layout.Hash)
+                || MapRunOf(player) is { DirectEntry: true, Area.TierStats: true, ReturnTo: { } parent }
+                    && MapDevices.IsMapArea(parent.Area))
+            && IsMapBossVariety(player, variety);
+        if (mapBoss && !HasAppliedSource(mods.AppliedSources, "MapBossDifficulty"))
+        {
+            var bossEffects = mods.Effects;
+            if (MapModsOf(player) is { } bossMap)
+                bossEffects = bossEffects.Combine(MapBossEffects(bossMap));
+            var (bossLifePct, bossDamagePct, mapLifePct, mapDamagePct) = Monsters.MapBossDifficultyPct(level);
+            bool hasMapTier = bossEffects[MonsterModCatalog.MapHiddenLifeStat] != 0
+                || bossEffects[MonsterModCatalog.MapHiddenDamageStat] != 0;
+            int addLife = bossLifePct + (hasMapTier ? 0 : mapLifePct);
+            int addDamage = bossDamagePct + (hasMapTier ? 0 : mapDamagePct);
+            if (addLife != 0) bossEffects = bossEffects.Plus(MonsterModCatalog.MapHiddenLifeStat, addLife);
+            if (addDamage != 0) bossEffects = bossEffects.Plus(MonsterModCatalog.MapHiddenDamageStat, addDamage);
+            mods = mods with { Effects = bossEffects, AppliedSources = [.. mods.AppliedSources, "MapBossDifficulty"] };
+        }
+        return (mods, auras, newShrineRows);
+    }
+
+    /// <summary>Transitions an existing friendly/scripted actor into full hostile combat in place on the same entity id:
+    /// applies hostile species/wisp/influence/shrine/aura/map/ailment modifiers once, respects
+    /// <c>monster_no_additional_player_scaling</c> for party life scaling, recomputes life, Energy Shield and walk speed,
+    /// registers aura-carrier and AI scheduler state, updates <see cref="InstanceWorld.MonsterOrigins"/> and live client
+    /// stats/pools, and refreshes the area's remaining-monsters count.</summary>
+    public static async Task<bool> ActivateHostileMonster(Player player, uint id, SpawnedMonster body,
+        IReadOnlyList<MonsterKitSkill>? kit = null, IReadOnlyList<(uint Key, int Value)>? extraStats = null,
+        bool clearNpcDialogue = false, bool wakeAndAggro = true)
+    {
+        if (body.Dead || body.Life == 0 || body.Variety is not { } variety) return false;
+        double now = AreaTime(player);
+        var at = body.Walk.Position(now);
+        MonsterModSet? extra = null;
+        var (mods, auras, newShrineRows) = PrepareHostileMods(player, variety, body.Level, body.Rarity,
+            body.Mods, ref extra, body.PackId, at.X, at.Y, revivedFrom: null, freshMods: true);
+        mods = MonsterModEffects.WithHostileInnateAilmentPenalties(mods);
+
+        int baseLife = Monsters.BaseLife(variety, body.Level) ?? 100;
+        int party = mods.Effects[Stat.MonsterNoAdditionalPlayerScaling] != 0
+            || HasAppliedSource(mods.AppliedSources, "PartyLife") ? 0 : PartyMonsterLife(player, body.Rarity);
+        if (party > 0)
+        {
+            mods = mods with
+            {
+                Effects = mods.Effects.Combine(new Dictionary<uint, int> { [Stat.MaximumLifePlusPct] = party }),
+                AppliedSources = [.. mods.AppliedSources, "PartyLife"],
+            };
+        }
+
+        uint oldMaxLife = body.MaxLife;
+        uint oldLife = body.Life;
+        uint newMaxLife = UnionOfSoulsMaximum(mods.Effects, baseLife, body.Level, 0);
+        uint newLife = oldMaxLife > 0 && oldLife < oldMaxLife
+            ? Math.Max(1u, (uint)Math.Min(newMaxLife, Math.Round((double)oldLife * newMaxLife / oldMaxLife)))
+            : newMaxLife;
+        uint maxEs = ComputeMonsterMaxEnergyShield(variety, body.Level, baseLife, newMaxLife, mods.Effects);
+        uint initialEs = maxEs > 0 ? InitialMonsterEnergyShield(mods.Effects, maxEs) : 0;
+        double walkSpeed = mods.Effects.MovementSpeed(variety.MovementSpeed)
+            * MonsterSpeedRoll.Factor(body.SpeedRoll) * body.Movement.SpeedFactor;
+
+        using (ProjectileMutation(player))
+        {
+            if (body.Dead || !player.Area.Monsters.TryGetValue(id, out var live) || !ReferenceEquals(live, body))
+                return false;
+            body.Mods = mods;
+            body.RebuildStats();
+            body.MaxLife = newMaxLife;
+            body.Life = newLife;
+            body.Walk.SetSpeed(walkSpeed, now);
+            IReadOnlyList<int>? ownedEffects = kit is { Count: > 0 } ? [.. kit.Select(k => k.Effect)] : null;
+            body.SetCombatMode(hostile: true, isScripted: false, nextKit: kit, ownedEffects: ownedEffects);
+            if (maxEs > 0) InitMonsterEnergyShield(player.Area, body, maxEs);
+            RegisterMonsterAuraCarrier(player.Area, body);
+            RegisterForScheduler(player.Area, id, body, now);
+            if (wakeAndAggro)
+            {
+                MonsterBrains.SetAggro(body, true);
+                MonsterBrains.Wake(body, now);
+            }
+            ApplyPackLeaderMinionModsLocked(player.Area, body);
+            if (mods.Effects[Stat.NumberOfWispTypesOnMonster] > 0)
+                MapWisps.Show(player, id, body);
+        }
+
+        if (newShrineRows is { Count: > 0 })
+            foreach (ushort row in newShrineRows)
+                player.Area.Buffs.Set(id, BuffRows.Spec(row, id, null));
+        if (auras.Rows is { Count: > 0 })
+            await MonsterSkills.ShowAuras(player, id, auras.Rows, log: false);
+
+        var statUpdates = new List<(uint Key, int Value)>();
+        foreach (var stat in MonsterModClientStats(mods.Effects, newMaxLife, baseLife))
+            statUpdates.Add(stat);
+        if (maxEs > 0 && !statUpdates.Any(s => s.Key == Stat.MaximumEnergyShield))
+            statUpdates.Add((Stat.MaximumEnergyShield, (int)maxEs));
+        if (extraStats is not null)
+            foreach (var stat in extraStats)
+                statUpdates.Add(stat);
+
+        var world = player.Instance.World;
+        if (world.MonsterOrigins.TryGetValue(id, out var origin))
+        {
+            var merged = new Dictionary<uint, int>();
+            if (origin.Object.Stats is { } existingStats)
+                foreach (var (k, v) in existingStats) merged[k] = v;
+            foreach (var (k, v) in statUpdates) merged[k] = v;
+            var obj = origin.Object with
+            {
+                Life = newLife,
+                EnergyShield = initialEs,
+                Mods = mods.Mods,
+                NameWords = mods.NameWords,
+                Stats = [.. merged.Select(static p => (p.Key, p.Value))],
+            };
+            if (clearNpcDialogue)
+                obj = obj with { HasDialogue = false, NpcFlags = 0 };
+            world.MonsterOrigins[id] = origin with { Object = obj };
+        }
+
+        if (statUpdates.Count > 0) SetStats(player, id, statUpdates);
+        if (newLife != oldLife || newMaxLife != oldMaxLife)
+            player.Area.Life.Set(id, AreaLife.LifePool, newLife);
+        if (maxEs > 0)
+            player.Area.Life.Set(id, AreaLife.EnergyShieldPool, initialEs);
+
+        await SendRemainingMonsters(player);
+        return true;
     }
 
     // The area's monsters, once the player is in (Agents/docs/protocol/14-monster-packs.md): MonsterPacks scattered over the

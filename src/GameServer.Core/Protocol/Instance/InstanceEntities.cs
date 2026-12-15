@@ -1179,9 +1179,8 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     public IReadOnlyList<(uint Key, byte Kind, uint Value)> BaseData { get; init => field = Owned.List(value); } = [];
     /// <summary>Typed script variables available during construction, following the entity references in BaseData.</summary>
     public IReadOnlyList<EntityVariable> Variables { get; init => field = Owned.List(value); } = [];
-    /// <summary><see cref="SourceKey"/>: the object it came from (a raised zombie's corpse); <see cref="OwnerLinkKey"/> is
-    /// the second player-owner link retail sends on allied Mercenaries beside <see cref="OwnerKey"/>.</summary>
-    public const uint OwnerKey = 0x9cfcf040, OwnerLinkKey = 0x797100de, SelfKey = 0x3aac50b3, SourceKey = 0x79c80077;
+    /// <summary><see cref="SourceKey"/>: the object it came from (a raised zombie's corpse).</summary>
+    public const uint OwnerKey = 0x9cfcf040, SelfKey = 0x3aac50b3, SourceKey = 0x79c80077;
 
     /// <summary>The blob's first byte. An official raised zombie carries 0x02 with its base data (the flag wakes it in its create); ordinary monsters 0.</summary>
     public byte ObjectFlags { get; init; }

@@ -426,8 +426,10 @@ public sealed partial class MercenaryModule
                 HasDialogue = true,
                 NpcFlags = 1,
                 InteractionFlags = 1,
+                Stats = computed.ClientStats,
             });
         if (id == 0) return;
+        player.Area.Stats.Created(id, computed.ClientStats);
         if (player.Area.Monsters.TryGetValue(id, out var body))
         {
             body.States = hired;
@@ -947,10 +949,15 @@ public sealed partial class MercenaryModule
             var items = invRow is byte r ? ItemsOf(player).Items(r) : [];
             var looks = MercenaryEquipment.VisualsFromItems(kind, build, items);
             Dictionary<uint, int>? received = null;
+            bool esRecharging = false;
             using (ProjectileMutation(player))
-                if (companions.TryGetValue(player, out var reached) && reached.Mercenary.Key == key) received = ReceivedStats(reached);
+                if (companions.TryGetValue(player, out var reached) && reached.Mercenary.Key == key)
+                {
+                    received = ReceivedStats(reached);
+                    esRecharging = reached.ShieldPool.Recharging;
+                }
             var computed = MercenaryEquipment.ComputeStats(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent,
-                merc.Skills, received);
+                merc.Skills, received, esRecharging);
 
             uint entityId = 0;
             IReadOnlyList<GrantedSkill>? updatedSkills = null;
@@ -990,6 +997,7 @@ public sealed partial class MercenaryModule
                     activeComp.Computed = computed;
                     uint esBefore = activeComp.ShieldPool.Current;
                     activeComp.ShieldPool.SetMaximum(computed.MaxEnergyShield);
+                    activeComp.LastSentEsRecharging = activeComp.ShieldPool.Recharging;
                     if (activeComp.ShieldPool.Current != esBefore || activeComp.ShieldPool.Current != activeComp.LastSentEs)
                     {
                         activeComp.LastSentEs = activeComp.ShieldPool.Current;
@@ -1024,13 +1032,22 @@ public sealed partial class MercenaryModule
 
             RecordEntitySync(player, entityId, looks, computed.ClientStats, life);
 
-            // A party member joining after a gear or skill change starts from the follower's create.
-            if (updatedSkills is not null && (looksChanged || statsChanged || skillsChanged || removedSkillIds.Length > 0)
-                && player.MinionOrigins.TryGetValue(entityId, out var origin))
-                player.MinionOrigins.TryUpdate(entityId, origin with
-                {
-                    Object = origin.Object with { Equipped = looks, Skills = updatedSkills },
-                }, origin);
+            // Keep the origin snapshot in sync (looks, skills AND stats) for late joiners and hot-reload resumptions.
+            IReadOnlyList<(uint Key, int Value)>? originPrevStats = null;
+            if (player.MinionOrigins.TryGetValue(entityId, out var origin))
+            {
+                originPrevStats = origin.Object.Stats;
+                if (looksChanged || statsChanged || skillsChanged || removedSkillIds.Length > 0)
+                    player.MinionOrigins.TryUpdate(entityId, origin with
+                    {
+                        Object = origin.Object with
+                        {
+                            Equipped = looks,
+                            Skills = updatedSkills ?? origin.Object.Skills,
+                            Stats = computed.ClientStats,
+                        },
+                    }, origin);
+            }
 
             if (looksChanged && variety is not null)
             {
@@ -1048,9 +1065,13 @@ public sealed partial class MercenaryModule
 
             if (statsChanged)
             {
-                SetStats(player, entityId, computed.ClientStats);
-                await SendWorldRecord(player, entityId, InstanceEntities.StatsUpdate(entityId, computed.ClientStats),
-                    $"0x01b3 mercenary 0x{entityId:x} stats update");
+                // AreaStats.SetAll publishes one 0x01b3 delta and automatically zeroes departed equipment/aura keys.
+                if (!player.Area.Stats.HasWritten(entityId))
+                {
+                    var baseline = prev?.ClientStats ?? originPrevStats;
+                    if (baseline is { Count: > 0 }) player.Area.Stats.Created(entityId, baseline);
+                }
+                player.Area.Stats.SetAll(entityId, computed.ClientStats);
             }
 
             if (lifeChanged)

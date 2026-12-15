@@ -44,7 +44,6 @@
     <InternalsVisibleTo Include="delve" />
     <InternalsVisibleTo Include="delirium" />
     <InternalsVisibleTo Include="harvest" />
-    <InternalsVisibleTo Include="mercenary" />
     <InternalsVisibleTo Include="heist" />
     <InternalsVisibleTo Include="hideoutediting" />
     <InternalsVisibleTo Include="npcdialogue" />
