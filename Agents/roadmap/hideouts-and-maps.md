@@ -111,6 +111,7 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   The dev `/statue` command creates a stone Monster Statue of any MonsterVarieties row at the player and
   saves it per character/template; C→S 0x0209 replaces a targeted hideout monster the same way. The
   statues play their idle and are recreated on entry. See [21](../docs/protocol/21-hideouts.md), Monster Statue.
+- Buried Sentinels still need retail timing for tag beams, empowerment scaling and reward rolls.
 - Check the reported permanent Trialmaster freeze with the original modifiers. Both stops ended in solo tests.
   Multiple active challengers still fight at the altar. Verify shared travel and settlement before moving parties.
 - Client clips establish Trialmaster contacts. The rotation, spear pulse interval and round prize

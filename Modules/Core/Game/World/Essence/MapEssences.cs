@@ -534,9 +534,8 @@ public static partial class MapEssences
                 await Recreate(player, area, monolith);
                 return;
             }
+            // Monolith.ot disables targeting on transition to 4. Fresh creates also carry the final targetable state.
             await SendWorldRecord(player, monolith.Id, InstanceEntities.TransitionableUpdate(monolith.Id, 4, monolith.Stage), null);
-            await SendWorldRecord(player, monolith.Id,
-                InstanceEntities.StateMachineUpdate(monolith.Id, 6, MonolithObject.States(monolith.Stage)), null);
             // The pack's crystals break with the monolith (MiniMonolith Transitionable is component index 2).
             if (monolith.Stage >= 4)
                 foreach (var mini in monolith.Minis)

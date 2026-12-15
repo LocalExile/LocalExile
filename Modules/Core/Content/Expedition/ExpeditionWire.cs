@@ -49,16 +49,9 @@ public static class ExpeditionWire
         return [payload[0], state, .. payload.AsSpan(1)];
     }
 
-    /// <summary>Type 00 state 1: the detonator, the chain's end and the explosives left.</summary>
-    public static byte[] Active((int X, int Y) detonator, (int X, int Y) end, ushort left)
-    {
-        var cells = Cells(0, detonator, end);
-        var payload = new byte[2 + 16 + 2];
-        payload[1] = 1;
-        cells.AsSpan(1).CopyTo(payload.AsSpan(2));
-        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(18), left);
-        return payload;
-    }
+    /// <summary>Type 00 state 1 (0x14168a080): capacity and a counted chain. Replay supplies the chain in type 01.</summary>
+    public static byte[] Active((int X, int Y) detonator, (int X, int Y) end, byte capacity) =>
+        [0, 1, .. Cells(0, detonator, end).AsSpan(1), capacity, 0];
 
     /// <summary>Type 01: the chain's end, the explosives' count and every explosive.</summary>
     public static byte[] Placed((int X, int Y) end, IReadOnlyList<(int X, int Y)> explosives)
@@ -130,15 +123,13 @@ public static class ExpeditionWire
         return payload;
     }
 
-    /// <summary>An action's placement: type 00, i32 x, i32 y and the explosives left [capture: all 15 placements]. Null
-    /// for any other action.</summary>
-    public static (int X, int Y)? ReadPlacement(ReadOnlySpan<byte> payload) =>
-        payload.Length >= 9 && payload[0] == 0
-            ? (BinaryPrimitives.ReadInt32LittleEndian(payload[1..]), BinaryPrimitives.ReadInt32LittleEndian(payload[5..]))
+    /// <summary>Placement (0x14169b190) and undo (0x14169b0f0) both echo capacity minus the current chain length.</summary>
+    public static ((int X, int Y) Cell, byte Remaining)? ReadPlacement(ReadOnlySpan<byte> payload) =>
+        payload.Length == 10 && payload[0] == 0
+            ? ((BinaryPrimitives.ReadInt32LittleEndian(payload[1..]), BinaryPrimitives.ReadInt32LittleEndian(payload[5..])), payload[9])
             : null;
 
-    /// <summary>An action's undo-last-explosive request: type 02 [binary: <c>ClientExpedition::UndoPlacement</c>, <c>FUN_14169b0f0</c>].</summary>
-    public static bool IsUndo(ReadOnlySpan<byte> payload) => payload.Length >= 1 && payload[0] == 2;
+    public static byte? ReadUndo(ReadOnlySpan<byte> payload) => payload is [2, var remaining] ? remaining : null;
 
     /// <summary>
     /// Positioned: i32 x, i32 y, f32 rotation, u16 team, u8 flags (0x20 a uniform scale and two stretches as three f32),
