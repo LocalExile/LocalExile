@@ -77,6 +77,9 @@ public static partial class Game
         mitigated.MinTotal > 0 ? mitigated.Components.Sum(part => part.Range.Min * coefficients[part.Type].Min)
             * damage / mitigated.MinTotal / 10_000d : 0;
 
+    static bool MinionShieldLeeching(GolemState.Golem minion, double now) =>
+        !minion.ShieldPool.Full && MinionShieldLeeches.TryGetValue(minion, out var leech) && leech.Active(now);
+
     static double MinionShieldLeechDamageFactor(GolemState.Golem minion, GolemState.Ability ability)
     {
         if (!minion.ShieldPool.Full) return 1;
@@ -86,16 +89,21 @@ public static partial class Game
     }
 
     static void GrantMinionShieldLeech(GolemState.Golem minion, SpawnedMonster target, DamagePacket coefficients,
-        DamagePacket mitigated, int damage, double now)
+        DamagePacket mitigated, int damage, double now, bool attack)
     {
-        if (ReferenceEquals(coefficients, DamagePacket.Empty) || minion.MaximumShield == 0 || minion.ShieldPool.Full
+        if (ReferenceEquals(coefficients, DamagePacket.Empty) || minion.MaximumShield == 0
+            || minion.ShieldPool.Full && !(attack && KeepsMinionAttackShieldLeech(minion))
             || target.Effects[Stat.CannotHaveEnergyShieldLeechedFrom] != 0 || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0) return;
         double amount = MinionLeechAmount(coefficients, mitigated, damage);
         if (amount <= 0) return;
         var leech = MinionShieldLeeches.GetOrCreateValue(minion);
         uint maximum = minion.MaximumShield;
-        leech.Configure(now, new(1, maximum * LeechLimits.BaseEnergyShieldRatePercentPerMinute / 6000d, 1));
-        leech.Grant(now, amount, maximum, maximum * LeechLimits.BaseInstancePercent / 100d);
+        double maximumPerSecond = maximum * (LeechLimits.BaseEnergyShieldRatePercentPerMinute / 6000d);
+        if (minion.Monster.Effects[Stat.KeystoneGhostReaver] != 0) maximumPerSecond *= 2;
+        leech.Configure(now, new(1, maximumPerSecond, 1));
+        int instancePercent = LeechLimits.BaseInstancePercent;
+        if (minion.Monster.Effects[Stat.MaximumEnergyShieldLeechAmountPerLeechIsDoubled] != 0) instancePercent *= 2;
+        leech.Grant(now, amount, maximum, maximum * (instancePercent / 100d), attack: attack);
     }
 
     static void RecoverMinionShieldLeech(GolemState.Golem minion, double now)
@@ -106,7 +114,17 @@ public static partial class Game
         double recovery = leech.TakeRecovery(now);
         if (!shield.Full && effects[Stat.CannotRecoverEnergyShield] == 0 && effects[Stat.NoEnergyShieldRecovery] == 0)
             shield.Gain(recovery * Math.Max(0, 1 + effects[Stat.EnergyShieldRecoveryRatePlusPct] / 100d));
-        if (shield.Full || shield.Maximum == 0 || leech.Count == 0) MinionShieldLeeches.Remove(minion);
+        if (shield.Full) TrimFullMinionShieldLeech(minion, leech, now);
+        if (shield.Maximum == 0 || leech.Count == 0) MinionShieldLeeches.Remove(minion);
+    }
+
+    static bool KeepsMinionAttackShieldLeech(GolemState.Golem minion) =>
+        minion.Monster.Effects[Stat.EnergyShieldLeechFromAttacksDoesNotStopOnFullEnergyShield] != 0;
+
+    static void TrimFullMinionShieldLeech(GolemState.Golem minion, LeechRecoveryState leech, double now)
+    {
+        if (KeepsMinionAttackShieldLeech(minion)) leech.ClearNonAttack(now);
+        else leech.Clear(now);
     }
 
     static double MinionLifeLeechCap(Player player, GolemState.Golem minion, double now)

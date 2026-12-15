@@ -165,6 +165,10 @@ public static partial class Game
         }
         bool cannotRecoverLife = cullStats is not null && LifeRecovery.NonLeechBlocked(
             key => cullStats.GetValueOrDefault(key));
+        if (hit.Life == 0 && m.Hostile && cull.MinionRecipient is { } fighter
+            && fighter.Monster.Effects[Stat.OnslaughtBuffDurationOnCullingStrikeMs] is > 0 and var fighterOnslaughtMs)
+            GainMinionOnslaughtLocked(player, fighter, AreaTime(player), fighterOnslaughtMs / 1000d);
+
         if (hit.Life == 0 && cull.RecoverLifePct > 0 && cull.MinionRecipient is { } minion)
             RecoverMinionLifeLocked(player, minion, (long)minion.Monster.MaxLife * cull.RecoverLifePct / 100);
         else if (!cannotRecoverLife && hit.Life == 0 && cull.RecoverLifePct > 0 && player.PlayerLife > 0)

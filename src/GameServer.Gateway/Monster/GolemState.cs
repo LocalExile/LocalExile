@@ -67,6 +67,7 @@ public sealed class GolemState
         IReadOnlyDictionary<uint, int> Stats, double Radius, double Cooldown, int Uses, double Contact,
         SkillCatalog.MonsterProjectileInfo? Projectile = null, int Crit = 0)
     {
+        public GameServer.Core.World.DamageType? RandomAddedElement { get; init; }
         public int? RepeatCriticalRoll { get; init; }
         public int RepeatDoubleDamageChance { get; init; }
     }

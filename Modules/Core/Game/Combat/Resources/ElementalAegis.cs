@@ -188,7 +188,10 @@ public static partial class Game
     /// Absorbs incoming elemental hit damage with item-granted Fire, Cold, Lightning, and Elemental Aegis shields
     /// before Primal Aegis, Guard, Ward, Energy Shield, Mana, and Life.
     /// </summary>
-    public static int ElementalItemAegisDamage(Player player, int elemental, DamagePacket types, double now)
+    public static int ElementalItemAegisDamage(Player player, int elemental, DamagePacket types, double now) =>
+        ElementalItemAegisDamage(player, elemental, ref types, now);
+
+    static int ElementalItemAegisDamage(Player player, int elemental, ref DamagePacket types, double now)
     {
         if (elemental <= 0) return Math.Max(0, elemental);
         var bundle = ElementalAegisAt(player, now, advance: false);
@@ -210,10 +213,11 @@ public static partial class Game
         int remaining;
         if (sum > 0)
         {
+            // Round cumulative shares so a missing element has zero width and the portions add up to the hit total.
             int fire = (int)Math.Round(elemental * (tf / sum));
-            int cold = (int)Math.Round(elemental * (tc / sum));
-            if (fire + cold > elemental) cold = Math.Max(0, elemental - fire);
-            int lightning = Math.Max(0, elemental - fire - cold);
+            int fireAndCold = (int)Math.Round(elemental * ((tf + tc) / sum));
+            int cold = fireAndCold - fire;
+            int lightning = elemental - fireAndCold;
 
             if (fire > 0 && fireSlot.Exists)
             {
@@ -231,6 +235,13 @@ public static partial class Game
                 changed |= c;
             }
             remaining = fire + cold + lightning;
+            if (remaining != elemental)
+            {
+                types = DamagePacket.Empty;
+                if (fire > 0) types = types.Add(DamageType.Fire, new(fire, fire));
+                if (cold > 0) types = types.Add(DamageType.Cold, new(cold, cold));
+                if (lightning > 0) types = types.Add(DamageType.Lightning, new(lightning, lightning));
+            }
         }
         else
         {

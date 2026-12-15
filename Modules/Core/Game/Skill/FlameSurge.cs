@@ -17,7 +17,8 @@ public static partial class Game
         long flameSurgeGroundReady, combustingGroundReady;
 
         internal void PlaceFlameSurgeGround(SpawnedMonster target, int effect, bool combusting, double now, double dps,
-            IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, TotemState.Totem? totem = null)
+            IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, TotemState.Totem? totem = null,
+            bool proxy = false)
         {
             if (dps <= 0 || own.GetValueOrDefault(Stat.FlameSurgeCannotCreateBurningGround) != 0) return;
             long contact = ProjectileRuntime.Time(now);
@@ -35,7 +36,7 @@ public static partial class Game
             int cooldown = combusting ? 1000 : own.GetValueOrDefault(Stat.FlameSurgeBurningGroundCreationCooldownMs);
             ready = contact + ProjectileRuntime.Time(Math.Max(0, cooldown) / 1000d);
             PlaceDamageGround(Vector(target.Walk.Position(now)), radius, duration, DamageType.Fire, dps, contact,
-                loot: KillLootSupport.Read(own), proxy: totem is not null);
+                loot: KillLootSupport.Read(own), proxy: totem is not null || proxy);
         }
     }
 }

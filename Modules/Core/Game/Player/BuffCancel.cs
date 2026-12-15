@@ -235,6 +235,11 @@ public static partial class Game
             }
 
             // 10. Lightning Golem Wrath buff (row 676, Removable = 1).
+            if (activeBuff.Row == 676 && CancelSharedLightningGolemWrath(player, activeBuff.Source, now))
+            {
+                if (publish) postPublish = () => SendCharacterStats(player, PlayerStatChange.Minions);
+                return true;
+            }
             if (activeBuff.Row == 676
                 && player.Golems.Buffs.TryGetValue(676, out var wrath) && wrath.Source == activeBuff.Source)
             {

@@ -213,7 +213,7 @@ public static partial class Game
     // while the normal player tick reconciles deadlines. This also handles an equipment edit before publication.
     static void EnsureReservationInputs(Player player)
     {
-        if (player.Auras.Count == 0) return;
+        if (player.Auras.Count == 0 && !HasCraftedAspectReservations(player)) return;
         var cache = ReservationInputCaches.GetOrCreateValue(player);
         if (cache.Building) return;
         var current = CaptureReservationInputs(player);
@@ -232,7 +232,8 @@ public static partial class Game
         cache.Building = true;
         try
         {
-            var raw = player.Auras.Count > 0 ? CharacterStatSources(player).Stats : new Dictionary<uint, int>();
+            var raw = player.Auras.Count > 0 || HasCraftedAspectReservations(player)
+                ? CharacterStatSources(player).Stats : new Dictionary<uint, int>();
             bool changed = CatAspectReconcileLocked(player, AreaTime(player), raw);
             changed |= IntimidatingCryPoolsChangedLocked(player);
             changed |= AvianReconcileLocked(player, AreaTime(player), raw);
@@ -241,6 +242,7 @@ public static partial class Game
             changed |= player.Reservations.CrabPoolsDirty;
             changed |= MadnessReconcileLocked(player, AreaTime(player));
             changed |= SuspendRestrictedOwnAuras(player, raw);
+            changed |= RepriceCraftedAspectReservations(player, raw);
             changed |= RepriceOwnAuras(player, out bool poolsRebuilt);
             if (changed)
             {
@@ -512,9 +514,10 @@ public static partial class Game
         int auraAreaPct = player.Auras.Count == 0 ? 0
             : StatSourceValues(player).GetValueOrDefault(Stat.BaseAuraAreaOfEffectPlusPct);
         var skills = SkillsFor(player);
+        FlushTemporaryAuraRenewalsLocked(player);
         player.Area.Buffs.Replace(player.Id, b => b.Source == player.Id
                 && (b.Tag is 0 or (ushort)BuffTag.BloodAndSand or (ushort)BuffTag.VaalAura || b.Row == AuraCatalog.BuffRow(SpellslingerEffect))
-                && (AuraCatalog.IsAuraRow(b.Row) || TimedVaalAuraBuffRows.ContainsValue(b.Row)),
+                && (AuraCatalog.IsAuraRow(b.Row) || IsTemporaryAuraBuffRow(b.Row)),
             player.Auras.Values.SelectMany(aura => AuraBuffs(player.Id, aura, TemporaryAuraSecondsLeft(player, aura),
                 auraRadius: (byte)Math.Clamp(AuraRadius.Of(aura, auraAreaPct, skills, Stats), 1, 255))));
         PresentAvianPhaseLocked(player);

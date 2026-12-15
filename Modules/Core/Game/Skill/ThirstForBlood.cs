@@ -39,8 +39,9 @@ public static partial class Game
             state.ReservationPercent, state.EfficiencyPct);
     }
 
-    static int CountThirstForBloodTargetsLocked(Player player, ThirstForBloodState state, double now)
+    static int CountThirstForBloodTargetsLocked(Player player, ThirstForBloodState state, double now, out double nextExpiry)
     {
+        nextExpiry = double.PositiveInfinity;
         if (!state.Active || player.PlayerLife == 0 || InTown(player) || player.Area is null) return 0;
         int cap = Math.Max(0, state.MaxTargets);
         if (cap == 0) return 0;
@@ -51,6 +52,7 @@ public static partial class Game
             if (monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null }) continue;
             if (!monster.Bleeds.IgnitedAt(now)) continue;
             if (Dist(origin, monster.Walk.Position(now)) > ThirstForBloodBeamRadius) continue;
+            nextExpiry = Math.Min(nextExpiry, monster.Bleeds.Until);
             if (++count >= cap) return cap;
         }
         return count;
@@ -59,7 +61,7 @@ public static partial class Game
     /// <summary>Current number of nearby bleeding enemies tethered by Thirst for Blood.</summary>
     public static int ThirstForBloodTargetCount(Player player, double now) =>
         ThirstForBloodStates.TryGetValue(player, out var state) && state.Active
-            ? CountThirstForBloodTargetsLocked(player, state, now)
+            ? CountThirstForBloodTargetsLocked(player, state, now, out _)
             : 0;
 
     static bool ThirstForBloodSourceAvailable(Player player, ThirstForBloodState state) =>
@@ -67,6 +69,21 @@ public static partial class Game
         && PlayerSkillSourcesLocked(player).Any(s => s.Active && s.Id == state.SkillId
             && s.WornGrant is { EffectId: ThirstForBloodEffect } grant && grant.Host == state.HostId
             && !IsInactive(player, grant.Host));
+
+    static void ReconcileThirstForBloodReservationLocked(Player player)
+    {
+        if (!ThirstForBloodStates.TryGetValue(player, out var state) || !state.Active) return;
+        if (!ThirstForBloodSourceAvailable(player, state)
+            || SupportedReservationCost(player, state.SkillId) is not { } reservation)
+        {
+            SuspendThirstForBloodLocked(player, state);
+            return;
+        }
+        var context = ReservationContext(player, state.SkillId);
+        int percent = reservation.LifePercent > 0 ? reservation.LifePercent : reservation.ManaPercent;
+        if (percent != state.ReservationPercent || context.Efficiency != state.EfficiencyPct)
+            SuspendThirstForBloodLocked(player, state);
+    }
 
     static void SuspendThirstForBloodLocked(Player player, ThirstForBloodState state)
     {
@@ -160,7 +177,9 @@ public static partial class Game
             stats[Stat.VampiricIconBleedingDamagePlusPctFinal] = ActorScale.Saturate(
                 (long)stats.GetValueOrDefault(Stat.VampiricIconBleedingDamagePlusPctFinal) + state.BleedingMorePct);
 
-        int targets = CountThirstForBloodTargetsLocked(player, state, AreaTime(player));
+        double now = AreaTime(player);
+        int targets = CountThirstForBloodTargetsLocked(player, state, now, out double nextExpiry);
+        if (double.IsFinite(nextExpiry) && nextExpiry > now) StatsChangeIn(nextExpiry - now);
         state.LastAffectedTargets = targets;
         if (targets > 0 && state.RegenPerMinutePerEnemy > 0)
         {
@@ -193,7 +212,7 @@ public static partial class Game
         }
 
         double now = AreaTime(player);
-        int targets = CountThirstForBloodTargetsLocked(player, state, now);
+        int targets = CountThirstForBloodTargetsLocked(player, state, now, out _);
         if (targets != state.LastAffectedTargets)
         {
             state.LastAffectedTargets = targets;

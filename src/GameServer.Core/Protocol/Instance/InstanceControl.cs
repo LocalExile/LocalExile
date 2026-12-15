@@ -48,7 +48,8 @@ public static class InstanceControl
 /// non-zero, respecting SSF ownership); "transfer" (Ticket, Area, Instance = 0 for the default choice, New = true for a
 /// fresh instance) → Auth moves
 /// the ticket's player and returns the destination's new Ticket (with New, Seed ≠ 0 gives the new instance that seed:
-/// the Gateway's capture tour); "leave" (Ticket) → the player left its instance (expiry starts);
+/// the Gateway's capture tour; HoldsSource makes the new instance hold the ticket's instance, which then does not expire
+/// before it, and the response's Holds names the held instance, 0 when none was held); "leave" (Ticket) → the player left its instance (expiry starts);
 /// "set_level" (Ticket, Level) → the ticket's character gets that level (1 to 100) in the account store;
 /// "set_portrait" (Ticket, Portrait) → the ticket's character's worn portrait, which the character list shows;
 /// "set_portrait_frame" (Ticket, PortraitFrame) → the same for its frame, which the game takes at the next login;
@@ -85,6 +86,9 @@ public sealed record ControlRequest
     /// <summary>For "transfer" with a specific <see cref="Instance"/>: enforce chooser visibility privacy
     /// (creator/owner, occupant, or party membership) before entering.</summary>
     public bool CheckVisibility { get; init; }
+    /// <summary>For "transfer" with <see cref="New"/>: the new instance holds the ticket's instance (see
+    /// <c>AreaInstanceState.Holds</c>).</summary>
+    public bool HoldsSource { get; init; }
 }
 
 public sealed record ControlResponse
@@ -104,6 +108,8 @@ public sealed record ControlResponse
     public string? InstanceOwner { get; init; }
     public uint Ticket { get; init; }
     public bool IsTown { get; init; }
+    /// <summary>"transfer": the instance the new one holds (<see cref="ControlRequest.HoldsSource"/>), 0 when none.</summary>
+    public ulong Holds { get; init; }
     public string? Character { get; init; }
     /// <summary>Stable account-character identity; reused display names must not reactivate old tickets/world state.</summary>
     public Guid? CharacterId { get; init; }

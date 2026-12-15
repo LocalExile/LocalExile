@@ -60,6 +60,23 @@ public static partial class Game
         MinionOnslaughtOnKillLocked(player, fighter, now);
         MinionUnholyMightOnKillLocked(player, fighter, now);
         MinionRecoversFromPoisonedKillLocked(player, fighter, victim, now);
+        var effects = fighter.Monster.Effects;
+        if (effects[Stat.EnemyShockOnKill] != 0 && !victim.Ailments.Shattered && !victim.CorpseConsumed)
+        {
+            int Get(uint stat) => effects[stat];
+            victim.Ailments.ShockOnKill(now, Get, name => victim.Effects[name],
+                AilmentArea(Get, _ => 0, spell: false), MonsterShockRules(Get));
+        }
+        int shockedRecovery = effects[Stat.GainXEnergyShieldOnKillingShockedEnemy];
+        if (shockedRecovery > 0 && !fighter.ShieldPool.Full
+            && (victim.ShockedAtDeath == true || victim.Ailments.ShockedAtDeath(now))
+            && effects[Stat.CannotRecoverEnergyShield] == 0 && effects[Stat.NoEnergyShieldRecovery] == 0)
+        {
+            fighter.ShieldPool.Recover((uint)shockedRecovery);
+            if (fighter.ShieldPool.Full && MinionShieldLeeches.TryGetValue(fighter, out var leech))
+                TrimFullMinionShieldLeech(fighter, leech, now);
+            PublishEnergyShieldLocked(player, fighter);
+        }
         RecoverMinionLifeLocked(player, fighter, fighter.Monster.Effects[Stat.BaseLifeGainedOnEnemyDeath]);
         MinionGrantsNearbyChargesOnKillLocked(player, fighter, now);
         QueueGuardianWeaponOnKillLocked(player, fighter, at, now);
@@ -141,6 +158,8 @@ public static partial class Game
         SetStats(player, victimId, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
         if (monster.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(monster, now);
         SpreadPestilentStrike(player, victimId, monster, now);
+        if (SpreadContagionLocked(player, victimId, monster, now) is { } contagion && player.Connection.PlayerSent)
+            player.KillShares.Enqueue(_ => ShowContagionSpread(player, contagion.At, contagion.Radius, contagion.Ao));
         RememberCursedCorpse(player, victimId, monster);
         QueueInfernalBlowDeath(monster, now);
         QueueInfernalCryDeath(victimId, monster, now);

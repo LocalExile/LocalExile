@@ -46,7 +46,7 @@ public static partial class Game
         }
         var playerStats = CharacterPlayerStats(player);
         var rage = player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, playerStats.GetValueOrDefault));
-        return rage.Current >= minRage;
+        return rage.Current >= minRage && rage.Spendable > 0;
     }
 
     internal static bool CanStartBerserkLocked(Player player, ushort skillId, int effect)
@@ -127,7 +127,7 @@ public static partial class Game
         var stats = CharacterPlayerStats(player);
         var inputs = RageStats.Inputs(player, stats.GetValueOrDefault);
         var rage = player.Rage.Read(now, inputs);
-        if (rage.Current <= 0)
+        if (rage.Spendable <= 0)
         {
             EndBerserkLocked(player, state, now);
             return;
@@ -145,10 +145,10 @@ public static partial class Game
             if (whole > 0)
             {
                 state.DrainCarry -= whole;
-                int spend = Math.Min(whole, rage.Current);
+                int spend = Math.Min(whole, rage.Spendable);
                 if (spend > 0) player.Rage.Spend(spend, now, inputs);
                 rage = player.Rage.Read(now, inputs);
-                if (rage.Current <= 0)
+                if (rage.Spendable <= 0)
                     EndBerserkLocked(player, state, now);
             }
         }

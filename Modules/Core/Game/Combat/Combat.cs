@@ -577,7 +577,6 @@ public static partial class Game
         var hand = DefaultAttackHand(player, use.Sequence);
         var weapon = HandWeapon(player, hand);
         var weaponTriggers = CaptureWeaponHitTriggers(player, use.SkillId, hand, weapon);
-        TriggerGhostCannonsOnAttackLocked(player, hand, weapon, null, m.Walk.Position(AreaTime(player)), AreaTime(player));
         var weaponContactSource = SkeletonWeaponContactSource(player, hand, weapon.LocalSources);
         string handNote = HandNote(player, hand);
         string? ordinaryProjectile = OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true));
@@ -664,6 +663,9 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} attack on 0x{use.TargetId:x} out of reach: {Dist(stop, target):0.0} > {weapon.Range}");
             return;
         }
+        using (ProjectileMutation(player))
+            if (Current() && !m.Dead && player.Area.Monsters.GetValueOrDefault(use.TargetId) == m)
+                TriggerGhostCannonsOnAttackLocked(player, hand, weapon, null, target, begun);
         bool cryExerted;
         using var celestialAttack = PlayerActionCurrent(player, action) ? BeginCelestialAttack(player, use.SkillId) : null;
         var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
@@ -952,6 +954,7 @@ public static partial class Game
                         playerStats, weapon, hand == AttackHand.Off),
                     targetId, critical);
                 bool impaledBeforeBowHit = weapon.Bow && m.Impale.LiveStacks(at) > 0;
+                var ailmentsBeforeHit = (Bleeding: m.Bleeds.Burning || m.Bleeds.IgnitedAt(at), Frozen: m.Ailments.FrozenAtDeath(at));
                 (damage, stored, impaled) = WithImpaleHitLocked(player, m, damage, ownRolled, critical,
                     ActorScale.Saturate((long)sourceCriticalMultiplier + LifeCriticalMultiplier(m, playerStats, ownPenetration)),
                     WeaponImpaleRules(playerStats, Stats, attack: true, ownPenetration, weapon, critical, melee: weapon.Melee), splashDamageMore);
@@ -1078,6 +1081,9 @@ public static partial class Game
                 MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, ownPenetration, m, spell: false, attack: true, at, AreaRng(player));
                 if (critical) TryDeathmarkedLocked(player, m, at, playerStats);
                 nativeKnockback = TakeNativeKnockbackLocked(m);
+                if (life == 0 && prehit.Ignite.CanIgnite(ownRolled))
+                    KillIgnitedLocked(player, m, prehit.Ignite, critical, at, playerStats: playerStats,
+                        skillStats: ownPenetration, cursedBeforeHit: preCursed);
                 if (life > 0 && prehit.Ignite.CanIgnite(ownRolled)
                     && IgniteOnHitLocked(player, targetId, m, prehit.Ignite,
                         critical, at, AttackAilmentGains.Capture(playerStats, attack: true), out _,
@@ -1108,7 +1114,8 @@ public static partial class Game
                 }
                 if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, at, critical);
                 TriggerGloveEnchantsOnHitLocked(player, m, attack: true, critical, at);
-                TriggerItemElementalOnHitLocked(player, m, attack: true, critical, at, targetFrozen, melee: weapon.Melee, impaledBeforeBowHit);
+                TriggerItemElementalOnHitLocked(player, m, attack: true, critical, at, targetFrozen, melee: weapon.Melee,
+                    impaledBeforeBowHit, ailmentsBeforeHit);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
                 if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
                 if (player.TinctureEffects.AnyEffective)
@@ -1550,7 +1557,8 @@ public static partial class Game
         double castAt = AreaTime(player);
         int castAction = 0;
         (int X, int Y) aim = default, stand = default, landing = default;
-        bool moves = gem.Name is not null && !shieldCharge && LandsAtAim(player, gem.Effect);
+        bool moves = gem.Name is not null && !shieldCharge && LandsAtAim(player, gem.Effect)
+            && PlayerCastsTravelSkill(SupportedSkill(player, use.SkillId));
         if (gem.Name is not null && IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect)))
         {
             (int X, int Y) dashAim;
@@ -2306,7 +2314,7 @@ public static partial class Game
             return;
         }
         // This instant request moves the player. A trap, mine or totem owns its own cast instead.
-        if (!PlayerCastsFrostblink(SupportedSkill(player, skillId))) return;
+        if (!PlayerCastsTravelSkill(SupportedSkill(player, skillId))) return;
         var own = SkillsFor(player).EffectStats(gem.Effect, gem.Level, gem.Quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
         int epoch;
         (int X, int Y) from, to;
@@ -2408,7 +2416,7 @@ public static partial class Game
         }
     }
 
-    static bool PlayerCastsFrostblink(SupportedGem gem) =>
+    static bool PlayerCastsTravelSkill(SupportedGem gem) =>
         gem.Stats.GetValueOrDefault(Stat.IsTotem) == 0
         && !gem.Supports.Any(s => s.Effect.Added.Any(type => type is 25 or 32 or 35));
 
@@ -2418,16 +2426,37 @@ public static partial class Game
     static readonly RuleTable<Player, PendingBlink> PendingBlinks = new();
 
     static void FinishFrostblinkCooldown(Player player, ushort skillId, CooldownUseTicket blink,
-        (int X, int Y) from, (int X, int Y) to)
+        (int X, int Y) from, (int X, int Y) to) =>
+        FinishFrostblinkCooldown(player, skillId, blink,
+            FrostblinkRecoveryBonus(player, skillId, blink.Effect, from, to));
+
+    // Applies IceDash's nearby-enemy recovery percentage to the cooldown ticket. Zero bonus is still applied so
+    // ticket-backed trigger paths keep the same SkillReadyAt synchronization as manual/Automation Frostblink.
+    static void ApplyFrostblinkCooldownRecovery(Player player, ushort skillId, CooldownUseTicket blink, int recoveryBonus)
     {
         if (blink is { CooldownReset: false, State: { } cooldown })
         {
             double now = AreaTime(player);
-            cooldown.ApplyUseRecoveryBonus(now, blink.UseVersion,
-                FrostblinkRecoveryBonus(player, skillId, blink.Effect, from, to));
+            cooldown.ApplyUseRecoveryBonus(now, blink.UseVersion, recoveryBonus);
             player.SkillReadyAt[CooldownKey(player, blink.Effect, skillId)] = now + cooldown.RemainingSeconds;
         }
+    }
+
+    // Manual instant/Automation Frostblink: apply the recovery and defer the native refresh until the delimiter
+    // frame has passed. Triggered ticket callers already own one refresh, so they use ApplyFrostblinkCooldownRecovery.
+    static void FinishFrostblinkCooldown(Player player, ushort skillId, CooldownUseTicket blink, int recoveryBonus)
+    {
+        ApplyFrostblinkCooldownRecovery(player, skillId, blink, recoveryBonus);
         DeferFrostblinkRefresh(player, blink);
+    }
+
+    // Ticket-less trigger cooldown ledgers store an absolute ready time computed from base ms and recovery rate.
+    // IceDash's bonus adds its percentage to that recovery rate, matching SingleUseCooldownState.ApplyUseRecoveryBonus.
+    static double TriggeredReadyAt(double now, int milliseconds, double rate, bool reset, int recoveryBonus)
+    {
+        if (reset) return now;
+        return now + SingleUseCooldown.EffectiveSeconds(milliseconds,
+            recoveryBonus > 0 ? rate + recoveryBonus / 100.0 : rate, uses: 1);
     }
 
     static void DeferFrostblinkRefresh(Player player, CooldownUseTicket blink)
@@ -2485,6 +2514,61 @@ public static partial class Game
         CooldownUseTicket? use, Func<bool>? triggeredCurrent = null) =>
         FrostblinkAreas(player, gem, from, to, use, triggeredCurrent, null);
 
+    internal static bool ReleaseProxyFrostblink(Player player, ProjectileSession session,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
+        (int X, int Y) origin, (int X, int Y) aim, uint? targetId, Func<bool> current,
+        IReadOnlyDictionary<uint, int> caster, double damageMore,
+        Action<(int X, int Y), double, double> hit,
+        Action<(int X, int Y)>? teleport = null)
+    {
+        if (!session.Active || !current()) return false;
+        var own = source.Stats;
+        var playerStats = caster;
+        int Own(uint name) => GolemStat(own, name);
+        int Player(uint name) => GolemStat(playerStats, name);
+        string? effectId = SkillsFor(player).EffectId(gem.Effect);
+        bool wintry = effectId == "FrostblinkAltX";
+        (int X, int Y) landing;
+        if (wintry)
+        {
+            landing = WintryBlastLanding(player, gem.Id, origin, aim, targetId, ProjectileWorldTime(player), own, playerStats);
+        }
+        else
+        {
+            int travelPct = ActorScale.Saturate((long)Own(Stat.SkillMaximumTravelDistancePlusPct)
+                + Player(Stat.SkillMaximumTravelDistancePlusPct));
+            landing = InstantLocationSkill.TryResolveLanding(player, origin, aim, travelPct,
+                allowTerrainFallback: true, out var resolved) ? resolved : origin;
+        }
+        var groundStats = SkillAreaStats(player, own, gem.Effect, playerStats);
+        int groundRadius = SkillArea.Radius(16, groundStats.GetValueOrDefault, spell: true);
+        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player,
+            key => key == SkillDurationModifiers.IncreasedDuration
+                ? ActorScale.Saturate((long)Own(key) + Player(Stat.IceDashDurationPlusPct) + Own(Stat.IceDashDurationPlusPct))
+                : Own(key));
+        int hitRadius = SkillRadius(player, SkillArea.BaseRadius(effectId, own.GetValueOrDefault), own, spell: true, gem.Effect, caster);
+        if (landing != origin) teleport?.Invoke(landing);
+        if (!wintry && duration > 0 && groundRadius > 0)
+        {
+            if (ChillingAreaIncreasesColdTaken(groundStats))
+            {
+                PlaceSkillChillingGroundLocked(player, origin, groundRadius, duration, groundStats, proxy: true);
+                if (landing != origin)
+                    PlaceSkillChillingGroundLocked(player, landing, groundRadius, duration, groundStats, proxy: true);
+            }
+            else
+            {
+                double until = ProjectileWorldTime(player) + duration;
+                AddChilledGroundLocked(player, origin, until, groundRadius, SkillChilledGroundArt);
+                if (landing != origin)
+                    AddChilledGroundLocked(player, landing, until, groundRadius, SkillChilledGroundArt);
+            }
+        }
+        hit(origin, hitRadius, damageMore);
+        if (landing != origin) hit(landing, hitRadius, damageMore);
+        return true;
+    }
+
     static async Task FrostblinkAreas(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) from, (int X, int Y) to,
         CooldownUseTicket? use, Func<bool>? triggeredCurrent, SkillCriticalRoll? criticalRoll)
@@ -2501,7 +2585,7 @@ public static partial class Game
                 : Own(key));
         var crit = criticalRoll ?? CaptureSkillCriticalRoll(player, gem.Id);
         var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: triggeredCurrent is not null);
-        if (use?.Current(player) != true) return;
+        if (use is not null ? !use.Current(player) : triggeredCurrent is null || !triggeredCurrent()) return;
         if (ChillingAreaIncreasesColdTaken(groundStats))
         {
             using var mutation = ProjectileMutation(player);
@@ -2558,11 +2642,13 @@ public static partial class Game
     }
 
     static (int X, int Y) WintryBlastLanding(Player player, ushort skillId, (int X, int Y) origin,
-        (int X, int Y) aim, uint? targetId, double now)
+        (int X, int Y) aim, uint? targetId, double now,
+        IReadOnlyDictionary<uint, int>? ownStats = null, IReadOnlyDictionary<uint, int>? casterStats = null)
     {
-        var own = SupportedSkill(player, skillId).Stats;
+        var own = ownStats ?? SupportedSkill(player, skillId).Stats;
+        var caster = casterStats ?? CharacterPlayerStats(player);
         int travelPct = GolemStat(own, Stat.SkillMaximumTravelDistancePlusPct)
-            + GolemStat(CharacterPlayerStats(player), Stat.SkillMaximumTravelDistancePlusPct);
+            + GolemStat(caster, Stat.SkillMaximumTravelDistancePlusPct);
         if (targetId is uint id && player.Area.Monsters.TryGetValue(id, out var target)
             && !target.Dead && target.Life > 0 && target.Variety is { ObjectSize: >= 1 and <= 128 } variety)
         {
@@ -3933,9 +4019,10 @@ public static partial class Game
     // The radius in cells of a gem skill's hit around its aimed point (AreaSkillHit): its own
     // active_skill_base_area_of_effect_radius, else Cyclone's 16 or the generic 12, grown by the player's area stats
     // (SkillArea). The radius stat is in cells (Righteous Fire's 18 is its 1.8 m, verified against the real game 2026-10-23).
-    public static int SkillRadius(Player player, IReadOnlyDictionary<uint, int> skillStats, bool spell, int effect)
+    public static int SkillRadius(Player player, IReadOnlyDictionary<uint, int> skillStats, bool spell, int effect,
+        IReadOnlyDictionary<uint, int>? playerStats = null)
     {
-        var areaStats = SkillAreaStats(player, skillStats, effect);
+        var areaStats = SkillAreaStats(player, skillStats, effect, playerStats);
         int Get(uint k) => areaStats.GetValueOrDefault(k);
         return SkillArea.Radius(SkillArea.BaseRadius(SkillsFor(player).EffectId(effect), Get), Get, spell);
     }
@@ -4552,8 +4639,11 @@ public static partial class Game
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, AreaTime(player));
         if (!dot) RecordMonsterPreHitEsLocked(m, shieldBefore, hitNow);
         uint before = m.Life;
+        if (!dot && hitContact && playerSource && !reflected && (ownHit ?? (allyAt is null)) && !m.Invulnerable
+            && LabyrinthDay.HasAnyTrinket(player.Character.Name) && GameEvents.ConsumeLethalTrinket(player, m))
+            lifeDamage = Math.Max(lifeDamage, (int)Math.Min(before, int.MaxValue));
         var hitStats = cullPlayer ?? playerStats;
-        if (!dot && allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, hitStats);
+        if (hitContact && !dot && allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, hitStats);
         if (allyAt is not null || ownHit == false) cull = cull with { Proxy = true };
         (m.Life, bool starts) = dot
             ? TakeOwnerDamageLocked(player, m, lifeDamage, rampageSource, playerStats)

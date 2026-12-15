@@ -289,7 +289,12 @@ public static class Flasks
             Advance(from, to, continuousStep, completedAt, null);
 
         public (double Life, double Mana, List<Effect> Ended) Advance(double from, double to,
-            Action<Effect, double>? continuousStep, Action<Effect, double>? completedAt, UtilityFlasks.Effects? manaRestrictions)
+            Action<Effect, double>? continuousStep, Action<Effect, double>? completedAt, UtilityFlasks.Effects? manaRestrictions) =>
+            Advance(from, to, continuousStep, completedAt, manaRestrictions, null);
+
+        public (double Life, double Mana, List<Effect> Ended) Advance(double from, double to,
+            Action<Effect, double>? continuousStep, Action<Effect, double>? completedAt, UtilityFlasks.Effects? manaRestrictions,
+            Action<double, double>? activeInterval)
         {
             double life = 0, mana = 0;
             List<Effect> ended = [];
@@ -301,6 +306,7 @@ public static class Flasks
                     ? manaRestrictions?.ManaRecoverySeconds(started, end) ?? seconds : seconds;
                 mana += r.Effect.ManaPerSecond * manaSeconds;
                 continuousStep?.Invoke(r.Effect, seconds);
+                if (seconds > 0) activeInterval?.Invoke(started, started + seconds);
                 r.Remaining -= seconds;
                 if (r.Remaining > Done) return;
                 if (r.Effect.ManaAtEnd <= 0 || manaRestrictions?.ManaRecoveryAllowedAt(end) != false)
