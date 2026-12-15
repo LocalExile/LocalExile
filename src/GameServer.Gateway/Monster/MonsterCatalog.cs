@@ -69,6 +69,21 @@ public sealed class MonsterCatalog
         /// process-wide); an instance <see cref="Register"/> ignores it. Monsters already spawned from the overlay lose
         /// the borrowed timing when it is released (the mod unloads).</summary>
         public string? TimingFrom { get; init; }
+        /// <summary>Optional custom TakeHit (flinch) clips for a runtime overlay with a custom rig whose clip
+        /// indexes/durations do not match any stock variety. Null (default) falls back to <see cref="TimingId"/>
+        /// and <c>monster_takehit</c>; an explicit empty list disables flinching. Honoured by
+        /// <see cref="RegisterOverlay"/>.</summary>
+        public IReadOnlyList<HitAnimation>? TakeHitClips { get; init; }
+        /// <summary>Optional custom death-clip corpse unblock delay in ms (<c>remove_collidability</c> timing) for a
+        /// runtime overlay with a custom rig. Null (default) falls back to <see cref="TimingId"/> and
+        /// <c>monster_takehit</c>; <c>0</c> clears the corpse body immediately with death. Honoured by
+        /// <see cref="RegisterOverlay"/>.</summary>
+        public int? CorpseUnblockDelayMs { get; init; }
+        /// <summary>Optional custom Emerge clip (rig clip index and duration in seconds; <see cref="HitAnimation.Index"/>
+        /// may be <c>-1</c> when only overriding duration) for a runtime overlay with a custom rig. Null (default) falls
+        /// back to <see cref="TimingId"/> and <c>monster_takehit</c> emerge columns. Honoured by
+        /// <see cref="RegisterOverlay"/>.</summary>
+        public HitAnimation? EmergeClip { get; init; }
         /// <summary>
         /// The row's movement speed roll range in percent: the two unnamed i32 columns before the f32 that precedes
         /// AilmentThreshold (<c>__col75</c>, <c>__col76</c>; (0, 0) for most rows, (−5, 5) for the Goatmen, (−10, 10)
@@ -148,7 +163,10 @@ public sealed class MonsterCatalog
     /// row (the monster then just does not flinch). A clip without a length (a file from before "lengths") has 0 s, so
     /// the 0.4 s minimum applies.
     /// </summary>
-    public IReadOnlyList<HitAnimation> TakeHit(string id) => _takeHit.GetValueOrDefault(TimingId(id)) ?? [];
+    public IReadOnlyList<HitAnimation> TakeHit(string id) =>
+        !string.IsNullOrEmpty(id) && Volatile.Read(ref _timingOverrides).TryGetValue(id, out var ov) && ov.TakeHit is { } custom
+            ? custom
+            : _takeHit.GetValueOrDefault(TimingId(id)) ?? [];
 
     /// <summary>Nothing left to build: the constructor reads the life tables and the take-hit animations. Kept for the game
     /// module's startup warm-up.</summary>
@@ -159,7 +177,10 @@ public sealed class MonsterCatalog
     /// remove_collidability event; client.db's monster_takehit death_unblock), null when it has none: the client then
     /// clears the body with the death itself. 150 without the table (most varieties' value).
     /// </summary>
-    public int? CorpseUnblockMs(string id) => _corpse is { } known ? known.GetValueOrDefault(TimingId(id)) : 150;
+    public int? CorpseUnblockMs(string id) =>
+        !string.IsNullOrEmpty(id) && Volatile.Read(ref _timingOverrides).TryGetValue(id, out var ov) && ov.CorpseUnblockMs is { } custom
+            ? custom
+            : _corpse is { } known ? known.GetValueOrDefault(TimingId(id)) : 150;
 
     private readonly Dictionary<string, int?>? _corpse;
 
@@ -587,7 +608,7 @@ public sealed class MonsterCatalog
     public static IDisposable RegisterOverlay(string owner, Variety variety)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(owner);
-        ValidateOverlay(variety);
+        variety = ValidateAndSnapshotOverlay(variety);
         long id = Interlocked.Increment(ref _sharedNextId);
         // Alias first: a spawn that sees the new variety must also see its timing. Mods load one at a time; two
         // threads registering the same Id at once may disagree on which overlay and which timing win.
@@ -602,10 +623,12 @@ public sealed class MonsterCatalog
         }));
     }
 
-    sealed record TimingAlias(long Key, string Id, string? From);
+    sealed record CustomTiming(IReadOnlyList<HitAnimation>? TakeHit, int? CorpseUnblockMs, HitAnimation? Emerge);
+    sealed record TimingAlias(long Key, string Id, string? From, CustomTiming? Custom);
 
     static ImmutableArray<TimingAlias> _timingAliasList = [];
     static ImmutableDictionary<string, string> _timingAliases = ImmutableDictionary<string, string>.Empty;
+    static ImmutableDictionary<string, CustomTiming> _timingOverrides = ImmutableDictionary<string, CustomTiming>.Empty;
     static long _timingAliasNextKey;
     static readonly Lock _timingAliasLock = new();
 
@@ -625,12 +648,20 @@ public sealed class MonsterCatalog
         return map.IsEmpty ? id : map.GetValueOrDefault(id, id);
     }
 
+    /// <summary>Custom Emerge clip registered by the latest shared <see cref="RegisterOverlay"/> for
+    /// <paramref name="id"/>, or null when none is set.</summary>
+    public static HitAnimation? EmergeClipOverride(string id) =>
+        !string.IsNullOrEmpty(id) && Volatile.Read(ref _timingOverrides).TryGetValue(id, out var ov) ? ov.Emerge : null;
+
     static Action AddTimingAlias(Variety variety)
     {
         // Every shared registration is recorded (From null = its own timing) so the latest one with an Id decides.
         string? from = !string.IsNullOrWhiteSpace(variety.TimingFrom)
             && !string.Equals(variety.TimingFrom, variety.Id, StringComparison.OrdinalIgnoreCase)
             ? variety.TimingFrom : null;
+        CustomTiming? custom = variety.TakeHitClips is not null || variety.CorpseUnblockDelayMs is not null || variety.EmergeClip is not null
+            ? new(variety.TakeHitClips, variety.CorpseUnblockDelayMs, variety.EmergeClip)
+            : null;
         long key;
         lock (_timingAliasLock)
         {
@@ -643,7 +674,7 @@ public sealed class MonsterCatalog
                 && _timingAliasList.FirstOrDefault(e => string.Equals(e.From, variety.Id, StringComparison.OrdinalIgnoreCase)) is { } borrower)
                 throw new ArgumentException($"'{borrower.Id}' already borrows timing from '{variety.Id}', so it cannot borrow in turn.", nameof(variety));
             key = ++_timingAliasNextKey;
-            _timingAliasList = _timingAliasList.Add(new(key, variety.Id, from));
+            _timingAliasList = _timingAliasList.Add(new(key, variety.Id, from, custom));
             RebuildTimingAliases();
         }
         return () =>
@@ -659,10 +690,16 @@ public sealed class MonsterCatalog
     static void RebuildTimingAliases()
     {
         var map = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
+        var overrides = ImmutableDictionary.CreateBuilder<string, CustomTiming>(StringComparer.OrdinalIgnoreCase);
         foreach (var e in _timingAliasList)
+        {
             if (e.From is null) map.Remove(e.Id);
             else map[e.Id] = e.From;
+            if (e.Custom is null) overrides.Remove(e.Id);
+            else overrides[e.Id] = e.Custom;
+        }
         Volatile.Write(ref _timingAliases, map.ToImmutable());
+        Volatile.Write(ref _timingOverrides, overrides.ToImmutable());
     }
 
     /// <summary>Registers a runtime <see cref="Variety"/> overlay on this <see cref="MonsterCatalog"/> instance until
@@ -670,7 +707,7 @@ public sealed class MonsterCatalog
     public IDisposable Register(string owner, Variety variety)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(owner);
-        ValidateOverlay(variety);
+        variety = ValidateAndSnapshotOverlay(variety);
         long id = Interlocked.Increment(ref _localNextId);
         ImmutableInterlocked.Update(ref _localOverlays, list => list.Add(new(id, owner, variety)));
         Interlocked.Increment(ref _localRevision);
@@ -681,11 +718,43 @@ public sealed class MonsterCatalog
         }));
     }
 
-    static void ValidateOverlay(Variety variety)
+    const double MaxCustomClipSeconds = 60.0;
+    const int MaxCorpseUnblockDelayMs = 60_000;
+
+    static Variety ValidateAndSnapshotOverlay(Variety variety)
     {
         ArgumentNullException.ThrowIfNull(variety);
         if (string.IsNullOrWhiteSpace(variety.Id))
             throw new ArgumentException("MonsterCatalog.Variety.Id must be non-empty.", nameof(variety));
+        if (variety.Components is { } components)
+        {
+            string[] snapshot = [.. components];
+            ObjectTypes.ValidateWireComponents(snapshot, nameof(variety), "MonsterCatalog.Variety.Components");
+            variety = variety with { Components = snapshot };
+        }
+        if (variety.TakeHitClips is { } takeHit)
+        {
+            HitAnimation[] takeHitSnapshot = [.. takeHit];
+            for (int i = 0; i < takeHitSnapshot.Length; i++)
+            {
+                var clip = takeHitSnapshot[i];
+                if (clip.Index < 0)
+                    throw new ArgumentException($"MonsterCatalog.Variety.TakeHitClips[{i}].Index must be >= 0.", nameof(variety));
+                if (!double.IsFinite(clip.Seconds) || clip.Seconds < 0 || clip.Seconds > MaxCustomClipSeconds)
+                    throw new ArgumentException($"MonsterCatalog.Variety.TakeHitClips[{i}].Seconds must be finite and in [0, {MaxCustomClipSeconds}].", nameof(variety));
+            }
+            variety = variety with { TakeHitClips = takeHitSnapshot };
+        }
+        if (variety.CorpseUnblockDelayMs is < 0 or > MaxCorpseUnblockDelayMs)
+            throw new ArgumentException($"MonsterCatalog.Variety.CorpseUnblockDelayMs must be in [0, {MaxCorpseUnblockDelayMs}].", nameof(variety));
+        if (variety.EmergeClip is { } emerge)
+        {
+            if (emerge.Index < -1)
+                throw new ArgumentException("MonsterCatalog.Variety.EmergeClip.Index must be >= -1.", nameof(variety));
+            if (!double.IsFinite(emerge.Seconds) || emerge.Seconds < 0 || emerge.Seconds > MaxCustomClipSeconds)
+                throw new ArgumentException($"MonsterCatalog.Variety.EmergeClip.Seconds must be finite and in [0, {MaxCustomClipSeconds}].", nameof(variety));
+        }
+        return variety;
     }
 
     CatalogSnapshot CurrentSnapshot()
