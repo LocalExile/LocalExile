@@ -55,7 +55,10 @@ public static partial class Game
         definitions[VaalCausticArrowEffect] = SkillProjectileDefinition(VaalCausticArrowEffect, causticArrow,
             SkillProjectileParameters(VaalCausticArrowEffect, causticArrow));
         const string galvanicArrow = "Metadata/Projectiles/ShrapnelShot";
-        foreach (string effect in new[] { "GalvanicArrow", "GalvanicArrowAltX", "GalvanicArrowAltY" })
+        const string normalGalvanicArrow = "Metadata/Projectiles/ShrapnelShotSpecificRange";
+        definitions["GalvanicArrow"] = SkillProjectileDefinition("GalvanicArrow", normalGalvanicArrow,
+            SkillProjectileParameters("GalvanicArrow", normalGalvanicArrow));
+        foreach (string effect in new[] { "GalvanicArrowAltX", "GalvanicArrowAltY" })
             definitions[effect] = SkillProjectileDefinition(effect, galvanicArrow, SkillProjectileParameters(effect, galvanicArrow));
         const string ember = "Metadata/Projectiles/Ember";
         const string moltenChunk = "Metadata/Projectiles/MoltenStrikeChunk";
