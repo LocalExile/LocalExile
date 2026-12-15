@@ -86,6 +86,11 @@ public static partial class Game
         {
             onAttackHit?.Invoke(mitigated, damage);
         }
+        if (damage > 0 && hit.Life > 0 && player.Companion?.EntityId == sourceId
+            && source.Effects[Stat.BlindChilledEnemiesOnHitPct] is > 0 and var blindChance
+            && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
+            InflictMonsterBlind(player, targetId, target, now, blindChance, source.Effects[Stat.BlindEffectPlusPct],
+                BlindSeconds(key => source.Effects[key]), random);
         if (hit.StageStarts)
         {
             CommitBossStage(player, targetId, target, now);
