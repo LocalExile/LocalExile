@@ -865,6 +865,8 @@ public sealed partial class MercenaryModule
                 var rows = AilmentPanelStats.Compute(context, damage, conversion, AilmentStat);
                 if (Get(Stat.DealNoElementalDamage) == 0 && Get(Stat.ApplyScorchInsteadOfIgnite) == 0)
                     ignite = MonsterIgnites.Settings.From(rows, ailmentHand, AilmentStat);
+                if (isAttack && !baseAttack.Secondary)
+                    bleed = BleedSettings(rows, ailmentHand, AilmentStat, hand?.LocalStats, isMelee, isBow, isProjectile);
             }
             damage = damage.Convert(conversion);
 

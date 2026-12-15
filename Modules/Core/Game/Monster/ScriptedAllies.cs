@@ -84,6 +84,9 @@ public static partial class Game
         {
             if (ignite.Seconds > 0 && ignite.CanIgnite(rolled))
                 IgniteOnHitLocked(player, targetId, target, ignite, critical, now, playerIgnite: false);
+            if (bleed.Seconds > 0 && rolled[DamageType.Physical].Min > 0)
+                BleedOnHitLocked(player, targetId, target, bleed, critical, now, reflect: false,
+                    playerOwned: false, physicalHit: true, attackHit: true);
             target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now, name => MonsterHitAilmentStat(source.Effects, name),
                 name => target.Effects[name], random);
         }
