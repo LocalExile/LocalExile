@@ -765,7 +765,8 @@ public sealed partial class MercenaryModule
         MercenaryEquipment.ComputedStats computed, MonsterKitSkill entry,
         IReadOnlyDictionary<uint, int>? supportStats,
         IReadOnlyDictionary<uint, int>? selfBuffStats,
-        CompanionLinkOffence linkOff, SpawnedMonster? target, double now, bool useOffHand, DamageType? strikeElement = null)
+        CompanionLinkOffence linkOff, SpawnedMonster? target, double now, bool useOffHand, DamageType? strikeElement = null,
+        bool? hasEnergyShield = null, SpawnedMonster? companion = null)
     {
         var catalog = SkillsFor(player);
         var baseAttack = entry.Attack;
@@ -785,6 +786,8 @@ public sealed partial class MercenaryModule
         int SkillOrSupp(uint stat) =>
             (supportStats?.GetValueOrDefault(stat) ?? 0) + skillStats.GetValueOrDefault(stat);
 
+        bool unholyMight = Get(Stat.HasUnholyMight) > 0
+            || !(hasEnergyShield ?? (computed.MaxEnergyShield > 0)) && Get(Stat.UnholyMightWhileYouHaveNoEnergyShield) > 0;
         bool isSpell = baseAttack.Spell;
         bool isAttack = !isSpell;
         var weapons = computed.Weapons;
@@ -915,6 +918,8 @@ public sealed partial class MercenaryModule
                     Get(Stat.SkillPhysicalDamagePctToConvertToLightning) + Get(Stat.BasePhysicalDamagePctToConvertToLightning))
                 .Add(DamageType.Physical, DamageType.Chaos,
                     Get(Stat.SkillPhysicalDamagePctToConvertToChaos) + Get(Stat.BasePhysicalDamagePctToConvertToChaos))
+                .Add(DamageType.Physical, DamageType.Chaos,
+                    Get(Stat.PhysicalDamagePctToConvertToChaos) + (unholyMight ? 100 : 0))
                 .Add(DamageType.Cold, DamageType.Fire, Get(Stat.BaseColdDamagePctToConvertToFire))
                 // Wild Strike: all its physical damage becomes the element this use rolled.
                 .Add(DamageType.Physical, strikeElement ?? DamageType.Physical,
@@ -1264,7 +1269,8 @@ public sealed partial class MercenaryModule
             Bleed: bleed,
             Poison: poison,
             WeaponLocal: isAttack && !baseAttack.Secondary ? hand?.LocalStats : null,
-            WitherChancePct: Get(Stat.WitheredOnHitChancePct),
+            WitherChancePct: ActorScale.Saturate((long)Get(Stat.WitheredOnHitChancePct)
+                + (unholyMight ? 25 : 0)),
             CoverInAshChancePct: Get(Stat.CoverInAshOnHitPct),
             CrushChancePct: Get(Stat.ChanceToCrushOnHitPct),
             AdditionalChains: Math.Max(0, Get(Stat.NumberOfChains)),
