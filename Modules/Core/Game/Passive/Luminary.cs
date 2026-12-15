@@ -457,7 +457,10 @@ public static partial class Game
         }
         var currentPlayer = PlayerStatValues(player);
         var linkDef = CompanionLinkDefenceAt(player, comp, currentPlayer, now);
-        int block = attack.Spell ? m.Effects[Stat.BaseSpellBlockPct] : m.Effects[Stat.MonsterBaseBlockPct];
+        int block = attack.Spell
+            ? ActorScale.Saturate((long)m.Effects[Stat.BaseSpellBlockPct]
+                + (MonsterOnLowLife(m) ? m.Effects[Stat.SpellBlockPctWhileOnLowLife] : 0))
+            : m.Effects[Stat.MonsterBaseBlockPct];
         int maxBlock = Math.Clamp(DamageModel.DefaultMaxBlockChance
             + m.Effects[attack.Spell ? Stat.BaseMaximumSpellBlockPct : Stat.MaximumBlockPct], 0, DamageModel.BlockChanceCap);
         if (!attack.Spell && linkDef.ProtectiveBlockChance is int protBlock && linkDef.ProtectiveMaxBlockChance is int protMax)
