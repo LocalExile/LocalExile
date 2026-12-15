@@ -229,6 +229,7 @@ public static partial class Game
                 stats[key] = (int)Math.Clamp((long)stats.GetValueOrDefault(key) + amount, int.MinValue, int.MaxValue);
         }
         Add(Stat.DamagePlusPct, value.DamagePercent);
+        Add(Stat.BaseDamageTakenPlusPct, stats.GetValueOrDefault(Stat.DamageTakenPlusPctWhileRampaging));
         if (!player.Pools.FixedMovementVelocity)
             Add(Stat.MovementVelocityPlusPct, value.MovementPercent);
         // "1% increased Rarity of Items found per X Rampage Kills": the streak's stack count.

@@ -543,7 +543,7 @@ public static partial class Game
         On([PlayerStatStep.Ward, PlayerStatStep.Sources], a => player.Ward.Changed = a);
         On([PlayerStatStep.Sources, PlayerStatStep.TimedRecovery], a => player.WardBreak.Changed = a);
         On([PlayerStatStep.TotemAura], a => player.Totems.Changed = a);
-        On([PlayerStatStep.Rampage], a => player.Rampage.Changed = a);
+        On([PlayerStatStep.Recovery, PlayerStatStep.Rampage], a => player.Rampage.Changed = a);
         On(PlayerStatChangeReaders[(int)PlayerStatChange.Leech], a => LeechOf(player).Changed = a);
         LeechOf(player).DisplayChanged = () => PresentStats(player);
         player.PetrifiedBlood.Changed = () => PresentStats(player);
