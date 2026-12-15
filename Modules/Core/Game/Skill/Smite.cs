@@ -64,8 +64,7 @@ public static partial class Game
         var stats = CharacterPlayerStats(player);
         long count = Math.Max(1, GolemStat(skill.Stats, Stat.BaseSmiteNumberOfTargets));
         if (!vaal) count += GolemStat(stats, Stat.BaseSmiteNumberOfTargets);
-        int chance = ActorScale.Saturate((long)GolemStat(stats, Stat.SmiteChanceForLightingToStrikeExtraTargetPct)
-            + GolemStat(skill.Stats, Stat.SmiteChanceForLightingToStrikeExtraTargetPct));
+        int chance = GolemStat(skill.Stats, Stat.SmiteChanceForLightingToStrikeExtraTargetPct);
         if (GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player))) count++;
         var centres = player.Area.Monsters.Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && p.Value.OwnerId is null)
             .Select(p => (Id: p.Key, At: p.Value.Walk.Position(now)))

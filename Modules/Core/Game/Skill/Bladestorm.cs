@@ -33,7 +33,7 @@ public static partial class Game
         var session = ProjectilesFor(player);
         session.PlaceBladestorm(gem, attack, at, aim, sand, limit, radius, sequence, now, interval, duration, ruthless,
             cryExerted, rallyingDamage, Own(Stat.BladestormMovementSpeedPlusPctWhileInSandstorm), sand ? BlindEffectLess(stats) : 0,
-            otherWarcries, area.GetValueOrDefault(Stat.BladestormSandstormMovementSpeedPlusPct));
+            otherWarcries, Own(Stat.BladestormSandstormMovementSpeedPlusPct));
     }
 
     static (bool Blood, int MoveIncreased) BladestormBonuses(Player player) =>

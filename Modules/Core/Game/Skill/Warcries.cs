@@ -349,10 +349,8 @@ public static partial class Game
         if (rallying)
         {
             if (WeaponIn(player, ActiveMainHand(player)) is not { LocalDamage: { } weapon }) return affectedAllies;
-            double Bonus(uint stat) => (double)playerStats.GetValueOrDefault(stat) + own.GetValueOrDefault(stat);
-            double increased = Bonus(Stat.RallyingCryBuffEffectPlusPct)
-                + Bonus(Stat.RallyingCryBuffEffect1PctPer5StatValue) / 5
-                + Bonus(Stat.RallyingCryBuffEffect1PctPer3StatValue) / 3;
+            double increased = (double)playerStats.GetValueOrDefault(Stat.RallyingCryBuffEffectPlusPct)
+                + own.GetValueOrDefault(Stat.RallyingCryBuffEffectPlusPct);
             double fraction = Math.Clamp(power, 0, 30) / 5 * own.GetValueOrDefault(Stat.RallyingCryWeaponDamagePctForAlliesPer5MonsterPower)
                 * Math.Max(0, buffEffect + increased / 100d) / 100d;
             if (fraction <= 0) return affectedAllies;

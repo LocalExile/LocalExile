@@ -54,7 +54,7 @@ public static partial class Game
         if (damage.DamagePerSecond <= 0 || seconds <= 0 || radius <= 0) return use;
 
         const long interval = ProjectileRuntime.TickQuanta;
-        int hinderSlowPct = (int)Math.Clamp(-(long)get(Stat.SoulrendAppliesHinderMovementSpeedPlusPct), 0, 100);
+        int hinderSlowPct = (int)Math.Clamp(-(long)own(Stat.SoulrendAppliesHinderMovementSpeedPlusPct), 0, 100);
         return use with
         {
             Profile = use.Profile with

@@ -1005,7 +1005,6 @@ public static partial class Game
         if (righteousFire)
         {
             int effect = sources.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct);
-            Add(Stat.SpellDamagePlusPct, ScaleReceivedBuff(sources.GetValueOrDefault(Stat.RighteousFireSpellDamagePlusPct), effect));
             Add(Stat.RighteousFireSpellDamagePlusPctFinal, ScaleReceivedBuff(rf!.SpellDamageMore, effect));
             Add(Stat.SpellDamagePlusPct, ScaleReceivedBuff(rf.SpellDamageIncreased, effect));
             Add(Stat.RighteousFireCastSpeedPlusPctFinal, ScaleReceivedBuff(rf.CastSpeedMore, effect));
