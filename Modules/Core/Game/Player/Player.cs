@@ -1729,8 +1729,7 @@ public static partial class Game
                     // The influenced body armour suffix: its id says ten seconds, its text "Every 4 seconds".
                     int periodic = RecoveryStat(Stat.VirtualGainLifeRegenerationPerMinutePctFor1SecondEvery4Seconds)
                         + RecoveryStat(Stat.GuardianGainLifeRegenerationPerMinutePctFor1SecondEvery10Seconds);
-                    int defencesAsLife = RecoveryStat(Stat.Every4SecondsRegeneratePctOfArmourAndEvasionAsLifeOver1Second);
-                    periodicRegenStart = (periodic > 0 || defencesAsLife > 0) && player.PlayerLife > 0
+                    periodicRegenStart = periodic > 0 && player.PlayerLife > 0
                         ? periodicRegenStart ?? now : null;
                     cleanseAilments = RecoveryStat(Stat.GuardianRemoveCursesAndStatusAilmentsEvery10Seconds) > 0
                         || RecoveryStat(Stat.GuardianEvery4SecondsRemoveElementalAilmentsOnYou) > 0;
@@ -1775,23 +1774,6 @@ public static partial class Game
                         periodicLifePerSecond = 0;
                         periodicEsPerSecond = 0;
                     }
-                    if (defencesAsLife > 0 && !lifeBlocked)
-                    {
-                        double flat = ((double)player.Pools.Armour + PlayerEvasion(player, recoveryStats)) * defencesAsLife / 100;
-                        if (convertLifeRegen)
-                            periodicEsPerSecond += flat * EnergyShield.RegenerationMultiplier(RecoveryStat);
-                        else if (!zealotsOath)
-                        {
-                            periodicLifePerSecond += flat * PanelStats.LifeRegenerationMultiplier(RecoveryStat) * lifeRegenFactor;
-                            if (esAllowed && PanelStats.PiousPathActive(RecoveryStat))
-                                periodicEsPerSecond += flat * Math.Max(0, 1 + RecoveryStat(Stat.LifeRegenerationRatePlusPct) / 100.0)
-                                    * lifeRegenFactor * Math.Max(0, 1 + RecoveryStat(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0)
-                                    * PanelStats.MapRecoveryMultiplier(RecoveryStat)
-                                    * PanelStats.FinalRecoverySpeedMultiplier(RecoveryStat, Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap);
-                            if (esAllowed && RecoveryStat(Stat.XPctLifeRegenerationAppliesToEnergyShield) is > 0 and var share)
-                                periodicEsPerSecond += flat * Math.Min(share, 100) / 100 * EnergyShield.RegenerationMultiplier(RecoveryStat);
-                        }
-                    }
                     int shieldFromEvasion = RecoveryStat(Stat.RegenerateEnergyShieldEqualToPctEvasionRatingOver1SecondEvery4Seconds);
                     periodicShieldRegenStart = shieldFromEvasion > 0 && player.PlayerLife > 0
                         ? periodicShieldRegenStart ?? now : null;
@@ -1799,13 +1781,32 @@ public static partial class Game
                         ? Math.Max(0, shieldFromEvasion) / 100d * EnergyShield.RegenerationMultiplier(RecoveryStat)
                         : 0;
                     // Armour and Evasion Mastery: "Every 4 seconds, Regenerate Life equal to 1% of Armour and Evasion
-                    // Rating over 1 second". Regeneration, so the Life regeneration modifiers and Zealot's Oath apply.
+                    // Rating over 1 second". Regeneration, so the Life regeneration modifiers, Zealot's Oath, Pious Path,
+                    // and life-to-ES regeneration sharing apply.
                     int defenceRegenPct = RecoveryStat(Stat.Every4SecondsRegeneratePctOfArmourAndEvasionAsLifeOver1Second);
                     defenceRegenStart = defenceRegenPct > 0 && player.PlayerLife > 0 ? defenceRegenStart ?? now : null;
-                    defenceRegenLifeFactor = defenceRegenPct > 0 && !zealotsOath
+                    defenceRegenLifeFactor = defenceRegenPct > 0 && !zealotsOath && !lifeBlocked
                         ? defenceRegenPct / 100d * PanelStats.LifeRegenerationMultiplier(RecoveryStat) * lifeRegenFactor : 0;
-                    defenceRegenEsFactor = defenceRegenPct > 0 && convertLifeRegen
-                        ? defenceRegenPct / 100d * EnergyShield.RegenerationMultiplier(RecoveryStat) : 0;
+                    if (defenceRegenPct > 0 && !lifeBlocked && esAllowed)
+                    {
+                        double baseFactor = defenceRegenPct / 100d;
+                        if (convertLifeRegen)
+                            defenceRegenEsFactor = baseFactor * EnergyShield.RegenerationMultiplier(RecoveryStat);
+                        else if (!zealotsOath)
+                        {
+                            double esFactor = 0;
+                            if (PanelStats.PiousPathActive(RecoveryStat))
+                                esFactor += baseFactor * Math.Max(0, 1 + RecoveryStat(Stat.LifeRegenerationRatePlusPct) / 100.0)
+                                    * lifeRegenFactor * Math.Max(0, 1 + RecoveryStat(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0)
+                                    * PanelStats.MapRecoveryMultiplier(RecoveryStat)
+                                    * PanelStats.FinalRecoverySpeedMultiplier(RecoveryStat, Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap);
+                            if (RecoveryStat(Stat.XPctLifeRegenerationAppliesToEnergyShield) is > 0 and var share)
+                                esFactor += baseFactor * Math.Min(share, 100) / 100d * EnergyShield.RegenerationMultiplier(RecoveryStat);
+                            defenceRegenEsFactor = esFactor;
+                        }
+                        else defenceRegenEsFactor = 0;
+                    }
+                    else defenceRegenEsFactor = 0;
                     if (!zealotsOath && PanelStats.PiousPathActive(RecoveryStat) && !lifeBlocked && esAllowed)
                     {
                         double esRec = Math.Max(0, 1 + RecoveryStat(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0);

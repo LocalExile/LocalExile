@@ -235,8 +235,8 @@ public static partial class Game
                 if (attack.Spell) history.Spell = now;
                 else history.Attack = now;
             }
-            if (!reflectedPhysical) GolemWhenHitLocked(player, g, source, now);
-            if (source.Hostile && !reflectedPhysical)
+            if (!reflectedPhysical && !glancing) GolemWhenHitLocked(player, g, source, now);
+            if (source.Hostile && !reflectedPhysical && !glancing)
                 GuardianChargesWhenHitLocked(player, g, critical: false, now, random);
             int linkedRecovery = protective
                 ? ScaledLinkStat(link!, Stat.BulwarkLinkGrantsRecoverXLifeOnBlock, LinkBuffPercent(player, g, link!, currentPlayer, now)) : 0;
@@ -326,6 +326,7 @@ public static partial class Game
         long damage = 0, nonChaos = 0, damageAfterInterception = 0;
         int chaos = 0;
         var mitigated = DamagePacket.Empty;
+        var unblockedMitigated = DamagePacket.Empty;
         int interceptedPct = 0;
         double soulDamageTaken = 1;
         long interceptedCarry = 0;
@@ -369,6 +370,7 @@ public static partial class Game
                 * Math.Max(0, 1 + GolemStat(g.Own, Stat.VaalUpgradeMinionDamageTakenPlusPctFinal) / 100d)
                 * (area ? Math.Max(0, 1 + effects[Stat.AreaDamageTakenFromHitsPlusPct] / 100.0) : 1));
             if (prevented != 0) value = DamageModel.Suppress(value, prevented);
+            if (blocked && glancing && value > 0) unblockedMitigated = unblockedMitigated.Add(type, new(value, value));
             if (blocked && glancing) value = ActorScale.Saturate((long)value * PlayerDamageTaken.BlockedPct(type, key => effects[key]) / 100);
             if ((!blocked || glancing) && value > 0 && DamageTypes.IsElemental(type) && effects[Stat.BaseElementalDamageHeals] != 0)
             {
@@ -444,56 +446,64 @@ public static partial class Game
             else if (!MinionInstabilityLocked(player, g, now)) ShatteringIceGolemBurstLocked(player, g, now);
             return true;
         }
-        EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
-        if (!area && !attack.Ranged && !attack.Spell && !attack.Secondary)
-            ArmYorishiIcePrison(player, attacker, source, attack, m.Walk.Position(now));
-        StealChargesOnMonsterHitLocked(player, attacker, source, g, now, random);
-        GainMonsterHitChargesLocked(player.Area, attacker, source, now, random, attack.Spell);
-        double leechScale = mitigated.MinTotal > 0 ? damageAfterInterception / mitigated.MinTotal : 0;
-        LeechFromMonsterHit(source, now, damageAfterInterception,
-            !attack.Spell && !attack.Secondary ? (long)(mitigated[DamageType.Physical].Min * leechScale) : 0,
-            mitigated[DamageType.Physical].Min * leechScale,
-            (mitigated[DamageType.Fire].Min + mitigated[DamageType.Cold].Min + mitigated[DamageType.Lightning].Min) * leechScale);
-        if (attack.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, attacker, source, ChargeType.Frenzy, now);
-        var sourceEffects = source.Effects;
-        var settings = MergeMonsterModAilments(attack.Ailments, source);
-        if (!elementalImmune && m.Life > 0)
+        if (!blocked)
         {
-            int Attacker(uint stat) => stat switch
+            EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
+            if (!area && !attack.Ranged && !attack.Spell && !attack.Secondary)
+                ArmYorishiIcePrison(player, attacker, source, attack, m.Walk.Position(now));
+            StealChargesOnMonsterHitLocked(player, attacker, source, g, now, random);
+            GainMonsterHitChargesLocked(player.Area, attacker, source, now, random, attack.Spell);
+            double leechScale = mitigated.MinTotal > 0 ? damageAfterInterception / mitigated.MinTotal : 0;
+            LeechFromMonsterHit(source, now, damageAfterInterception,
+                !attack.Spell && !attack.Secondary ? (long)(mitigated[DamageType.Physical].Min * leechScale) : 0,
+                mitigated[DamageType.Physical].Min * leechScale,
+                (mitigated[DamageType.Fire].Min + mitigated[DamageType.Cold].Min + mitigated[DamageType.Lightning].Min) * leechScale);
+            if (attack.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, attacker, source, ChargeType.Frenzy, now);
+            var sourceEffects = source.Effects;
+            var settings = MergeMonsterModAilments(attack.Ailments, source);
+            if (!elementalImmune && m.Life > 0)
             {
-                Stat.NeverFreeze when settings.NeverFreeze => 1,
-                Stat.ChanceToFreezePct => ActorScale.Saturate((long)MonsterHitAilmentStat(sourceEffects, stat) + settings.FreezeChance),
-                Stat.ChanceToShockPct => ActorScale.Saturate((long)MonsterHitAilmentStat(sourceEffects, stat) + settings.ShockChance),
-                Stat.AllDamageCanFreeze when settings.AllDamageCanFreeze => 1,
-                Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
-                _ => sourceEffects[stat],
-            };
-            bool ignitedImmunity = effects[Stat.ImmuneToFreezeAndChillWhileIgnited] != 0 && m.Ignites.Until > now;
-            int Defender(uint stat) => ignitedImmunity && stat is (Stat.ImmuneToChill or Stat.ImmuneToFreeze)
-                ? 1 : effects[stat];
-            m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, Defender, random);
-        }
-        if (EqualisingPercent(player, source) is > 0 and var equalising)
-        {
-            uint equalisingLoss = HitResourceLoss(m.Life, m.MaxLife, equalising);
-            m.Life -= equalisingLoss;
-            if (equalisingLoss > 0) MinionHeldAtOneLife(player, g, now);
-            uint removedShield = HitResourceLoss(g.Shield, g.MaximumShield, equalising);
-            if (removedShield > 0 && g.ShieldPool.Spend(removedShield)) PublishEnergyShieldLocked(player, g);
+                int Attacker(uint stat) => stat switch
+                {
+                    Stat.NeverFreeze when settings.NeverFreeze => 1,
+                    Stat.ChanceToFreezePct => ActorScale.Saturate((long)MonsterHitAilmentStat(sourceEffects, stat) + settings.FreezeChance),
+                    Stat.ChanceToShockPct => ActorScale.Saturate((long)MonsterHitAilmentStat(sourceEffects, stat) + settings.ShockChance),
+                    Stat.AllDamageCanFreeze when settings.AllDamageCanFreeze => 1,
+                    Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
+                    _ => sourceEffects[stat],
+                };
+                bool ignitedImmunity = effects[Stat.ImmuneToFreezeAndChillWhileIgnited] != 0 && m.Ignites.Until > now;
+                int Defender(uint stat) => ignitedImmunity && stat is (Stat.ImmuneToChill or Stat.ImmuneToFreeze)
+                    ? 1 : effects[stat];
+                m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, Defender, random);
+            }
+            if (EqualisingPercent(player, source) is > 0 and var equalising)
+            {
+                uint equalisingLoss = HitResourceLoss(m.Life, m.MaxLife, equalising);
+                m.Life -= equalisingLoss;
+                if (equalisingLoss > 0) MinionHeldAtOneLife(player, g, now);
+                uint removedShield = HitResourceLoss(g.Shield, g.MaximumShield, equalising);
+                if (removedShield > 0 && g.ShieldPool.Spend(removedShield)) PublishEnergyShieldLocked(player, g);
+            }
         }
         GolemWhenHitLocked(player, g, source, now);
         if (m.Life > 0)
         {
             if (source.Hostile) GuardianChargesWhenHitLocked(player, g, critical, now, random);
             if (mitigated.MinTotal > 0) SpectreDamagedLocked(player, g, now, random);
-            double multiplier = critical ? MonsterCriticalDamageFactor(sourceEffects, effects.NoExtraCriticalDamage ? 100 : 0) : 1;
-            GolemHostileAilmentsLocked(player, g, attacker, source, rolled, critical, !attack.Spell && !attack.Secondary, now,
-                settings, (100 - prevented) / 100d, multiplier);
-            if (!attack.Secondary && mitigated.MinTotal > 0)
+            if (!blocked)
             {
-                int Source(uint name) => source.Effects[name];
-                ApplyContactDebuffsLocked(m, Source, spellHit, critical, now, random);
-                AlternateAilmentsOnHitLocked(m, mitigated, critical, now, Source, random);
+                var sourceEffects = source.Effects;
+                var settings = MergeMonsterModAilments(attack.Ailments, source);
+                double multiplier = critical ? MonsterCriticalDamageFactor(sourceEffects, effects.NoExtraCriticalDamage ? 100 : 0) : 1;
+                GolemHostileAilmentsLocked(player, g, attacker, source, rolled, critical, !attack.Spell && !attack.Secondary, now,
+                    settings, (100 - prevented) / 100d, multiplier);
+                if (!attack.Secondary && mitigated.MinTotal > 0)
+                {
+                    int Source(uint name) => source.Effects[name];
+                    ApplyContactDebuffsLocked(m, Source, spellHit, critical, now, random);
+                    AlternateAilmentsOnHitLocked(m, mitigated, critical, now, Source, random);
+                }
             }
         }
         var from = source.Walk.Position(now);
@@ -513,10 +523,15 @@ public static partial class Game
             GolemDieLocked(player, g, now);
         }
         else if (MinionInstabilityLocked(player, g, now) || ShatteringIceGolemBurstLocked(player, g, now)) return true;
-        else if (!blocked && !attack.CannotStun && !attack.Secondary && !unwavering && source.Effects[Stat.CannotStun] == 0
-            && (attack.AlwaysStuns || source.Effects[Stat.AlwaysStun] != 0 || !(critical && mitigated[DamageType.Cold].Min > 0))
-            && HitReaction.TryFlinch(m, MinionIncomingStun(source, attack, damageForStun, mitigated,
-                blocked: false, hasEnergyShield: shieldBefore > 0 && effects[Stat.KeystoneEldritchBattery] == 0), now, random))
+        else if (!(blocked && effects[Stat.CannotBeStunnedByBlockedHits] != 0) && !attack.CannotStun && !attack.Secondary
+            && !unwavering && source.Effects[Stat.CannotStun] == 0
+            && (attack.AlwaysStuns || source.Effects[Stat.AlwaysStun] != 0
+                || !(critical && (blocked ? unblockedMitigated : mitigated)[DamageType.Cold].Min > 0))
+            && HitReaction.TryFlinch(m, MinionIncomingStun(source, attack,
+                blocked ? (long)Math.Round(unblockedMitigated.MinTotal) : damageForStun,
+                blocked ? unblockedMitigated : mitigated,
+                blocked: blocked,
+                hasEnergyShield: (blocked ? shieldBeforeBlock : shieldBefore) > 0 && effects[Stat.KeystoneEldritchBattery] == 0), now, random))
         {
             g.Pending = null; g.Pulses.RemoveAll(p => p.Follows);
             player.Minions.OutputQueue.Add(new([], null, g.Id, m, PlayerMinions.OutputKind.Flinch, Until: m.FlinchUntil, Action: m.ActionGeneration));

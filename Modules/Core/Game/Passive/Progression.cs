@@ -2400,15 +2400,6 @@ public static partial class Game
             ManaStrengthDivisor = ActiveHandStat(Stat.MaximumManaPlus1PctPerXStrengthWhenInMainHandFromFoulbornDoonCuebiyari, ActiveMainHand),
             EnergyShieldStrengthDivisor = ActiveHandStat(Stat.EnergyShieldPlus1PctPerXStrengthWhenInOffHandFromFoulbornDoonCuebiyari, ActiveOffHand),
         };
-        if (EquipmentStat(Stat.MaximumLifeAndManaPlusPctIfRedAndBlueSocketOnStaff) is int staffPoolPct and not 0
-            && ActiveMainHand(player) is { Type.Class: "Staff" or "Warstaff" } staffItem
-            && staffItem.Item.Sockets.Any(socket => socket.Colour == SocketColour.Red)
-            && staffItem.Item.Sockets.Any(socket => socket.Colour == SocketColour.Blue))
-            bonus = bonus with
-            {
-                LifePct = ActorScale.Saturate((long)bonus.LifePct + staffPoolPct),
-                ManaPct = ActorScale.Saturate((long)bonus.ManaPct + staffPoolPct),
-            };
         bool Gemless(byte row) => ItemsOf(player).EquipmentSnapshot().Any(e => e.Row == row && !IsInactive(player, e.Item.Id)
             && e.Item.Item.Sockets.All(s => s.Gem is null));
         if (EquipmentInput(Stat.MaximumLifePlusPctWhileNoGemsInGloves) is int glovesLife and not 0 && Gemless(PlayerInventories.Gloves))

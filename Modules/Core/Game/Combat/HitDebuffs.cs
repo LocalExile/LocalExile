@@ -119,11 +119,15 @@ public static partial class Game
 
         public void EndSource(uint source, double now)
         {
-            int index = effects.FindLastIndex(effect => effect.Source == source && effect.Until > now);
-            if (index < 0) return;
-            var entry = effects[index];
-            effects[index] = (entry.From, Math.Max(entry.From, now), entry.Percent, source);
-            lastEnd = effects.Max(effect => effect.Until);
+            bool changed = false;
+            for (int i = 0; i < effects.Count; i++)
+            {
+                var entry = effects[i];
+                if (entry.Source != source || entry.Until <= now) continue;
+                effects[i] = (entry.From, Math.Max(entry.From, now), entry.Percent, source);
+                changed = true;
+            }
+            if (changed) lastEnd = effects.Max(effect => effect.Until);
         }
 
         public void Retime(double now, double oldRate, double rate)

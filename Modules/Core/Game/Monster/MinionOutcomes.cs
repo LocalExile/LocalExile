@@ -68,7 +68,8 @@ public static partial class Game
                 AilmentArea(Get, _ => 0, spell: false), MonsterShockRules(Get));
         }
         int shockedRecovery = effects[Stat.GainXEnergyShieldOnKillingShockedEnemy];
-        if (shockedRecovery > 0 && !fighter.ShieldPool.Full && victim.Ailments.ShockedAtDeath(now)
+        if (shockedRecovery > 0 && !fighter.ShieldPool.Full
+            && (victim.ShockedAtDeath == true || victim.Ailments.ShockedAtDeath(now))
             && effects[Stat.CannotRecoverEnergyShield] == 0 && effects[Stat.NoEnergyShieldRecovery] == 0)
         {
             fighter.ShieldPool.Recover((uint)shockedRecovery);

@@ -26,7 +26,10 @@ public static class Hierophant
     public const int ManaPerAreaStep = 50, AreaCap = 100;
 
     /// <summary>Divine Guidance: converts the sum of additive maximum mana modifiers to increased damage.</summary>
-    public static int DamageFromMana(Func<uint, int> get, int lightningOvercapManaPct = 0) =>
+    public static int DamageFromMana(Func<uint, int> get) => DamageFromMana(get, 0);
+
+    /// <summary>Divine Guidance: converts the sum of additive maximum mana modifiers (including overcapped resistance bonuses) to increased damage.</summary>
+    public static int DamageFromMana(Func<uint, int> get, int lightningOvercapManaPct) =>
         get(ManaModifiersToDamage) == 0 ? 0 : (int)(((long)get(Stat.MaximumManaPlusPct)
             + get(Stat.MaximumLifeManaAndEnergyShieldPlusPct) + lightningOvercapManaPct) * ManaToDamagePct / 100);
 

@@ -908,8 +908,10 @@ public static partial class Game
         {
             if (g.Abilities.FirstOrDefault(a => a.Effect == 5026) is { } nova)
             {
-                // The released nova outlives its caster. Keep its supports on this cast alone.
+                // The released nova outlives its caster. Keep its supports and hit profile on this cast alone.
                 var release = nova with { };
+                if (MinionHitProfiles.TryGetValue(nova, out var novaProfile))
+                    MinionHitProfiles.AddOrUpdate(release, novaProfile);
                 ShatteringReleases.Add(release, SupportedSkill(player, g.Source));
                 GolemLaunch(player, g, release, at, now, nova: true);
             }

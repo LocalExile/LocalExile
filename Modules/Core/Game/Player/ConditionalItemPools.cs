@@ -81,7 +81,7 @@ public static partial class Game
                 || player.RighteousFire is { } rf && RighteousFireOwnerCurrentLocked(player, rf)
                 || FlameTouchedActive(player)),
             ["_while_chilled"] = ailments.Chill > 0,
-            ["_while_chilled_or_frozen"] = ailments.Chill > 0 || ailments.Freeze,
+            ["_while_chilled_or_frozen"] = ailments.Chill > 0 || frozen,
             ["_while_frozen"] = frozen, ["_while_shocked"] = ailments.Shock > 0,
             ["_while_do_not_have_iron_reflexes"] = lowLifeSources.GetValueOrDefault(Stat.KeystoneIronReflexes) == 0,
             ["_while_blinded"] = alive && player.ResourceEffectsState is ResourceEffectsState blindOwner

@@ -1250,7 +1250,7 @@ public sealed partial class MercenaryModule
                 comp.LastAuraSync = now;
                 if (player.Companion is { } currentCompanion && currentCompanion.EntityId == comp.EntityId)
                     global::Game.ExpireCompanionChargesLocked(player.Area, currentCompanion, now);
-                if (SyncReceivedAurasLocked(player, comp, now)) auraRefreshKey = comp.Mercenary.Key;
+                if (SyncReceivedAurasLocked(player, comp)) auraRefreshKey = comp.Mercenary.Key;
             }
             bool grace = InGracePeriod(player);
             if (!grace && comp.BlasphemyAuras.Count > 0 && now - comp.LastBlasphemySync >= 0.2)
@@ -1472,7 +1472,7 @@ public sealed partial class MercenaryModule
     /// effect, with the caster's buff icon on it. The radius is each aura's own (its skill's, with area modifiers).
     /// Returns whether the stats changed: the caller then recomputes its stats (<see cref="RefreshMercenaryAppearanceAndStats"/>)
     /// outside the lock, so its combat, its regeneration and its Defence panel all include them.</summary>
-    bool SyncReceivedAurasLocked(Player player, CompanionRuntime comp, double now)
+    bool SyncReceivedAurasLocked(Player player, CompanionRuntime comp)
     {
         var values = global::Game.AllyAuraStats(player, comp.EntityId, comp.Monster, out List<(ushort Row, uint Source, ushort SkillId)> icons);
         var next = values.Where(p => p.Value != 0).ToDictionary(p => p.Key, p => p.Value);

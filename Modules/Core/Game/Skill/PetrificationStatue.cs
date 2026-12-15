@@ -35,6 +35,7 @@ public static partial class Game
         public required double EndsAt;
         public required ulong Generation;
         public SingleUseCooldownState? Cooldown;
+        public int CooldownKey;
         public readonly HashSet<uint> Gazed = [];
     }
 
@@ -113,10 +114,14 @@ public static partial class Game
             EndsAt = now + duration,
             Generation = gen,
         };
-        if (SingleUseState(player, SupportedSkill(player, skillId).Effect, skillId) is { FullyRecovered: false } cooldown)
+        int effect = SupportedSkill(player, skillId).Effect;
+        if (SingleUseState(player, effect, skillId) is { FullyRecovered: false } cooldown)
         {
             statue.Cooldown = cooldown;
+            statue.CooldownKey = CooldownKey(player, effect, skillId);
             cooldown.Hold(cooldown.TotalBaseMilliseconds);
+            if (player.Connection.Connected && !player.Closed && !player.LeavingArea)
+                ProjectilesFor(player).Enqueue(() => SendNativeCooldownRefresh(player));
         }
         ActivePetrificationStatues.AddOrUpdate(player, statue);
         PulsePetrificationStatue(player, statue, now);
@@ -226,7 +231,14 @@ public static partial class Game
         ActivePetrificationStatues.Remove(player);
         ClearPetrificationStatueGazeLocked(statue);
         if (statue.Cooldown is { Held: true } cooldown)
-            cooldown.Resume(Math.Min(now, statue.EndsAt), cooldown.TotalBaseMilliseconds);
+        {
+            double resumedAt = Math.Min(now, statue.EndsAt);
+            cooldown.Resume(resumedAt, cooldown.TotalBaseMilliseconds);
+            player.SkillReadyAt[statue.CooldownKey] = resumedAt + cooldown.RemainingSeconds;
+            if (CurrentGameWork && player.Connection.Connected && !player.Closed && !player.LeavingArea
+                && ReferenceEquals(player.Area, statue.Area))
+                ProjectilesFor(player).Enqueue(() => SendNativeCooldownRefresh(player));
+        }
     }
 
     internal static void ClearAllPetrificationStatues()
