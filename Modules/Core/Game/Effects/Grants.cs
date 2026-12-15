@@ -551,10 +551,17 @@ public static partial class Game
             if (!rows.ContainsValue((player.Id, row))) area.Buffs.Set(id, new(row, player.Id));
             rows[key] = (player.Id, row);
         }
+        ChangeGrantLayer(area, id, m, key, stats, bundle, LeagueFor(player), tell, followLife);
+    }
+
+    static void ChangeGrantLayer(GameArea area, uint id, SpawnedMonster m, string key,
+        IReadOnlyDictionary<uint, int>? stats, StatBundle? bundle, LeagueRuntime? league, bool tell = true, bool followLife = true)
+    {
         // One follow-up per build, from the stats as they were before the first change of the frame: two layers
         // changed in one frame are one step from before to after.
         var follows = followLife ? GrantLifeFollows.GetOrCreateValue(m) : null;
-        var was = follows is null || follows.Value || m.Dead ? null : m.Effects;
+        bool removing = stats is null;
+        var was = follows is null || follows.Value || m.Dead && !removing ? null : m.Effects;
         if (stats is null)
         {
             DetachProjectedBundleRules(m, key);
@@ -563,23 +570,21 @@ public static partial class Game
         else
         {
             m.SetTemporaryStats(key, stats);
-            AttachProjectedBundleRules(player.Area, m, key, bundle, LeagueFor(player));
+            AttachProjectedBundleRules(area, m, key, bundle, league);
         }
         if (was is null) return;
         follows!.Value = true;
         uint baseline = m.MaxLife;
-        // Avoid capturing a departing/leaving Player inside monster callbacks so closed sessions and Game ALCs collect.
-        Player? viewer = tell && !player.Closed && !player.LeavingArea ? player : null;
         m.AfterStatsRebuild((_, effects) =>
         {
             follows.Value = false;
-            if (m.Dead || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), m)) return;
+            if (m.Dead && !removing || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), m)) return;
             uint oldLife = m.MaxLife;
             uint maximum = RebuiltMonsterMaximum(baseline, was, effects);
             if (maximum == oldLife) return;
             m.MaxLife = maximum;
             if (m.Life > 0) m.Life = (uint)Math.Clamp(Math.Ceiling(m.Life * (double)maximum / Math.Max(1, oldLife)), 1, maximum);
-            if (viewer is { Closed: false, LeavingArea: false } && ReferenceEquals(viewer.Area, area)) SetStats(viewer, id, [(Stat.MaximumLife, (int)Math.Min(int.MaxValue, maximum))]);
+            if (tell && !m.Dead) area.Stats.Set(id, Stat.MaximumLife, (int)Math.Min(int.MaxValue, maximum));
         });
     }
 

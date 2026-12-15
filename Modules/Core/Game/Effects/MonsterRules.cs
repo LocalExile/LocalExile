@@ -256,6 +256,26 @@ public static partial class Game
 
     sealed class AreaMonsterGrantState
     {
+        // Multiple timed grants may share one row. Keep its longest outstanding duration.
+        readonly Dictionary<(SpawnedMonster Target, uint Source, ushort Row), Dictionary<string, double>> rows = new();
+
+        public void UpdateRow(GameArea area, SpawnedMonster target, uint id, uint source, string key,
+            ushort row, double now, double? until)
+        {
+            var index = (target, source, row);
+            if (!rows.TryGetValue(index, out var holders))
+            {
+                if (until is null) return;
+                rows[index] = holders = new(StringComparer.Ordinal);
+            }
+            if (until.HasValue) holders[key] = until.Value;
+            else holders.Remove(key);
+            if (holders.Count == 0) rows.Remove(index);
+            if (!ReferenceEquals(area.Monsters.GetValueOrDefault(id), target)) return;
+            if (holders.Count == 0) area.Buffs.Clear(id, row, source);
+            else area.Buffs.Set(id, new(row, source, U68: Buff.Seconds(holders.Values.Max() - now)));
+        }
+
         public readonly Dictionary<(SpawnedMonster Target, string Key), (uint Id, uint SourceId, double Until, ushort? Shows)> Timed = [];
         public readonly Dictionary<string, (uint SourceId, SpawnedMonster Source, HashSet<(uint Id, SpawnedMonster Monster)> Given, ushort? Shows)> Standing = new(StringComparer.Ordinal);
         public readonly Dictionary<string, StandingPlayerGrant> StandingPlayers = new(StringComparer.Ordinal);
@@ -411,15 +431,13 @@ public static partial class Game
                     foreach (var (tid, target) in MonsterAllyTargets(area, sourceId, source, act.Target, radius, act.ExcludeSelf, now))
                     {
                         if (target.Dead || target.Life == 0) continue;
+                        if (grantState.Timed.TryGetValue((target, key), out var old) && old.Shows is ushort previous && previous != bundle.Shows)
+                            grantState.UpdateRow(area, target, tid, old.SourceId, key, previous, now, null);
                         grantState.Timed[(target, key)] = (tid, sourceId, now + seconds, bundle.Shows);
-                        bool isNew = !target.TemporaryStats.ContainsKey(key);
                         if (!target.TemporaryStats.TryGetValue(key, out var has) || !ReferenceEquals(has, monsterStats))
-                        {
-                            target.SetTemporaryStats(key, monsterStats);
-                            AttachProjectedBundleRules(area, target, key, bundle, area.League);
-                        }
-                        if (isNew && bundle.Shows is ushort showRow)
-                            area.Buffs.Set(tid, new(showRow, sourceId, U68: Buff.Seconds(seconds)));
+                            ChangeGrantLayer(area, tid, target, key, monsterStats, bundle, area.League);
+                        if (bundle.Shows is ushort showRow)
+                            grantState.UpdateRow(area, target, tid, sourceId, key, showRow, now, now + seconds);
                     }
                     break;
                 }
@@ -628,14 +646,11 @@ public static partial class Game
         {
             foreach (var (key, (tid, srcId, until, shows)) in grantState.Timed.ToArray())
             {
-                if (now < until && !key.Target.Dead) continue;
+                if (now < until && !key.Target.Dead && key.Target.Life > 0) continue;
                 grantState.Timed.Remove(key);
-                DetachProjectedBundleRules(key.Target, key.Key);
-                if (!key.Target.Dead)
-                {
-                    key.Target.RemoveTemporaryStats(key.Key);
-                    if (shows is ushort row) area.Buffs.Clear(tid, row, srcId);
-                }
+                ChangeGrantLayer(area, tid, key.Target, key.Key, null, null, area.League);
+                if (shows is ushort row)
+                    grantState.UpdateRow(area, key.Target, tid, srcId, key.Key, row, now, null);
             }
         }
 
