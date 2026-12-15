@@ -17,38 +17,56 @@ public static partial class Game
     public const double WeaponSwapCooldownSeconds = 0.25;
     static async Task UseDefaultMineDetonation(Player player, (int X, int Y) aim)
     {
-        var skills = SkillsFor(player);
-        int effect = skills.EffectRow(BuiltInDetonateMinesEffect);
-        ushort? skillId = effect >= 0 && GemSkillEffects(player).FirstOrDefault(g => g.Effect == effect) is { Name: not null } granted
-            ? granted.Id : null;
-        SingleUseCooldown? plan = skillId is ushort sid ? CooldownForSkill(player, sid)
-            : effect >= 0 && SingleUseCooldown.ForSkill(skills, Stats, effect, 1, CharacterPlayerStats(player), new Dictionary<uint, int>()) is { } basePlan
-                ? WithMapCooldown(player, basePlan with { SharedGroup = MineDetonationCooldownGroup }) : null;
-        int epoch = player.ProjectileEpoch;
-        bool detonated = false;
-        bool Admit() => player.ProjectileActive(epoch) && !InTown(player)
-            && player.Connection.PlayerSent && player.PendingTransfer is null && CanDetonateMines(player);
-        if (effect >= 0 && plan is not null)
+        try
         {
-            if (!TryBeginCooldownUseCore(player, effect, plan, instant: true, () =>
+            var skills = SkillsFor(player);
+            int effect = skills.EffectRow(BuiltInDetonateMinesEffect);
+            ushort? skillId = effect >= 0 && GemSkillEffects(player).FirstOrDefault(g => g.Effect == effect) is { Name: not null } granted
+                ? granted.Id : null;
+            SingleUseCooldown? plan = skillId is ushort sid ? CooldownForSkill(player, sid)
+                : effect >= 0 && SingleUseCooldown.ForSkill(skills, Stats, effect, 1, CharacterPlayerStats(player), new Dictionary<uint, int>()) is { } basePlan
+                    ? WithMapCooldown(player, basePlan with { SharedGroup = MineDetonationCooldownGroup }) : null;
+            int epoch = player.ProjectileEpoch;
+            bool detonated = false;
+            CooldownUseTicket? ticket = null;
+            bool Admit() => player.ProjectileActive(epoch) && !InTown(player)
+                && player.Connection.PlayerSent && player.PendingTransfer is null && CanDetonateMines(player);
+            if (effect >= 0 && plan is not null)
+            {
+                if (!TryBeginCooldownUseCore(player, effect, plan, instant: true, () =>
+                    {
+                        DetonateMinesLocked(player, AreaTime(player), aim);
+                        detonated = true;
+                    }, out ticket, actionToken: null, reserve: true, requestedAt: null, skillId: skillId,
+                    admit: Admit, reserveAttack: false, triggered: false, advanceProjectiles: false))
+                    return;
+            }
+            else
+            {
+                using (ProjectileMutation(player, advance: false))
                 {
+                    if (!Admit() || player.PlayerLife == 0 || player.Paused) return;
                     DetonateMinesLocked(player, AreaTime(player), aim);
                     detonated = true;
-                }, out _, actionToken: null, reserve: true, requestedAt: null, skillId: skillId,
-                admit: Admit, reserveAttack: false, triggered: false, advanceProjectiles: false))
-                return;
-        }
-        else
-        {
-            using (ProjectileMutation(player, advance: false))
-            {
-                if (!Admit() || player.PlayerLife == 0 || player.Paused) return;
-                DetonateMinesLocked(player, AreaTime(player), aim);
-                detonated = true;
+                }
             }
+            if (!detonated) return;
+            bool refreshCooldown = false;
+            if (ticket is not null)
+            {
+                using (ProjectileMutation(player, advance: false))
+                {
+                    ushort? syncSkill = skillId
+                        ?? (GemSkillEffects(player).FirstOrDefault(g => IsMineDetonation(skills.EffectId(g.Effect))) is { Name: not null } gem
+                            ? gem.Id : null);
+                    if (syncSkill is ushort nativeSkill && ticket.CommitNativeUse(player, nativeSkill, synchronizeProgress: true))
+                        refreshCooldown = true;
+                }
+            }
+            if (refreshCooldown) await SendNativeCooldownRefresh(player);
+            await EndGracePeriod(player, action: true);
         }
-        if (!detonated) return;
-        await EndGracePeriod(player, action: true);
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
     }
 
 
@@ -765,7 +783,7 @@ public static partial class Game
                 var (x, y, skill) = InstanceProtocol.ReadUseInstantSkillAtLocation(bytes);
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0190 instant skill 0x{skill:x4} at ({x}, {y})");
                 if (SkillsFor(player).ActionName(skill) == BuiltInDetonateMinesEffect)
-                    await UseDefaultMineDetonation(player, ((int)x, (int)y));
+                    _ = UseDefaultMineDetonation(player, ((int)x, (int)y));
                 else if (SkillsFor(player).IsGemSkill(skill)) _ = UseInstantSkillAtLocation(player, skill, (x, y));
             }
             else if (id == InstanceProtocol.UseInstantSkillId)
@@ -776,7 +794,7 @@ public static partial class Game
                 var spot = player.Walk.Position(AreaTime(player));
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0191 instant skill 0x{skill:x4} on 0x{target:x} at ({spot.X}, {spot.Y})");
                 if (SkillsFor(player).ActionName(skill) == BuiltInDetonateMinesEffect)
-                    await UseDefaultMineDetonation(player, spot);
+                    _ = UseDefaultMineDetonation(player, spot);
                 else if (SkillsFor(player).IsGemSkill(skill)) _ = UseInstantSkill(player, skill, target, spot);
             }
             else if (id == InstanceTransfer.UseSkillOnObjectId)
