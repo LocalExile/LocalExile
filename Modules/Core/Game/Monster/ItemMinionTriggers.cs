@@ -177,7 +177,6 @@ public static partial class Game
         if (!hasContraption) return 0;
 
         int triggered = 0;
-        var at = player.Walk.Position(now);
         foreach (var row in GemSkillEffects(player))
         {
             var gem = SupportedSkill(player, row.Id);
@@ -191,7 +190,6 @@ public static partial class Game
                 continue;
             WeaponMinionTriggers.GetOrCreateValue(player).Enqueue(new(row.Id, grant, ItemTauntingContraption,
                 NextToPlayer(player), player.ProjectileEpoch, CombatLifetime));
-            TauntLocked(player, at, 40, now, 3.0);
             triggered++;
         }
         return triggered;

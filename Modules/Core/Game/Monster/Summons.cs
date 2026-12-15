@@ -1212,6 +1212,8 @@ public static partial class Game
                 player.Minions.StatRevision++; MarkPlayerStats(player, PlayerStatStep.Golems);
                 if (!pools.Fatal)
                 {
+                    if (definition == ItemTauntingContraption)
+                        TauntFromSummonLocked(player, fighter, 40, FlaskGrounds.TauntSeconds, committed);
                     PresentTransferredGolemDotBuffsLocked(player, fighter, committed);
                     TrackMinionRadiantFaith(player, fighter);
                 }
