@@ -823,7 +823,7 @@ public static partial class Game
         bool meleeAttack = false, bool closeRangeBowKnockback = false, bool playerAilmentOwned = true, DecayContact decay = default,
         bool meleeStrike = false, bool fleeFromHitOrigin = false, bool defaultWeaponAttack = false,
         bool weaponAllDamageChills = false, string? who = null, DamagePacket? maceChillDamage = null,
-        bool secondaryHit = false)
+        bool secondaryHit = false, TotemState.Totem? sourceTotem = null)
     {
         bool owned = ownHit ?? playerHit;
         if (owned && !spell && m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
@@ -1420,6 +1420,8 @@ public static partial class Game
             if (owned) AlchemistGroundOnAilmentLocked(player, m, DamageType.Chaos, now);
             if (m.Poisons.Stacks(now) > poisonStacksBefore || m.Poisons.Until > poisonUntilBefore)
                 ShowPoisonBuff(player, targetId, m, PoisonBuffToShow(player, m, now));
+            if (sourceTotem is { Ballista: true } && PlayerStat(player, Stat.PoisonReflectedToSelf) != 0)
+                ReflectBallistaPoisonLocked(player, sourceTotem, now, poisonDps, poisonSeconds, m.Poisons.Stacks(now) - poisonStacksBefore);
             int reflectionCap = playerHit && Player(Stat.PoisonReflectedToSelf) != 0 ? 100
                 : (ownHit ?? playerHit) && sourceEffect >= 0
                     && Player(Stat.TravelSkillsPoisonReflectedToSelfUpTo5Poisons) != 0
