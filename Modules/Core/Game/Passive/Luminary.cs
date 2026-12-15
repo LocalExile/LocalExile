@@ -448,6 +448,8 @@ public static partial class Game
         var m = comp.Monster;
         var random = player.IncomingHitRandom;
         double armourAtImpact = CompanionArmour(m.Effects, comp.CurrentEnergyShield?.Invoke() == 0);
+        double fullShieldFactor = comp.EnergyShieldFull?.Invoke() == true
+            ? DamageFactor(m.Effects[Stat.DamageTakenPlusPctWhileEsFull]) : 1;
         if (!attack.Spell && !attack.Secondary)
         {
             int evasion = m.Effects.Evasion(Monsters.BaseEvasion(m.Level) ?? 0);
@@ -590,7 +592,8 @@ public static partial class Game
             if (blocked) value = (int)Math.Round(value * (PlayerDamageTaken.BlockedPct(type, stat => m.Effects[stat]) / 100d));
             value = (int)Math.Clamp((long)value + PlayerDamageTaken.Flat(type, !attack.Spell && !attack.Secondary,
                 stat => effects[stat]), 0, int.MaxValue);
-            value = (int)Math.Round(value * linkDef.DamageTakenFactor * suppressionFactor * ailmentTakenFactor * fortificationFactor
+            value = (int)Math.Round(value * linkDef.DamageTakenFactor * blindedSpellFactor * fullShieldFactor
+                * suppressionFactor * ailmentTakenFactor * fortificationFactor
                 * (area ? Math.Max(0, 1 + m.Effects[Stat.AreaDamageTakenFromHitsPlusPct] / 100.0) : 1));
             if (value > 0 && DamageTypes.IsElemental(type) && m.Effects[Stat.BaseElementalDamageHeals] != 0)
             {

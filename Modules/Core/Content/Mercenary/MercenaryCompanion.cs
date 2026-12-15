@@ -346,6 +346,7 @@ public sealed partial class MercenaryModule
         {
             EquippedUniqueCount = computed.EquippedUniqueCount,
             CurrentEnergyShield = () => runtime.ShieldPool.Current,
+            EnergyShieldFull = () => runtime.ShieldPool.Full,
             ActionSpeedFloorAura = computed.HasActionSpeedFloorAura,
             ApplyDamageLocked = (p, amount, now) => ApplyCompanionDamageLocked(p, runtime, amount, now),
             ApplyTypedDamageLocked = (p, amount, bypassEs, now) => ApplyCompanionDamageLocked(p, runtime, amount, now, bypassEnergyShield: bypassEs),
