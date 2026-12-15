@@ -54,7 +54,7 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
     CartTravel? transport;
     bool failed;
 
-    public sealed record Evidence(uint Id, uint Scientist);
+    public sealed record Evidence(uint Id, uint Scientist, int Icon = 0);
     public sealed record Laboratory(double Start, Evidence[] Targets, int Damage);
     internal Laboratory? Research { get; set; }
 

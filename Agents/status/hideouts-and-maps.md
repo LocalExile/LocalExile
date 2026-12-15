@@ -181,6 +181,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Legion alert, Betrayal board and Ultimatum HUD state sync ([encounters](../docs/game/league-encounters.md)).
 - Abyssal Depths uses interactive ladders in both directions. A live return to Park showed one entrance on re-entry.
   Dedicated boss arenas filter guaranteed Atlas strongboxes and spirits. Mirage projectile kills now
   reach effects that accept kills by the player's proxies.
