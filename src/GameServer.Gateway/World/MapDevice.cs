@@ -592,6 +592,21 @@ public sealed class MapDevice
     /// <summary>The character's open map, or null.</summary>
     public static OpenMap? OpenOf(string character) => Open.GetValueOrDefault(character);
 
+    /// <summary>Records the opening device's MapDevices row on the live opened map (the client's map_device_type stat).</summary>
+    public static OpenMap SetMapDeviceType(string character, OpenMap open, int mapDeviceType)
+    {
+        lock (Open)
+        {
+            if (Open.TryGetValue(character, out var current) && current.Run == open.Run)
+            {
+                var updated = current with { MapDeviceType = mapDeviceType };
+                Open[character] = updated;
+                return updated;
+            }
+            return open with { MapDeviceType = mapDeviceType };
+        }
+    }
+
     /// <summary>Opens a map for the character with a portal at every place, replacing the one open before.</summary>
     public static OpenMap Activate(string character, MapArea area, MapMods? mods = null, int itemRow = 0, Origin? returnTo = null,
         Origin? entrance = null, byte bossOption = 0, PantheonCatalog.Soul? pantheonSoul = null) =>

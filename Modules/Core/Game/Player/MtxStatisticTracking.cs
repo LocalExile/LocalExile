@@ -538,16 +538,50 @@ public static class MtxStatisticTracking
 
     /// <summary>The S→C 0x91 map-device tracker entries: one named row carrying the four rarity kill totals (split
     /// across rows when a total exceeds the wire's u16 column), or one zero row when there are no kills yet.</summary>
+    /// <summary>Reset the map-device kills when a new map is opened at the device and send the cleared values.</summary>
+    public static async Task ResetMapForOpen(Player player)
+    {
+        var state = StateFor(player);
+        lock (state.Lock)
+        {
+            Array.Clear(state.MapKills);
+            state.HasMapDeviceArea = false;
+            Volatile.Write(ref state.MapDevicePushPending, 0);
+            state.Dirty = true;
+        }
+        MaybePersist(player, state, force: true);
+        if (player.Closed || player.LeavingArea) return;
+        var entries = MapDeviceEntries(player);
+        await Send(player, InstanceEntities.MapDeviceStatsReply(entries),
+            $"0x0091 map device tracker after opening map: {entries.Count} row(s)");
+    }
+
+    static bool HasActiveMapDevice(Player player)
+    {
+        if (MapAreaCache.GetOrAdd(player.Layout.Hash, static hash => MapDevices.IsMapArea(hash))) return true;
+        var open = MapDevice.OpenOf(CharacterName(player));
+        return open is { PortalsLeft: > 0 } && (open.Entrance ?? open.ReturnTo) is { } at
+            && at.Area == player.Layout.Hash && at.Instance == player.InstanceNumber;
+    }
+
+    /// <summary>The S->C 0x91 map-device tracker entries: one named row carrying the four rarity kill totals (split
+    /// across rows when a total exceeds the wire's u16 column), or one zero row when there are no kills yet or no map
+    /// is open on the device.</summary>
     public static IReadOnlyList<InstanceEntities.MapDeviceStatEntry> MapDeviceEntries(Player player)
     {
         var state = StateFor(player);
         ulong normal, magic, rare, unique;
-        lock (state.Lock)
+        if (!HasActiveMapDevice(player))
+            normal = magic = rare = unique = 0;
+        else
         {
-            normal = state.MapKills[0];
-            magic = state.MapKills[1];
-            rare = state.MapKills[2];
-            unique = state.MapKills[3];
+            lock (state.Lock)
+            {
+                normal = state.MapKills[0];
+                magic = state.MapKills[1];
+                rare = state.MapKills[2];
+                unique = state.MapKills[3];
+            }
         }
         string name = CharacterName(player);
         if (normal == 0 && magic == 0 && rare == 0 && unique == 0)

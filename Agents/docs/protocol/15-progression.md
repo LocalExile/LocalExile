@@ -131,6 +131,7 @@ yet confirmed on screen).
   Rare, Unique), split across rows above 65535, or one zero row. The counters reset on entering a new map instance;
   the Gateway pushes 0x91 on area entry and (throttled) while map kills change so the tracker HUD updates. The map's
   `map_device_type` stat (16287) is the `MapDevices.dat` row of the placed map device doodad, which selects the HUD.
+  Opening a new map resets the counters, and a device with no open map/portals reports zeros.
   Completed maps: [21](21-hideouts.md) §4.
 - **Masteries**: `PassiveSkillMasteryGroups.dat` maps a mastery node's `MasteryGroup` to its effects and
   `PassiveSkillMasteryEffects.dat` holds their stats. The selected effect is stored per node and its stats are summed
