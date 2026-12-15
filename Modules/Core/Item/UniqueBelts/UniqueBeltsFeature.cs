@@ -792,7 +792,13 @@ static class UniqueBeltsFeature
 
     static async Task<bool> StepStolenSpecials(Player player, double now, bool dead)
     {
-        if (!Specials.TryGetValue(player, out var state)) return false;
+        // The map grants Shroud Walker without a prior kill. Recheck its scope without extending a stolen timer.
+        bool mapShroud = !dead && MapModsOf(player)?.Get(Stat.MapPlayersHaveShroudWalker) > 0;
+        if (!Specials.TryGetValue(player, out var state))
+        {
+            if (!mapShroud) return false;
+            state = Specials.GetValue(player, _ => new());
+        }
         if (dead)
         {
             bool hadStats = state.AppliedRecovery || state.AppliedTemporal || state.AppliedSoulEater;
@@ -821,7 +827,7 @@ static class UniqueBeltsFeature
         }
 
         // Shroud Walker ("Ambushes" / MonsterModShroudWalker): blink onto a nearby hostile enemy every ~4 s + Smoke Cloud.
-        if (state.ShroudWalkerUntil > now && now - state.LastShroudWalkerAt >= ShroudWalkerInterval)
+        if ((mapShroud || state.ShroudWalkerUntil > now) && now - state.LastShroudWalkerAt >= ShroudWalkerInterval)
         {
             (int X, int Y)? ambushAt = null;
             using (global::Game.ProjectileMutation(player, advance: false))
