@@ -238,8 +238,7 @@ public static class ArenaHazards
             }
             return before == p.PlayerLife && reservedBefore == p.PlayerReservedLife
                 ? null
-                : InstanceProtocol.LifeUpdate(p.Id, p.PlayerLife, p.PlayerReservedLife,
-                    u2c: p.PlayerLife == 0 ? InstanceProtocol.DeathKindDegen : InstanceProtocol.DeathKindNormal);
+                : PlayerLifeUpdate(p, InstanceProtocol.DeathKindDegen);
         });
         if (shieldChanged) await SendPlayerEnergyShield(p);
         if (manaChanged) await SendPlayerMana(p, "arena ground mana");

@@ -57,7 +57,7 @@ public static partial class Game
                     {
                         int reservedLife = ReservedLife(player);
                         await SendWorldRecord(player, player.Id,
-                            InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, (uint)reservedLife),
+                            PlayerLifeUpdate(player),
                             $"0x01b1 player life {player.PlayerLife}/{player.Pools.Life}, {reservedLife} reserved (crafted aspect cancelled)");
                     }
                     await SendPlayerMana(player,

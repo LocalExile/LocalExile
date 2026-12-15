@@ -2998,13 +2998,15 @@ public static partial class Game
         // The new player object starts with exactly these (PlayerStatsWithCleared clears from here).
         player.Area.Stats.Created(player.Id, [.. statList, .. weaponStats]);
         int reservedMana = ReservedMana(player);
-        int reservedLife = ReservedLife(player);
+        _ = ReservedLife(player); // Reconcile the usable cap before snapshotting current life.
+        var lifeWire = ReservedLifeWire(player);
+        var manaWire = ReservedManaWire(player);
         bool washedUp = player.ArriveAt is null && player.CameFrom is null && !player.ArriveAtWaypoint
             && TutorialObjects.ShouldStartWashedUp(layout.Id, ItemsOf(player).StartWeapon is not null,
                 () => CharacterSaves.Load(CharacterName(player))?.Tutorial);
         var playerObject = new PlayerObject(string.IsNullOrEmpty(name) ? "Exile" : name, ClassIndex: PackedClass(player), GridX: layout.SpawnX, GridY: layout.SpawnY, Life: player.PlayerLife, EnergyShield: player.EnergyShield.Current,
-            Mana: (uint)Math.Min(player.PlayerMana, (uint)Math.Max(0, (int)pools.Mana - reservedMana)), ManaReserved: (uint)reservedMana,
-            LifeReserved: (uint)reservedLife,
+            Mana: (uint)Math.Min(player.PlayerMana, (uint)Math.Max(0, (int)pools.Mana - reservedMana)), ManaReserved: manaWire.Flat,
+            LifeReserved: lifeWire.Flat,
             Experience: player.Character.Experience,
             AnimatedObject: WornMorph(player)?.Model ?? Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? cls.AnimatedObject,
             Skills: [.. PlayerDefaultSkills(player, weaponStats, stats), .. GemSkills(player, [.. weaponStats, .. statList], characterInputs, panelSources!)], Stats: [.. weaponStats, .. statList],
@@ -3012,6 +3014,8 @@ public static partial class Game
             QuestFlags: PlayerQuestFlags(player), Hideout: HomeHideout(player)?.Hash16 ?? 0, Hideout2: GameEvents.ResolveGuildHideoutHash(player) ?? 0, LeagueQuestFlags: [.. Quests.League.Bits(player.Character.LeagueQuestFlags)],
             Portrait: WornPortrait(player), PortraitFrame: player.Character.PortraitFrame)
         {
+            LifeReservedBp = lifeWire.PercentBp,
+            ManaReservedBp = manaWire.PercentBp,
             // Ground labels compare the WorldItem's owner with this key.
             AllocationKey = player.Id,
             // A worn morph's animation set (WornMorph: the Goblin Shaman Skin in a town or hideout).

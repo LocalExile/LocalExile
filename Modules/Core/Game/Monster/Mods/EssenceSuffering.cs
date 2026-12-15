@@ -40,7 +40,7 @@ public static partial class MapEssences
                 out _, monster))
             {
                 await SendWorldRecord(player, player.Id,
-                    InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, player.PlayerReservedLife), "essence frost bomb");
+                    PlayerLifeUpdate(player), "essence frost bomb");
                 await SendPlayerEnergyShield(player);
                 if (player.PlayerLife == 0) { await PlayerDied(player, "death from an essence frost bomb"); continue; }
             }
