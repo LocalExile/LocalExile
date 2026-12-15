@@ -338,6 +338,13 @@ public sealed partial class MercenaryModule
             ApplyDamageLocked = (p, amount, now) => ApplyCompanionDamageLocked(p, runtime, amount, now),
             ApplyTypedDamageLocked = (p, amount, bypassEs, now) => ApplyCompanionDamageLocked(p, runtime, amount, now, bypassEnergyShield: bypassEs),
             ApplyDamageAsync = (p, amount, now) => ApplyCompanionDamageAsync(p, runtime, amount, now),
+            RecoverEnergyShieldLocked = (p, amount) =>
+            {
+                runtime.ShieldPool.Recover(amount);
+                if (runtime.LastSentEs == runtime.ShieldPool.Current) return;
+                runtime.LastSentEs = runtime.ShieldPool.Current;
+                p.Area.Life.Set(runtime.EntityId, AreaLife.EnergyShieldPool, runtime.LastSentEs);
+            },
             OnHitEnemy = (p, target) => OnCompanionHitEnemyLocked(p, runtime, target, AreaTime(p)),
         };
 

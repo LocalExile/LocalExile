@@ -429,6 +429,11 @@ public static partial class Game
 
     /// <summary>Applies an enemy melee, area, or projectile hit to the player's active companion, delegating final
     /// mitigation/recoup/death to <see cref="ActiveCompanion.ApplyDamageLocked"/> when provided.</summary>
+    static double CompanionArmour(MonsterModEffects effects) =>
+        Math.Max(0L, (long)effects[Stat.BasePhysicalDamageReductionRating])
+        * Math.Max(0, 1 + effects[Stat.PhysicalDamageReductionRatingPlusPct] / 100.0)
+        * Math.Max(0, 1 + effects[Stat.DeterminationAuraArmourPlusPctFinal] / 100.0);
+
     internal static bool CompanionTakeEnemyHitLocked(Player player, ActiveCompanion comp, uint attacker,
         SpawnedMonster source, MonsterAttack attack, double now, bool area = false, bool actorSource = true)
     {
@@ -467,6 +472,14 @@ public static partial class Game
                     m.Life = (uint)Math.Min(m.MaxLife, m.Life + recover);
                     player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
                 }
+            }
+            if (comp.RecoverEnergyShieldLocked is { } recoverShield && m.Effects[Stat.CannotRecoverEnergyShield] == 0
+                && m.Effects[Stat.NoEnergyShieldRecovery] == 0)
+            {
+                int fromArmour = m.Effects[Stat.EnergyShieldPctOfArmourRatingGainedOnBlock];
+                double recovery = m.Effects[Stat.EnergyShieldGainedOnBlock]
+                    + (fromArmour > 0 ? CompanionArmour(m.Effects) * fromArmour / 100 : 0);
+                if (recovery >= 1) recoverShield(player, (uint)Math.Min(recovery, uint.MaxValue));
             }
             return false;
         }
@@ -508,9 +521,7 @@ public static partial class Game
             int value = (int)Math.Round(DamageModel.Mitigate(DamagePacket.Of(type, range.Min, range.Min), _ => resistance)[type].Min);
             if (type == DamageType.Physical)
             {
-                double armour = Math.Max(0L, (long)m.Effects[Stat.BasePhysicalDamageReductionRating])
-                    * Math.Max(0, 1 + m.Effects[Stat.PhysicalDamageReductionRatingPlusPct] / 100.0)
-                    * Math.Max(0, 1 + m.Effects[Stat.DeterminationAuraArmourPlusPctFinal] / 100.0);
+                double armour = CompanionArmour(m.Effects);
                 double reduction = Math.Min(0.9, armour / Math.Max(1, armour + 5 * value)
                     + (m.Effects.PhysicalReduction - CrushReduction(m, now)) / 100.0);
                 value = (int)Math.Round(value * (1 - reduction));
