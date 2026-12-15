@@ -276,6 +276,15 @@ public static partial class Game
             if (!reflectedPhysical && !partialBlock) GolemWhenHitLocked(player, g, source, now);
             if (source.Hostile && !reflectedPhysical && !partialBlock)
                 GuardianChargesWhenHitLocked(player, g, critical: false, now, random);
+            if (!reflectedPhysical && effects[Stat.ScorchEnemiesInCloseRangeOnBlock] != 0)
+            {
+                var position = m.Walk.Position(now);
+                foreach (var enemy in player.Area.Monsters.Values)
+                    if (enemy is { Hostile: true, Dead: false, Life: > 0, EntranceGrace: false, Invulnerable: false }
+                        && TargetAccuracy.InCloseRange(Dist(position, enemy.Walk.Position(now))))
+                        AlternateAilmentWithoutHit(enemy.RuleAilments, AlternateKind.Scorch, now,
+                            name => effects[name], name => enemy.Effects[name], g.Id);
+            }
             int linkedRecovery = protective
                 ? ScaledLinkStat(link!, Stat.BulwarkLinkGrantsRecoverXLifeOnBlock, LinkBuffPercent(player, g, link!, currentPlayer, now)) : 0;
             if (m.Life < m.MaxLife && !LifeRecovery.NonLeechBlocked(name => effects[name]))
