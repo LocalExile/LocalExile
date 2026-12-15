@@ -27,7 +27,31 @@ public static partial class Game
         !golem.Definition.IsGolem && golem.Definition.Kind is "Agony" or "SkitterCold" or "SkitterLightning";
 
     static bool GolemHasDots(GolemState.Golem golem) =>
-        !golem.Monster.Ignites.Idle || !golem.Monster.Bleeds.Idle || !golem.Monster.Poisons.Idle;
+        !golem.Monster.Ignites.Idle || !golem.Monster.Bleeds.Idle || !golem.Monster.Poisons.Idle
+        || golem.DeathsOathDps > 0;
+
+    static void ApplyGuardianDeathsOathLocked(Player player, GolemState.Golem guardian, double now)
+    {
+        var effects = guardian.Monster.Effects;
+        int perMinute = effects[Stat.DeathsOathDebuffOnKillBaseChaosDamageToDealPerMinute];
+        double duration = effects[Stat.DeathsOathDebuffOnKillDurationMs] / 1000d;
+        if (perMinute <= 0 || duration <= 0 || guardian.Monster.Dead || !GolemCurrent(player, guardian)) return;
+        if (guardian.DeathsOathDps <= 0 || guardian.DeathsOathUntil < now)
+        {
+            guardian.DeathsOathFrom = now;
+            guardian.DeathsOathCarry = 0;
+        }
+        guardian.DeathsOathDps = perMinute / 60d;
+        guardian.DeathsOathUntil = now + duration;
+        player.Area.Buffs.Set(guardian.Id, new(DeathsOathDebuffRow, guardian.Id, U68: Buff.Seconds(duration)));
+    }
+
+    static void ClearGuardianDeathsOathLocked(Player player, GolemState.Golem guardian)
+    {
+        if (guardian.DeathsOathDps <= 0) return;
+        guardian.DeathsOathDps = guardian.DeathsOathCarry = 0;
+        player.Area.Buffs.Clear(guardian.Id, DeathsOathDebuffRow, guardian.Id);
+    }
 
     static double GolemMeatShieldDamageFactor(GolemState.Golem golem) =>
         Math.Max(0, 1 + GolemStat(golem.Own, Stat.SupportMinionDefensiveStanceMinionDamageTakenPlusPctFinal) / 100d);
@@ -176,6 +200,16 @@ public static partial class Game
         SetBleedingExpiryRate(m, to);
         double chaosFactor = ignoresDots ? 0 : MonsterDotTaken(m, DamageType.Chaos, to) * supportReduction * linkDamageTaken
             * GolemSaneDamageFactor(m.Effects, DamageType.Chaos);
+        double oathEnd = Math.Min(to, golem.DeathsOathUntil);
+        int oath = 0;
+        if (golem.DeathsOathDps > 0)
+        {
+            double seconds = Math.Max(0, oathEnd - Math.Max(from, golem.DeathsOathFrom));
+            double amount = golem.DeathsOathCarry + seconds * golem.DeathsOathDps * chaosFactor;
+            oath = (int)Math.Clamp(Math.Floor(amount), 0, int.MaxValue);
+            golem.DeathsOathCarry = amount - Math.Floor(amount);
+            if (to >= golem.DeathsOathUntil) ClearGuardianDeathsOathLocked(player, golem);
+        }
         int poison = m.Poisons.Advance(to, chaosFactor, out double? poisonAt);
         int whispers = MinionWhispersDamageLocked(player, golem, from, to, chaosFactor);
         int spiritSelfDamage = RagingSpiritSelfDamage(golem, to - from, chaosFactor);
@@ -189,7 +223,7 @@ public static partial class Game
             fire = legion = 0;
             fireAt = null;
         }
-        double? lastDamageAt = null;
+        double? lastDamageAt = oath > 0 ? oathEnd : null;
         foreach (double? at in new[] { fireAt, bleedAt, poisonAt })
             if (at is double value && (lastDamageAt is not double last || value > last))
                 lastDamageAt = value;
@@ -201,8 +235,8 @@ public static partial class Game
         if (legion > 0) lifeDamage += golem.ShieldPool.Damage(legion, bypass: false, to);
         if (blessing > 0) lifeDamage += golem.ShieldPool.Damage(blessing, bypass: false, to);
         if (bleed > 0) lifeDamage += golem.ShieldPool.Damage(bleed, bypass: false, lastDamageAt!.Value);
-        if (poison > 0 || whispers > 0 || spiritSelfDamage > 0)
-            lifeDamage += golem.ShieldPool.Damage(ActorScale.Saturate((long)poison + whispers + spiritSelfDamage),
+        if (oath > 0 || poison > 0 || whispers > 0 || spiritSelfDamage > 0)
+            lifeDamage += golem.ShieldPool.Damage(ActorScale.Saturate((long)oath + poison + whispers + spiritSelfDamage),
                 m.Mods.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0, lastDamageAt!.Value);
 
         // Affliction crosses its living explosion threshold even if one tick could drain all remaining Life.
@@ -219,7 +253,7 @@ public static partial class Game
             {
                 // These ailments on owned fighters come from hostile contact. Keep self-damage and expiry out.
                 if (golem.Definition.Id == MistyReflectionEffect && (fire > 0 || bleed > 0 || poison > 0)
-                    && legion == 0 && blessing == 0 && whispers == 0 && spiritSelfDamage == 0 && affliction == 0)
+                    && legion == 0 && blessing == 0 && whispers == 0 && spiritSelfDamage == 0 && affliction == 0 && oath == 0)
                     MistyReflectionKilled(player, golem, lastDamageAt ?? to);
                 GolemDieLocked(player, golem, to);
             }

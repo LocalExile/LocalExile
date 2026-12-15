@@ -65,8 +65,12 @@ public static partial class Game
         (int X, int Y) at, double now)
     {
         CurseCharges(player, victim, death: true, now, fighter);
-        if (fighter.Definition.Kind == "AnimatedGuardian" && fighter.Monster.Effects[Stat.AddEnduranceChargeOnKill] != 0)
-            GrantMinionChargeLocked(player, fighter, ChargeType.Endurance, 1, now);
+        if (fighter.Definition.Kind == "AnimatedGuardian")
+        {
+            if (fighter.Monster.Effects[Stat.AddEnduranceChargeOnKill] != 0)
+                GrantMinionChargeLocked(player, fighter, ChargeType.Endurance, 1, now);
+            ApplyGuardianDeathsOathLocked(player, fighter, now);
+        }
         if (fighter.Definition.Kind == "RagingSpirit" && (victim.Ignites.DiedBurning || victim.Ignites.IgnitedAt(now))
             && PlayerStatValues(player).GetValueOrDefault(Stat.RagingSpiritsRefreshDurationWhenTheyKillIgnitedEnemy) != 0
             && player.Summons.Definitions.TryGetValue(fighter.Id, out var spirit) && spirit.Family == "RagingSpirit")
