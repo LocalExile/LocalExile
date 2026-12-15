@@ -47,13 +47,15 @@ public static partial class Game
         public readonly Dictionary<string, CraftedAspectSlot> Active = new(StringComparer.Ordinal);
         public bool RestoredFromSave;
         public bool Reconciling;
+        public volatile int SolarisRadius;
     }
 
     sealed class SolarisExposureState
     {
         public GameArea? Area;
         public uint MonsterId;
-        public uint SourceId;
+        public ushort SkillId;
+        public AreaTimer? ExpiryTimer;
         public readonly List<(double Until, int Effect)> Sunscald = [];
     }
 
@@ -74,9 +76,13 @@ public static partial class Game
             return bundle.Active.TryGetValue(effectId, out var slot) && slot.Active;
     }
 
+    static void SyncSolarisRadiusLocked(CraftedAspectBundle bundle) =>
+        bundle.SolarisRadius = bundle.Active.TryGetValue(AspectOfSolarisEffect, out var slot) && slot.Active
+            ? Math.Max(10, slot.Radius) : 0;
+
     static int SolarisExposureRadius(Player player)
     {
-        if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return 0;
+        if (!CraftedAspectBundles.TryGetValue(player, out var bundle) || bundle.SolarisRadius == 0) return 0;
         lock (bundle)
             return bundle.Active.TryGetValue(AspectOfSolarisEffect, out var slot) && slot.Active
                 && CraftedAspectSourceAvailable(player, AspectOfSolarisEffect, slot) ? Math.Max(10, slot.Radius) : 0;
@@ -268,6 +274,7 @@ public static partial class Game
                 if (bundle.Active.Count == 0) return;
                 foreach (var (effectId, slot) in bundle.Active.ToArray())
                     if (!ReconcileCraftedAspectLocked(player, effectId, slot, refreshReservation: true)) bundle.Active.Remove(effectId);
+                SyncSolarisRadiusLocked(bundle);
             }
             finally { bundle.Reconciling = false; }
         }
@@ -297,6 +304,7 @@ public static partial class Game
                 reservesLife = slot.ReservesLife;
                 DeactivateCraftedAspectLocked(player, effectId, slot);
                 bundle.Active.Remove(effectId);
+                SyncSolarisRadiusLocked(bundle);
                 CharacterSaves.SetCraftedAspectActive(CharacterName(player), effectId, false);
                 return true;
             }
@@ -335,6 +343,7 @@ public static partial class Game
             foreach (var (effectId, slot) in bundle.Active)
                 DeactivateCraftedAspectLocked(player, effectId, slot);
             bundle.Active.Clear();
+            bundle.SolarisRadius = 0;
         }
     }
 
@@ -347,8 +356,10 @@ public static partial class Game
         RememberedAspects.Clear();
         foreach (var (monster, state) in SolarisExposures)
         {
+            state.ExpiryTimer?.Cancel();
+            state.ExpiryTimer = null;
             if (state.Area is { } area && state.MonsterId != 0)
-                area.Buffs.Clear(state.MonsterId, SolarisAspectExposureBuffRow, state.SourceId);
+                area.Buffs.Clear(state.MonsterId, SolarisAspectExposureBuffRow, state.MonsterId);
             SolarisExposures.Remove(monster);
         }
         AnySolarisExposureActive = false;
@@ -410,6 +421,7 @@ public static partial class Game
                 player.AuraStatsDirty = true;
                 MarkPlayerStats(player, PlayerStatStep.Auras);
             }
+            SyncSolarisRadiusLocked(bundle);
         }
     }
 
@@ -445,6 +457,7 @@ public static partial class Game
                 ClampReservedResources(player);
                 started = true;
             }
+            SyncSolarisRadiusLocked(bundle);
         }
 
         player.AuraStatsDirty = true;
@@ -497,6 +510,7 @@ public static partial class Game
                             (long)stats.GetValueOrDefault(Stat.LifeRecoveryRatePlusPctPerWitherOnSelf) + slot.SecondaryValue);
                     }
                 }
+                SyncSolarisRadiusLocked(bundle);
             }
             finally { bundle.Reconciling = false; }
         }
@@ -580,19 +594,64 @@ public static partial class Game
                             var exp = SolarisExposures.GetOrCreateValue(monster);
                             exp.Area = player.Area;
                             exp.MonsterId = id;
-                            exp.SourceId = player.Id;
-                            exp.Sunscald.RemoveAll(stack => stack.Until <= now);
+                            exp.SkillId = slot.SkillId;
+                            for (int i = exp.Sunscald.Count - 1; i >= 0; i--)
+                                if (exp.Sunscald[i].Until <= now) exp.Sunscald.RemoveAt(i);
                             if (exp.Sunscald.Count == 5) exp.Sunscald.RemoveAt(0);
                             exp.Sunscald.Add((now + expDuration, slot.PrimaryValue));
                             AnySolarisExposureActive = true;
-                            player.Area.Buffs.Set(id, new(SolarisAspectExposureBuffRow, player.Id, slot.SkillId,
-                                Stacks: (ushort)exp.Sunscald.Count, U68: Buff.Seconds(expDuration), KeepInstance: true));
+                            SyncSunscaldBuffLocked(player.Area, player.Frames, id, monster, exp, now, player);
                         }
                     }
                 }
+                SyncSolarisRadiusLocked(bundle);
             }
             finally { bundle.Reconciling = false; }
         }
         return null;
+    }
+
+    static void SyncSunscaldBuffLocked(GameArea area, AreaFrames frames, uint monsterId, SpawnedMonster monster,
+        SolarisExposureState state, double now, Player? caller = null)
+    {
+        state.ExpiryTimer?.Cancel();
+        state.ExpiryTimer = null;
+        double minUntil = double.PositiveInfinity, maxUntil = double.NegativeInfinity;
+        for (int i = state.Sunscald.Count - 1; i >= 0; i--)
+        {
+            double until = state.Sunscald[i].Until;
+            if (until <= now) { state.Sunscald.RemoveAt(i); continue; }
+            if (until < minUntil) minUntil = until;
+            if (until > maxUntil) maxUntil = until;
+        }
+        if (state.Sunscald.Count == 0 || monster.Dead || monster.Life == 0
+            || !area.Monsters.TryGetValue(monsterId, out var live) || !ReferenceEquals(live, monster))
+        {
+            area.Buffs.Clear(monsterId, SolarisAspectExposureBuffRow, monsterId);
+            return;
+        }
+        area.Buffs.Set(monsterId, new(SolarisAspectExposureBuffRow, monsterId, state.SkillId,
+            Stacks: (ushort)state.Sunscald.Count, U68: Buff.Seconds(maxUntil - now), KeepInstance: true));
+        long delayFrames = AreaDelayFrames(Math.Max(0, minUntil - now));
+        void ScheduleOn(GameArea a)
+        {
+            if (!CurrentGameWork || !ReferenceEquals(a, area)) return;
+            state.ExpiryTimer?.Cancel();
+            var timer = new AreaTimer
+            {
+                EndFrame = a.Frame + delayFrames,
+                Source = CombatLifetime,
+                OnEnd = _ =>
+                {
+                    if (!CurrentGameWork) return;
+                    double at = !double.IsNaN(frames.Time) ? frames.Time : minUntil;
+                    SyncSunscaldBuffLocked(a, frames, monsterId, monster, state, at);
+                },
+            };
+            state.ExpiryTimer = timer;
+            a.Timers.Add(timer, a.Frame);
+        }
+        if (caller is not null) InArea(caller, ScheduleOn);
+        else ScheduleOn(area);
     }
 }
