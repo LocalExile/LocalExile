@@ -563,7 +563,9 @@ public sealed class MonsterModEffects
                 [baseAccuracy, flat, incPct]), int.MinValue, int.MaxValue);
     }
 
-    public int Evasion(int baseEvasion, int additionalIncreasedPct = 0)
+    public int Evasion(int baseEvasion) => Evasion(baseEvasion, 0);
+
+    public int Evasion(int baseEvasion, int additionalIncreasedPct)
     {
         int flat = this[Stat.BaseEvasionRating];
         int incPct = this[Stat.EvasionRatingPlusPct];
@@ -611,7 +613,10 @@ public sealed class MonsterModEffects
         LifeRegenPerSecond(maxLife, this[Stat.LifeRegenerationRatePerMinutePct], this[Stat.LifeRegenerationRatePlusPct],
             this[Stat.BaseLifeRegenerationRatePerMinute]);
 
-    public static double LifeRegenPerSecond(uint maxLife, long pctPerMin, long ratePct, long flatPerMin = 0)
+    public static double LifeRegenPerSecond(uint maxLife, long pctPerMin, long ratePct) =>
+        LifeRegenPerSecond(maxLife, pctPerMin, ratePct, 0);
+
+    public static double LifeRegenPerSecond(uint maxLife, long pctPerMin, long ratePct, long flatPerMin)
     {
         double code = (flatPerMin / 60d + maxLife * pctPerMin / 6000d) * Math.Max(0, 1 + ratePct / 100.0);
         return !Quantities.HasOverrides ? code
