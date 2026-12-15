@@ -96,6 +96,7 @@ public static partial class Game
         if (count <= 0 || m.Dead || m.Life == 0 || (!allowFriendly && !m.Hostile)) return;
         if (m.Hostile && NearbyEnemyBlocksChargeGain(area, m.Walk.Position(now), now)) return;
         var state = GetOrCreateChargeState(m);
+        ExpireMonsterChargeCounts(state, now);
         double until = now + MonsterChargeDurationSeconds;
         int maximum = MonsterChargeMaximum(m, type);
         switch (type)
@@ -345,8 +346,7 @@ public static partial class Game
             bool hasMapChargeGen = m.Effects[Stat.MapMonstersGainXFrenzyChargesEvery20Seconds] > 0
                 || m.Effects[Stat.MapMonstersGainXEnduranceChargesEvery20Seconds] > 0
                 || m.Effects[Stat.MapMonstersGainXPowerChargesEvery20Seconds] > 0;
-            bool hasState = MonsterCharges.TryGetValue(m, out var state);
-            if (!hasState)
+            if (!MonsterCharges.TryGetValue(m, out var state))
             {
                 bool hasDaemonMod = false;
                 if (m.Rarity is MonsterRarity.Magic or MonsterRarity.Rare)
@@ -368,10 +368,7 @@ public static partial class Game
 
             EnsureChargeModFlags(m, state!);
 
-            // Expire elapsed charges.
-            if (state!.Endurance > 0 && now >= state.EnduranceUntil) state.Endurance = 0;
-            if (state.Frenzy > 0 && now >= state.FrenzyUntil) state.Frenzy = 0;
-            if (state.Power > 0 && now >= state.PowerUntil) state.Power = 0;
+            ExpireMonsterChargeCounts(state!, now);
 
             ChargeType? refreshed = null;
             // of Endurance: +1 Endurance charge every 1 s while hit within the last 4 s.
@@ -423,6 +420,20 @@ public static partial class Game
 
             SyncMonsterChargeStatsLocked(area, id, m, state, now, refreshType: refreshed);
         }
+    }
+
+    public static void ExpireCompanionChargesLocked(GameArea area, ActiveCompanion companion, double now)
+    {
+        if (!MonsterCharges.TryGetValue(companion.Monster, out var state)) return;
+        ExpireMonsterChargeCounts(state, now);
+        SyncMonsterChargeStatsLocked(area, companion.EntityId, companion.Monster, state, now);
+    }
+
+    static void ExpireMonsterChargeCounts(MonsterChargeState state, double now)
+    {
+        if (now >= state.EnduranceUntil) state.Endurance = 0;
+        if (now >= state.FrenzyUntil) state.Frenzy = 0;
+        if (now >= state.PowerUntil) state.Power = 0;
     }
 
     /// <summary>Clears monster charges, temporary stats, and charge buff icons (rows 27/28/29) on death.</summary>

@@ -2656,18 +2656,24 @@ public sealed partial class MercenaryModule
         if (catalog.IsWarcry(effect))
         {
             var here = m.Walk.Position(now);
-            int enemyCount = 0;
+            int power = 0;
             if (player.Companion is { } ac && ac.EntityId == comp.EntityId)
             {
                 foreach (var (_, enemy) in player.Area.MonstersNear(here, 45))
                 {
-                    if (!MinionMayTarget(enemy)) continue;
-                    enemyCount++;
+                    if (!MinionMayTarget(enemy) || Dist(here, enemy.Walk.Position(now)) > 45) continue;
+                    power += WarcryPower(enemy.Rarity);
                     TryApplyCompanionTauntLocked(player, ac, enemy, now, extraChancePct: 100);
                 }
             }
-            if (enemyCount > 0 && catalog.EffectId(effect)?.Contains("EnduringCry", StringComparison.OrdinalIgnoreCase) == true)
-                GrantMonsterChargeLocked(player.Area, comp.EntityId, m, ChargeType.Endurance, now, Math.Min(3, enemyCount));
+            if (effect == 4836)
+                GrantInspiringCryLocked(player, comp.EntityId, use.Stats, here, 45, now, duration);
+            if (catalog.EffectId(effect)?.Contains("EnduringCry", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                int additional = use.Stats.GetValueOrDefault(Stat.EnduringCryGrantsXAdditionalEnduranceCharges);
+                GrantMonsterChargeLocked(player.Area, comp.EntityId, m, ChargeType.Endurance, now, power / 5 + additional,
+                    allowFriendly: true);
+            }
         }
 
         // Rally charge skills (MassFrenzy / MassPower)
