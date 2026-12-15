@@ -188,9 +188,11 @@ public sealed partial class MercenaryModule
         public readonly double ExpiresAt = expiresAt;
         public double NextActAt = nextActAt;
     }
+    const int SteelskinAllyEffect = 10614;
+
     sealed record PendingCompanionAttack(MonsterKitSkill Skill, MonsterAttack ScaledAttack, uint TargetId,
         SpawnedMonster Target, (int X, int Y) From, (int X, int Y) Aim, double ContactAt, int Generation,
-        bool UseOffHand, (int X, int Y)? TravelLanding = null, ushort Sequence = 0xffff);
+        bool UseOffHand, (int X, int Y)? TravelLanding = null, ushort Sequence = 0xffff, Player? GuardRecipient = null);
 
     sealed record BuiltCompanionKit(
         List<MonsterKitSkill> BaseKit,
@@ -2225,6 +2227,19 @@ public sealed partial class MercenaryModule
             m.BuffStats, default, target, now, useOffHand, comp.StrikeElement);
         var attack = offence.Attack with { SkillId = skill.Attack.SkillId };
 
+        Player? guardRecipient = null;
+        if (skill.Effect == SteelskinAllyEffect)
+        {
+            guardRecipient = (player.Instance?.PlayersExcept(player.Id) ?? []).Prepend(player)
+                .Where(ally => MercenaryGuardRecipient(player, ally, here, attack.Range, now))
+                .MinBy(ally => ((double)ally.PlayerLife / ally.PlayerMaxLife, Dist(here, ally.Walk.Position(now)), ally.Id));
+            if (guardRecipient is null)
+            {
+                comp.Cooldowns[skill.Effect] = now + .5;
+                return;
+            }
+        }
+
         double duration = Math.Max(0.15, attack.Seconds / Math.Max(0.2, actionRate));
         int gen = ++m.ActionGeneration;
         m.BusyUntil = now + duration;
@@ -2247,6 +2262,11 @@ public sealed partial class MercenaryModule
             {
                 aim = here;
                 actionTargetId = SkillCatalog.ActionTypeId(skill.Effect) == "FireShield" ? comp.EntityId : null;
+            }
+            if (guardRecipient is not null)
+            {
+                aim = guardRecipient.Walk.Position(now);
+                actionTargetId = guardRecipient.Id;
             }
             m.Walk.Order(here.X, here.Y, now);
         }
@@ -2271,7 +2291,7 @@ public sealed partial class MercenaryModule
         // skill's own impact art on them.
         ushort sequence = m.NextSequence();
         comp.PendingAttack = new PendingCompanionAttack(skill, attack, targetId, target, here, aim, contactAt, gen, useOffHand,
-            travelLanding, sequence);
+            travelLanding, sequence, guardRecipient);
 
         // A strike the client plays by walking to its target is a server-driven action that starts the moment it is
         // ordered: 0x1ab followed by the same tick's 0x1ac, as MinionAttacks.MinionSwing and Monsters.PlanMonsterAi
@@ -2298,6 +2318,14 @@ public sealed partial class MercenaryModule
         if (m.Dead || m.Life == 0) return false;
         var attack = pending.ScaledAttack;
         int effect = pending.Skill.Effect;
+
+        if (effect == SteelskinAllyEffect && attack.Use is { } guard)
+        {
+            if (pending.GuardRecipient is { } recipient
+                && MercenaryGuardRecipient(player, recipient, m.Walk.Position(now), attack.Range, now))
+                GrantMercenarySteelskinLocked(recipient, comp.EntityId, guard.Stats, guard.Seconds, now);
+            return false;
+        }
 
         // 1. Self-Buffs, Ally Target Buffs (Prismplate, Impenetrable Bastion, etc.), Warcries & Guards
         if (attack.Use is { Shape: MonsterSkillShape.Self } selfUse)
@@ -2735,6 +2763,10 @@ public sealed partial class MercenaryModule
             player.Area.Buffs.Set(comp.EntityId, global::BuffRows.Spec(spec.BuffRow, comp.EntityId, buffStats, duration, tag: selfTag));
         }
     }
+
+    static bool MercenaryGuardRecipient(Player owner, Player ally, (int X, int Y) from, double range, double now) =>
+        ally.PlayerLife > 0 && ally.PlayerMaxLife > 0 && !ally.Closed && !ally.LeavingArea
+        && ReferenceEquals(ally.Area, owner.Area) && Dist(from, ally.Walk.Position(now)) <= range;
 
     void ExecuteCompanionSelfSkillLocked(Player player, CompanionRuntime comp, int effect, MonsterSkillUse use, double now,
         ref HashSet<Player>? allyStatRefresh)
