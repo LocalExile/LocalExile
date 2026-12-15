@@ -1012,7 +1012,8 @@ public static partial class Game
 
     static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
         GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile,
-        bool fireOnlySplash, out bool blocked, double? projectileDistance = null, DamageRange projectileAddedFire = default)
+        bool fireOnlySplash, out bool blocked, double? projectileDistance = null, DamageRange projectileAddedFire = default,
+        bool piercedTarget = false)
     {
         blocked = false;
         SupportedGem? releasedByShattering = null;
@@ -1059,6 +1060,9 @@ public static partial class Game
         if (MinionHitProfiles.TryGetValue(current, out var currentProfile)
             && currentProfile.AgainstBlinded is { } againstBlinded && Blinded(player, id, now))
             current = againstBlinded;
+        if (piercedTarget && MinionHitProfiles.TryGetValue(current, out var piercingProfile)
+            && piercingProfile.AgainstPierced is { } pierced)
+            current = pierced;
         if (releasedByShattering is null) a = CurrentMinionHit(a, current);
         if (target.HasCurses)
         {
@@ -1662,7 +1666,8 @@ public static partial class Game
             bool hit = ResolveGolemHitLocked(player, g, a, contact.Target.Id, victim, at, more, !contact.IsArea,
                 fireOnlySplash: false, out bool blocked,
                 projectileDistance: contact.IsArea ? null : contact.Projectile.Distance,
-                projectileAddedFire: ProjectileSession.FlameWallAddedFire(contact.Projectile));
+                projectileAddedFire: ProjectileSession.FlameWallAddedFire(contact.Projectile),
+                piercedTarget: !contact.IsArea && contact.PiercesTarget);
             if (hit)
                 ProjectileSession.ApplyFlameWallBurn(contact, victim, player.Area);
             if (hit || blocked) s.Enqueue(() => PublishMinionOutcomes(player));

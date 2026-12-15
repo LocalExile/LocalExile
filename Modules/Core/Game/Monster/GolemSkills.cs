@@ -955,8 +955,16 @@ public static partial class Game
                 ? LeechSources.Coefficients("energy_shield", LeechStat, !spell, weaponLocal is null ? null : weaponLocal.GetValueOrDefault)
                 : DamagePacket.Empty;
             bool canAddDamage = !rawDamage.IsZero && Raw(Stat.BaseDealNoDamage) == 0 && addedDamageEffectiveness > 0;
-            var profile = BuildHitProfile(0);
-            GolemState.Ability? Alternative(int increase, DamagePacket packet, GolemState.Ability? ignited = null, bool blinded = false)
+            bool drillneck = !spell && projectile is not null && golem.Definition.Kind == "Clone"
+                && golem.Weapon is { Bow: true } && mods[Stat.ArrowDamagePlus50PctVsPiercedTargets] != 0;
+            var profile = BuildHitProfile(0) with { AgainstPierced = PiercedAlternative(0) };
+            GolemState.Ability? PiercedAlternative(int increase)
+            {
+                if (!drillneck) return null;
+                int total = ActorScale.Saturate((long)increase + 50);
+                return Alternative(total, ResolveDamage(rawDamage, total).Item2, pierced: true);
+            }
+            GolemState.Ability? Alternative(int increase, DamagePacket packet, GolemState.Ability? ignited = null, bool blinded = false, bool pierced = false)
             {
                 if (increase == 0 || (modified.MaxTotal <= 0 && packet.MaxTotal <= 0)) return null;
                 var alternative = ability with { Attack = attack with
@@ -966,7 +974,8 @@ public static partial class Game
                 MinionHitProfiles.Add(alternative, BuildHitProfile(increase) with
                 {
                     AgainstIgnited = ignited,
-                    AgainstBlinded = blinded ? null : BlindedAlternative(increase),
+                    AgainstBlinded = blinded || pierced ? null : BlindedAlternative(increase),
+                    AgainstPierced = pierced ? null : PiercedAlternative(increase),
                 });
                 return alternative;
             }
