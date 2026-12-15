@@ -520,9 +520,11 @@ public static partial class Game
                 double now = cooldownAt ?? AreaTime(player);
                 state = CooldownStateLocked(player, key, cooldown, now);
                 if (key == GuardCooldownKey && !state.Ready) return false;
-                int triggerKey = CanonicalTriggerCooldownKey(player, effect,
-                    skillId is ushort requestedForLevel ? SupportedSkill(player, requestedForLevel).Level : 1);
-                if (now < LinkedTriggersOf(player).ReadyAt.DirectGetValueOrDefault(triggerKey) - 1e-9)
+                // Howlcrack: "Non-Instant Warcries ignore their Cooldown when Used"; a triggered or instant warcry keeps its cooldown.
+                var supported = skillId is ushort requestedForLevel ? SupportedSkill(player, requestedForLevel) : (SupportedGem?)null;
+                bool ignoresCooldown = IgnoresCooldown(player, effect, PlayerStatValues(player), supported?.Stats, triggered, instant);
+                int triggerKey = CanonicalTriggerCooldownKey(player, effect, supported?.Level ?? 1);
+                if (!ignoresCooldown && now < LinkedTriggersOf(player).ReadyAt.DirectGetValueOrDefault(triggerKey) - 1e-9)
                 {
                     if (triggered || CooldownBypassCharge(player, effect, skillId) is not { } triggerBypass
                         || !ChargesOf(player).CanSpend(triggerBypass)) return false;
@@ -533,7 +535,14 @@ public static partial class Game
                 state.Capacity(cooldown.Uses);
                 if (reserve && IsFrozenLegionEffect(effectId))
                     frozenLegionUses = Math.Max(0, state.Uses - state.SpentUses);
-                if (bypass is null && reserve && state.Ready && (!triggered || !SkillsFor(player).IsGuard(effect))
+                if (ignoresCooldown)
+                {
+                    if (reserve && SkillsFor(player).IsRetaliation(effect))
+                        CooldownResetTriggered(player, effect, skillId, AreaRng(player), out retainRetaliationUse);
+                    cooldownReset = reserve;
+                    resetBaseMilliseconds = reserve ? cooldown.BaseMilliseconds : 0;
+                }
+                else if (bypass is null && reserve && state.Ready && (!triggered || !SkillsFor(player).IsGuard(effect))
                     && CooldownResetTriggered(player, effect, skillId, AreaRng(player), out retainRetaliationUse))
                 {
                     cooldownReset = true;
@@ -622,6 +631,29 @@ public static partial class Game
             if (ticket is not null) ticket.EnduranceChargesAfterCost = enduranceCharges;
             return true;
         }
+    }
+
+    // Mirrors Client/Game.exe 0x142826ae0 (virtual_skill_ignores_cooldown, 0x29d0) and 0x14288f17e
+    // (skill_is_instant, 0x2064): Howlcrack ("Non-Instant Warcries ignore their Cooldown when Used").
+    static bool IgnoresCooldown(Player player, int effect, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int>? own, bool triggered, bool instant = false)
+    {
+        if (playerStats.GetValueOrDefault(Stat.SkillIgnoresCooldown) != 0
+            || own is not null && own.GetValueOrDefault(Stat.SkillIgnoresCooldown) != 0)
+            return true;
+        var skills = SkillsFor(player);
+        if (triggered || instant || !skills.IsWarcry(effect)
+            || own is not null && own.GetValueOrDefault(Stat.SkillIsTriggered) != 0)
+            return false;
+        if (playerStats.GetValueOrDefault(Stat.NonInstantWarcriesHaveNoCooldown) == 0
+            && (own is null || own.GetValueOrDefault(Stat.NonInstantWarcriesHaveNoCooldown) == 0))
+            return false;
+        bool isInstant = skills.IsInstant(effect)
+            || playerStats.GetValueOrDefault(Stat.WarcriesAreInstant) != 0
+            || own is not null && (own.GetValueOrDefault(Stat.WarcriesAreInstant) != 0
+                || own.GetValueOrDefault(Stat.BaseSkillIsInstant) != 0
+                || own.GetValueOrDefault(Stat.SkillIsInstant) != 0);
+        return !isInstant;
     }
 
     // Native instant cooldown reset / prevention stats (Client/Game.exe 0x141ef06bd..0x141ef0765, 0x141ef0b83):
