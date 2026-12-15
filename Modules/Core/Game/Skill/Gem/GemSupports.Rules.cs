@@ -779,13 +779,14 @@ public static partial class Game
     }
 
     [Flags]
-    enum SkillCostScope { None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32, Lightning = 64, Mine = 128, Attack = 256, Retaliation = 512, Warcry = 1024, TotemAura = 2048 }
+    enum SkillCostScope { None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32, Lightning = 64, Mine = 128, Attack = 256, Retaliation = 512, Warcry = 1024, TotemAura = 2048, Movement = 4096 }
 
     static SkillCostScope SkillCostScopeFor(SkillCatalog skills, SupportedGem skill)
     {
         var placed = PlacedKind(skill);
         return (skills.IsSpell(skill.Effect) ? SkillCostScope.Spell : SkillCostScope.None)
             | (skills.IsAttack(skill.Effect) ? SkillCostScope.Attack : SkillCostScope.None)
+            | (skills.IsMovement(skill.Effect) ? SkillCostScope.Movement : SkillCostScope.None)
             | (skills.HasType(skill.Effect, "AppliesCurse") ? SkillCostScope.Curse : SkillCostScope.None)
             | (skills.HasType(skill.Effect, "Mark") ? SkillCostScope.Mark : SkillCostScope.None)
             | (skills.IsRetaliation(skill.Effect) ? SkillCostScope.Retaliation : SkillCostScope.None)
@@ -875,6 +876,9 @@ public static partial class Game
             write(Stat.SkillCostLifeInsteadOfMana, 1);
         if ((scope & SkillCostScope.Attack) != 0 && read(Stat.AttacksUseLifeInPlaceOfMana) != 0)
             write(Stat.SkillCostLifeInsteadOfMana, 1);
+        if (((scope & SkillCostScope.Attack) != 0 && read(Stat.AttacksDoNotCostMana) != 0)
+            || ((scope & SkillCostScope.Movement) != 0 && read(Stat.MovementSkillsCostNoMana) != 0))
+            write(Stat.NoManaCost, 1);
         if ((scope & SkillCostScope.TotemAura) != 0 && read(Stat.ManaCostPlusPctOnTotemifiedAuraSkills) is int auraCost and not 0)
             write(Stat.BaseCostPlusPct, ActorScale.Saturate((long)read(Stat.BaseCostPlusPct) + auraCost));
         long conditionalEfficiency = ((scope & SkillCostScope.Spell) != 0 ? (long)read(Stat.BaseSpellManaCostEfficiencyPlusPct) : 0)
@@ -893,12 +897,16 @@ public static partial class Game
                 ActorScale.Saturate(read(Stat.BaseSkillCostEfficiencyPlusPct) + conditionalSkillEfficiency));
         if (Stat.ManaCost is var mana && own.TryGetValue(mana, out int baseCost))
         {
+            // Split payments and Focused Channelling recalculate from these merged inputs.
             long scopedCost = ((scope & SkillCostScope.Spectre) != 0 ? (long)read(Stat.RaiseSpectreManaCostPlusPct) : 0)
-                + ((scope & SkillCostScope.Minion) != 0 ? read(Stat.MinionSkillManaCostPlusPct) : 0);
-            int ManaInput(uint name) => name == Stat.ManaCostPlusPct
-                ? ActorScale.Saturate(read(name) + scopedCost) : read(name);
+                + ((scope & SkillCostScope.Minion) != 0 ? read(Stat.MinionSkillManaCostPlusPct) : 0)
+                + ((scope & SkillCostScope.Attack) != 0 ? read(Stat.AttackManaCostPlusPct) : 0)
+                + ((scope & SkillCostScope.Movement) != 0 ? read(Stat.MovementSkillsManaCostPlusPct) : 0)
+                + ((scope & SkillCostScope.Mark) != 0 ? read(Stat.MarkSkillManaCostPlusPct) : 0);
+            if (scopedCost != 0)
+                write(Stat.ManaCostPlusPct, ActorScale.Saturate(read(Stat.ManaCostPlusPct) + scopedCost));
             double manaMore = ScopedManaCostMore(costMore, (scope & SkillCostScope.Lightning) != 0, read, shocked);
-            write(mana, ManaRecoveryRules.Cost(baseCost, ManaInput, channelled, manaMore));
+            write(mana, ManaRecoveryRules.Cost(baseCost, read, channelled, manaMore));
         }
         // "Socketed Movement Skills Cost no Mana": the item's support grants no_mana_cost to the skills it supports.
         if (own.GetValueOrDefault(Stat.NoManaCost) != 0) write(Stat.ManaCost, 0);
