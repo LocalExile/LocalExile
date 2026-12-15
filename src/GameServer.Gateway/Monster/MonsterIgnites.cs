@@ -65,6 +65,8 @@ public sealed class MonsterIgnites
         public ControlledBlazeProfile? ControlledBlaze { get; init; }
         public KillLootSupport Loot { get; init; }
         public int DoubleDamageChance { get; init; }
+        /// <summary>The spread radius (cells) of the weapon that hits; <see cref="Spread"/> takes the largest source.</summary>
+        public int WeaponSpread { get; init; }
         public DamageRanges Ranges => new(Min, Max, CriticalMin, CriticalMax);
 
         public Settings WithRanges(DamageRanges range) => this with
