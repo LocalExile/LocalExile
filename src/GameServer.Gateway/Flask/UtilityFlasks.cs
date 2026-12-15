@@ -591,24 +591,31 @@ public static class UtilityFlasks
 
             public void CoverFlaskInterval(double start, double end)
             {
-                if (end > start) (flaskCoverage ??= []).Add((start, end));
+                if (end <= start) return;
+                lock (this) (flaskCoverage ??= []).Add((start, end));
             }
 
             public double TakeFlaskSeconds()
             {
-                if (flaskCoverage is not { Count: > 0 } intervals) return 0;
-                intervals.Sort(static (a, b) => a.Start.CompareTo(b.Start));
-                double covered = 0, through = double.NegativeInfinity;
-                foreach (var (start, end) in intervals)
+                lock (this)
                 {
-                    covered += Math.Max(0, end - Math.Max(start, through));
-                    through = Math.Max(through, end);
+                    if (flaskCoverage is not { Count: > 0 } intervals) return 0;
+                    intervals.Sort(static (a, b) => a.Start.CompareTo(b.Start));
+                    double covered = 0, through = double.NegativeInfinity;
+                    foreach (var (start, end) in intervals)
+                    {
+                        covered += Math.Max(0, end - Math.Max(start, through));
+                        through = Math.Max(through, end);
+                    }
+                    intervals.Clear();
+                    return covered;
                 }
-                intervals.Clear();
-                return covered;
             }
 
-            public void ClearFlaskCoverage() => flaskCoverage?.Clear();
+            public void ClearFlaskCoverage()
+            {
+                lock (this) flaskCoverage?.Clear();
+            }
         }
 
         readonly List<Active> _active = [];

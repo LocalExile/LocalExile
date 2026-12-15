@@ -289,7 +289,12 @@ public static class Flasks
             Advance(from, to, continuousStep, completedAt, null);
 
         public (double Life, double Mana, List<Effect> Ended) Advance(double from, double to,
-            Action<Effect, double>? continuousStep, Action<Effect, double>? completedAt, UtilityFlasks.Effects? manaRestrictions, Action<double, double>? activeInterval = null)
+            Action<Effect, double>? continuousStep, Action<Effect, double>? completedAt, UtilityFlasks.Effects? manaRestrictions) =>
+            Advance(from, to, continuousStep, completedAt, manaRestrictions, null);
+
+        public (double Life, double Mana, List<Effect> Ended) Advance(double from, double to,
+            Action<Effect, double>? continuousStep, Action<Effect, double>? completedAt, UtilityFlasks.Effects? manaRestrictions,
+            Action<double, double>? activeInterval)
         {
             double life = 0, mana = 0;
             List<Effect> ended = [];

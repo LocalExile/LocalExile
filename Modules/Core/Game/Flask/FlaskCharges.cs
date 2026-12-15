@@ -56,8 +56,11 @@ public static partial class Game
         lock (drain)
             if (!drain.IsCurrent(player) || (drain.Pending == 0 && (drain.NextPulse > now || drain.NextPulse > drain.Expires)))
                 return Task.CompletedTask;
+        return ApplyPendingMonsterFlaskDrain(player, drain, now);
+    }
 
-        return ChangeFlaskBar(player, inventory =>
+    static Task ApplyPendingMonsterFlaskDrain(Player player, MonsterFlaskDrain drain, double now) =>
+        ChangeFlaskBar(player, inventory =>
         {
             int debit;
             lock (drain)
@@ -78,7 +81,6 @@ public static partial class Game
                     changed.Add(updated);
             return ([.. changed.Select(item => item.Id)], changed);
         }, changed => $"0x00c6 flask drain affected {changed.Count} flasks");
-    }
 
     // Apply the flask's area-entry rule before publishing the inventory. An entry reset takes priority over a refill.
     static void SettleAreaEntryFlasks(Player player, PlayerInventories inventory)

@@ -35,9 +35,14 @@ public static partial class Game
         if (now <= from) return;
         progress.Through = now;
         if (double.IsNaN(from)) return;
-        if (effects.Any && (flaskChaosPerMinute ?? PlayerStat(player, Stat.ChaosDamagePerMinuteWhileAffectedByFlask)) > 0)
-            foreach (var effect in effects.All())
-                progress.CoverFlaskInterval(Math.Max(from, effect.Started), Math.Min(now, effect.Ends));
+        if ((effects.Any || HasLinkedPeerFlasks(player))
+            && (flaskChaosPerMinute ?? PlayerStat(player, Stat.ChaosDamagePerMinuteWhileAffectedByFlask)) > 0)
+        {
+            if (effects.Any)
+                foreach (var effect in effects.All())
+                    progress.CoverFlaskInterval(Math.Max(from, effect.Started), Math.Min(now, effect.Ends));
+            CoverLinkedPeerFlasks(player, from, now, progress);
+        }
         if (!effects.HasSelfDamage) return;
         var active = effects.SelfDamageEffects();
         // Equal flask effects overlap at their strongest rate. Every start and expiry splits the elapsed interval.
