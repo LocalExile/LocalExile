@@ -159,7 +159,11 @@ public static partial class Game
             double rate = Math.Max(0, 1 + paying.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct) / 100d);
             player.SkillReadyAt[row] = rate > 0 ? now + cooldown / 1000d / rate : double.PositiveInfinity;
         }
-        if (lifePaid > 0) PresentStats(player);
+        if (lifePaid > 0)
+        {
+            CorruptingFeverOnLifeSpentLocked(player, lifePaid, null, now);
+            PresentStats(player);
+        }
         if (lifePaid > 0 || manaPaid > 0)
         {
             player.Frames.Area?.Life.Resend(player);
