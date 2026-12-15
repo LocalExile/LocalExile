@@ -215,6 +215,7 @@ public static partial class Game
         var m = g.Monster; var effects = m.Effects;
         var random = player.IncomingHitRandom;
         int Player(uint name) => GolemStat(g.Player, name);
+        bool stunImmuneWhileBleeding = effects[Stat.CannotBeStunnedWhileBleeding] != 0 && m.Bleeds.BurningAt(now);
         bool unwavering = effects[Stat.KeystoneUnwaveringStance] != 0;
         bool meleeThornsContact = !reflectedPhysical && !attack.Spell && !attack.Secondary && !attack.Ranged
             && attack.Projectile is null;
@@ -288,7 +289,7 @@ public static partial class Game
             if (meleeThornsContact && !glancing)
                 ApplyMeleeThornsToMonsterLocked(player, attacker, source, effects.Stats, now, byMinion: true);
             player.Minions.OutputQueue.Add(new([], null, g.Id, m, PlayerMinions.OutputKind.Life));
-            if (!glancing && (reflectedPhysical || unwavering || source.Effects[Stat.CannotStun] != 0
+            if (!glancing && (reflectedPhysical || unwavering || stunImmuneWhileBleeding || source.Effects[Stat.CannotStun] != 0
                 || effects[Stat.CannotBeStunnedByBlockedHits] != 0))
                 return false;
         }
@@ -589,7 +590,7 @@ public static partial class Game
         }
         else if (MinionInstabilityLocked(player, g, now) || ShatteringIceGolemBurstLocked(player, g, now)) return true;
         else if (!(blocked && effects[Stat.CannotBeStunnedByBlockedHits] != 0) && !attack.CannotStun && !attack.Secondary
-            && !unwavering && source.Effects[Stat.CannotStun] == 0
+            && !unwavering && !stunImmuneWhileBleeding && source.Effects[Stat.CannotStun] == 0
             && (!suppressed || effects[Stat.CannotBeStunnedBySuppressedSpellDamage] == 0)
             && (attack.AlwaysStuns || source.Effects[Stat.AlwaysStun] != 0
                 || !(critical && (blocked ? unblockedMitigated : mitigated)[DamageType.Cold].Min > 0))
