@@ -288,6 +288,7 @@ static class VendorsFeature
         shop.Finite.TryGetValue(id, out var token);
         bool Consume()
         {
+            if (shop.PayResource is { } pay) return pay(player, id);
             if (asyncShop is not null)
             {
                 var ownerTrade = AccountStash.ForTrade(asyncShop.OwnerAccount, catalog, asyncShop.League, solo: false);
@@ -343,7 +344,7 @@ static class VendorsFeature
             {
                 var sourcesBefore = CaptureGemSourceRowsLocked(player);
                 purchase = ItemMoves.PurchaseVendor(items, payStash, PersonalStashOf(player),
-                    bought, catalog, ShapeOf, Consume, row, x, y, expandedAllowed, ring3Allowed);
+                    bought, catalog, ShapeOf, Consume, row, x, y, expandedAllowed, ring3Allowed, shop.PayResource is not null);
                 if (purchase?.Equipped is not null)
                 {
                     RecomputePoolsAndSpeed(player);
@@ -355,7 +356,7 @@ static class VendorsFeature
         else
         {
             purchase = ItemMoves.PurchaseVendor(items, payStash, PersonalStashOf(player),
-                bought, catalog, ShapeOf, Consume, row, x, y, expandedAllowed, ring3Allowed);
+                bought, catalog, ShapeOf, Consume, row, x, y, expandedAllowed, ring3Allowed, shop.PayResource is not null);
             if (purchase is null && row is not null && gamble is not null)
             {
                 row = null;
@@ -382,6 +383,7 @@ static class VendorsFeature
         else
         {
             if (finite) shop.Items.Remove(id);
+            if (shop.RefreshBalance is { } refresh) await refresh(player);
             await SendPayments();
             if (gamble is not null && purchase.Bought is [var prize, ..])
             {
@@ -994,7 +996,7 @@ static class VendorsFeature
         // One manager-1 inventory per tab (S→C 0xc0), then 0x8c lists them with their names.
         var ids = tabs.Select((_, i) => NpcShops.FirstTabId + (uint)i).ToList();
         var next = new OpenShop(npc, tabs.SelectMany((t, i) => t.Items.Select(item => (Tab: ids[i], Item: item)))
-            .ToDictionary(p => p.Item.Id)) { StockKey = window.Key, Finite = window.Finite };
+            .ToDictionary(p => p.Item.Id)) { StockKey = window.Key, Finite = window.Finite, PayResource = window.PayResource, RefreshBalance = window.RefreshBalance };
         lock (player.Npcs)
         {
             if (refreshing is not null && !CurrentShop(player, refreshing, npcObject)) return;

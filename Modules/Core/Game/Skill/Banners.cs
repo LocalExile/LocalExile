@@ -154,6 +154,7 @@ public static partial class Game
     {
         bool maim = get(Stat.BannerAffectedEnemiesMaimed) > 0;
         int taken = get(Stat.BannerAffectedEnemiesDamageTakenPlusPct);
+        int maimDotTaken = get(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct);
         if (!maim && taken == 0) return;
         var area = player.Area;
         banner.EnemyZone = area.Zones.Add(new Zone
@@ -171,18 +172,21 @@ public static partial class Game
                     && !RandomRolls.Chance(monster.Effects[Stat.AvoidMaimPctChance], 100, AreaRng(player)))
                 {
                     monster.SetSourceValue(banner.Object, BannerMaim, 1);
+                    if (maimDotTaken > 0)
+                        MaimDotTaken.GetOrCreateValue(monster).Add(AreaTime(player), banner.Until, maimDotTaken, banner.Object);
                     area.Buffs.Set(id.Value, new(MaimedBuffRow, banner.Object));
                 }
                 monster.PresentationChanged?.Invoke();
             },
-            Left = id => RemoveBannerEnemy(area, banner, id),
+            Left = id => RemoveBannerEnemy(area, banner, id, AreaTime(player)),
         }, CombatLifetime);
     }
 
-    static void RemoveBannerEnemy(GameArea area, PlacedBanner banner, EntityId id)
+    static void RemoveBannerEnemy(GameArea area, PlacedBanner banner, EntityId id, double now)
     {
         if (!banner.Enemies.Remove(id, out var monster)) return;
         monster.SetSourceValue(banner.Object, BannerMaim, 0);
+        if (MaimDotTaken.TryGetValue(monster, out var maim)) maim.EndSource(banner.Object, now);
         monster.SetSourceValue(banner.Object, BannerTaken, 0);
         area.Buffs.Clear(id.Value, MaimedBuffRow, banner.Object);
         monster.PresentationChanged?.Invoke();
@@ -210,7 +214,7 @@ public static partial class Game
         state.Active = null;
         if (banner.EnemyZone is { } zone)
         {
-            foreach (var id in banner.Enemies.Keys.ToArray()) RemoveBannerEnemy(player.Area, banner, id);
+            foreach (var id in banner.Enemies.Keys.ToArray()) RemoveBannerEnemy(player.Area, banner, id, AreaTime(player));
             player.Area.Zones.Remove(zone);
         }
         if (AreaBanners.TryGetValue(player.Instance, out var held)

@@ -372,6 +372,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   path toward enemies before casting when the spell needs a closer or clear position.
 - Held summon casts each raise their minion: the next cast or a walk does not cancel a cast whose mana was paid.
 - Animated summons keep object targets, and Vaal sentinel skills accept valid owned targets.
+- Ground casts of Raise Spectre account for itemised corpse size. In Lockstep, a missing monster target no longer
+  redirects the cast to a corpse at the player's feet.
 - Lockstep corpse raises keep the selected corpse through the cast acknowledgement and held retargeting. Animated
   summons use unique and transferred item art. Smiting Guardians publish their impact and Lockstep action end.
 - Righteous Fire's enemy burn with linked supports, plus spell damage scaling for Arcane Devotion.
@@ -392,6 +394,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vaal Haste has a soul-paid temporary aura. Smite has separate melee/lightning hits and a timed on-hit aura.
   Renewing the same Smite aura resets its countdown and sends any changed skill records and Vaal soul budgets.
   Smite impacts and Vaal Haste's speed buff are verified live; complete build and party parity remain partial.
+  Temporary Vaal aura flags now reach self, party, minion and enemy recipients; live party checks remain partial.
 - Elemental Hit (melee): chooses one element per swing and filters damage after conversion, then hits the area around
   a successful strike. A pre-existing ailment of the chosen element increases the radius. The selected element agrees
   with the supported client's predicted action.
@@ -408,10 +411,12 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Leap Slam: landing hits and full-life stuns; recovery cadence awaits a client check. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
   A lockstep Leap Slam aimed beyond its range is echoed with its in-range point, so the client plays the leap.
   Another attack may start at a Leap Slam's landing; a held Leap Slam still repeats at its attack time.
+  Leap Slam and its variants (including Groundbreaking) force landing knockback through
+  leap_slam_always_knockback_within_range.
 
 - Contagion and Contagion of Subsiding spread on death. Contagion of Transference spreads on hit even while another
   application deals more damage. Each spread keeps its remaining duration. Affected monsters show the debuff.
-  Some kill paths remain open.
+  All combat kill paths spread it once; Transference spreads on hit and Subsiding keeps 75% per spread.
 - Bane and Bane of Condemnation: independent chaos damage over time and linked Hex application. Damage and duration
   use the Hexes applied to each target. The Bane-specific buff presentation remains open.
 - Essence Drain regenerates Life from the active debuff's damage before mitigation. A surviving hit applies it.
@@ -528,6 +533,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Venom Gyre catches returning blades, releases them with Whirling Blades and replenishes them during the Vaal buff.
 - Vaal souls (#308), including passive gain from Soulwick outside soul gain prevention,
   Vaal Ground Slam's radial wave, Vaal Fireball, Vaal Spark and Vaal Discipline (allied recharge).
+  Vaal Ground Slam and its mercenary variant are warcry-exertable via vaal_skill_exertable.
   Vaal Fireball's launched spiral continues while walking. Pending launches end on death and stay ended after revival.
   Triumvirate Authority's socketed Vaal damage modifier applies to hits, ailments and skill damage over time. Its soul
   refund modifier rolls on an affordable use and preserves the normal soul gain prevention. Its mitigation bypass
@@ -578,7 +584,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md), "Hit effects".
 - Seismic, Ancestral, Infernal and Battlemage's Cry grant their timed buffs to the caster and nearby allies.
 - Infernal Cry exerts six melee attacks and triggers Combust on the first melee hit of each attack.
-- Infernal Cry marks enemies for a timed fire explosion that consumes their corpses on death.
+- Infernal Cry marks enemies for a timed fire explosion; the shared explosion helper applies global added damage,
+  flat crit chance, skill scaling and on-hit effects. Docs: [11](../docs/protocol/11-skills.md) §10i.
 - Battlemage's Cry triggers one linked spell on each of five exerted attacks' first melee hits, with the spell's cost.
 - Shockwave supports spend a stored use on a melee hit, and Void Shockwave repeats from enemies hit by its first wave.
 - Pyre Support triggers successive flame pillars on supported melee hits against already ignited enemies.
@@ -813,9 +820,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Shield of Light sends a forward cone and waves from nearby allies in tile entry order on its first contact.
   Crushing Fist fixes its ground position on the first animation contact and hits on the following slam contact.
 - Bloodscent applies its Rage grant to the weapon that landed the hit (checked offline).
-- Blood Rage: attack speed and Frenzy Charge chance include helmet enchantments during the buff, and its physical
-  degeneration follows maximum Life and Energy Shield. The buff also grants physical attack life leech;
-  a kill refreshes it (not checked live). Docs: [11](../docs/protocol/11-skills.md) Â§12.
+- Blood Rage: attack speed and Frenzy Charge chance include helmet enchantments; buff effect scales the buff stats and
+  physical degeneration, which follows maximum Life and Energy Shield and applies damage-taken/DoT-taken modifiers.
+  The buff grants physical attack life leech; a kill refreshes it (not checked live).
+  Docs: [11](../docs/protocol/11-skills.md) §12.
 - Auras, reservation, Pride, heralds (Herald of Thunder's bolts drawn in the worn skin; walls block them;
   Herald of Ash's on-kill explosion drawn at the burning's radius) and
   permanent spell buffs, including Mana-Infused Staff's fixed reservation and block wave and Spellslinger's linked
@@ -863,12 +871,31 @@ Part of [Status](../Status.md); what to build next in this area is in
   Static places a finite orb for self-casts, damage triggers and mines and uses the same hit interval.
 - Frost Bomb variants use their crystal duration and pulse or detonation behavior.
   Forthcoming scales hits and damaging ailments independently by duration, including traps, mines and totems.
-- Detonate Dead and Volatile Dead use eligible corpses and their timed effects across supported cast and proxy paths.
+- Detonate Dead variants share one 60-cell corpse walk across direct, trap/mine and spell-totem casts; Vaal's
+  22-corpse chain is one-shot per spell-totem proxy; Cremation proxies use caster snapshots, Volcano needs no corpse.
+- Direct, totem, trap, mine and trigger casts share execution-context capability checks and one profile; unsupported
+  proxy combinations refuse before cost/cooldown. Vaal Arc, Ice Nova, Storm Call, Firestorm, Detonate Dead, Rain of
+  Arrows, Flameblast, Blight, Cold Snap and Lightning Warp execute through totem/trap/mine proxy recipes; Flame Dash,
+  Frostblink/Wintry Blast, Lightning Warp, Blink Arrow and Mirror Arrow execute through movement proxy recipes.
+- Dark Bargain traps/mines use the one-point device life policy; placed Flame Surge applies its burning-hit and
+  burning-ground mechanics; Brandsurge is refused in trap/mine/totem proxies. Execution-context audit
+  (`scripts/re/execution_context_audit.py`) covers 561 active effects across nine contexts with representative
+  weapon loadouts (weaponless results recorded separately) and 0 unexplained gaps.
 - Cremation variants place finite geysers and resolve their corpse and impact effects.
 - Unearth pierces along its flight and creates a usable Bone Archer corpse at the landing.
 - Corpse Walk creates ordinary or eligible Spectral Corpses with elapsed walking while its item grant is equipped.
 - Damage and stun triggers aim at the hit source when known. Arc of Surging keeps an eligible target through its
   delayed split.
+- Trigger payloads share one capability registry across CWDT, CoC, CwC, Melee Kill, stunned/death/block/item,
+  Automation/Autoexertion, bow triggers, Spellslinger, brand and linked sources; unsupported routes refuse explicitly.
+  Cold Snap, base Frostblink, Flame Dash, Phase Run, Withering Step, Ambush, Detonate Mines, Corrupting Fever,
+  Berserk, Righteous Fire variants, Blood Rage, Exsanguinate of Transmission and Dark Bargain trigger through it.
+  Hextouch, Mark on Hit, Vixen's Entrapment, Eternal Apple, Snipe and socketed Flame Dash share registry releases;
+  socketed Flame Dash and action-announced triggers (Focus, linked/item announcements) emit the 0x02c8 ground
+  segment, while unannounced triggers skip the segment record when no matching 0x01ce action exists; triggered
+  Frostblink applies cooldown recovery. Base Blink Arrow and Mirror Arrow clone attacks execute through the summon
+  route when triggered by Manaforged Arrows/Maloney's Mechanism or an item support, while Channelled Snipe refuses
+  clone-arrow attacks explicitly.
 - Lightning Conduit protects Shock within the cast area until contact, scales its hit with the target's Shock, and
   consumes that Shock on hit. Conduit of the Heavens selects up to its own target limit.
 - Shock Nova releases a ring and a larger nova, including when cast by a totem, trap or mine. The ring applies the
@@ -1045,7 +1072,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Self-targeted spells, including Convocation and corpse offerings. Docs: [11](../docs/protocol/11-skills.md) §9a.
 - Winter Orb and its spell totems build independent stages and fire mortars at nearby enemies. A totem's stages decay
   when it loses its target. Black Zenith starts its cooldown on placement. Docs: [11](../docs/protocol/11-skills.md) §9a.
-- Dark Bargain (self-cast only; Summon Skeletons does not work yet). Docs: [11](../docs/protocol/11-skills.md) §9a.
+- Dark Bargain runs its skeleton-chain path in all cast contexts; placed devices cannot sacrifice their last life point.
+  Docs: [11](../docs/protocol/11-skills.md) §9a.
 - War, Dread and Defiance Banner spend melee Valour to plant a local aura with a finite radius and duration.
   A newly spawned enemy within the radius receives applicable banner masteries on the next area update.
 - Brand system: Storm Brand (+ Indecision), Armageddon Brand (+ Volatility, Recall), Penance Brand (+ Dissipation,
@@ -1056,7 +1084,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Storm Brand beams retain live endpoints; Wintertide intensity tracks stages. Indecision switches every 0.3 seconds.
   A brand whose enemy dies returns to its cast or recall position.
   Base Penance Brand and Brand Recall were exercised against Amarissa in Predictive and Lockstep on the
-  3.29.3d DX12 client. Conduction currently spreads only from its attached monster to two nearby targets.
+  3.29.3d DX12 client. Conduction spreads energy from each energised enemy to a nearby one via its data-driven radius.
   Arcanist Brand requires a supported trigger executor for each linked spell.
   Recalling a brand supported by Foulgrasp creates hands that detonate once when an enemy enters range.
   Docs: [11](../docs/protocol/11-skills.md).

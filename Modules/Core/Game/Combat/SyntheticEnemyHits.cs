@@ -42,10 +42,13 @@ public static partial class Game
             bool luckyBlock = spell ? player.Pools.SpellBlockLucky : player.Pools.AttackBlockLucky;
             bool unluckyBlock = spell ? player.Pools.SpellBlockUnlucky : player.Pools.AttackBlockUnlucky;
             bool blocked = block && DamageModel.Blocks(blockChance, player.IncomingHitRandom.NextDouble() * 100, luckyBlock, unluckyBlock);
-            bool armourRelevant = mitigated.Components.Any(c => !immune.Contains(c.Type)
-                && Math.Round(c.Range.Min) > 0 && PlayerHitMitigation.ArmourPercent(player.Pools, c.Type, stats.GetValueOrDefault) > 0);
-            var armour = IncomingArmourLocked(player, !blocked && armourRelevant, priorContacts, stats);
-            armour = armour with { EffectiveArmour = EffectiveArmourForIncomingHit(armour.EffectiveArmour, stats, ranged && !spell) };
+            bool ArmourRelevant(DamageType part, DamageRange range) => !immune.Contains(part)
+                && Math.Round(range.Min) > 0 && PlayerHitMitigation.ArmourPercent(player.Pools, part, stats.GetValueOrDefault) > 0;
+            bool nonPhysicalArmour = mitigated.Components.Any(c => c.Type != DamageType.Physical && ArmourRelevant(c.Type, c.Range));
+            bool armourRelevant = nonPhysicalArmour || ArmourRelevant(DamageType.Physical, mitigated[DamageType.Physical]);
+            var armour = IncomingArmourLocked(player, !blocked && armourRelevant, priorContacts, stats,
+                nonPhysicalRelevant: nonPhysicalArmour);
+            armour = WithRangedHitArmour(armour, stats, ranged && !spell);
             string mitigation = MitigationLabels(player, shifted, avoided, immune, ninety, armour.EffectiveArmour, stats);
             var suppression = suppress ? Suppression(player) : default;
             bool suppressed = suppress && DamageModel.Suppresses(suppression.Chance,
@@ -57,7 +60,7 @@ public static partial class Game
             foreach (var (part, range) in mitigated.Components)
             {
                 if (immune.Contains(part)) continue;
-                int value = TakenAfterResistance(player, part, (int)Math.Round(range.Min), armour.EffectiveArmour, stats,
+                int value = TakenAfterResistance(player, part, (int)Math.Round(range.Min), armour.ArmourFor(part), stats,
                     attack: !spell, ranged: ranged && !spell, spell: spell, additionalIncreased: 0,
                     hitMore: hitMore);
                 // A blocked hit deals only its share ("You take X% of Damage from Blocked Hits", 0 by default).
@@ -113,6 +116,7 @@ public static partial class Game
                 GameEvents.RunMonsterHitTaken(new(player, source.ObjectId, source, shifted, hitTaken, report.Damage, blocked, now));
             if (player.PlayerLife == 0) { ClearIncomingHitTriggers(player); player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
             RecordHardcoreDeath(player);
+            if (blocked && player.PlayerLife > 0) TriggerShieldShatterOnBlockLocked(player, now);
             hit = new(dealt, mitigation, player.PlayerLife, player.PlayerMana, manaBefore,
                 blocked, blockChance, suppressed, suppression, recouped);
             return true;

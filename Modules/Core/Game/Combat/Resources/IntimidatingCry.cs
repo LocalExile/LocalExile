@@ -191,10 +191,7 @@ public static partial class Game
         var at = player.Walk.Position(now);
         int radius = radiusOverride ?? SkillArea.Radius(WarcryRadius,
             n => ActorScale.Saturate((long)Player(n) + Own(n)), spell: false);
-        var enemies = player.Area.Monsters.Values.Where(m => m.Hostile && !m.Dead && m.Life > 0
-            && Dist(m.Walk.Position(now), at) <= radius).ToArray();
-        int power = Player(Stat.WarcriesHaveInfinitePower) != 0 ? InfiniteWarcryPower
-            : enemies.Sum(m => WarcryPower(m.Rarity));
+        int power = WarcryPowerAt(player, at, radius, now, "IntimidatingCry", playerStats, nearbyAllies: 0, own: own);
         double taunt = TauntSeconds(key => ActorScale.Saturate((long)Player(key) + Own(key)));
         int taunted = TauntLocked(player, at, radius, now, taunt, Own(Stat.EnemiesTauntedByYourWarciesAreIntimidated) != 0,
             Player(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), fromWarcry: true);
@@ -402,12 +399,16 @@ public static partial class Game
     static bool WarcryCanExert(Player player, ushort skill, int effect)
     {
         var skills = SkillsFor(player);
-        if (!skills.IsAttack(effect) || !skills.IsMelee(effect) || skills.IsVaal(effect)
+        if (!skills.IsAttack(effect) || !skills.IsMelee(effect)
             || skills.IsChannelled(effect) || skills.IsRetaliation(effect)
             || skills.HasType(effect, "NeverExertable") || skills.HasType(effect, "Triggered")
             || MeleeAttackRepeats(player, skill) != 0 || IsTotemSkill(player, skill))
             return false;
         var supported = SupportedSkill(player, skill);
+        // Vaal skills are not exertable unless the skill data itself marks them: vaal_skill_exertable (stat 14375)
+        // is carried only by Vaal Ground Slam and its mercenary variant (Vaal Smite is NeverExertable above).
+        if (skills.IsVaal(effect) && supported.Stats.GetValueOrDefault(Stat.VaalSkillExertable) == 0)
+            return false;
         return PlacedKind(supported) is { Trap: false, Mine: false }
             && !supported.Supports.Any(s => s.Effect.Added.Contains(36))
             && supported.Stats.GetValueOrDefault(Stat.SkillCannotBeExerted) == 0
@@ -472,6 +473,7 @@ public static partial class Game
 
     static double OverexertionDamageMore(IReadOnlyDictionary<uint, int>? skill, int warcries)
     {
+        if (warcries <= 0) return 1;
         int perWarcry = skill?.GetValueOrDefault(Stat.SupportOverexertionDamagePlusPctFinalPerWarcryExertingAction) ?? 0;
         int ifExerted = skill?.GetValueOrDefault(Stat.SupportOverexertionDamagePlusPctFinalIfExerted) ?? 0;
         return Math.Max(0, 1 + perWarcry / 100d * warcries) * Math.Max(0, 1 + ifExerted / 100d);

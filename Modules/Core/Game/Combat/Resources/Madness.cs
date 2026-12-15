@@ -68,12 +68,12 @@ public static partial class Game
         double duration = MadnessTouchSeconds / state.ExpiryRate;
         // Only touches still alive at now can contribute after a long unobserved interval. Do not replay expired
         // debuffs or run an unbounded catch-up loop; ordinary pause stops this game clock altogether.
-        if (state.NextTouch <= now - duration)
-            state.NextTouch += (Math.Floor((now - duration - state.NextTouch) / interval) + 1) * interval;
+        if (state.NextTouch < now - duration)
+            state.NextTouch += Math.Ceiling((now - duration - state.NextTouch) / interval) * interval;
         for (double at = state.NextTouch; at <= now + 1e-9; at = state.NextTouch)
         {
-            Expire(at);
             int kind = state.Random.Next(4);
+            Expire(at, kind);
             state.Touches[kind] = Math.Min(10, state.Touches[kind] + 1);
             state.Until[kind] = at + duration;
             state.NextTouch = at + interval;
@@ -85,10 +85,10 @@ public static partial class Game
         if (changed) player.AuraStatsDirty = true;
         return changed;
 
-        void Expire(double at)
+        void Expire(double at, int refreshing = -1)
         {
             for (int i = 0; i < 4; i++)
-                if (state.Touches[i] > 0 && state.Until[i] <= at)
+                if (state.Touches[i] > 0 && (state.Until[i] < at || i != refreshing && state.Until[i] == at))
                 {
                     state.Touches[i] = 0;
                     state.Revision++; MarkPlayerStats(player, PlayerStatStep.Sources);

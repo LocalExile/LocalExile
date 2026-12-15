@@ -69,7 +69,12 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Currency Orb Charge Effect: the orbs of the currencies the account has used are offered (Player +0x1e8 bits via
   private `0x2bc` flag 0x200, `UsedCurrencies.cs`). Picks and saved tiers require the matching account bit.
   The picked orb sends `mtx_currency_charges_active_tier`.
-- Offline local MTX shop & mystery/salvage boxes (`0x12c`–`0x139`, `0x204`–`0x206`, `0x26e`, `0x282`): offline ok.
+- Local cosmetic shop (`0x12c`–`0x139`, `0x204`–`0x206`, `0x26e`, `0x282`): resolves client SKUs (`MtxTypes.__col18`),
+  acknowledges the requested package on `0x012d` (`0` / `242` / `243`), updates stash and open shop incrementally via
+  `0x0204` without full `0x01f4` resends, and atomically grants `OriginatorsEffectBundle`, `AwakenersEffectBundle`, and
+  the five-box `MysteryPackCurseOfTheAllflameBoxBundle` (verified live on 3.29.3d in Predictive and Lockstep: native
+  Purchase Successful / Failed to purchase package UI, five Allflame boxes in Just Received and separate opens, unknown
+  package rejection, and atomic 500-grant cap; other `MysteryBoxes.BundleId` SKUs still grant one box until verified).
 - Cosmetics skill target lifetime and request validation (issue [#306](https://github.com/Wrathen/LocalExile/issues/306)).
   Key reuse across gem replacements and acceptance of stale/incompatible picks are reproduced in Gateway tests.
   Targets now retain keys only while unchanged; replacements and reappearances get fresh connection-local keys.
@@ -83,11 +88,11 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Portal slot's two "random effect" choices give each portal a random effect; the panel's own display of the
   choice was not checked ([23](../docs/protocol/23-microtransactions.md) §4).
 - Cosmetics whose stat the client reads only as a derived stat: the morphs (goblins, skeleton, Lunar and Wuzhiqi
-  seen), the charge skins (seen) and the choices of art (surge, hit effect, ailment, mine and ring art, chest
-  effects, floating: sent, not seen on screen): [23](../docs/protocol/23-microtransactions.md) §3 and §4.
+  seen), the charge skins (seen) and the choices of art (surge, hit effect, ailment, mine and ring art, the
+  phasing ring, chest effects, floating: sent, not seen on screen):
+  [23](../docs/protocol/23-microtransactions.md) §3 and §4.
 
 ## Not working yet
 
-- The phasing ring, the summoning rings' surges, and every cosmetic that counts kills, hits, blocks or skills used:
-  [23](../docs/protocol/23-microtransactions.md) §4.
+- Every cosmetic that counts kills, hits, blocks or skills used: [23](../docs/protocol/23-microtransactions.md) §4.
 - The Ashbringer Wyvern, polymorph wand and pet morphs: [23](../docs/protocol/23-microtransactions.md) §4.
