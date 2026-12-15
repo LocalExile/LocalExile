@@ -2063,7 +2063,9 @@ at a time over the remaining duration (`base_skill_effect_duration` 1600 ms grow
 30 through `SkillDurationModifiers`: 5.44 s for 8 stages at level 1); re-channelling keeps the orb and its stages, and
 death, area change and reload retire it. The buff plays the client's channelling art, which draws the orb, so the
 server sends no orb object. Each shot is a `FrostFuryMortar` object glided to its cell at the row's 1500 units/s
-(`ProjectileSpeed`); the area hit and MiscAnimated `FrostFuryExplode` (250 ms) land on arrival.
+(`ProjectileSpeed`); the area hit and MiscAnimated `FrostFuryExplode` (250 ms) land on arrival. Terrain blocks the
+flight: a mortar stops at the first wall cell between the caster (or totem) and its landing cell, and the impact's
+area hit does not reach enemies behind terrain.
 The 0x1c1 trailing u32 list must not be empty for this buff: its visual starts the channelling art
 (`0x1415d17d0` → `0x1417b6030`), which reads list entries 1 and 2 (buff +0x80) without a length check, so an empty
 list faulted (`0xc0000005` at offset `0x17b6067`). Three entries (first form, not a totem) are enough.
