@@ -107,7 +107,13 @@ public sealed class PlayerMinions
     }
     public readonly List<Output> OutputQueue = [];
     public readonly List<FlaskReward> FlaskRewards = [];
-    public readonly HashSet<SpawnedMonster> Rewarded = [];
+    // Late kill notices must not pay twice, but the credit record need not keep a removed victim alive.
+    public sealed class KillCredits
+    {
+        readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpawnedMonster, object> victims = new();
+        public bool Add(SpawnedMonster victim) => victims.TryAdd(victim, this);
+    }
+    public readonly KillCredits Rewarded = new();
     public long StatRevision, PresentedStatRevision, AccountRevision, PresentedAccountRevision;
     public int? PendingLevelBefore;
     readonly Dictionary<uint, Minion> minions = [];
