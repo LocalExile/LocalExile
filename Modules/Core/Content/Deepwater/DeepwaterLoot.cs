@@ -994,6 +994,8 @@ internal static class DeepwaterLoot
     static readonly LootConstant RareChestItemsMinC = new("deepwater.rare_chest.items_min", 2),
         RareChestItemsMaxC = new("deepwater.rare_chest.items_max", 3),
         RareChestRarityPct = new("deepwater.rare_chest.rarity_pct", 100);
+    // loot_constants (deepwater.miniboss.unique_chance): chance for a miniboss to drop its unique.
+    static readonly LootConstant MinibossUniqueChance = new("deepwater.miniboss.unique_chance", 0.10);
     static int RareChestItemsMin => (int)RareChestItemsMinC.Value;
     static int RareChestItemsMax => Math.Max((int)RareChestItemsMaxC.Value, RareChestItemsMin);
 
@@ -1260,6 +1262,17 @@ internal static class DeepwaterLoot
                 var monsterRarity = roll.Monster.Rarity;
                 roll.AddTransform(drops => DeepwaterChartStats.ApplyDropTransforms(
                     drops, catalog, uniques, in capturedRules, monsterLevel, monsterRarity, rng, uniqueWeight));
+            }
+        }
+        if (roll.Monster.Rarity == MonsterRarity.Unique)
+        {
+            if (roll.Monster.VarietyId.Equals(DeepwaterCursedDucats.CaptainsbaneVariety, StringComparison.Ordinal))
+            {
+                if (rng.NextDouble() < MinibossUniqueChance.Value) roll.Items.Add("Dread Captain's Cutlass");
+            }
+            else if (roll.Monster.VarietyId.Equals(DeepwaterCursedDucats.FilthscrabbleVariety, StringComparison.Ordinal))
+            {
+                if (rng.NextDouble() < MinibossUniqueChance.Value) roll.Items.Add("The Draugur's Lantern");
             }
         }
         int stacks;
