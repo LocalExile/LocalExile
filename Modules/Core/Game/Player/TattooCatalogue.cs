@@ -14,6 +14,10 @@ public static class TattooCatalogue
     public static void LoadTattooCatalogueData()
     {
         Entries = Load();
+        ShipmentTattoos = [.. Entries.Where(entry => !entry.IsRunegraft && !entry.DropDisabled
+            && !entry.EventOnly && entry.Set is >= 0 and <= 2)];
+        PortTattoos = ShipmentTattoos.GroupBy(entry => entry.Set)
+            .ToDictionary(group => group.Key, group => group.ToArray());
     }
 
     /// <summary>One tattoo per client limit group (Loyalty, Attribute Notable, Ancestral, Keystone, Ascendancy),
@@ -77,6 +81,11 @@ public static class TattooCatalogue
     }
 
     static List<Entry> Entries = default!;
+    static Entry[] ShipmentTattoos = [];
+    static Dictionary<int, Entry[]> PortTattoos = [];
+
+    internal static IReadOnlyList<Entry> ShipmentPool(int? set = null) =>
+        set is int key ? PortTattoos.GetValueOrDefault(key, []) : ShipmentTattoos;
 
     public static IReadOnlyList<Entry> All => Entries;
 

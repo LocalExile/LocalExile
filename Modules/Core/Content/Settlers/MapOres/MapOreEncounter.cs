@@ -1003,20 +1003,24 @@ public sealed class MapOreEncounter
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
 
-        // Drop Runegrafts, currency, and gold piles.
         var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ 0x707));
         var drops = DropsFor(player);
         var items = new List<ItemDrops.Drop>();
+        var catalog = ItemsFor(player);
 
-        // 1-2 Runegrafts from 3.29 Runegraft pool.
-        if (MapOreTables.Runegrafts.Count > 0)
+        bool karui = node.Variant != 0;
+        var tattoos = TattooCatalogue.ShipmentPool();
+        var runegrafts = MapOreTables.Runegrafts;
+        int poolSize = karui ? tattoos.Count : runegrafts.Count;
+        if (poolSize > 0)
         {
             int runegraftCount = rng.Next(100) < LootConstants.Get("settlers.map_ore.shipment.runegraft_double_chance_pct", 35) ? 2 : 1;
             for (int r = 0; r < runegraftCount; r++)
             {
-                string rgId = MapOreTables.Runegrafts[rng.Next(MapOreTables.Runegrafts.Count)];
-                if (ItemsFor(player).Find(rgId) is { Supported: true } rgType)
-                    items.Add(new ItemDrops.Drop(ItemCatalog.Create(rgType) with { ItemLevel = (byte)state.AreaLevel }, rgType));
+                int pick = rng.Next(poolSize);
+                string id = karui ? tattoos[pick].Id : runegrafts[pick];
+                if (catalog.Find(id) is { Supported: true } type)
+                    items.Add(new ItemDrops.Drop(ItemCatalog.Create(type) with { ItemLevel = (byte)state.AreaLevel }, type));
             }
         }
 

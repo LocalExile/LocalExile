@@ -444,8 +444,7 @@ public static partial class Game
         var random = player.IncomingHitRandom;
         if (!attack.Spell && !attack.Secondary)
         {
-            int evasion = (int)Math.Max(0, m.Effects.Evasion((Monsters.BaseEvasion(m.Level) ?? 0) + m.Effects[Stat.BaseEvasionRating])
-                * (1 + m.Effects[Stat.GraceAuraEvasionRatingPlusPctFinal] / 100.0));
+            int evasion = m.Effects.Evasion(Monsters.BaseEvasion(m.Level) ?? 0);
             int accuracy = source.Effects.Accuracy(Monsters.BaseAccuracy(source.Variety, source.Level) ?? 0);
             accuracy = MonsterBlindRating(player, attacker, source, accuracy, now);
             if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(evasion, accuracy))) return false;

@@ -739,6 +739,15 @@ public static partial class Game
                 if (player.ElementalAilments.NextChangeAt(statsAt) is double change)
                     StatsChangeIn(change - statsAt);
             }
+            if (Get(Stat.LifeRecoveryRatePlusPctPerWitherOnSelf) is int perWither and not 0)
+            {
+                var (stacks, next) = PlayerWitherAt(player, statsAt);
+                if (stacks > 0)
+                {
+                    AddTo(stats, Stat.LifeRecoveryRatePlusPct, (long)stacks * perWither);
+                    StatsChangeIn(next - statsAt);
+                }
+            }
             if (Get(Stat.LifeAndEnergyShieldRecoveryRatePlusPct) is int sharedRecovery and not 0)
             {
                 AddTo(stats, Stat.LifeRecoveryRatePlusPct, sharedRecovery);

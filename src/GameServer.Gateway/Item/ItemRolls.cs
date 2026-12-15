@@ -183,15 +183,18 @@ public sealed class ItemRolls
         ItemPool(t, item, item.ItemLevel);
 
     /// <summary>The item's pool at a mod level cap (a currency's maximum mod level).</summary>
-    IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> ItemPool(ItemCatalog.BaseType t, Item item, int itemLevel)
+    IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> ItemPool(ItemCatalog.BaseType t, Item item, int itemLevel,
+        IReadOnlyCollection<string>? rolledTags = null)
     {
         var extra = new List<string>();
         var affixTag = ClusterJewels.ThemeOf(t, item)?.Tag ?? Program.GameLogicOrNull?.ItemAffixTag(item, catalog.Mods);
         if (!string.IsNullOrEmpty(affixTag)) extra.Add(affixTag);
         // An implicit's TagsKeys are item tags: the Originator's MapZanaInfluenced makes a map uber_tier_map.
         foreach (var mod in item.Mods)
-            if (mod.Section != ModSection.Explicit && catalog.Mods.ByHash(mod.Hash) is { AddedTags.Count: > 0 } row)
+            if ((mod.Section != ModSection.Explicit || t.Cluster is not null && rolledTags is null)
+                && catalog.Mods.ByHash(mod.Hash) is { AddedTags.Count: > 0 } row)
                 extra.AddRange(row.AddedTags);
+        if (rolledTags is not null) extra.AddRange(rolledTags);
         return PoolWithTags(t, itemLevel, item.Influences, extra);
     }
 
@@ -848,27 +851,37 @@ public sealed class ItemRolls
         }
         // A required-tag reforge must use the roll restrictions present before it removes the old explicits.
         var generation = requiredTag is not null ? rules : new MetacraftRules(item with { Mods = kept }, catalog.Mods);
-        IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel))
-            .Where(p => (!(respectMetamods || requiredTag is not null) || generation.Allows(p.Mod))
-                && (allow is null || allow(p.Mod))).ToList();
-        if (t_affixFilter is { } filter) pool = filter(pool);
+        HashSet<string>? rolledTags = t.Cluster is null ? null : new(StringComparer.Ordinal);
+        List<(ModCatalog.Mod Mod, int Weight)> CurrentPool()
+        {
+            var current = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel), rolledTags)
+                .Where(p => (!(respectMetamods || requiredTag is not null) || generation.Allows(p.Mod))
+                    && (allow is null || allow(p.Mod))).ToList();
+            if (t_affixFilter is { } filter) current = filter(current).ToList();
+            return current;
+        }
         var chosen = new List<ModCatalog.Mod>(count + 2);
         var usedHashes = new HashSet<uint>();
         var usedFamilies = new HashSet<int>();
         int prefixCount = 0, suffixCount = 0;
-        void Track(ModCatalog.Mod mod)
+        bool Track(ModCatalog.Mod mod)
         {
             chosen.Add(mod);
             usedHashes.Add(mod.Hash);
             if (mod.GenerationType == Prefix) prefixCount++;
             else if (mod.GenerationType == Suffix) suffixCount++;
             for (int f = 0; f < mod.Families.Count; f++) usedFamilies.Add(mod.Families[f]);
+            if (rolledTags is null || mod.AddedTags.Count == 0) return false;
+            int previousCount = rolledTags.Count;
+            rolledTags.UnionWith(mod.AddedTags);
+            return rolledTags.Count != previousCount;
         }
         for (int i = 0; i < kept.Count; i++)
             if (kept[i].Section == ModSection.Explicit && catalog.Mods.ByHash(kept[i].Hash) is { } km)
                 Track(km);
         int keptCount = chosen.Count;
         if (guaranteed is not null && guaranteed.CanGenerateWith(t.Tags, chosen)) Track(guaranteed);
+        var pool = CurrentPool();
 
         bool Fits(ModCatalog.Mod mod)
         {
@@ -899,7 +912,7 @@ public sealed class ItemRolls
                 pick -= p.Weight;
             }
             if (picked is null) return null;
-            Track(picked);
+            if (Track(picked)) pool = CurrentPool();
         }
         // The affinity recipes weight the rest of the pool by whether it shares a tag with the item's current affixes.
         HashSet<string>? affinityTags = null;
@@ -939,7 +952,7 @@ public sealed class ItemRolls
                 pick -= w;
             }
             if (picked is null) break;
-            Track(picked);
+            if (Track(picked)) pool = CurrentPool();
         }
         // Prefixes first, as the tooltip lists them.
         var explicits = chosen.Skip(keptCount).OrderBy(m => m.GenerationType).Select(m => m.Roll(ModSection.Explicit, rng));
