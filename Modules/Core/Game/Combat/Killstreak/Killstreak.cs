@@ -39,11 +39,12 @@ public static partial class Game
     static double KillstreakNow(Player player) =>
         Math.Max(ProjectileWorldTime(player), AreaTime(player));
 
-    // One stack for a kill, with the rest of what a lethal hit records (CaptureLethalStateLocked).
+    // One stack for a kill, with the rest of what a lethal hit records (CaptureLethalStateLocked), and for a party member's
+    // kill that Gravebind credits (ShareKill).
     static void KillstreakOnKillLocked(Player player, SpawnedMonster target)
     {
         if (!target.Hostile || player.PlayerLife == 0 || !CurrentGameWork || player.Closed || player.LeavingArea
-            || player.RageRetired || player.Paused || !KillstreakTracked(player)) return;
+            || player.RageRetired || player.Paused || !KillstreakTracked(player) || !player.KillstreakKills.Add(target)) return;
         player.Killstreak.GainQualified(KillstreakNow(player));
         PresentStats(player);
     }

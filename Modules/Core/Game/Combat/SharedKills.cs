@@ -90,6 +90,11 @@ public static partial class Game
                         && HasGravebind(other) && Dist(other.Walk.Position(AreaTime(other)), at) <= GravebindRadius
                         && ClaimGravebindPartyKill(m))
                     {
+                        using (ProjectileMutation(other, advance: false))
+                        {
+                            RampageOnKillLocked(other, m);
+                            KillstreakOnKillLocked(other, m);
+                        }
                         if (ChargesOnKillEvent(other, m, skillStats: null) is { } killEvent && other.PlayerLife > 0)
                             GainAfterKillRecovery(other, killEvent);
                         var sources = ReadEquippedLocalKillFlags(other);
