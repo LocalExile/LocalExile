@@ -320,14 +320,19 @@ public static partial class Game
         int physicalIncrease = effects[Stat.PhysicalDamageTakenPlusPct];
         double physicalTaken = physicalIncrease == 0 ? generalTaken : effects.DamageTaken(spellHit, increasedTaken + physicalIncrease);
         int prevented = 0;
+        bool suppressed = false;
         if (spellHit)
         {
             long chance = effects[Stat.BaseSpellSuppressionChancePct];
             if (Player(Stat.MinionsGainYourSpellSuppressionChance) != 0)
                 chance += SpellDefences(player, currentPlayer, now).Suppression;
-            if (chance > 0 && RandomRolls.Chance((int)Math.Min(chance, 100), 100, random))
+            suppressed = chance > 0 && RandomRolls.Chance((int)Math.Min(chance, 100), 100, random);
+            if (suppressed)
                 prevented = Math.Clamp(DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed], 0, 100);
         }
+        if (suppressed && !reflectedPhysical && source.Hostile && !source.Dead && source.Life > 0
+            && effects[Stat.DebilitateEnemiesForXMillisecondsWhenSuppressingTheirSpell] is > 0 and var debilitateMs)
+            ApplyDebilitateLocked(player, attacker, source, now, debilitateMs / 1000d);
         var rejuvenation = RejuvenationTotemAt(player, m.Walk.Position(now));
         uint shieldBefore = g.Shield;
         long damage = 0, nonChaos = 0, damageAfterInterception = 0;
