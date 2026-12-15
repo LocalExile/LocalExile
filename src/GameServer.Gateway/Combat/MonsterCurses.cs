@@ -26,6 +26,9 @@ public sealed class MonsterCurses(Action? changed = null)
                 return (int)Math.Clamp(Quantities.OfDouble("curse_magnitude_scaled_stat", code, ScaledInputs, [p.Value, factor, More]), int.MinValue, int.MaxValue);
             });
         }
+        /// <summary>The effect as a percentage of the curse's base effect.</summary>
+        public double Percent(int received, bool amplified) =>
+            Math.Max(0, 1 + ((long)Increased + received + (amplified ? Amplify : 0)) / 100d) * More * 100;
     }
 
     public sealed record Curse(uint Caster, string Effect, ushort Skill, ushort Row, ushort Buff,
@@ -56,6 +59,11 @@ public sealed class MonsterCurses(Action? changed = null)
         /// <summary>Damage taken added late in the curse (The Felbog Fang: 75% of its duration expired) and when.</summary>
         public int LateDamageTaken { get; init; }
         public double LateDamageTakenAt { get; init; } = double.PositiveInfinity;
+        /// <summary>Fated End: the increased effect gained so far, when the next 20% come (real seconds, not the curse's clock), and the
+        /// percentage of base effect that ends the hex (0: none).</summary>
+        public int Gained { get; init; }
+        public double GainsAt { get; init; } = double.PositiveInfinity;
+        public int EndsAtEffect { get; init; }
         public double SoulAt { get; init; } = double.PositiveInfinity;
         public IReadOnlyDictionary<uint, int>? AmplifiedStats { get; init; }
         public Magnitude? EffectMagnitude { get; init; }
@@ -297,8 +305,8 @@ public sealed class MonsterCurses(Action? changed = null)
 
     public Curse WithReceivedEffect(Curse curse) => curse.EffectMagnitude is not { } magnitude ? curse : curse with
     {
-        Stats = magnitude.Scale(ReceivedCurseEffect, curse.HasAmplified),
-        AmplifiedStats = magnitude.Amplify != 0 && !curse.HasAmplified ? magnitude.Scale(ReceivedCurseEffect, true) : null,
+        Stats = magnitude.Scale(ReceivedCurseEffect + curse.Gained, curse.HasAmplified),
+        AmplifiedStats = magnitude.Amplify != 0 && !curse.HasAmplified ? magnitude.Scale(ReceivedCurseEffect + curse.Gained, true) : null,
     };
 
     public void SetReceivedCurseEffect(int value)
@@ -525,20 +533,35 @@ public sealed class MonsterCurses(Action? changed = null)
         return recipients;
     }
 
+    bool ReachedEnd(Curse curse) => curse.EndsAtEffect > 0 && curse.EffectMagnitude is { } magnitude
+        && magnitude.Percent(ReceivedCurseEffect + curse.Gained, curse.HasAmplified) >= curse.EndsAtEffect - 1e-6;
+
     public void Expire(double now) => Expire(now, rewardSouls: false);
 
     public void Expire(double now, bool rewardSouls)
     {
         if (rewardSouls) SettleSoulThresholds(now);
         bool changed = false;
-        foreach (var c in Applications.Where(c => c.Until <= now || c.AmplifiesAt <= now).ToArray())
+        foreach (var c in Applications.Where(c => c.Until <= now || c.AmplifiesAt <= now || c.GainsAt <= now || ReachedEnd(c)).ToArray())
         {
-            if (c.Until <= now) changed |= End(c, now: now);
-            else if (c.AmplifiedStats is { } amplified)
+            if (c.Until <= now)
             {
-                Store(c with { Stats = amplified, AmplifiesAt = double.PositiveInfinity, AmplifiedStats = null, HasAmplified = true });
-                changed = true;
+                changed |= End(c, now: now);
+                continue;
             }
+            var next = c;
+            if (c.AmplifiesAt <= now && c.AmplifiedStats is { } amplified)
+                next = c with { Stats = amplified, AmplifiesAt = double.PositiveInfinity, AmplifiedStats = null, HasAmplified = true };
+            if (next.GainsAt <= now)
+            {
+                int steps = 1 + (int)(now - next.GainsAt);
+                next = WithReceivedEffect(next with { Gained = next.Gained + 20 * steps, GainsAt = next.GainsAt + steps });
+            }
+            bool ended = ReachedEnd(next);
+            if (!ended && ReferenceEquals(next, c)) continue;
+            Store(next);
+            if (ended) End(next, now: now);
+            changed = true;
         }
         if (changed) Rebuild();
     }
