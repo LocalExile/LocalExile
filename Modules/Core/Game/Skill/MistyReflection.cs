@@ -26,12 +26,17 @@ public static partial class Game
 
     static void MistyReflectionAppeared(Player player, GolemState.Golem clone, SupportedGem gem, double now)
     {
-        var at = clone.Monster.Walk.Position(now);
         player.Area.Buffs.Set(clone.Id, new(MirageWarriorDisplayBuffRow, Visual: MistyReflectionVisual,
             U68: Buff.Seconds(player.Summons.Until[clone.Id] - now)));
         int radius = SkillRadius(player, gem.Stats, spell: true, gem.Effect);
         double seconds = FlaskGrounds.TauntSeconds * Math.Max(0, 1 + PlayerStat(player, Stat.TauntDurationPlusPct) / 100d);
+        TauntFromSummonLocked(player, clone, radius, seconds, now);
+    }
+
+    static void TauntFromSummonLocked(Player player, GolemState.Golem clone, int radius, double seconds, double now)
+    {
         if (seconds <= 0) return;
+        var at = clone.Monster.Walk.Position(now);
         foreach (var (id, enemy) in player.Area.MonstersNear(at, radius))
         {
             if (!MistyReflectionEnemy(enemy) || MonsterAsleep(player, id) || Dist(at, enemy.Walk.Position(now)) > radius

@@ -376,6 +376,10 @@ public static partial class Game
             ApplyShieldShatterStats(player, stats);
             ApplyDancingDervishStats(player, stats);
             ApplyThirstForBloodStats(player, stats);
+            if (player.Stance == StanceCatalog.SandSelection)
+                AddTo(stats, Stat.SkillAreaOfEffectPlusPct, GetIn(stats, Stat.SkillAreaOfEffectPlusPctInSandStance));
+            else
+                AddTo(stats, Stat.DamagePlusPct, GetIn(stats, Stat.DamagePlusPctWhileInBloodStance));
             List<AuraCatalog.Aura> auras;
             auras = AffectingAuras(player);
             KeepOnlyAdditionalTyrantAuraStats(player, auras);
@@ -574,8 +578,14 @@ public static partial class Game
         // The overcapped lightning resistance's increased crit (PoolsFor derived it once into Pools): the spell consumers read
         // the raw increased stats here (SpellCriticalStrike), while the attack and panel chances already fold the same value
         // into the pools. Additive with whatever won above, as a derived stat source.
-        Step(PlayerStatStep.OvercapCrit, (player, stats, _) =>
+        Step(PlayerStatStep.OvercapCrit, (player, stats, outputs) =>
         {
+            if (player.Pools.LightningOvercapManaPct != 0 && outputs.Sources is { } sources)
+            {
+                int Get(uint key) => sources.GetValueOrDefault(key);
+                AddTo(stats, Stat.DamagePlusPct,
+                    Hierophant.DamageFromMana(Get, player.Pools.LightningOvercapManaPct) - Hierophant.DamageFromMana(Get));
+            }
             if (player.Pools.LightningOvercapCritPct is int overCrit and not 0 && Stat.CriticalStrikeChancePlusPct is var critInc)
                 stats[critInc] = (int)Math.Clamp((long)stats.GetValueOrDefault(critInc) + overCrit, int.MinValue, int.MaxValue);
             bool firePenetration = GetIn(stats, Stat.OvercappedFireResistanceGainAsFirePenetration) != 0;

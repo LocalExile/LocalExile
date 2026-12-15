@@ -83,11 +83,19 @@ internal static class Investigation
         // The tutorial replies to Jun with 0x0082 option 7 (NPCTalk 1916) as the board closes.
         // Keep the original conversation for its normal availability and finish-script checks.
         bool tutorial = talk.Row == 1915;
+        var instance = player.Instance;
         if (!tutorial) await WorldOf(player).NpcClose("0x0084 close Jun dialogue for Investigation");
+        if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) return true;
         var board = Load(player);
         await Progress(player, board);
         if (await Show(player, board))
+        {
+            if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) return true;
+            // A map that is gone still owes its choices: Jun presents the next one instead of the plain board.
+            if (!tutorial && await BetrayalReceipts.Offer(player, board)) return true;
+            if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) return true;
             await Send(player, InstanceWaypoints.OpenUi(Window, tutorial ? 1u : 0u), "0x007b BetrayalTraitorsWindow");
+        }
         return true;
     }
 
@@ -138,10 +146,14 @@ internal static class Investigation
 
     // Jun's gossip is filtered before opening the Investigation. Restore old boards on entry
     // and recognise a carried Syndicate Medallion (MapDeviceRecipes.MastermindsLair).
+    internal static bool InTownOrHideout(Player player) => player.Layout.Hash is 0x23f3 or 0xf580 or 0xb4e7
+        || HideoutCatalog.ByArea(player.Layout.Hash) != null;
+
+    internal static bool InHub(Player player) => InTownOrHideout(player) || player.Layout.Id == "2_9_4";
+
     internal static async Task EnterHub(Player player)
     {
-        if (player.Layout.Hash is not (0x23f3 or 0xf580 or 0xb4e7) && player.Layout.Id != "2_9_4"
-            && HideoutCatalog.ByArea(player.Layout.Hash) == null) return;
+        if (!InHub(player)) return;
         var known = player.Character.LeagueQuestFlags;
         if (!known.Contains(SyndicateLeader) && ItemsFor(player).ById(BetrayalRewards.Key) is { } key
             && ItemsOf(player).Items(PlayerInventories.MainInventory).Any(i => i.Item.TypeHash == key.Hash))

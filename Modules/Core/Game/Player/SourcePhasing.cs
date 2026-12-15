@@ -16,7 +16,7 @@ public static partial class Game
                 || Get(Stat.GainPhasingWhileAffectedByHaste) > 0 && auras.Contains("haste")
                 || Get(Stat.GainPhasingIfSuppressedSpellRecently) > 0 && recent.Contains(StatConditions.SuppressedSpell)
                 || Get(Stat.GainPhasingFor4SecondsOnBeginEsRecharge) > 0 && recent.Contains(StatConditions.EnergyShieldRechargeStarted));
-        bool phase = source || player.Phasing || now < player.PhasingUntil || player.Reservations.CatPhasing;
+        bool phase = source || player.Phasing || now < player.TimedPhasingUntil || player.Reservations.CatPhasing;
         return WithFlags(captured, ("source_phasing", source), ("_while_phasing", phase), ("_while_you_have_phasing", phase));
     }
 

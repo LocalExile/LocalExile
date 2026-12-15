@@ -20,7 +20,10 @@ public static class MercenaryEquipment
         bool IsBow,
         bool IsWand,
         bool IsMelee,
-        bool IsTwoHand);
+        bool IsTwoHand)
+    {
+        public IReadOnlyDictionary<uint, int>? LocalStats { get; init; }
+    }
 
     /// <summary>Resolved weapon, shield, and quiver loadout for a mercenary.</summary>
     public sealed record EquippedWeapons(
@@ -602,7 +605,7 @@ public static class MercenaryEquipment
             bool isWand = string.Equals(bt.Class, "Wand", StringComparison.OrdinalIgnoreCase);
             bool isTwoHand = TwoHandClasses.Contains(bt.Class);
             return new WeaponHand(calc.Damage, calc.AttackMs, baseCrit, effRange, bt.Class,
-                isBow, isWand, IsMelee: !isBow && !isWand, isTwoHand);
+                isBow, isWand, IsMelee: !isBow && !isWand, isTwoHand) { LocalStats = local };
         }
 
         foreach (var invItem in items)

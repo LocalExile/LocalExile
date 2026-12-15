@@ -50,6 +50,12 @@ public sealed class MonsterCurses(Action? changed = null)
         public ushort VisibleRow(double now) => Delayed is { } later && now >= later.StartsAt ? later.Row : Row;
         public double AmplifiesAt { get; init; } = double.PositiveInfinity;
         public double MaledictionAt { get; init; } = double.PositiveInfinity;
+        /// <summary>A hinder that starts late in the curse (The Felbog Fang: 25% of its duration expired) and when.</summary>
+        public int LateHinderPct { get; init; }
+        public double LateHinderAt { get; init; } = double.PositiveInfinity;
+        /// <summary>Damage taken added late in the curse (The Felbog Fang: 75% of its duration expired) and when.</summary>
+        public int LateDamageTaken { get; init; }
+        public double LateDamageTakenAt { get; init; } = double.PositiveInfinity;
         public double SoulAt { get; init; } = double.PositiveInfinity;
         public IReadOnlyDictionary<uint, int>? AmplifiedStats { get; init; }
         public Magnitude? EffectMagnitude { get; init; }
@@ -208,11 +214,12 @@ public sealed class MonsterCurses(Action? changed = null)
         double until = double.NegativeInfinity;
         int pct = 0;
         foreach (var curse in Applications)
-            if (curse.HinderPct > 0 && curse.Until > now)
-            {
-                pct = Math.Max(pct, curse.HinderPct);
-                until = Math.Max(until, curse.Until);
-            }
+        {
+            int own = curse.LateHinderAt <= now ? Math.Max(curse.HinderPct, curse.LateHinderPct) : curse.HinderPct;
+            if (own <= 0 || curse.Until <= now) continue;
+            pct = Math.Max(pct, own);
+            until = Math.Max(until, curse.Until);
+        }
         return (until, pct);
     }
 
@@ -229,10 +236,14 @@ public sealed class MonsterCurses(Action? changed = null)
     public int DamageTaken(double now)
     {
         if (!hasCursedDamageTaken) return 0;
-        int pct = 0;
+        int basePct = 0, latePct = 0;
         foreach (var curse in Applications)
-            if (curse.Until > now) pct = Math.Max(pct, curse.CursedDamageTaken);
-        return pct;
+            if (curse.Until > now)
+            {
+                basePct = Math.Max(basePct, curse.CursedDamageTaken);
+                if (curse.LateDamageTakenAt <= now) latePct = Math.Max(latePct, curse.LateDamageTaken);
+            }
+        return (int)Math.Min(int.MaxValue, (long)basePct + latePct);
     }
 
     public double LifeRegenerationTime(double from, double until, int increased, Func<double, double, double> elapsed,
@@ -556,6 +567,8 @@ public sealed class MonsterCurses(Action? changed = null)
                 Delayed = curse.Delayed is { } delayed ? delayed with
                 { StartsAt = RecipientEffectTime.RetimedDeadline(delayed.StartsAt, now, curse.Rate, rate) } : null,
                 MaledictionAt = RecipientEffectTime.RetimedDeadline(curse.MaledictionAt, now, curse.Rate, rate),
+                LateHinderAt = RecipientEffectTime.RetimedDeadline(curse.LateHinderAt, now, curse.Rate, rate),
+                LateDamageTakenAt = RecipientEffectTime.RetimedDeadline(curse.LateDamageTakenAt, now, curse.Rate, rate),
                 SoulAt = RecipientEffectTime.RetimedDeadline(curse.SoulAt, now, curse.Rate, rate),
             });
         }
@@ -572,9 +585,9 @@ public sealed class MonsterCurses(Action? changed = null)
         {
             nextSoulAt = Math.Min(nextSoulAt, curse.SoulAt);
             hasRegenerationReduction |= curse.PreventsLifeRegeneration || curse.LifeRegenerationPct != 0;
-            hasHinder |= curse.HinderPct > 0;
+            hasHinder |= curse.HinderPct > 0 || curse.LateHinderPct > 0;
             hasUnnerve |= curse.Unnerves;
-            hasCursedDamageTaken |= curse.CursedDamageTaken > 0;
+            hasCursedDamageTaken |= curse.CursedDamageTaken > 0 || curse.LateDamageTaken > 0;
             hasCriticalPrevention |= curse.PreventsCriticalStrikes;
             hasDelayedBuff |= curse.Delayed is not null;
             hasMalediction |= double.IsFinite(curse.MaledictionAt);

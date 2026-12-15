@@ -243,12 +243,25 @@ public static partial class Game
         double amplifiesAt = amplify == 0 ? double.PositiveInfinity : now + (until - now) / 2;
         double maledictionAt = !hexUnaffected && !definition.Mark && double.IsFinite(until) && Get(Stat.WhileCurseIs33PctExpiredMalediction) != 0
             ? now + (until - now) / 3 : double.PositiveInfinity;
+        bool lateStages = !hexUnaffected && !definition.Mark && double.IsFinite(until) && until > now;
+        int lateHinder = lateStages ? Get(Stat.WhileCurseIs25PctExpiredHinderEnemyPct) : 0;
+        double lateHinderAt = lateHinder > 0 ? now + (until - now) / 4 : double.PositiveInfinity;
+        int lateDamageTaken = lateStages ? Get(Stat.WhileCurseIs75PctExpiredEnemyDamageTakenPlusPct) : 0;
+        double lateDamageTakenAt = lateDamageTaken > 0 ? now + (until - now) * .75 : double.PositiveInfinity;
         bool amplified = false;
         if (transferred is not null)
         {
             until = RecipientEffectTime.RetimedDeadline(transferred.Until, now, transferred.Rate, rate);
             amplifiesAt = RecipientEffectTime.RetimedDeadline(transferred.AmplifiesAt, now, transferred.Rate, rate);
             maledictionAt = RecipientEffectTime.RetimedDeadline(transferred.MaledictionAt, now, transferred.Rate, rate);
+            lateHinder = hexUnaffected ? 0 : transferred.LateHinderPct;
+            lateHinderAt = lateHinder > 0
+                ? RecipientEffectTime.RetimedDeadline(transferred.LateHinderAt, now, transferred.Rate, rate)
+                : double.PositiveInfinity;
+            lateDamageTaken = hexUnaffected ? 0 : transferred.LateDamageTaken;
+            lateDamageTakenAt = lateDamageTaken > 0
+                ? RecipientEffectTime.RetimedDeadline(transferred.LateDamageTakenAt, now, transferred.Rate, rate)
+                : double.PositiveInfinity;
             soulAt = transferred.SoulAt > now
                 ? RecipientEffectTime.RetimedDeadline(transferred.SoulAt, now, transferred.Rate, rate)
                 : double.PositiveInfinity;
@@ -321,6 +334,10 @@ public static partial class Game
             SkillEffectSeconds = effect == PenanceMarkEffect
                 ? SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), n => GolemStat(playerStats, n), Own) : 0,
             MaledictionAt = maledictionAt,
+            LateHinderPct = lateHinder,
+            LateHinderAt = lateHinderAt,
+            LateDamageTaken = lateDamageTaken,
+            LateDamageTakenAt = lateDamageTakenAt,
             SoulAt = soulAt,
             AlchemistGround = effect == "AlchemistsMark" ? AlchemistGroundFor(player, curseStats, playerStats) : null,
             TriggerOnEnd = endTrigger,
@@ -1219,6 +1236,7 @@ public static partial class Game
                 m.Ignites.SetExpiryRate(now, rate); m.Poisons.SetExpiryRate(now, rate); m.Ailments.SetExpiryRate(now, rate);
                 m.RetimeSourceMarks(InflictedKeys[(int)AilmentType.Poison], now, oldRate, rate);
                 RetimeGlacialCageChills(m, now, oldRate, rate);
+                RetimePetrification(player.Area, id, m, now, oldRate, rate);
                 m.Decay.SetExpiryRate(now, rate);
                 RetimeSearingBondBurns(m, now, rate);
                 if (!m.Contagion.Idle) m.Contagion.SetExpiryRate(now, rate);
@@ -1228,6 +1246,8 @@ public static partial class Game
                 m.RuleAilments.SetExpiryRate(now, rate);
                 m.SpiderWebs.SetExpiryRate(now, rate);
                 m.TauntedUntil = RecipientEffectTime.RetimedDeadline(m.TauntedUntil, now, oldRate, rate);
+                m.IntimidatedUntil = RecipientEffectTime.RetimedDeadline(m.IntimidatedUntil, now, oldRate, rate);
+                if (IntimidateStunDurations.TryGetValue(m, out var intimidate)) intimidate.Retime(now, oldRate, rate);
                 m.CoveredInFrostUntil = RecipientEffectTime.RetimedDeadline(m.CoveredInFrostUntil, now, oldRate, rate);
                 if (m.CoveredInAshUntil > now)
                 {
