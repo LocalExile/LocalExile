@@ -351,7 +351,7 @@ public sealed partial class ProjectileRuntime
                 var delta = target.Position(Now) - centre;
                 if (inverseLengthSquared > 0)
                     delta -= halfSegment * Math.Clamp(delta.Dot(halfSegment) * inverseLengthSquared, -1, 1);
-                double limit = radius + target.Radius + CircleTolerance;
+                double limit = radius + (recipe.IncludeTargetSize ? Math.Max(target.Radius, target.Size) : target.Radius) + CircleTolerance;
                 if (Math.Abs(delta.X) <= limit && Math.Abs(delta.Y) <= limit
                     && delta.X * delta.X + delta.Y * delta.Y <= limit * limit
                     && (coneEdge <= -1 || delta.Dot(axis) >= coneEdge * delta.Length))
