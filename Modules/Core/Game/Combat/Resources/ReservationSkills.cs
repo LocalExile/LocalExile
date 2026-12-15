@@ -159,6 +159,7 @@ public static partial class Game
             var rows = AilmentPanelStats.Compute(new("secondary", Spell: false) { CapturePoisonAgainstVines = true }, woven, conversion, TargetStat,
                 increased + target.AilmentIncrease);
             var ignite = IgniteSettingsFrom(rows, "secondary", TargetStat, player);
+            if (aura.EffectId == "HeraldOfThunder") ignite = VoraciousFlame(ignite, TargetStat);
             var poison = PoisonSettingsFrom(rows, "secondary", TargetStat, player: player);
             double hitMore = target.HitMore * (loneMessenger ? 2 : 1) * farewellMore;
             double ailmentMore = target.AilmentMore * (loneMessenger ? 1.5 : 1) * farewellMore;
