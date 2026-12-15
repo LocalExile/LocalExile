@@ -75,6 +75,16 @@ public static class BlightSpores
     static readonly IReadOnlyDictionary<uint, int> EnemySlowStats =
         new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -25 };
 
+    static (BlightTables.SporeAura Aura, IReadOnlyDictionary<uint, int> Stats)? CachedSpeedSporeStats;
+
+    static IReadOnlyDictionary<uint, int> SpeedSporeStatsFor(BlightTables.SporeAura aura)
+    {
+        if (CachedSpeedSporeStats is { } cached && ReferenceEquals(cached.Aura, aura)) return cached.Stats;
+        var stats = SporeStatsFor(aura);
+        CachedSpeedSporeStats = (aura, stats);
+        return stats;
+    }
+
     // 3.29 ReminderTextFungalGround / BuffDefinitions 1413 (fungal_ground): enemies on your Fungal Ground have -10% to all Resistances.
     static readonly IReadOnlyDictionary<uint, int> FungalEnemyDebuffStats =
         new Dictionary<uint, int>
@@ -339,15 +349,19 @@ public static class BlightSpores
         if (IsMonsterRunner(player))
         {
             bool anyEnemySpore = false;
+            BlightTables.SporeAura? speedAura = null;
             if (liveSpores is not null)
             {
                 for (int i = 0; i < liveSpores.Count; i++)
-                    if (liveSpores[i].Aura.AffectsEnemies) { anyEnemySpore = true; break; }
+                {
+                    var aura = liveSpores[i].Aura;
+                    if (aura.AffectsEnemies) anyEnemySpore = true;
+                    if (speedAura is null && aura.Row == 0) speedAura = aura;
+                }
             }
             bool anyEnemyFungal = fungalZones is { Count: > 0 };
-            var speed = liveSpores?.FirstOrDefault(sp => sp.Aura.Row == 0);
-            var speedStats = speed is null ? null : SporeStatsFor(speed.Aura);
-            if (!anyEnemySpore && !anyEnemyFungal && speed is null)
+            var speedStats = speedAura is null ? null : SpeedSporeStatsFor(speedAura);
+            if (!anyEnemySpore && !anyEnemyFungal && speedAura is null)
             {
                 ClearTrackedMonsterDebuffs(player);
                 return;
@@ -360,9 +374,18 @@ public static class BlightSpores
                 {
                     if (m.AlliedMinion && m.OwnerId is not null)
                     {
-                        var at = m.Walk.Position(now);
-                        bool covered = !m.Dead && m.Life > 0 && speedStats is not null
-                            && liveSpores!.Any(sp => sp.Aura.Row == 0 && global::Game.Dist(at, (sp.X, sp.Y)) <= sp.Aura.Radius);
+                        bool covered = false;
+                        if (!m.Dead && m.Life > 0 && speedStats is not null && liveSpores is not null)
+                        {
+                            var at = m.Walk.Position(now);
+                            for (int i = 0; i < liveSpores.Count; i++)
+                            {
+                                var sp = liveSpores[i];
+                                if (sp.Aura.Row != 0) continue;
+                                double dx = sp.X - at.X, dy = sp.Y - at.Y;
+                                if (dx * dx + dy * dy <= (double)sp.Aura.Radius * sp.Aura.Radius) { covered = true; break; }
+                            }
+                        }
                         if (covered != m.TemporaryStats.ContainsKey(MinionSpeedKey))
                         {
                             if (covered) m.SetTemporaryStats(MinionSpeedKey, speedStats!);

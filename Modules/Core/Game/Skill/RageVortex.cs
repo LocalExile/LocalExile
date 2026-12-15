@@ -192,9 +192,21 @@ public static partial class Game
                         { Hostile: true, Dead: false, Life: > 0, WorldHidden: false }
                         && !ArenaHazards.Untargetable(Player, monster)
                         && Dist(centre, monster.Walk.Position(seconds)) <= radius;
-                    bool slowed = area.Driven
-                        ? nearby.Any(id => area.Monsters.TryGetValue(id.Value, out var monster) && InStorm(monster))
-                        : area.Monsters.Values.Any(InStorm);
+                    bool slowed = false;
+                    if (area.Driven)
+                    {
+                        for (int i = 0; i < nearby.Count; i++)
+                            if (area.Monsters.TryGetValue(nearby[i].Value, out var monster) && InStorm(monster))
+                            {
+                                slowed = true;
+                                break;
+                            }
+                    }
+                    else
+                    {
+                        foreach (var monster in area.Monsters.Values)
+                            if (InStorm(monster)) { slowed = true; break; }
+                    }
                     if (initial || slowed != storm.Slowed)
                     {
                         storm.SetSlowed(when, slowed);

@@ -116,6 +116,7 @@ public static partial class Game
             double noticeFactor;
             public List<(MonsterSurround.Asker Asker, SpawnedMonster M, double D)>? Askers;
             public List<(MonsterSurround.Asker Asker, SpawnedMonster M, TotemState.Totem Totem)>? DecoyChasers;
+            List<EntityId>? rivalNear;
 
             // The acting player's stealth-reduced notice range, one stat lookup for the whole pass (as before).
             public double NoticeFactor() =>
@@ -139,6 +140,7 @@ public static partial class Game
                 noticeFactor = double.NaN;
                 Askers = null;
                 DecoyChasers = null;
+                rivalNear = null;
             }
 
             bool AttackRival(uint id, SpawnedMonster m, (int X, int Y) at, double distance)
@@ -148,12 +150,31 @@ public static partial class Game
                 double best = Math.Min(distance, Math.Max(4, attack.Range) + 2);
                 SpawnedMonster? rival = null;
                 uint target = 0;
-                foreach (var (otherId, other) in player.Area.MonstersNear(at, best))
+                var area = player.Area;
+                if (area.Driven)
                 {
-                    if (!other.Hostile || other.Dead || other.Invulnerable || traitor == MapScarabPacks.IsTraitor(other.Variety)) continue;
+                    rivalNear ??= [];
+                    rivalNear.Clear();
+                    area.Grid.Near(at, best + GameArea.WalkSlack, rivalNear);
+                    for (int i = 0; i < rivalNear.Count; i++)
+                    {
+                        uint otherId = rivalNear[i].Value;
+                        if (otherId == id || !area.Monsters.TryGetValue(otherId, out var other)) continue;
+                        CheckCandidate(otherId, other);
+                    }
+                }
+                else
+                {
+                    foreach (var (otherId, other) in area.Monsters)
+                        if (otherId != id) CheckCandidate(otherId, other);
+                }
+
+                void CheckCandidate(uint otherId, SpawnedMonster other)
+                {
+                    if (other.WorldHidden || !MinionMayTarget(other) || traitor == MapScarabPacks.IsTraitor(other.Variety)) return;
                     var cell = other.Walk.Position(now);
                     double reach = Dist(at, cell);
-                    if (reach >= best || player.Layout.Sight is { } sight && !GameServer.Core.World.ClientPathfinder.LineBelow(at, cell, sight, 1)) continue;
+                    if (reach >= best || player.Layout.Sight is { } sight && !GameServer.Core.World.ClientPathfinder.LineBelow(at, cell, sight, 1)) return;
                     best = reach;
                     rival = other;
                     target = otherId;
