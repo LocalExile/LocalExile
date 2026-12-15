@@ -685,6 +685,15 @@ public sealed partial class MercenaryModule
         // Actor skills name rolled slots (0x8080 + 0x400*index); the AI orders the same ids.
         baseKit = [.. MercenaryActorSkills.RemapKit(baseKit, merc.Skills, encounter: false)];
 
+        for (int i = 0; i < baseKit.Count; i++)
+        {
+            var entry = baseKit[i];
+            if (skills.EffectId(entry.Effect) == "LightningWarpTrapsMercenary")
+            {
+                var payload = entry.Attack.Trap ?? entry.Attack;
+                baseKit[i] = entry with { Attack = entry.Attack with
+                    { Use = null, Trap = payload with { Use = null, Trap = null } } };
+            }
             if (entry.Attack.Projectile is null
                 && skills.EffectId(entry.Effect) is "KineticBlastAltMercenary" or "PowerSiphonMercenary")
                 baseKit[i] = entry with { Attack = entry.Attack with
@@ -692,6 +701,8 @@ public sealed partial class MercenaryModule
             if (skills.EffectId(entry.Effect) == "SmokeMineMercenary")
                 baseKit[i] = entry with { Attack = entry.Attack with
                     { Use = null, Range = Math.Max(45, entry.Attack.Range), Trap = entry.Attack with { Use = null, Trap = null } } };
+        }
+
         // Scale each kit skill's Attack once using equipped weapon, build ExtraStats, gear, supports, and Luminary bonuses
         // so Actor.Skills wire records carry accurate attack/cast times, projectile counts, and damage.
         var scaledKit = new List<MonsterKitSkill>(baseKit.Count);
@@ -1788,6 +1799,21 @@ public sealed partial class MercenaryModule
             }
 
             var payload = trap.Payload;
+            if (SkillsFor(player).EffectId(trap.Effect) == "LightningWarpTrapsMercenary")
+            {
+                var destination = player.Layout.Near(triggerAt);
+                if (trap.HasVisual && trap.At != destination)
+                    (trapDetonations ??= []).Add((trap.Id, InstanceProtocol.Teleport(trap.Id, destination.X, destination.Y)));
+                var scaled = EvaluateForEffectLocked(player, comp, trap.Effect, payload, null, now,
+                    useOffHand: false, useOverrideBase: true).Attack;
+                double radius = scaled.AreaRadius > 0 ? scaled.AreaRadius : 16;
+                ApplyCompanionAreaDamageLocked(player, comp, trap.Effect, payload, trap.At, radius, now,
+                    useOffHand: false, useOverrideBase: true);
+                if (destination != trap.At)
+                    ApplyCompanionAreaDamageLocked(player, comp, trap.Effect, payload, destination, radius, now,
+                        useOffHand: false, useOverrideBase: true);
+                continue;
+            }
             if (IsLightningSpireTrap(SkillsFor(player).EffectId(trap.Effect)))
             {
                 StartCompanionLightningSpireLocked(player, comp, trap, now);
@@ -3107,6 +3133,17 @@ public sealed partial class MercenaryModule
         int count = Math.Min(limit, Math.Clamp(1 + off.ExtraTrapsToThrow, 1, 6));
         var aim = !pending.Target.Dead && MinionMayTarget(pending.Target) ? pending.Target.Walk.Position(now) : pending.Aim;
         var catalog = SkillsFor(player);
+        if (catalog.EffectId(effect) == "LightningWarpTrapsMercenary")
+        {
+            var source = comp.Monster.Walk.Position(now);
+            double distance = Dist(source, aim);
+            if (distance > 1)
+            {
+                double offset = Math.Min(8, distance / 2) / distance;
+                aim = player.Layout.Near((aim.X + (int)Math.Round((source.X - aim.X) * offset),
+                    aim.Y + (int)Math.Round((source.Y - aim.Y) * offset)));
+            }
+        }
         var native = GolemData.TrySkill(catalog, effect, comp.Mercenary.Level, out var ns) ? ns.Item2 : new Dictionary<uint, int>();
         double lifetime = native.GetValueOrDefault(Stat.BaseTrapDuration) is > 0 and var ms ? ms / 1000.0 : 4.0;
         bool smokeMine = catalog.EffectId(effect) == "SmokeMineMercenary";
