@@ -391,7 +391,8 @@ public static partial class Game
             {
                 double armour = GolemArmour(g, now);
                 double reduction = Math.Min(.9, armour / Math.Max(1, armour + 5 * value)
-                    + (effects.PhysicalReduction - CrushReduction(m, now)) / 100.0);
+                    + (effects.PhysicalReduction - CrushReduction(m, now)
+                        + (m.Walk.Moving(now) ? 0 : effects[Stat.PhysicalDamageReductionRatingPctWhileNotMoving])) / 100.0);
                 value = (int)Math.Round(value * (1 - reduction));
                 if (!attack.Spell && !attack.Secondary)
                     value = WardBreakEffects.RangedPhysical(
