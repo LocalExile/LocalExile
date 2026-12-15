@@ -102,15 +102,15 @@ public static partial class Game
         if (stats.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToFire) <= 0)
             stats[Stat.SkillPhysicalDamagePctToConvertToFire] = 50;
 
-        var basePacket = matchingWeapon.LocalDamage
-            ?? DamagePacket.Of(DamageType.Physical, matchingWeapon.MinDamage, Math.Max(matchingWeapon.MinDamage, matchingWeapon.MaxDamage));
-        int baseMultiplier = skills.DamageCoefficients(gem.Effect, gem.Level).Base;
-        if (baseMultiplier > 0) basePacket = basePacket.Scale(baseMultiplier / 10000d);
+        var coefficients = skills.DamageCoefficients(gem.Effect, gem.Level);
+        var basePacket = SupportedAttackDamage.Raw(matchingWeapon, stats.GetValueOrDefault, new(0),
+            coefficients.Base, coefficients.Added, melee: false);
         var supportTypes = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
         var supportStats = gem.Supports.SelectMany(support => support.Stats).Select(stat => (stat.Key, stat.Value)).ToArray();
         var packet = PlayerHitDamage.Resolve(basePacket, stats.GetValueOrDefault,
-            DamageStats.Conversion(stats, Stats, attack: true), spell: false, projectile: true,
-            supportModifiers: supportStats, skillTypes: supportTypes);
+            DamageStats.Conversion(stats, Stats, attack: true), spell: false, area: true, projectile: true,
+            supportModifiers: supportStats, skillTypes: supportTypes,
+            wieldingWand: matchingWeapon.WieldingWand, wieldingBow: matchingWeapon.Bow);
 
         double range = 90.0;
         var emitter = new ProjectileActorKey(player.Id, 0);
@@ -302,25 +302,27 @@ public static partial class Game
             }
             if (hitMonsters.Count == 0) continue;
             snaps++;
+            var session = ProjectilesFor(player);
             int critChance = SupportedCriticalChanceFor(player, barnacle.Gem, release: false,
-                extraIncrease: 0, weaponCritical: null, extraBaseCrit: 0, caster: null);
+                extraIncrease: 0, weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
             int critMultiplier = SupportedCriticalMultiplier(player, barnacle.Gem, null, playerStats);
             var critRoll = CaptureSkillCriticalRoll(player, barnacle.SkillId);
+            var hitRolls = HitRollsFor(playerStats).ForSkill(barnacle.Gem.Stats.GetValueOrDefault, spell: false,
+                elementalSkill: IsElementalSkill(player, barnacle.Gem.Effect), area: true);
+            var mods = HitResistMods(playerStats, barnacle.Gem.Stats);
+            var penetration = Penetration.Of(playerStats, Stats, false, barnacle.Gem.Stats);
             foreach (var (id, monster) in hitMonsters)
             {
-                var rolled = packet.Roll(rng);
-                bool critical = RollCriticalStrike(player, critChance, barnacle.Gem.Stats, attack: true, critRoll, playerStats);
-                rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
-                var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster, rolled,
-                    critical, attack: true, now, HitResistMods(playerStats, barnacle.Gem.Stats),
-                    Penetration.Of(playerStats, Stats, false, barnacle.Gem.Stats), false, rng,
-                    trapOrMine: false, spell: false);
-                if (critical)
-                    damage = DamageModel.CriticalDamage(damage, CriticalMultiplierOn(monster, critMultiplier, now, playerStats, barnacle.Gem.Stats));
-                int chaos = MonsterHitChaosDamage(monster, resisted, spell: false, now, damage, takenRules);
-                if (ApplyTypedMonsterHitLocked(player, monster, damage, chaos, playerStats: playerStats) is { } accepted)
-                    CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, BarnacleSnapEffect,
-                        playerKill: true, skill: barnacle.Gem.Stats);
+                if (ApplyItemHitLocked(player, id, monster, now, playerStats, barnacle.Gem, true, critChance,
+                    critMultiplier, critRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
+                    continue;
+                if (accepted.StageStarts)
+                {
+                    CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
+                    accepted = accepted with { StageStarts = false };
+                }
+                CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, BarnacleSnapEffect,
+                    playerKill: true, skill: barnacle.Gem.Stats);
             }
         }
         return snaps;

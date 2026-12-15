@@ -1790,6 +1790,8 @@ public static partial class Game
                 };
             }
             CommitProjectileHit(this, contact, target, hit.Value, damage, shot, critical, projStun);
+            if (hit.Value.Life == 0 && target.Hostile && shot.FromTrapOrMine && shot.SkillStats is not null)
+                ReleasePlacedAnnihilationLocked(Player, contact.Target.Id, target, shot.Effect, shot.SkillStats, player, at);
             if (froze && ownHit && target.Hostile && shot.FreezingBowTrigger is { } freezingBow)
                 ReleaseFreezingBowTriggerLocked(Player, this, freezingBow, target.Walk.Position(at), at);
             if (ownHit && critical) Enqueue(() => MaybeCreateProfaneGround(Player, target.Walk.Position(at)));

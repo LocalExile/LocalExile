@@ -156,7 +156,8 @@ public static partial class Game
             session.ReleaseNow(new(profile, actor, actor, 1, new(centre.X, centre.Y), new(aim.X, aim.Y))
             {
                 Payload = new ProjectileOffense(packet, true, 0,
-                    SupportedCriticalChanceFor(player, skillId, release: true, extraIncrease: 0),
+                    SupportedCriticalChanceFor(player, gem, release: true, extraIncrease: 0, weaponCritical: null,
+                        extraBaseCrit: 0, caster: playerStats),
                     SupportedCriticalMultiplier(player, gem, null, playerStats), "Elemental Warding")
                 {
                     SourceSkill = skillId,

@@ -400,6 +400,8 @@ public static partial class Game
             basePacket = basePacket.Add(DamageType.Fire, new(extraFireMin, extraFireMax));
         if (extraChaosMax > 0)
             basePacket = basePacket.Add(DamageType.Chaos, new(extraChaosMin, extraChaosMax));
+        if (effectId == FireBurstOnHitEffect)
+            basePacket = DamageStats.RawAdded(basePacket, Get, spell: true, AddedEffectiveness(player, gem.Effect, gem.Level));
 
         if (!basePacket.IsZero)
         {
