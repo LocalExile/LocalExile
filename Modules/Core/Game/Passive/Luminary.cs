@@ -539,6 +539,19 @@ public static partial class Game
         double nonChaosTotal = 0, chaosTotal = 0;
         var mitigated = DamagePacket.Empty;
         var shifted = PlayerDamageTaken.Shift(rolled, stat => effects[stat]);
+        int maxResWithoutEndurance = MonsterChargesOf(m).Endurance == 0
+            ? m.Effects[Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges] : 0;
+        DamageModel.ResistanceValue Resistance(DamageType type)
+        {
+            var resistance = MonsterHitResistance(m, type, default, now);
+            if (type == DamageType.Physical) return resistance;
+            return resistance with
+            {
+                Maximum = Math.Clamp(resistance.Maximum
+                    + m.Effects[Stat.Of($"base_maximum_{type.ToString().ToLowerInvariant()}_damage_resistance_%")]
+                    + maxResWithoutEndurance, 0, 90),
+            };
+        }
         foreach (var (type, range) in shifted.Components)
         {
             if (m.Effects.IsImmuneTo(type)) continue;
