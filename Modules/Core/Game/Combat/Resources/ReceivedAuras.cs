@@ -148,7 +148,10 @@ public static partial class Game
         bool linkedOnly = player.Auras.Count > 0 && NonCurseAurasOnlyReachLinks(player);
         bool linked = linkedOnly && minion.Monster is not null && ActiveMinionLink(player, minion, AreaTime(player)) is not null;
         int ownMinionEffect = StatSourceValues(player).GetValueOrDefault(Stat.MinionsHaveNonCurseAuraEffectPlusPctFromParentSkills);
-        var values = AllyAuraValues(player, minion.Id, minion.Monster, linkedOnly, linked, ownMinionEffect, out var at, out double auraTime);
+        var values = AllyAuraValues(player, minion.Id, minion.Monster, linkedOnly, linked, ownMinionEffect,
+            out var at, out double auraTime, minion: true);
+        if (minion.Monster is not null)
+            Add(Stat.LifeRegenerationRatePerMinutePct, CollectAllyPassiveAuras(player, auraTime, null, at).ReplenishingLifeRegenPerMin);
         void Add(uint name, decimal raw)
         {
             int value = (int)Math.Clamp(raw, int.MinValue, int.MaxValue);
@@ -237,7 +240,7 @@ public static partial class Game
     // with its owner, so all of his), the other players', their raw and temporary stats, the selected minion-aura stats, the
     // aura bonuses and the owner's Commander of Darkness when near.
     static Dictionary<uint, int> AllyAuraValues(Player player, uint id, SpawnedMonster? body, bool linkedOnly, bool linked,
-        int ownEffect, out (int X, int Y) at, out double auraTime)
+        int ownEffect, out (int X, int Y) at, out double auraTime, bool minion = false)
     {
         bool Reaches(uint owner, ushort skill) => body is null ? owner == player.Id : SharedAuraReaches(player, owner, skill, id);
         var skills = SkillsFor(player);
@@ -259,6 +262,27 @@ public static partial class Game
             .ToList();
         var shared = SelectMinionAuras(player, id, auras, 0);
         var values = AuraCatalog.RawStats(auras, 0, skills, Stats).ToDictionary(p => p.Key, p => p.Value);
+        if (minion)
+        {
+            var aspects = auras.Where(a => a.EffectId is "AvianMightShared" or "AvianFlightShared").ToArray();
+            if (aspects.Length > 0)
+            {
+                var sharedAvian = AuraCatalog.RawStats(aspects, 0, skills, Stats).ToDictionary(p => p.Key, p => p.Value);
+                var ownerAvian = AvianRawStatsLocked(player, StatSourceValues(player), includeReceived: true)
+                    .ToDictionary(p => p.Key, p => p.Value);
+                void MergeAvian(uint ordinary, uint inherited)
+                {
+                    int bodyEffect = sharedAvian.GetValueOrDefault(ordinary);
+                    int bodyMinionEffect = sharedAvian.GetValueOrDefault(inherited);
+                    if (bodyEffect == 0 && bodyMinionEffect == 0) return;
+                    int remainingEffect = Math.Max(0, Math.Max(bodyEffect, bodyMinionEffect) - ownerAvian.GetValueOrDefault(inherited));
+                    values[ordinary] = values.GetValueOrDefault(ordinary) - bodyEffect + remainingEffect;
+                    values[inherited] = values.GetValueOrDefault(inherited) - bodyMinionEffect;
+                }
+                MergeAvian(Stat.ChanceToDealDoubleDamagePct, Stat.MinionChanceToDealDoubleDamagePct);
+                MergeAvian(Stat.BaseMovementVelocityPlusPct, Stat.MinionMovementSpeedPlusPct);
+            }
+        }
         WithTemporaryAuraStats(auras, 0, values);
         foreach (string ailment in new[] { "ignite", "freeze", "chill", "shock", "scorch", "brittle", "sap" })
             if (values.GetValueOrDefault(Stat.Of($"base_immune_to_{ailment}")) != 0) values[Stat.Of($"immune_to_{ailment}")] = 1;
