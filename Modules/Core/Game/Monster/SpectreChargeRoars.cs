@@ -160,8 +160,14 @@ public static partial class Game
         if (fighter.CombatCharges is not { } charges) return;
         bool Due(ChargeType type) => charges.Held(type) > 0 && now >= charges.ExpiresAt(type);
         if (!Due(ChargeType.Endurance) && !Due(ChargeType.Frenzy) && !Due(ChargeType.Power)) return;
+        int endurance = charges.Held(ChargeType.Endurance);
         foreach (var expired in charges.Expire(now))
+        {
             PublishMinionChargeLocked(owner, fighter, expired, 0, 0, now);
+            if (expired == ChargeType.Endurance)
+                RecoverMinionLifeLocked(owner, fighter, (long)endurance
+                    * fighter.Monster.Effects[Stat.GainXLifeWhenEnduranceChargeExpiresOrConsumed]);
+        }
         if (charges.Held(ChargeType.Endurance) == 0 && charges.Held(ChargeType.Frenzy) == 0 && charges.Held(ChargeType.Power) == 0)
             fighter.CombatCharges = null;
     }
