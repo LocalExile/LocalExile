@@ -564,7 +564,7 @@ public static partial class Game
         TotemState.Aura? aura = null;
         if (SkillsFor(player).EffectId(effect) is { } id && TotemAuras.TryGetValue(id, out var source))
         {
-            var area = MergeSkillStats(AreaPlayerStats(player), own);
+            var area = SkillAreaStats(player, own, effect, CharacterPlayerStats(player));
             int Area(uint name) => (name == Stat.SkillAreaOfEffectPlusPct ? player.Pools.AuraAreaPct : 0)
                 + area.GetValueOrDefault(name);
             var buffStats = TotemBuffStats.GetValueOrDefault(source.Buff) ?? [];
