@@ -350,13 +350,9 @@ static class UniqueBeltsFeature
         bool soulEater = hasSpecial && special!.SoulEaterUntil > now;
         if (!rare && !fromMagic && !recovery && !soulEater) return sources;
 
-        var stolen = rare ? player.StolenMods.Stats() : null;
-        var magic = fromMagic ? stolenMagic!.Mods.Stats() : null;
-        // MonsterModTemporalAura's first 3 stats (action_speed_-%, debuff_time_passed_+%, base_cooldown_speed_+%)
-        // are its enemy debuff aura, never self-penalties; strip them whenever Temporal is stolen.
-        bool temporalStolen = (hasSpecial && special!.TemporalUntil > now)
-            || (stolen?.GetValueOrDefault(Stat.CannotBeDamagedByThingsOutsideRadius) ?? 0) > 0
-            || (magic?.GetValueOrDefault(Stat.CannotBeDamagedByThingsOutsideRadius) ?? 0) > 0;
+        var magic = fromMagic ? stolenMagic!.Mods : null;
+        var stolen = rare ? player.StolenMods.Stats(magic) : magic?.Stats();
+        int StolenVal(uint key) => stolen?.GetValueOrDefault(key) ?? 0;
 
         var stats = new Dictionary<uint, int>(sources);
         void Add(uint key, int value)
@@ -367,20 +363,13 @@ static class UniqueBeltsFeature
         if (stolen is not null)
             foreach (var (stat, value) in stolen)
                 Add(stat, value);
-        if (magic is not null)
-            foreach (var (stat, value) in magic)
-                Add(stat, value);
 
-        if (temporalStolen)
+        // MonsterModTemporalAura's enemy debuff is present at most once in the merged stolen stats.
+        if (StolenVal(Stat.CannotBeDamagedByThingsOutsideRadius) > 0)
         {
-            int copies = ((stolen?.GetValueOrDefault(Stat.CannotBeDamagedByThingsOutsideRadius) ?? 0) > 0 ? 1 : 0)
-                + ((magic?.GetValueOrDefault(Stat.CannotBeDamagedByThingsOutsideRadius) ?? 0) > 0 ? 1 : 0);
-            if (copies > 0)
-            {
-                Add(Stat.ActionSpeedMinusPct, -25 * copies);
-                Add(Stat.DebuffTimePassedPlusPct, 40 * copies);
-                Add(Stat.BaseCooldownSpeedPlusPct, 60 * copies);
-            }
+            Add(Stat.ActionSpeedMinusPct, -25);
+            Add(Stat.DebuffTimePassedPlusPct, 40);
+            Add(Stat.BaseCooldownSpeedPlusPct, 60);
         }
 
         // Daemon self-buffs: of Recovery (4%/s life regen), Soul Eater (activates native SoulEater.cs).
@@ -389,7 +378,6 @@ static class UniqueBeltsFeature
 
         // Strip enemy-only aura penalties from MonsterModPreventRecoveryAura (Executioner's Presence) and
         // MonsterModRemoveFlaskChargeAura (of Drought) so stealing them never caps the player's recovery or drains flasks.
-        int StolenVal(uint key) => (stolen?.GetValueOrDefault(key) ?? 0) + (magic?.GetValueOrDefault(key) ?? 0);
         if (StolenVal(Stat.ArchnemesisCannotRecoverLifeOrEnergyShieldAbovePct) is int capRecovery and not 0)
             Add(Stat.ArchnemesisCannotRecoverLifeOrEnergyShieldAbovePct, -capRecovery);
         if (StolenVal(Stat.FlaskChargesRecoveredPer3Seconds) is int flaskDrain and < 0)

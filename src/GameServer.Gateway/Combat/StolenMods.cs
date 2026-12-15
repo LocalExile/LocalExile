@@ -62,11 +62,25 @@ public sealed class StolenMods
             }
     }
 
-    /// <summary>What the stacks add, summed.</summary>
-    public IReadOnlyDictionary<uint, int> Stats()
+    /// <summary>What the stacks add, sharing one contribution per affix across active steal sources.</summary>
+    public IReadOnlyDictionary<uint, int> Stats(StolenMods? other = null)
     {
-        lock (_lock)
-            return _stacks.Values.SelectMany(s => s.Stats).GroupBy(s => s.Stat).ToDictionary(g => g.Key, g => g.Sum(s => s.Value));
+        if (other is null)
+        {
+            lock (_lock) return Sum(_stacks.Values);
+        }
+
+        Dictionary<ushort, Stack> combined;
+        lock (_lock) combined = new(_stacks);
+        lock (other._lock)
+            foreach (var (hash, stack) in other._stacks)
+                if (!combined.TryGetValue(hash, out var held)
+                    || Math.Max(stack.BeltEnd, stack.JewelEnd) > Math.Max(held.BeltEnd, held.JewelEnd))
+                    combined[hash] = stack;
+        return Sum(combined.Values);
+
+        static Dictionary<uint, int> Sum(IEnumerable<Stack> stacks) =>
+            stacks.SelectMany(s => s.Stats).GroupBy(s => s.Stat).ToDictionary(g => g.Key, g => g.Sum(s => s.Value));
     }
 
     public int Count
