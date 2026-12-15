@@ -409,7 +409,11 @@ public static partial class Game
             return accepted;
         }
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == UnhingeEffect)
-            return await ToggleUnhinged(player, skillId, gem.Effect, state.Current);
+        {
+            var (accepted, activated) = await ToggleUnhingedWithActivation(player, skillId, gem.Effect, state.Current);
+            if (accepted) RecordAcceptedGemUse(player, gem.Effect, state.To, activated, skillId);
+            return accepted;
+        }
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == MadnessEffect)
         {
             var (accepted, activated) = await ToggleMadnessWithActivation(player, skillId, gem.Effect, state.Current, state.CooldownUse);

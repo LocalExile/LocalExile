@@ -69,7 +69,7 @@ public static partial class Game
 
         int sharedEffect = SharedSkillAuraEffect(player);
         return player.Auras.Values.Where(a => !a.SelfOnly && SharedPlayerAura(a.EffectId))
-            .Select(a => new SharedAura(a, AuraRadius.Of(a, player.Pools.AuraAreaPct, SkillsFor(player), Stats),
+            .Select(a => new SharedAura(a, AuraRadius.Of(a, player.Pools.AuraAreaPct + PlayerStat(player, SkillArea.Increase), SkillsFor(player), Stats),
                 ActorScale.Saturate((long)sharedEffect + a.SupportEffectPct)))
             .Concat(SharedAvianAuras(player));
     }

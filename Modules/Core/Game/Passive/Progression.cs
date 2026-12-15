@@ -602,7 +602,7 @@ public static partial class Game
             auraEffects, recentEvents, recentExpiry, maximumPools,
             conditionFlags, recentAmounts, poisonStacks, ItemsFor(player), RingIds: EquipmentSlotIds(equipment, out var handIds),
             WorldRevision: GameData.Current.Revision, FxOverlayRevision: GameData.OverlayRevision,
-            StatConditionsRevision: StatConditions.TableRevision) { QuantityRevision = Quantities.Version, HandIds = handIds };
+            StatConditionsRevision: StatConditions.TableRevision) { QuantityRevision = Quantities.Version, HandIds = handIds, WeaponsDisabled = DancingDervishManifested(player) };
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
             && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
             && cached.Key.Matches(sourcesKey)
@@ -793,6 +793,9 @@ public static partial class Game
         var suppressedNotables = new HashSet<ushort>();
         var suppressedAllocatedNotables = new HashSet<ushort>();
         var suppressedSmalls = new HashSet<ushort>();
+        // Every overlapping attribute transformation reads the passive before any radius jewel changed it.
+        var sourceStats = radiusJewels.Any(jewel => jewel.Conversion.Moves.Any(move => move.Attribute))
+            ? new Dictionary<ushort, IReadOnlyList<(uint Key, int Value)>>(nodeStats) : null;
         foreach (var (socket, conversion) in radiusJewels)
         {
             if (!allocated.Contains(socket)) continue;
@@ -867,7 +870,7 @@ public static partial class Game
                         }
                         continue;
                     }
-                    nodeStats[node] = RadiusJewelCatalogue.Convert(stats, conversion);
+                    nodeStats[node] = RadiusJewelCatalogue.Convert(stats, conversion, sourceStats?.GetValueOrDefault(node));
                     if (separate.Count != 0)
                         independentAdditions[node] = RadiusJewelCatalogue.Convert(separate, conversion);
                 }
@@ -981,6 +984,8 @@ public static partial class Game
                 counts[key] = counts.GetValueOrDefault(key) + value;
         }
         var passives = new Dictionary<uint, int>();
+        var classJewelStats = JewelPathEffects.PureTalentStats(tree, catalog.Mods, family, c.IntegerId, allocated, treeJewels);
+        foreach (var (key, value) in classJewelStats) passives[key] = value;
         foreach (ushort node in nodes)
         {
             if (nodeStats.TryGetValue(node, out var stats))
@@ -1046,13 +1051,6 @@ public static partial class Game
                         $"{Stats.Name(effect.Key)} {effect.Value}");
                 }
         }
-        if (StolenMods.RandomSourceStat is var stealKey)
-            foreach (var jewel in treeJewels)
-                if (tree.JewelNodeForSlot(jewel.X) is ushort source && tree.ClusterNodeForSlot(jewel.X) is null)
-                {
-                    int count = InspiredLearning.Granted(jewel.Item, catalog.Mods, tree, source, allocated);
-                    if (count > 0) passives[stealKey] = passives.GetValueOrDefault(stealKey) + count;
-                }
         // Might in All Forms: Dexterity and Intelligence from allocated passives in the jewel's radius count toward
         // the Strength damage bonus. Keep the total separate from the character's actual Strength.
         int meleeAttributes = 0;
@@ -1093,7 +1091,7 @@ public static partial class Game
             foreach (var (key, value) in forbiddenStats)
                 if (AttributeModifiers.IsInput(key))
                     passiveAttributes[key] = passiveAttributes.GetValueOrDefault(key) + value;
-        foreach (var (key, value) in scalingStats.Concat(copiedSmallStats))
+        foreach (var (key, value) in scalingStats.Concat(copiedSmallStats).Concat(classJewelStats.Select(pair => new KeyValuePair<uint, int>(pair.Key, pair.Value))))
             if (AttributeModifiers.IsInput(key))
                 passiveAttributes[key] = passiveAttributes.GetValueOrDefault(key) + value;
         foreach (var (key, value) in MasteryCounts.Apply(passives, nodes, tree, deferRecharge: true))
@@ -1287,6 +1285,11 @@ public static partial class Game
                     (incompatible ??= []).Add(entry.Id);
             }
         }
+        var disabledWeapons = new HashSet<Item>(ReferenceEqualityComparer.Instance);
+        if (sourcesKey.WeaponsDisabled)
+            foreach (var (row, entry) in equipment)
+                if (row is PlayerInventories.Weapon1 or PlayerInventories.Offhand1)
+                    disabledWeapons.Add(entry.Item);
         var qualifying = invalidOffHand == 0 && invalidHelmet == 0 && incompatible is not { Count: > 0 }
             ? wornItems : wornItems.Where(w => w.Id != invalidOffHand && w.Id != invalidHelmet && incompatible?.Contains(w.Id) != true).ToList();
         // The mod catalog lets the resolver see the hidden modifier that waives requirements.
@@ -1299,6 +1302,7 @@ public static partial class Game
             {
                 var ids = active.Select(w => w.Id).ToHashSet();
                 var candidateItems = WithWornModifierEffects(AbyssJewels.Sources(active.Select(w => w.Item)
+                    .Where(item => !disabledWeapons.Contains(item))
                     .Concat(RingReflections(equipment, i => ids.Contains(i.Id), catalog.Mods)), catalog).ToArray(), catalog, passives);
                 var raw = RawAttributes(candidateItems, resolveForbidden);
                 int requirement = 0;
@@ -1322,6 +1326,8 @@ public static partial class Game
         if (invalidOffHand != 0) inactive.Add(invalidOffHand);
         if (invalidHelmet != 0) inactive.Add(invalidHelmet);
         if (incompatible is { Count: > 0 }) inactive.UnionWith(incompatible);
+        // Manifest still needs its qualified skill host, but its disabled weapon contributes no equipment stats.
+        if (disabledWeapons.Count != 0) active = active.Where(item => !disabledWeapons.Contains(item)).ToArray();
         var equippedActive = active;
         var anointedNodes = AnointPassives.Apply(equippedActive, catalog.Mods, tree, allocated, tattoos, passives,
             LeagueFor(player).HardMode, excluded: null, alternateFor: anointedAlternate);
@@ -1329,6 +1335,16 @@ public static partial class Game
         // Bound By Destiny counts the reflected ring's influence as well as the original's.
         if (RingReflections(equipment, i => !inactive.Contains(i.Id), catalog.Mods).FirstOrDefault() is { } reflectedRing)
             active = [.. active, reflectedRing];
+        if (treeJewels.Count > 0)
+        {
+            var jewelAllocations = anointedNodes.Count == 0 ? allocated : allocated.Concat(anointedNodes).ToHashSet();
+            foreach (var jewel in treeJewels)
+                if (tree.JewelNodeForSlot(jewel.X) is ushort source && tree.ClusterNodeForSlot(jewel.X) is null)
+                {
+                    int count = InspiredLearning.Granted(jewel.Item, catalog.Mods, tree, source, jewelAllocations);
+                    if (count > 0) passives[StolenMods.RandomSourceStat] = passives.GetValueOrDefault(StolenMods.RandomSourceStat) + count;
+                }
+        }
         var influencedEquipment = active;
         active = AbyssJewels.Sources(active, catalog).ToArray();
         // The Bow Mastery's increased effect on the equipped quiver's own modifiers: scale the quiver in the copy
@@ -1958,9 +1974,10 @@ public static partial class Game
         int WorldRevision = 0, long FxOverlayRevision = 0, long StatConditionsRevision = 0)
     {
         internal int QuantityRevision { get; init; }
+        internal bool WeaponsDisabled { get; init; }
         internal (uint Main, uint Off) HandIds { get; init; }
         public bool Matches(StatSourcesKey o) =>
-            QuantityRevision == o.QuantityRevision &&
+            WeaponsDisabled == o.WeaponsDisabled && QuantityRevision == o.QuantityRevision &&
             ClassRow == o.ClassRow && God == o.God && Level == o.Level && TattooRevision == o.TattooRevision
             && WorldRevision == o.WorldRevision && FxOverlayRevision == o.FxOverlayRevision
             && StatConditionsRevision == o.StatConditionsRevision

@@ -19,7 +19,9 @@ static class UniqueBeltsFeature
     const ushort LifeRegenAuraBuffRow = 90;      // monster_aura_life_regen ("Life Regen Aura", of Recovery)
     const string MagmaBarrierShieldAo = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/flameblood_volatile_shield.ao";
     const string MagmaBarrierExplodeAo = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/flameblood_volatile_shield_explode.ao";
+    const string ArcaneBufferBurstAo = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/arcane_guarded_es_burst.ao";
     const ushort BenevolentAuraBuffRow = 135;    // monster_aura_cannot_die (Benevolent Guardian aura visual)
+    const ushort BenevolentImmunityBuffRow = 1848; // damage_immune_while_owner_lives
     const ushort HinderAuraSourceBuffRow = 1521; // generic_buff_aura (BuffTemplates 382 MonsterModHinderAura)
     const ushort HinderAuraVisualRow = 1725;     // archnemesis_oppressor (aura_oppressor.epk)
     const ushort HinderDebuffRow = 505;          // hinder (applied to enemies in Hinder aura)
@@ -38,6 +40,19 @@ static class UniqueBeltsFeature
     static readonly uint[] LifeRegenAuraValues = [240];
     static readonly uint[] ProximityShieldValues = [32];
 
+    const int ArcaneBufferBurstRadius = 30;       // GeometryAttack 891, Id 914
+    const int ArcaneBufferStunDurationPct = 200;  // GrantedEffectStatSets row 7375
+    const double ArcaneBufferBurstCooldown = 2.5; // GrantedEffectsPerLevel row 49255
+    const int StolenHasteRadius = 50; // BuffTemplates row 63.
+    static readonly object ReceivedStolenHaste = new();
+    static readonly RuleTable<GameArea, HashSet<uint>> StolenHasteRecipients = new();
+    static readonly IReadOnlyDictionary<uint, int> StolenHasteStats = new Dictionary<uint, int>
+    {
+        [Stat.AttackSpeedPlusPct] = (int)SpeedAuraValues[0],
+        [Stat.BaseCastSpeedPlusPct] = (int)SpeedAuraValues[1],
+        [Stat.BaseMovementVelocityPlusPct] = (int)SpeedAuraValues[2],
+    };
+
     const string StolenAuraStatsKey = "player_stolen_auras";
     const double ChargePulseInterval = 3.0;
     const double ConsecratedGroundInterval = 4.0; // ArchnemesisConsecrate (GrantedEffects 4039)
@@ -52,13 +67,28 @@ static class UniqueBeltsFeature
     const double TemporalAuraRadius = 32.0;
     const double ManaSiphonInnerRadius = 12.0;
     const double ManaSiphonOuterRadius = 35.0;
+    const int BenevolentPulseRadius = 50;         // ExecuteGEAL row 109
+    const double BenevolentPulseInterval = 6.0;  // GrantedEffectsPerLevel row 70141
+    const double BenevolentImmunitySeconds = 5.0;
 
+    static readonly IReadOnlyDictionary<uint, int> BenevolentImmunityStats =
+        new Dictionary<uint, int> { [Stat.BaseCannotBeDamaged] = 1 };
     static readonly IReadOnlyDictionary<uint, int> HinderOnlyStats =
         new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -30 };
     static readonly IReadOnlyDictionary<uint, int> TemporalOnlyStats =
         new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = 25 };
     static readonly IReadOnlyDictionary<uint, int> HinderAndTemporalStats =
         new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -30, [Stat.ActionSpeedMinusPct] = 25 };
+
+    sealed class EnemyAuraSources
+    {
+        public int Hinder;
+        public int Temporal;
+        public int Executioner;
+        public int Flags => (Hinder > 0 ? 1 : 0) | (Temporal > 0 ? 2 : 0) | (Executioner > 0 ? 8 : 0);
+    }
+
+    static readonly RuleTable<SpawnedMonster, EnemyAuraSources> EnemyAuras = new();
 
     /// <summary>A player's modifiers stolen from magic monsters: their own stacks and buff, beside Headhunter's.</summary>
     sealed class MagicStolen
@@ -89,7 +119,10 @@ static class UniqueBeltsFeature
         public double DroughtUntil;
         public double MagmaBarrierUntil;
         public double ArcaneBufferUntil;
+        public double NextArcaneBufferBurstAt;
         public double BenevolentUntil;
+        public double NextBenevolentPulseAt;
+        public readonly List<GolemState.Golem> BenevolentRecipients = [];
         public double CyclingUntil;
         public double ChilledTrailUntil;
         public double LightningMirageUntil;
@@ -98,6 +131,8 @@ static class UniqueBeltsFeature
         public double ExplodingCrystalsUntil;
         public double GraspingVinesUntil;
         public double CorruptedBloodUntil;
+        public CorruptedBloodOnHit? CorruptingHit;
+        public CorruptedBloodOnHit? CorruptingRetaliation;
 
         // Track last published expiration so buffs refresh on re-steal and clear on expiry without spamming 0x1c1.
         public double ShownSpeedAuraUntil;
@@ -138,7 +173,9 @@ static class UniqueBeltsFeature
             SpeedAuraUntil = PhysicalDamageAuraUntil = AccuracyCritAuraUntil = EnergyShieldAuraUntil = 0;
             EnragingUntil = ChargedUntil = RecoveryUntil = ConsecratedUntil = HinderUntil = TemporalUntil = ManaSiphonUntil = 0;
             SoulEaterUntil = ShroudWalkerUntil = ExecutionerUntil = DroughtUntil = MagmaBarrierUntil = ArcaneBufferUntil = BenevolentUntil = CyclingUntil = ChilledTrailUntil = 0;
+            NextArcaneBufferBurstAt = 0;
             LightningMirageUntil = InfernoBoltUntil = SnowBoltUntil = ExplodingCrystalsUntil = GraspingVinesUntil = CorruptedBloodUntil = 0;
+            CorruptingHit = CorruptingRetaliation = null;
         }
     }
     static readonly RuleTable<Player, StolenSpecialState> Specials = new();
@@ -157,7 +194,7 @@ static class UniqueBeltsFeature
             if (RandomRolls.Chance(stats.GetValueOrDefault(Stat.GainMagicMonsterModsOnKillPctChance), 100, AreaRng(player)))
             {
                 Magic.GetValue(player, _ => new()).Mods.Steal(m.Mods, catalog, now);
-                RecordStolenSpecials(player, m.Mods, catalog, now, StolenMods.Seconds);
+                RecordStolenSpecials(player, StolenMods.EligibleAffixes(m.Mods, catalog), catalog, now, StolenMods.Seconds);
             }
             return;
         }
@@ -165,7 +202,7 @@ static class UniqueBeltsFeature
         if (stats.GetValueOrDefault(StolenMods.SourceStat) > 0)
         {
             player.StolenMods.Steal(m.Mods, catalog, now);
-            RecordStolenSpecials(player, m.Mods, catalog, now, StolenMods.Seconds);
+            RecordStolenSpecials(player, StolenMods.EligibleAffixes(m.Mods, catalog), catalog, now, StolenMods.Seconds);
         }
         // A map's "Players gain the Modifiers of Rare Monsters they kill for 20 seconds" (Valdo Maps' MapSupporter mod).
         else if (MapModsOf(player) is { } map && map.Get(Stat.MapPlayersGainRareMonsterModsOnKillPctChance) is int mapChance and > 0
@@ -174,21 +211,27 @@ static class UniqueBeltsFeature
             int ms = map.Get(Stat.MapPlayersGainRareMonsterModsOnKillMs);
             double seconds = ms > 0 ? ms / 1000.0 : 20;
             player.StolenMods.Steal(m.Mods, catalog, now, seconds);
-            RecordStolenSpecials(player, m.Mods, catalog, now, seconds);
+            RecordStolenSpecials(player, StolenMods.EligibleAffixes(m.Mods, catalog), catalog, now, seconds);
         }
         int randomCount = stats.GetValueOrDefault(StolenMods.RandomSourceStat);
         if (RandomRolls.Chance(stats.GetValueOrDefault(Stat.Gain1RareMonsterModsOnKillFor20SecondsPct), 100, random))
             randomCount = ActorScale.Saturate((long)randomCount + 1);
-        player.StolenMods.StealRandom(m.Mods, catalog, randomCount, now, random);
+        StealRandomSpecials(randomCount, seconds: 20);
         if (RandomRolls.Chance(stats.GetValueOrDefault(Stat.Gain1RareMonsterModOnKillFor10SecondsPctChance), 100, random))
-            player.StolenMods.StealRandom(m.Mods, catalog, 1, now, random, seconds: 10);
+            StealRandomSpecials(1, seconds: 10);
+
+        void StealRandomSpecials(int count, double seconds)
+        {
+            var selected = player.StolenMods.StealRandom(m.Mods, catalog, count, now, random, seconds);
+            RecordStolenSpecials(player, selected, catalog, now, seconds);
+        }
     }
 
-    static void RecordStolenSpecials(Player player, MonsterModSet mods, ModCatalog catalog, double now, double seconds)
+    static void RecordStolenSpecials(Player player, IEnumerable<ItemMod> affixes, ModCatalog catalog, double now, double seconds)
     {
         double until = now + seconds;
         StolenSpecialState? state = null;
-        foreach (var affix in StolenMods.EligibleAffixes(mods, catalog))
+        foreach (var affix in affixes)
         {
             if (catalog.ByHash(affix.Hash) is not { } row) continue;
             switch (row.Id)
@@ -256,6 +299,7 @@ static class UniqueBeltsFeature
                 case "MonsterModMagmaBarrier":
                     state ??= Specials.GetValue(player, _ => new());
                     state.MagmaBarrierUntil = Math.Max(state.MagmaBarrierUntil, until);
+                    global::Game.GrantStolenMagmaBarrier(player, now);
                     break;
                 case "MonsterModEnergyShieldStunNova":
                     state ??= Specials.GetValue(player, _ => new());
@@ -295,7 +339,14 @@ static class UniqueBeltsFeature
                     break;
                 case "MonsterModCorruptedBlood":
                     state ??= Specials.GetValue(player, _ => new());
-                    state.CorruptedBloodUntil = Math.Max(state.CorruptedBloodUntil, until);
+                    if (until < state.CorruptedBloodUntil) break;
+                    var bloodStats = row.Stats.Zip(affix.Values).ToDictionary(stat => stat.First.Id, stat => stat.Second);
+                    state.CorruptingHit = CorruptedBloodOnHit.From(stat => bloodStats.GetValueOrDefault(stat));
+                    state.CorruptingRetaliation = state.CorruptingHit is { } hit ? hit with
+                    {
+                        AverageHitPercentPerMinute = bloodStats.GetValueOrDefault(Stat.BaseCorruptBloodWhenHitPctAverageDamageToDealPerMinutePerStack),
+                    } : null;
+                    state.CorruptedBloodUntil = until;
                     break;
             }
         }
@@ -313,13 +364,9 @@ static class UniqueBeltsFeature
         bool soulEater = hasSpecial && special!.SoulEaterUntil > now;
         if (!rare && !fromMagic && !recovery && !soulEater) return sources;
 
-        var stolen = rare ? player.StolenMods.Stats() : null;
-        var magic = fromMagic ? stolenMagic!.Mods.Stats() : null;
-        // MonsterModTemporalAura's first 3 stats (action_speed_-%, debuff_time_passed_+%, base_cooldown_speed_+%)
-        // are its enemy debuff aura, never self-penalties; strip them whenever Temporal is stolen.
-        bool temporalStolen = (hasSpecial && special!.TemporalUntil > now)
-            || (stolen?.GetValueOrDefault(Stat.CannotBeDamagedByThingsOutsideRadius) ?? 0) > 0
-            || (magic?.GetValueOrDefault(Stat.CannotBeDamagedByThingsOutsideRadius) ?? 0) > 0;
+        var magic = fromMagic ? stolenMagic!.Mods : null;
+        var stolen = rare ? player.StolenMods.Stats(magic) : magic?.Stats();
+        int StolenVal(uint key) => stolen?.GetValueOrDefault(key) ?? 0;
 
         var stats = new Dictionary<uint, int>(sources);
         void Add(uint key, int value)
@@ -330,20 +377,13 @@ static class UniqueBeltsFeature
         if (stolen is not null)
             foreach (var (stat, value) in stolen)
                 Add(stat, value);
-        if (magic is not null)
-            foreach (var (stat, value) in magic)
-                Add(stat, value);
 
-        if (temporalStolen)
+        // MonsterModTemporalAura's enemy debuff is present at most once in the merged stolen stats.
+        if (StolenVal(Stat.CannotBeDamagedByThingsOutsideRadius) > 0)
         {
-            int copies = ((stolen?.GetValueOrDefault(Stat.CannotBeDamagedByThingsOutsideRadius) ?? 0) > 0 ? 1 : 0)
-                + ((magic?.GetValueOrDefault(Stat.CannotBeDamagedByThingsOutsideRadius) ?? 0) > 0 ? 1 : 0);
-            if (copies > 0)
-            {
-                Add(Stat.ActionSpeedMinusPct, -25 * copies);
-                Add(Stat.DebuffTimePassedPlusPct, 40 * copies);
-                Add(Stat.BaseCooldownSpeedPlusPct, 60 * copies);
-            }
+            Add(Stat.ActionSpeedMinusPct, -25);
+            Add(Stat.DebuffTimePassedPlusPct, 40);
+            Add(Stat.BaseCooldownSpeedPlusPct, 60);
         }
 
         // Daemon self-buffs: of Recovery (4%/s life regen), Soul Eater (activates native SoulEater.cs).
@@ -352,7 +392,6 @@ static class UniqueBeltsFeature
 
         // Strip enemy-only aura penalties from MonsterModPreventRecoveryAura (Executioner's Presence) and
         // MonsterModRemoveFlaskChargeAura (of Drought) so stealing them never caps the player's recovery or drains flasks.
-        int StolenVal(uint key) => (stolen?.GetValueOrDefault(key) ?? 0) + (magic?.GetValueOrDefault(key) ?? 0);
         if (StolenVal(Stat.ArchnemesisCannotRecoverLifeOrEnergyShieldAbovePct) is int capRecovery and not 0)
             Add(Stat.ArchnemesisCannotRecoverLifeOrEnergyShieldAbovePct, -capRecovery);
         if (StolenVal(Stat.FlaskChargesRecoveredPer3Seconds) is int flaskDrain and < 0)
@@ -408,54 +447,121 @@ static class UniqueBeltsFeature
     /// <summary>Clears stolen aura visuals and monster temporary stats for every player on module unload.</summary>
     internal static void ClearAllStolenAuras()
     {
-        foreach (var (player, _) in Specials)
-            ClearStolenAuras(player);
+        var hasteByArea = StolenHasteRecipients.Select(kv =>
+        {
+            uint[] ids;
+            lock (kv.Value) ids = [.. kv.Value];
+            return (Area: kv.Key, Ids: ids);
+        }).ToArray();
+        var players = Specials.Select(kv => kv.Key).ToArray();
+
+        foreach (var player in players)
+        {
+            global::Game.ClearStolenMagmaBarrier(player);
+            ClearStolenAuras(player, unloading: true);
+        }
+        // RuleTable disposal clears StolenHasteRecipients on unload, so deferred per-player cleanup would see an
+        // empty table. Release ReceivedStolenHaste directly so peers never retain the buff or pin this assembly.
+        foreach (var (area, ids) in hasteByArea)
+            foreach (uint id in ids)
+                area.RemoveStatBuff(new EntityId(id), ReceivedStolenHaste);
     }
 
     /// <summary>Clears any player stolen aura buffs/visuals and monster temporary stats (on death, area leave, disconnect, or unload).</summary>
-    internal static void ClearStolenAuras(Player player)
+    internal static void ClearStolenAuras(Player player) => ClearStolenAuras(player, unloading: false);
+
+    static void ClearStolenAuras(Player player, bool unloading)
     {
         if (!Specials.TryGetValue(player, out var state)) return;
         if (player.Area is not { } area)
         {
             state.ClearAllTimers();
+            foreach (var (monster, flags) in state.AffectedMonsters)
+            {
+                if (unloading) ForceClearMonsterAuraStats(monster, flags);
+                else UpdateMonsterAuraStats(monster, flags, 0);
+            }
             state.AffectedMonsters.Clear();
             state.SiphonCarry.Clear();
+            state.BenevolentRecipients.Clear();
+            state.NextBenevolentPulseAt = 0;
+            global::Game.ClearStolenMagmaBarrier(player);
             return;
         }
         if (!area.Owned && player.Frames.Running)
         {
-            area.Defer(_ => ClearStolenAurasLocked(player, state));
+            area.Defer(_ => ClearStolenAurasLocked(player, state, unloading));
             return;
         }
-        ClearStolenAurasLocked(player, state);
+        ClearStolenAurasLocked(player, state, unloading);
     }
 
-    static void ClearStolenAurasLocked(Player player, StolenSpecialState state)
+    static void ClearStolenAurasLocked(Player player, StolenSpecialState state, bool unloading)
     {
         using (global::Game.ProjectileMutation(player, advance: false))
         {
             state.ClearAllTimers();
+            global::Game.ClearStolenMagmaBarrier(player);
             SyncStolenAuraBuffs(player, state, double.PositiveInfinity);
             state.AppliedRecovery = state.AppliedTemporal = state.AppliedSoulEater = false;
             state.LastConsecratedPulseAt = state.LastShroudWalkerAt = state.LastChilledTrailAt = double.NegativeInfinity;
             state.SiphonCarry.Clear();
+            ClearBenevolentMinions(player, state);
             if (state.AffectedMonsters.Count == 0) return;
             foreach (var (monster, flags) in state.AffectedMonsters)
-                ClearMonsterAura(player, monster, flags);
+                ClearMonsterAura(player, monster, flags, unloading);
             state.AffectedMonsters.Clear();
         }
     }
 
-    static void ClearMonsterAura(Player player, SpawnedMonster monster, byte flags)
+    static void ClearMonsterAura(Player player, SpawnedMonster monster, byte flags, bool unloading = false)
     {
-        monster.RemoveTemporaryStats(StolenAuraStatsKey);
-        monster.RebuildStats();
+        if (unloading) ForceClearMonsterAuraStats(monster, flags);
+        else UpdateMonsterAuraStats(monster, flags, 0);
         if (monster.ObjectId == 0) return;
         if ((flags & 1) != 0) player.Area.Buffs.Clear(monster.ObjectId, HinderDebuffRow, player.Id);
         if ((flags & 2) != 0) player.Area.Buffs.Clear(monster.ObjectId, TemporalBubbleBuffRow, player.Id);
         if ((flags & 4) != 0) player.Area.Buffs.Clear(monster.ObjectId, ManaDonutBuffRow, player.Id);
         if ((flags & 8) != 0) player.Area.Buffs.Clear(monster.ObjectId, ExecutionerDebuffRow, player.Id);
+    }
+
+    static void ForceClearMonsterAuraStats(SpawnedMonster monster, int flags)
+    {
+        EnemyAuras.Remove(monster);
+        if ((flags & 8) != 0) global::Game.SetMonsterExecutionerLimited(monster, false);
+        if ((flags & 3) != 0)
+        {
+            monster.RemoveTemporaryStats(StolenAuraStatsKey);
+            monster.RebuildStats();
+        }
+    }
+
+    static void UpdateMonsterAuraStats(SpawnedMonster monster, int previous, int current)
+    {
+        if (((previous ^ current) & 11) == 0) return;
+
+        var sources = EnemyAuras.GetOrCreateValue(monster);
+        int before = sources.Flags;
+        if (((previous ^ current) & 1) != 0) sources.Hinder = Math.Max(0, sources.Hinder + ((current & 1) != 0 ? 1 : -1));
+        if (((previous ^ current) & 2) != 0) sources.Temporal = Math.Max(0, sources.Temporal + ((current & 2) != 0 ? 1 : -1));
+        if (((previous ^ current) & 8) != 0) sources.Executioner = Math.Max(0, sources.Executioner + ((current & 8) != 0 ? 1 : -1));
+
+        int after = sources.Flags;
+        if (((before ^ after) & 8) != 0) global::Game.SetMonsterExecutionerLimited(monster, (after & 8) != 0);
+        if (after == 0) EnemyAuras.Remove(monster);
+
+        if (((before ^ after) & 3) == 0) return;
+        int speed = after & 3;
+        if (speed == 0)
+            monster.RemoveTemporaryStats(StolenAuraStatsKey);
+        else
+            monster.SetTemporaryStats(StolenAuraStatsKey, speed switch
+            {
+                1 => HinderOnlyStats,
+                2 => TemporalOnlyStats,
+                _ => HinderAndTemporalStats,
+            });
+        monster.RebuildStats();
     }
 
     /// <summary>Publishes and clears the top-left buff icons and character aura visuals for stolen monster auras.</summary>
@@ -464,7 +570,10 @@ static class UniqueBeltsFeature
         var buffs = player.Area.Buffs;
         uint id = player.Id;
 
+        bool hasteWasShown = state.ShownSpeedAuraUntil > 0;
         SyncAlliedAura(SpeedAuraBuffRow, SpeedAuraValues, state.SpeedAuraUntil, ref state.ShownSpeedAuraUntil);
+        bool hasteShown = state.ShownSpeedAuraUntil > 0;
+        if (hasteShown != hasteWasShown) SyncStolenHasteZone(player, hasteShown);
         SyncAlliedAura(PhysicalDamageAuraBuffRow, PhysicalDamageAuraValues, state.PhysicalDamageAuraUntil, ref state.ShownPhysicalDamageAuraUntil);
         SyncAlliedAura(AccuracyCritAuraBuffRow, AccuracyCritAuraValues, state.AccuracyCritAuraUntil, ref state.ShownAccuracyCritAuraUntil);
         SyncAlliedAura(EnergyShieldAuraBuffRow, EnergyShieldAuraValues, state.EnergyShieldAuraUntil, ref state.ShownEnergyShieldAuraUntil);
@@ -502,13 +611,11 @@ static class UniqueBeltsFeature
         SyncSingleBuff(DroughtAuraBuffRow, null, auraSource: true, visual: null,
             state.DroughtUntil, ref state.ShownDroughtUntil);
 
-        // Magma Barrier ("of the Barrier"): attach ArchnemesisBubbleShieldShield (flameblood_volatile_shield.ao) to the
-        // player's root bone without publishing BuffDefinitions 2005 (QuickGuardBuff), which conflicts with player Guard skills
-        // such as Molten Shell.
-        bool magmaActive = state.MagmaBarrierUntil > now;
-        if (magmaActive && state.MagmaBarrierUntil != state.ShownMagmaBarrierUntil)
+        // Show the shield only until the borrowed guard is spent or expires. Row 2005 would collide with skill guards.
+        double magmaUntil = global::Game.StolenMagmaBarrierUntil(player, now);
+        if (magmaUntil > 0 && magmaUntil != state.ShownMagmaBarrierUntil)
         {
-            state.ShownMagmaBarrierUntil = state.MagmaBarrierUntil;
+            state.ShownMagmaBarrierUntil = magmaUntil;
             if (state.MagmaBarrierShieldObject == 0)
             {
                 uint shieldObj = player.TakeObjectId();
@@ -524,7 +631,7 @@ static class UniqueBeltsFeature
                 });
             }
         }
-        else if (!magmaActive && (state.ShownMagmaBarrierUntil > 0 || state.MagmaBarrierShieldObject != 0))
+        else if (magmaUntil == 0 && (state.ShownMagmaBarrierUntil > 0 || state.MagmaBarrierShieldObject != 0))
         {
             state.ShownMagmaBarrierUntil = 0;
             if (state.MagmaBarrierShieldObject is uint oldShield and not 0)
@@ -591,6 +698,45 @@ static class UniqueBeltsFeature
         }
     }
 
+    static void SyncStolenHasteZone(Player source, bool active)
+    {
+        if (source.Area is not { } area) return;
+        if (active && global::Game.InTown(source)) return;
+        global::Game.SyncZones(source, source.Id, ZoneKind.StolenHaste,
+            active ? [(SpeedAuraBuffRow, StolenHasteRadius, (0, 0))] : [],
+            new(global::Game.ReachesPlayersBut(source.Id), new EntityId(source.Id), id =>
+            {
+                double now = AreaTime(source);
+                bool inside = StolenHasteActive(source, now)
+                    && global::Game.InZone(source, source.Id, ZoneKind.StolenHaste, SpeedAuraBuffRow, id.Value);
+                if (inside) area.Buffs.Set(id.Value, new(SpeedAuraBuffRow, source.Id, Values: SpeedAuraValues));
+                else area.Buffs.Clear(id.Value, SpeedAuraBuffRow, source.Id);
+                RefreshStolenHasteRecipient(source, area, id.Value, now);
+            }));
+        RefreshStolenHasteRecipient(source, area, source.Id, AreaTime(source));
+    }
+
+    static bool StolenHasteActive(Player player, double now) => !player.Closed && !player.LeavingArea
+        && player.PlayerLife > 0 && Specials.TryGetValue(player, out var state) && state.SpeedAuraUntil > now;
+
+    static void RefreshStolenHasteRecipient(Player source, GameArea area, uint id, double now)
+    {
+        var peers = source.Frames.Players();
+        var recipient = peers.FirstOrDefault(p => p.Id == id);
+        // The wearer's own copy already comes from stolen mod stats. Overlapping monster auras add at most one copy.
+        bool receives = recipient is { PlayerLife: > 0 } && !StolenHasteActive(recipient, now)
+            && peers.Any(p => p.Id != id && StolenHasteActive(p, now)
+                && global::Game.InZone(source, p.Id, ZoneKind.StolenHaste, SpeedAuraBuffRow, id));
+        var applied = StolenHasteRecipients.GetValue(area, _ => []);
+        var entity = new EntityId(id);
+        bool changed;
+        lock (applied)
+            changed = receives ? applied.Add(id) : applied.Remove(id);
+        if (!changed) return;
+        if (receives) area.SetStatBuff(entity, ReceivedStolenHaste, StolenHasteStats);
+        else area.RemoveStatBuff(entity, ReceivedStolenHaste);
+    }
+
     // Every frame (GameEvents.AreaTick): Mageblood's flasks and the stolen modifiers of Headhunter, Replica
     // Headhunter and Inspired Learning. On the tick rather than a loop of the module's own, so a reload's new module steps them from its first tick
     // and the old one stops.
@@ -646,6 +792,7 @@ static class UniqueBeltsFeature
         }
 
         SyncStolenAuraBuffs(player, state, now);
+        StepBenevolentMinions(player, state, now);
 
         bool recovery = state.RecoveryUntil > now;
         bool temporal = state.TemporalUntil > now;
@@ -729,6 +876,38 @@ static class UniqueBeltsFeature
         return statChanged;
     }
 
+    static void StepBenevolentMinions(Player player, StolenSpecialState state, double now)
+    {
+        bool active = state.BenevolentUntil > now;
+        if (active ? now < state.NextBenevolentPulseAt : state.NextBenevolentPulseAt == 0) return;
+        using var mutation = global::Game.ProjectileMutation(player, advance: false);
+        ClearBenevolentMinions(player, state);
+        if (!active) return;
+        state.NextBenevolentPulseAt = now + BenevolentPulseInterval;
+        double duration = Math.Min(BenevolentImmunitySeconds, state.BenevolentUntil - now);
+        var origin = player.Walk.Position(now);
+        foreach (var minion in player.Golems.All.Values.Concat(player.Summons.Fighters.Values).Concat(player.Reservations.Fighters.Values))
+        {
+            var target = minion.Monster;
+            if (target.Dead || target.Life == 0 || target.Effects[Stat.MonsterAlliesCannotTakeDamagePulseOwner] != 0
+                || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(minion.Id), target)) continue;
+            var at = target.Walk.Position(now);
+            double dx = at.X - origin.X, dy = at.Y - origin.Y;
+            if (dx * dx + dy * dy > BenevolentPulseRadius * BenevolentPulseRadius) continue;
+            global::Game.AddMinionStatBuff(player, minion, state, BenevolentImmunityBuffRow, player.Id,
+                BenevolentImmunityStats, duration);
+            state.BenevolentRecipients.Add(minion);
+        }
+    }
+
+    static void ClearBenevolentMinions(Player player, StolenSpecialState state)
+    {
+        foreach (var minion in state.BenevolentRecipients)
+            global::Game.RemoveMinionStatBuffs(player, minion, state);
+        state.BenevolentRecipients.Clear();
+        state.NextBenevolentPulseAt = 0;
+    }
+
     static async Task StepStolenEnemyAuras(Player player, StolenSpecialState state, double now, double dt,
         bool hinder, bool temporal, bool siphon, bool executioner)
     {
@@ -739,7 +918,7 @@ static class UniqueBeltsFeature
         const double sIn2 = ManaSiphonInnerRadius * ManaSiphonInnerRadius;
         const double sOut2 = ManaSiphonOuterRadius * ManaSiphonOuterRadius;
 
-        List<(uint Id, SpawnedMonster Monster, int Damage)>? siphonHits = null;
+        List<(uint Id, SpawnedMonster Monster, int Damage)>? siphonTicks = null;
         double baseSiphonDps = siphon ? (Monsters.BaseDamage(player.Pools.Level) ?? 10) * 1.5 : 0;
 
         using (global::Game.ProjectileMutation(player, advance: false))
@@ -767,19 +946,7 @@ static class UniqueBeltsFeature
                 byte prev = state.AffectedMonsters.GetValueOrDefault(m);
                 if (flags != prev)
                 {
-                    byte statFlags = (byte)(flags & 3);
-                    byte prevStatFlags = (byte)(prev & 3);
-                    if (statFlags != prevStatFlags)
-                    {
-                        if (statFlags == 0) m.RemoveTemporaryStats(StolenAuraStatsKey);
-                        else m.SetTemporaryStats(StolenAuraStatsKey, statFlags switch
-                        {
-                            1 => HinderOnlyStats,
-                            2 => TemporalOnlyStats,
-                            _ => HinderAndTemporalStats,
-                        });
-                        m.RebuildStats();
-                    }
+                    UpdateMonsterAuraStats(m, prev, flags);
 
                     if (flags == 0) state.AffectedMonsters.Remove(m);
                     else state.AffectedMonsters[m] = flags;
@@ -809,12 +976,11 @@ static class UniqueBeltsFeature
 
                 if (inSiphonRing)
                 {
-                    double mitigated = baseSiphonDps * dt * DamageModel.Mitigate(1.0,
-                        m.Effects.Resistance(DamageType.Lightning), MonsterModEffects.MaxResistance);
+                    double mitigated = baseSiphonDps * dt * global::Game.MonsterDotTaken(m, DamageType.Lightning, now);
                     double total = mitigated + state.SiphonCarry.GetValueOrDefault(m);
                     int whole = (int)Math.Truncate(total);
                     state.SiphonCarry[m] = total - whole;
-                    if (whole > 0) (siphonHits ??= []).Add((id, m, whole));
+                    if (whole > 0) (siphonTicks ??= []).Add((id, m, whole));
                 }
                 else if (state.SiphonCarry.Count > 0)
                 {
@@ -831,10 +997,9 @@ static class UniqueBeltsFeature
             if (!siphon && state.SiphonCarry.Count > 0) state.SiphonCarry.Clear();
         }
 
-        if (siphonHits is not null)
-            foreach (var (id, m, dmg) in siphonHits)
-                if (!m.Dead && m.Life > 0)
-                    await HitMonster(player, id, m, dmg, "Siphoning Lightning DoT", log: false);
+        if (siphonTicks is not null)
+            foreach (var (id, m, damage) in siphonTicks)
+                await global::Game.ApplyPlayerAuraDot(player, id, m, damage, DamageType.Lightning);
     }
 
     /// <summary>Stolen on-hit monster mods triggered when the player hits a monster (Grasping Vines, Corrupted Blood).</summary>
@@ -845,10 +1010,42 @@ static class UniqueBeltsFeature
         if (state.GraspingVinesUntil > now)
             global::Game.AddMonsterGraspingVineLocked(m, now);
         if (state.CorruptedBloodUntil > now)
+            global::Game.ApplyStolenCorruptedBloodLocked(player, targetId, m, state.CorruptingHit);
+    }
+
+    internal static void OnPlayerHitEnergyShieldDepleted(Player player, double now)
+    {
+        if (!Specials.TryGetValue(player, out var state) || state.ArcaneBufferUntil <= now
+            || state.NextArcaneBufferBurstAt > now) return;
+
+        state.NextArcaneBufferBurstAt = now + ArcaneBufferBurstCooldown;
+        var area = player.Area;
+        var origin = player.Walk.Position(now);
+
+        _ = AreaFrames.Start(async () =>
         {
-            int dmg = Math.Max(1, (int)Math.Round((Monsters.BaseDamage(player.Pools.Level) ?? 10) * 1.2));
-            _ = AreaFrames.Start(() => HitMonster(player, targetId, m, dmg, "Stolen Corrupted Blood", log: false));
-        }
+            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || !ReferenceEquals(player.Area, area)) return;
+            var targets = new List<(uint Id, SpawnedMonster Target)>();
+            using (global::Game.ProjectileMutation(player, advance: false))
+            {
+                double knockbackAt = AreaTime(player);
+                var stats = global::Game.PlayerStatValues(player);
+                var random = AreaRng(player);
+                foreach (var (id, target) in area.Monsters)
+                {
+                    if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.EntranceGrace) continue;
+                    var at = target.Walk.Position(knockbackAt);
+                    double dx = at.X - origin.X, dy = at.Y - origin.Y;
+                    if (dx * dx + dy * dy > ArcaneBufferBurstRadius * ArcaneBufferBurstRadius) continue;
+                    global::Game.KnockbackOnHitLocked(player, target, stats, null, knockbackAt, random, origin, guaranteed: true);
+                    targets.Add((id, target));
+                }
+            }
+            // A positive stun input selects the guaranteed recovery without applying life damage.
+            var stun = new StunHit(1, DurationPct: ArcaneBufferStunDurationPct, Guaranteed: true);
+            var effect = ShowStolenBurst(player, origin, ArcaneBufferBurstAo, "Stolen Arcane Energy", 0.35);
+            await Task.WhenAll(targets.Select(t => global::Game.SendMonsterFlinch(player, t.Id, t.Target, stun, log: false)).Append(effect));
+        });
     }
 
     /// <summary>Stolen when-hit retaliation mods triggered when an enemy hits the player (Lightning Mirage, Inferno Bolt,
@@ -890,10 +1087,7 @@ static class UniqueBeltsFeature
             _ = AreaFrames.Start(() => StolenRetaliationBurst(player, at, 22, DamageType.Fire, baseDmg * 1.25, "Stolen Magma Barrier", MagmaBarrierExplodeAo));
         }
         if (state.CorruptedBloodUntil > now)
-        {
-            int dmg = Math.Max(1, (int)Math.Round((Monsters.BaseDamage(player.Pools.Level) ?? 10) * 0.6));
-            _ = AreaFrames.Start(() => HitMonster(player, attackerId, attacker, dmg, "Stolen Corrupted Blood retaliation", log: false));
-        }
+            global::Game.ApplyStolenCorruptedBloodLocked(player, attackerId, attacker, state.CorruptingRetaliation);
     }
 
     static async Task StolenRetaliationBurst(Player player, (int X, int Y) center, double radius, DamageType type, double rawDamage, string label, string? effectAo = null)
@@ -901,17 +1095,7 @@ static class UniqueBeltsFeature
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         double now = AreaTime(player);
         if (effectAo is not null)
-        {
-            uint fxId = player.TakeObjectId();
-            var fx = new EffectObject(center.X, center.Y, effectAo);
-            if (await global::Game.SendWorldCreate(player, fxId,
-                InstanceEntities.CreateObject(fxId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), fx.Blob()),
-                $"0x02bb {label} effect"))
-            {
-                await global::Game.SendWorldRecord(player, fxId, InstanceProtocol.EnterWakeZone(fxId), $"{label} wake");
-                global::Game.RemoveAfterDelay(player, fxId, 1.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove {label} effect");
-            }
-        }
+            await ShowStolenBurst(player, center, effectAo, label, 1.5);
         double r2 = radius * radius;
         var hits = new List<(uint Id, SpawnedMonster Monster, int Damage)>();
         using (global::Game.ProjectileMutation(player, advance: false))
@@ -930,5 +1114,16 @@ static class UniqueBeltsFeature
         foreach (var (id, m, dmg) in hits)
             if (!m.Dead && m.Life > 0)
                 await HitMonster(player, id, m, dmg, label, log: false);
+    }
+
+    static async Task ShowStolenBurst(Player player, (int X, int Y) center, string effectAo, string label, double duration)
+    {
+        uint fxId = player.TakeObjectId();
+        var fx = new EffectObject(center.X, center.Y, effectAo);
+        if (!await global::Game.SendWorldCreate(player, fxId,
+            InstanceEntities.CreateObject(fxId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), fx.Blob()),
+            $"0x02bb {label} effect")) return;
+        await global::Game.SendWorldRecord(player, fxId, InstanceProtocol.EnterWakeZone(fxId), $"{label} wake");
+        global::Game.RemoveAfterDelay(player, fxId, duration, $"0x{InstanceProtocol.RemoveObjectId:x4} remove {label} effect");
     }
 }
