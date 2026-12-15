@@ -157,6 +157,7 @@ public static class Flasks
         readonly Lock _lock = new();
         const double Done = 1e-9;
         double advancedThrough;
+        bool anchored;
 
         /// <summary>Whether any flask is recovering.</summary>
         public bool Any
@@ -178,7 +179,10 @@ public static class Flasks
                 Running? life = null, mana = null;
                 foreach (var entry in _running)
                 {
-                    if (entry.Remaining <= Done || entry.Effect.Started > now + Done) continue;
+                    if (entry.Remaining <= Done || entry.Effect.Started > now) continue;
+                    // Usually queried just after Advance. Only project a queue when this effect could have finished.
+                    if (Math.Max(advancedThrough, entry.Effect.Started) + entry.Remaining <= now
+                        && (entry.Effect.Queue == 0 || ExpectedEnd(entry.Effect, now) <= now)) continue;
                     switch (entry.Effect.Queue)
                     {
                         case 0 when entry.Effect.ItemId == itemId: return true;
@@ -222,7 +226,12 @@ public static class Flasks
         /// <summary>Starts an effect: it recovers at once, or waits in its queue. Nothing is replaced (null).</summary>
         public Effect? Start(Effect effect) => Changing<Effect?>(() =>
         {
-            if (_running.Count == 0) advancedThrough = effect.Started;
+            if (_running.Count == 0)
+            {
+                advancedThrough = effect.Started;
+                anchored = false;
+            }
+            else if (!anchored) advancedThrough = Math.Min(advancedThrough, effect.Started);
             _running.Add(new Running(effect));
             return null;
         });
@@ -236,7 +245,11 @@ public static class Flasks
         /// <summary>Reanchors the recovery queue when a new writer takes over without consuming the interval between writers.</summary>
         public void ResumeAt(double at)
         {
-            lock (_lock) advancedThrough = at;
+            lock (_lock)
+            {
+                advancedThrough = at;
+                anchored = true;
+            }
         }
 
         /// <summary>The effect's projected finish if it ends by the given time, infinity if it is still active then,
@@ -272,8 +285,34 @@ public static class Flasks
             lock (_lock)
             {
                 double next = double.PositiveInfinity;
+                int queues = 0;
                 foreach (var r in _running)
-                    if (r.Remaining > Done) next = Math.Min(next, now + r.Remaining);
+                {
+                    if (r.Remaining <= Done) continue;
+                    if (r.Effect.Queue != 0 && _running.Count > 1)
+                    {
+                        queues |= 1 << r.Effect.Queue;
+                        continue;
+                    }
+                    double end = Math.Max(advancedThrough, r.Effect.Started) + r.Remaining;
+                    if (end > now) next = Math.Min(next, end);
+                }
+                // Waiting effects do not spend their remaining time until they win their queue.
+                // Simulate on copies using the same priority and preemption rules as Advance.
+                for (int queue = 1; queue <= 2; queue++)
+                {
+                    if ((queues & (1 << queue)) == 0) continue;
+                    var pending = _running.Where(r => r.Effect.Queue == queue)
+                        .Select(r => new Running(r.Effect) { Remaining = r.Remaining }).ToList();
+                    AdvanceQueue(pending, queue, advancedThrough, next, (r, start, seconds) =>
+                    {
+                        r.Remaining -= seconds;
+                        if (r.Remaining > Done) return;
+                        pending.Remove(r);
+                        double end = start + seconds;
+                        if (end > now) next = Math.Min(next, end);
+                    });
+                }
                 return double.IsFinite(next) ? next : null;
             }
         }
@@ -317,10 +356,13 @@ public static class Flasks
             }
             return Changing(() =>
             {
+                if (!(to > from) || to <= advancedThrough) return (life, mana, ended);
+                from = Math.Max(from, advancedThrough);
+                anchored = true;
                 foreach (var r in _running.Where(r => r.Effect.Queue == 0).ToList())
                 {
                     double started = Math.Max(from, r.Effect.Started);
-                    Run(r, started, Math.Min(r.Remaining, Math.Max(0, to - started)));
+                    if (started < to) Run(r, started, Math.Min(r.Remaining, to - started));
                 }
                 AdvanceQueue(_running, 1, from, to, Run);
                 AdvanceQueue(_running, 2, from, to, Run);
