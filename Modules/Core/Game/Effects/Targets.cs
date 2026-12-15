@@ -284,24 +284,19 @@ public static partial class Game
             switch (does)
             {
                 case "to_maximum":
-                    var limits = Charges.LimitsOf(type, key => fighter.Monster.Effects[key], fighter.CombatCharges?.Held(type) ?? 0);
-                    GrantMinionChargeLocked(owner, fighter, type, Math.Max(1, limits.Maximum), now);
+                    GrantMinionChargeLocked(owner, fighter, type, 1, now, toMaximum: true);
                     break;
                 case "lose_all":
-                    if (fighter.CombatCharges is { } all)
-                    {
-                        var l = Charges.LimitsOf(type, key => fighter.Monster.Effects[key], all.Held(type));
-                        all.Set(type, l.Minimum, now, l);
-                        PublishMinionChargeLocked(owner, fighter, type, l.Minimum, double.NegativeInfinity, now);
-                    }
-                    break;
                 case "lose_one":
-                    if (fighter.CombatCharges is { } one && one.Held(type) > 0)
+                    ExpireMinionChargesLocked(owner, fighter, now);
+                    if (fighter.CombatCharges is { } charges && charges.Held(type) > 0)
                     {
-                        var l = Charges.LimitsOf(type, key => fighter.Monster.Effects[key], one.Held(type));
-                        int next = Math.Max(l.Minimum, one.Held(type) - 1);
-                        one.Set(type, next, now, l);
-                        PublishMinionChargeLocked(owner, fighter, type, next, next > 0 ? one.ExpiresAt(type) : double.NegativeInfinity, now);
+                        int? maximum = PlayerStat(owner, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
+                            ? ChargeMaxima.Of(type, key => PlayerStat(owner, key)) : null;
+                        var limits = Charges.LimitsOf(type, key => fighter.Monster.Effects[key], charges.Held(type), maximum);
+                        var (_, next) = charges.Lose(type, does == "lose_all" ? int.MaxValue : 1, limits);
+                        PublishMinionChargeLocked(owner, fighter, type, next,
+                            next <= limits.Minimum ? double.PositiveInfinity : charges.ExpiresAt(type), now);
                     }
                     break;
                 default:
@@ -319,7 +314,7 @@ public static partial class Game
                 LoseMonsterChargeLocked(owner.Area, minion.Id, minion.Monster, type, now, count: 1);
                 break;
             case "to_maximum":
-                GrantMonsterChargeLocked(owner.Area, minion.Id, minion.Monster, type, now, 3, allowFriendly: true);
+                GrantMonsterChargeLocked(owner.Area, minion.Id, minion.Monster, type, now, MonsterChargeMaximum(minion.Monster, type), allowFriendly: true);
                 break;
             default:
                 if (count > 0) GrantMonsterChargeLocked(owner.Area, minion.Id, minion.Monster, type, now, count, allowFriendly: true);

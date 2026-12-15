@@ -363,12 +363,13 @@ public static partial class Game
                     ChargeType type;
                     if (act.Word1 == "random") type = Charges.Types[rng.Next(Charges.Types.Length)];
                     else if (!Enum.TryParse(act.Word1, ignoreCase: true, out type)) break;
-                    int count = act.Word2 == "to_maximum" ? 3 : Math.Max(1, (int)Math.Round(val));
+                    int count = Math.Max(1, (int)Math.Round(val));
                     foreach (var (tid, target) in MonsterAllyTargets(area, sourceId, source, act.Target, radius, act.ExcludeSelf, now))
                     {
                         if (act.Word2 is "lose_all" or "lose_one")
                             LoseMonsterChargeLocked(area, tid, target, type, now, act.Word2 == "lose_one" ? 1 : 0);
-                        else GrantMonsterChargeLocked(area, tid, target, type, now, count, allowFriendly: !target.Hostile);
+                        else GrantMonsterChargeLocked(area, tid, target, type, now,
+                            act.Word2 == "to_maximum" ? MonsterChargeMaximum(target, type) : count, allowFriendly: !target.Hostile);
                     }
                     break;
                 }
