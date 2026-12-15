@@ -126,6 +126,7 @@ public static partial class Game
 
     static readonly RuleTable<Player, GrantSet> GrantSets = new();
     static readonly RuleTable<SpawnedMonster, StrongBox<bool>> GrantLifeFollows = new();
+    static readonly RuleTable<SpawnedMonster, Dictionary<string, (uint Source, ushort Row)>> GrantRows = new();
     // A bundle at one roll and effect, built once: an on-hit grant asks for the same one at every hit.
     static readonly RuleTable<StatBundle, System.Collections.Concurrent.ConcurrentDictionary<(double, double, double, int), IReadOnlyDictionary<uint, int>>> BundleRolls = new();
 
@@ -275,8 +276,13 @@ public static partial class Game
         foreach (var (id, m) in targets)
         {
             if (id == 0 || m.Dead || m.Life == 0) continue;
-            lock (set) set.Timed[(m, key)] = (id, until, bundle.Shows);
-            if (!m.TemporaryStats.TryGetValue(key, out var has) || !ReferenceEquals(has, monsterStats))
+            bool rowChanged;
+            lock (set)
+            {
+                rowChanged = set.Timed.TryGetValue((m, key), out var old) && old.Shows != bundle.Shows;
+                set.Timed[(m, key)] = (id, until, bundle.Shows);
+            }
+            if (rowChanged || !m.TemporaryStats.TryGetValue(key, out var has) || !ReferenceEquals(has, monsterStats))
                 ChangeGrantLocked(player, id, m, key, monsterStats, bundle.Shows, bundle: bundle);
             any = true;
         }
@@ -530,11 +536,20 @@ public static partial class Game
     static void ChangeGrantLocked(Player player, uint id, SpawnedMonster m, string key, IReadOnlyDictionary<uint, int>? stats,
         ushort? shows = null, bool tell = true, bool followLife = true, StatBundle? bundle = null)
     {
-        // The buff the bundle shows as, on the monster while it carries it: stated as an aura's is (EnemyDebuffs).
-        if (shows is ushort row && tell && !m.Dead && (stats is null ? m.TemporaryStats.ContainsKey(key) : !m.TemporaryStats.ContainsKey(key)))
+        var area = player.Area;
+        bool current = !m.Dead && ReferenceEquals(area.Monsters.GetValueOrDefault(id), m);
+        // Several grants of one source can own the same buff. Retire the row only with its last owner.
+        if (GrantRows.TryGetValue(m, out var rows) && rows.TryGetValue(key, out var old)
+            && (stats is null || old.Row != shows))
         {
-            if (stats is null) player.Area.Buffs.Clear(id, row, player.Id);
-            else player.Area.Buffs.Set(id, new(row, player.Id));
+            rows.Remove(key);
+            if (current && !rows.ContainsValue(old)) area.Buffs.Clear(id, old.Row, old.Source);
+        }
+        if (current && tell && stats is not null && shows is ushort row)
+        {
+            rows ??= GrantRows.GetOrCreateValue(m);
+            if (!rows.ContainsValue((player.Id, row))) area.Buffs.Set(id, new(row, player.Id));
+            rows[key] = (player.Id, row);
         }
         // One follow-up per build, from the stats as they were before the first change of the frame: two layers
         // changed in one frame are one step from before to after.
@@ -558,12 +573,13 @@ public static partial class Game
         m.AfterStatsRebuild((_, effects) =>
         {
             follows.Value = false;
+            if (m.Dead || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), m)) return;
             uint oldLife = m.MaxLife;
             uint maximum = RebuiltMonsterMaximum(baseline, was, effects);
             if (maximum == oldLife) return;
             m.MaxLife = maximum;
             if (m.Life > 0) m.Life = (uint)Math.Clamp(Math.Ceiling(m.Life * (double)maximum / Math.Max(1, oldLife)), 1, maximum);
-            if (viewer is { Closed: false, LeavingArea: false }) SetStats(viewer, id, [(Stat.MaximumLife, (int)Math.Min(int.MaxValue, maximum))]);
+            if (viewer is { Closed: false, LeavingArea: false } && ReferenceEquals(viewer.Area, area)) SetStats(viewer, id, [(Stat.MaximumLife, (int)Math.Min(int.MaxValue, maximum))]);
         });
     }
 
