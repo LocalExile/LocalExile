@@ -134,7 +134,13 @@ public static partial class Game
                     additional: 0, out _, additionalAlways: poison.AdditionalWithWeapon, owner: player))
                     player.Area.ActivePoisonMonsters.Add(targetId);
             }
-            target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now, name => MonsterHitAilmentStat(source.Effects, name),
+            int frozenShockChance = attack.Spell && !attack.Secondary
+                && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0
+                ? source.Effects[Stat.SpellChanceToShockFrozenEnemiesPct] : 0;
+            var elementalAilments = target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now,
+                name => name == Stat.ChanceToShockPct
+                    ? ActorScale.Saturate((long)MonsterHitAilmentStat(source.Effects, name) + frozenShockChance)
+                    : MonsterHitAilmentStat(source.Effects, name),
                 name => target.Effects[name], random);
         }
         return true;
