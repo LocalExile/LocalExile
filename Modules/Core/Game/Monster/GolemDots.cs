@@ -344,7 +344,8 @@ public static partial class Game
             if (!ailments.NeverIgnite && fire > 0 && CanIgniteMinion(victim)
                 && now - target.Ignites.LastApplied >= victim[Stat.IgnitePreventionMsWhenIgnited] / 1000d
                 && IgniteFromHit(fire, critical, IgniteStat, igniteFactor, target, random) is { } ignite
-                && !RandomRolls.Chance(AvoidIgnitePct(victim), 100, random))
+                && !RandomRolls.Chance(ActorScale.Saturate((long)AvoidIgnitePct(victim)
+                    + (MonsterOnLowLife(target) ? victim[Stat.AvoidIgnitePctWhenOnLowLife] : 0)), 100, random))
                 AddGolemIgniteLocked(player, golem, attacker, now, ignite.DamagePerSecond, ignite.RemainingSeconds);
         }
 
