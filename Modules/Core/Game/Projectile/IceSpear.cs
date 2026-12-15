@@ -8,7 +8,7 @@ public static partial class Game
     {
         double secondSpeed = Math.Max(.01, 1 + get(Stat.IceSpearSecondFormProjectileSpeedPlusPctFinal) / 100d);
         if (effect == "IceSpearAltX")
-            return profile with { SplitForm = new(secondSpeed, Pierce: -1) };
+            return profile with { SplitForm = new(secondSpeed, Pierce: -1), SplitWithoutTargets = true };
 
         // The native action compares total travelled distance against its 20.199-cell base (0x141a0a6a0).
         double distance = 20.199 * Math.Max(0, 1 + get(Stat.IceSpearDistanceBeforeFormChangePlusPct) / 100d);
