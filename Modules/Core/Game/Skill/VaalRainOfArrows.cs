@@ -39,7 +39,7 @@ public static partial class Game
                 },
             };
             int count = Math.Clamp(use.Profile.Count, 1, 256);
-            int waves = RainOfArrowsWaves(Player, source.Stats);
+            int waves = 1 + Math.Clamp(source.Stats.GetValueOrDefault(Stat.RainOfArrowsAdditionalSequences), 0, 4);
             int variation = SkillArtVariation(Player, gem.Gem);
             string? down = Art.Animated("expanding_rain_of_arrows_arrow", variation)
                 ?? Art.Animated("expanding_rain_of_arrows_arrow", 0);
@@ -47,6 +47,7 @@ public static partial class Game
                 ?? Art.Animated("expanding_rain_of_arrows_explosion", 0);
             var (radius, spread) = RainArea(Player, VaalRainOfArrowsEffect, gem.Effect, source.Stats, caster);
             var target = Vector(aim);
+            if (ExtraRainOfArrowsWave(Player, source.Stats)) waves++;
             long waveSpacing = ProjectileRuntime.Time(RainOfArrowsWaveSpacing);
             long started = Runtime.Now;
             for (int wave = 0; wave < waves; wave++)

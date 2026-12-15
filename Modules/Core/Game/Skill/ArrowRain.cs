@@ -10,8 +10,13 @@ public static partial class Game
     static int RainOfArrowsWaves(Player player, IReadOnlyDictionary<uint, int> own)
     {
         int waves = 1 + Math.Clamp(own.GetValueOrDefault(Stat.RainOfArrowsAdditionalSequences), 0, 4);
+        return ExtraRainOfArrowsWave(player, own) ? waves + 1 : waves;
+    }
+
+    static bool ExtraRainOfArrowsWave(Player player, IReadOnlyDictionary<uint, int> own)
+    {
         int chance = own.GetValueOrDefault(Stat.RainOfArrowsAdditionalSequenceChancePct);
-        return chance > 0 && RandomRolls.Chance(chance, 100, AreaRng(player)) ? waves + 1 : waves;
+        return chance > 0 && RandomRolls.Chance(chance, 100, AreaRng(player));
     }
 
     const string RainOfArrowsArtillery = "RainOfArrowsAltX";
