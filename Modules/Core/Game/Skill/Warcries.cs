@@ -26,6 +26,9 @@ public static partial class Game
     internal static double WarcryWaveDelay((int X, int Y) at, (int X, int Y) target, int radius) =>
         radius <= 0 ? 0 : Math.Clamp((double)Dist(at, target) / radius, 0, 1) * WarcryWaveSeconds;
 
+    const ushort InspiringCryBuffRow = 399;
+
+
     public const ushort RallyingCryBuffRow = 1538, SeismicCryBuffRow = 1544, AncestralCryBuffRow = 1545,
         InfernalCryBuffRow = 1540, EnduringCryBuffRow = 1541, BattlemagesCryBuffRow = 1866, VengefulCryBuffRow = 2476;
 
@@ -129,7 +132,7 @@ public static partial class Game
         if (grants is null) return;
         AddWarcryStats(grants, area, now, stats, stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct));
         foreach (var grant in grants)
-            if (grant.Row is VengefulCryBuffRow or EnduringCryBuffRow && grant.Area == area && grant.Until > now)
+            if (grant.Row is VengefulCryBuffRow or EnduringCryBuffRow or InspiringCryBuffRow && grant.Area == area && grant.Until > now)
                 StatsChangeIn(grant.Until - now);
         AddEscalation(grants, area, now, stats);
     }
@@ -172,7 +175,7 @@ public static partial class Game
         grants.RemoveAll(g => g.Until <= now || g.Row == gift.Row && g.Source == gift.Source);
         grants.Add(gift with { ContinuousSince = since });
         double seconds = gift.Until - now;
-        if (gift.Row == VengefulCryBuffRow)
+        if (gift.Row is VengefulCryBuffRow or InspiringCryBuffRow)
         {
             area.Buffs.Set(entity, BuffRows.Spec(gift.Row, gift.Source,
                 gift.Values.ToDictionary(v => v.Key, v => v.Value), seconds));
@@ -180,6 +183,23 @@ public static partial class Game
         }
         uint[]? values = gift.Row == RallyingCryBuffRow ? [.. gift.Values.Select(v => (uint)v.Value)] : null;
         area.Buffs.Set(entity, new Buff(gift.Row, gift.Source, Values: values, U68: Buff.Seconds(seconds)));
+    }
+
+    public static void GrantInspiringCryLocked(Player owner, uint source, IReadOnlyDictionary<uint, int> stats,
+        (int X, int Y) at, int radius, double now, double duration)
+    {
+        if (duration <= 0) return;
+        var gift = new WarcryGrant(owner.Area, InspiringCryBuffRow, source, now + duration,
+            [(Stat.DamagePlusPct, stats.GetValueOrDefault(Stat.DamagePlusPct)),
+             (Stat.BaseManaRegenerationRatePerMinute, stats.GetValueOrDefault(Stat.BaseManaRegenerationRatePerMinute))]);
+        foreach (var recipient in (owner.Instance?.PlayersExcept(owner.Id) ?? []).Prepend(owner))
+        {
+            if (recipient.Area != owner.Area || recipient.Closed || recipient.LeavingArea || recipient.PlayerLife == 0
+                || Dist(recipient.Walk.Position(now), at) > radius) continue;
+            ReceiveWarcry(owner.Area, recipient.Id, WarcryGrants.GetOrCreateValue(recipient), gift, now);
+            MarkPlayerStats(recipient, PlayerStatStep.Sources);
+            UpdateWarcryStats(recipient);
+        }
     }
 
     static WarcryGrant? ActiveSelfEnduringCry(Player player, double now) =>
