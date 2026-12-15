@@ -89,7 +89,7 @@ public static partial class Game
             if (allowUtility && (player.UtilityFlaskEffects.Of(flask.Id) is not null || permanent.Contains(flask))
                 && items.ByHash(flask.Item.TypeHash) is { } type
                 && items.UtilityFlaskOf(type) is { } utility && UtilityFlasks.Phasing(utility.Stats))
-                return FlaskEffectVisual(player, flask.X) ?? PhasingVisualRow;
+                return FlaskEffectVisual(player, flask.X) ?? PhasingArtVisual(player);
         return PhasingArtVisual(player);
     }
 

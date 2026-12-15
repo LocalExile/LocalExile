@@ -487,6 +487,18 @@ public static partial class Game
         stat is var key && CosmeticStats(player).FirstOrDefault(s => s.Stat == key).Value is int variation and not 0
             ? Art.BuffVisual(buff, variation) : null;
 
+    /// <summary>Publishes updated cosmetic stats in live frames and refreshes stat presentations (such as an active
+    /// untimed Phasing buff's visual) after a cosmetic pick, tier change, or mannequin swap.</summary>
+    public static async Task RefreshCosmeticStats(Player player)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
+        PresentStats(player);
+        if (StatsPublishedByFrame(player))
+            await SendCharacterStats(player, PlayerStatChange.Panel);
+        else
+            await SyncPhasing(player);
+    }
+
     // The morph to the client again after a pick changed it: the stat goes with the player's stats (CosmeticStats); the
     // model is the Animated component's (0x2bc) and the animation set the Actor's (0x1b6), back to the class's own when
     // the morph ended.
