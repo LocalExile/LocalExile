@@ -8,6 +8,7 @@ columns as bool. `Game_CLIENT_DB` names another database. Read-only; tables are 
 """
 import json
 import os
+from pathlib import Path
 import sqlite3
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -25,7 +26,7 @@ def connect(db=None):
     if p not in _dbs:
         if not os.path.exists(p):
             raise FileNotFoundError(f"{p}: no client.db (start the servers once with scripts/dev/live.ps1, which builds it)")
-        _dbs[p] = sqlite3.connect("file:" + p.replace("\\", "/") + "?mode=ro", uri=True)
+        _dbs[p] = sqlite3.connect(Path(p).resolve().as_uri() + "?mode=ro", uri=True)
     return _dbs[p]
 
 

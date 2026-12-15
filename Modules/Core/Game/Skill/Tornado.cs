@@ -25,7 +25,8 @@ public static partial class Game
         bool Current() => session.Active && player.ProjectileActive(state.Epoch) && !player.Paused && player.PlayerLife > 0
             && SupportedSkill(player, skill.Id) is { RequirementsMet: true } live && live.WornGrant == grant
             && SameTriggerSource(source, live);
-        TryReleaseAutomaticPayload(player, session, skill.Id, source, null, aim, Current, now, "Tornado", out _);
+        TryReleaseAutomaticPayload(player, session, skill.Id, source, null, aim, Current, now, "Tornado", out _,
+            family: TriggerSourceFamily.ItemGrant);
     }
 
     static DamageType? TornadoElement(Player player, SupportedGem source) =>

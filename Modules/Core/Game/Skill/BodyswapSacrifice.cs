@@ -160,6 +160,7 @@ public static partial class Game
             return;
         var (to, radius, minionLife) = release;
         PlacedActionRecords(bytes, device.Id, from, to, 0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: target.ObjectId);
+        RelocatePlaced(player, device, to);
         bytes.World(device.Id, InstanceProtocol.Teleport(device.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ));
         placement.Apply(player, from, radius, now);
         placement.Apply(player, to, radius, now);
