@@ -65,6 +65,27 @@ public static partial class Game
             if (ctx.Current()) await StartBloodRage(ctx.Player, ctx.SkillId);
         });
 
+    // Pacts are Triggerable: a triggered one empowers and burdens as a cast one does, without its cast time. A Pact draws
+    // nothing of its own: the client gives it its charges when its action ends, so it needs the action (0x1ce) to
+    // empower the next spells it draws (Pact of Beidat's spiral). Triggered, so the client takes it although the skill is
+    // skill_unusable by hand (0x141ef22b0). A driver that announces its own action (linked triggers, Focus) binds the token.
+    static Action? PreparePactRoute(TriggerPayloadContext ctx) =>
+        ctx.AllowDead ? null : () =>
+        {
+            if (!ctx.Current()) return;
+            var player = ctx.Player;
+            if (ctx.Options.ActionToken is not { HasAction: true })
+            {
+                bool lockstep = player.Connection.LockstepClient;
+                ushort sequence = NextLockstepSequence(player);
+                if (!lockstep) sequence &= 0x7fff;
+                ctx.Session.World(player.Id, InstanceProtocol.InstantAction(player.Id, ctx.SkillId, ctx.Aim.X, ctx.Aim.Y,
+                    sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true),
+                    $"0x01ce trigger casts Pact 0x{ctx.SkillId:x4} at {ctx.Aim}");
+            }
+            StartPact(ctx.Session, ctx.SkillId, ctx.Gem, ctx.Aim);
+        };
+
     static Action? PrepareWintryBlastRoute(TriggerPayloadContext ctx)
     {
         if (ctx.AllowDead || CharacterPlayerStats(ctx.Player).GetValueOrDefault(Stat.YourMovementSkillsAreDisabled) != 0)

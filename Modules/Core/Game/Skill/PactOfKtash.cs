@@ -19,7 +19,7 @@ public static partial class Game
     static void StartPactOfKtash(ProjectileSession session, ushort skill, SupportedGem source)
     {
         int Own(uint stat) => source.Stats.GetValueOrDefault(stat);
-        int charges = Math.Clamp(Own(Stat.SkillEmpowersNextXSpellsCast), 0, ushort.MaxValue);
+        int charges = PactEmpowerments(session.Player, source);
         if (charges == 0) return;
         long now = session.Runtime.Now;
         var empowerment = new KtashEmpowerment(skill, source, now + pactEmpowermentTime,
@@ -56,6 +56,7 @@ public static partial class Game
 
     static void ShowKtashEmpowerment(Player player, KtashEmpowerment empowerment, long now, bool keepInstance) =>
         player.Area.Buffs.Set(player.Id, new(EmpoweredSpellsRow, player.Id, empowerment.Skill,
+            ActiveSkill: PactDisplaySkill(player, empowerment.Skill),
             U68: PactCountdown(empowerment.Ends, now), Stacks: (ushort)empowerment.Charges,
             Tag: KtashEmpowermentTag, KeepInstance: keepInstance));
 
