@@ -613,7 +613,8 @@ public static partial class Game
             + (minion.Definition.IsGolem ? GolemStat(minion.Player, Stat.GolemPhysicalDamageReductionRating) : 0)
             + effects[Stat.BasePhysicalDamageReductionRating]
             + (minion.Monster.Walk.Moving(now) ? 0 : effects[Stat.ArmourWhileStationary]))
-            * Math.Max(0, 1 + effects[Stat.PhysicalDamageReductionRatingPlusPct] / 100.0)
+            * Math.Max(0, 1 + (effects[Stat.PhysicalDamageReductionRatingPlusPct]
+                + (minion.Shield <= 0 ? effects[Stat.ArmourPlusPctWhileNoEnergyShield] : 0)) / 100.0)
             * Math.Max(0, 1 + effects[Stat.BasaltFlaskArmourPlusPctFinal] / 100.0)
             * Math.Max(0, 1 + effects[Stat.DeterminationAuraArmourPlusPctFinal] / 100.0)
             * Math.Max(0, 1 + effects[Stat.ArmourPlusPctFinalFromSeismicCryBuff] / 100.0);
