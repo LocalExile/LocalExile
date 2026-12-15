@@ -321,18 +321,20 @@ public sealed partial class InstanceState
             category = source._leagueCategory;
             plugins = source._terrainPluginStates;
         }
-        if (stats is null) return false;
+        if (stats is null || KeptAreaStats is not null) return false;
+        // Build merged stats before locking or publishing fields so a throwing extraStats enumerator leaves this state untouched.
+        IReadOnlyDictionary<uint, int> areaStats = stats;
+        if (extraStats is { Count: > 0 })
+        {
+            var merged = new Dictionary<uint, int>(stats);
+            foreach (var (key, value) in extraStats) merged[key] = merged.GetValueOrDefault(key) + value;
+            areaStats = System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(merged);
+        }
         lock (_areaStatsGate)
         {
             if (_areaStats is not null) return false;
             _levelStats = stats;
-            if (extraStats is { Count: > 0 })
-            {
-                var merged = new Dictionary<uint, int>(stats);
-                foreach (var (key, value) in extraStats) merged[key] = merged.GetValueOrDefault(key) + value;
-                _areaStats = System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(merged);
-            }
-            else _areaStats = stats;
+            _areaStats = areaStats;
             _areaDisplayStats = display;
             _leagueCategory = category;
             _terrainPluginStates = plugins;

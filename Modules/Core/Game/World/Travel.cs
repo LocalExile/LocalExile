@@ -1643,18 +1643,22 @@ public static partial class Game
         string characterName = CharacterName(player);
         string? league = player.Character.League;
         string? leagueForm = player.Character.LeagueForm;
+        bool foreignOwner = !string.IsNullOrWhiteSpace(t.InstanceOwner)
+            && !string.Equals(t.InstanceOwner, characterName, StringComparison.OrdinalIgnoreCase);
         // A copy of an instance (InstanceCopy) is a new instance at the source's seed, with the source's composed area.
         var copy = t.New && t.Instance == 0 ? t.CopyOf : null;
         // A new instance that keeps the one the player leaves open (PendingTransfer.HoldsPrevious).
-        bool holds = t.New && t.Instance == 0 && t.HoldsPrevious;
+        bool holds = t.New && t.Instance == 0 && !foreignOwner && t.HoldsPrevious;
         uint seed = copy is { Seed: not 0 } && t.Seed == 0 ? copy.Seed : t.Seed;
-        if (copy is not null && (copy.Source.KeptAreaStats is null || seed == 0))
+        if (copy is not null && (copy.Source.KeptAreaStats is null || seed == 0 || foreignOwner))
         {
-            var fail = new ControlResponse { Ok = false, Error = "nothing to copy" };
-            Console.WriteLine($"[gateway] {remote} transfer refused: the instance to copy has no composed area or seed");
+            string reason = foreignOwner ? "cannot copy into another character's instance" : "nothing to copy";
+            var fail = new ControlResponse { Ok = false, Error = reason };
+            Console.WriteLine($"[gateway] {remote} transfer refused: {(foreignOwner ? reason : "the instance to copy has no composed area or seed")}");
             await FailOnFrame(fail, restoreSession: true, resumeVitals: true).ConfigureAwait(false);
             return;
         }
+        var transferMap = t.Map ?? copy?.Source.Map;
 
         // Run Auth's transfer request off the area frame so other players keep stepping and a disconnect that stops
         // AreaFrames.Drive() still releases any newly issued ticket.
@@ -1662,7 +1666,7 @@ public static partial class Game
         var request = new ControlRequest
         {
             Op = "transfer", Ticket = sourceTicket, Area = t.Area, Instance = t.Instance, New = t.New, Seed = seed,
-            Owner = t.InstanceOwner, HoldsSource = holds, SinglePlayer = t.Map?.Mods.Get(Stat.MapSoloMode) > 0,
+            Owner = t.InstanceOwner, HoldsSource = holds, SinglePlayer = transferMap?.Mods.Get(Stat.MapSoloMode) > 0,
         };
         try
         {
@@ -1696,14 +1700,27 @@ public static partial class Game
         // A copy fills the new instance before anyone can be sent to it: a new instance of the same area at the source's
         // seed, which has not composed its own area yet.
         bool copyMismatch = copy is not null && (r.Area != t.Area || r.Seed != seed || r.IsTown);
-        // The new instance holds the one the player leaves only when Auth holds it too (Auth keeps both alike); a copy
-        // that will be refused creates no holder here.
-        InstanceState? destination = holds && r.Holds != 0 && r.Holds == player.InstanceNumber && !r.IsTown && !copyMismatch
-            ? Program.Instances.Prepare(r.Instance, r.Created, soloOwner, holds: player.Instance) : null;
-        if (holds && r.Holds != 0 && !copyMismatch && destination?.Holds is null)
-            Console.WriteLine($"[gateway] {remote} transfer: instance {r.Instance} does not hold {player.InstanceNumber} (Auth holds {r.Holds})");
-        if (copy is not null
-            && (copyMismatch || !(destination ?? Program.Instances.Prepare(r.Instance, r.Created, soloOwner)).CopyAreaFrom(copy.Source, copy.ExtraStats)))
+        bool copyFailed = copyMismatch;
+        try
+        {
+            // The new instance holds the one the player leaves only when Auth holds it too (Auth keeps both alike); a copy
+            // that will be refused creates no holder here.
+            InstanceState? destination = holds && r.Holds != 0 && r.Holds == player.InstanceNumber && !r.IsTown && !copyMismatch
+                ? Program.Instances.Prepare(r.Instance, r.Created, soloOwner, holds: player.Instance) : null;
+            if (holds && r.Holds != 0 && !copyMismatch && destination?.Holds is null)
+                Console.WriteLine($"[gateway] {remote} transfer: instance {r.Instance} does not hold {player.InstanceNumber} (Auth holds {r.Holds})");
+            if (copy is not null && !copyMismatch)
+                copyFailed = !(destination ?? Program.Instances.Prepare(r.Instance, r.Created, soloOwner)).CopyAreaFrom(copy.Source, copy.ExtraStats);
+        }
+        catch (Exception ex)
+        {
+            Program.Instances.ClearPreparedLayoutIfEmpty(r.Instance, r.Created, soloOwner);
+            await TryLeaveTicket(r.Ticket).ConfigureAwait(false);
+            var fail = new ControlResponse { Ok = false, Error = ex.Message };
+            await FailOnFrame(fail, restoreSession: true, resumeVitals: true).ConfigureAwait(false);
+            throw;
+        }
+        if (copyFailed)
         {
             Console.WriteLine($"[gateway] {remote} transfer failed: instance {r.Instance} (area 0x{r.Area:x4}, seed {r.Seed}) cannot be a copy");
             Program.Instances.ClearPreparedLayoutIfEmpty(r.Instance, r.Created, soloOwner);
@@ -1716,7 +1733,7 @@ public static partial class Game
         // pre-generation runs, and record only TicketArrivals (not t.Done) before PrepareTransferArea. A copy without its
         // own map run keeps the source's (its level is part of the layout).
         player.TransferredTo = (r.Area, r.Instance);
-        if ((t.Map ?? copy?.Source.Map) is { } map) MapDevice.TicketArrivals[r.Ticket] = map;
+        if (transferMap is not null) MapDevice.TicketArrivals[r.Ticket] = transferMap;
         // Generate the destination seed and layout before 0x27 opens the client's loading screen, so the new connection
         // can send 0x11 and 0x1d immediately when the client connects.
         Program.PreparedArea prepared;
