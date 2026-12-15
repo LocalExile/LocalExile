@@ -19,7 +19,8 @@ static partial class HeistTrinket
     static readonly Lazy<uint> Label = new(() => ClientTables.Table("ClientStrings")
         .Single(r => r.Text("Id") == "ObjectDisplayTextHeistTrinketUnlock").UInt("HASH32"));
 
-    static PlacedTileObject? Tile(Player p, HeistContractPlan plan) =>
+    // A desynced client never registered the tile's type either: fall back to the local gate.
+    static PlacedTileObject? Tile(Player p, HeistContractPlan plan) => p.LevelDesynced ? null :
         p.Layout.Level?.TileQuestObjects.FirstOrDefault(t => t.Type == Path
             && HeistTrip.WingAt(p, (t.X, t.Y))?.WingIndex == plan.WingIndex);
 
@@ -63,8 +64,6 @@ static partial class HeistTrinket
             if (!await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), Blob()),
                 $"Heist wing {plan.WingIndex} The Catch 0x{id:x} at ({at.X}, {at.Y})", wake: true, awaitBirth: false))
                 instance.ClearState(key);
-            else if (tile is null)
-                await PlayerOf(p).Tell("Touch The Catch in the curio room to reveal the Trinket equipment slot.");
         }
         finally { Program.ViewOf.Value = previous; }
     }

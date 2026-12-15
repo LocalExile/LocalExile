@@ -153,11 +153,23 @@ static class HeistSecurity
     static bool Nearby((int X, int Y) a, (int X, int Y) b, double radius) =>
         (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) <= radius * radius;
 
-    // Detection and alert quantities aren't in the exported skill. Keep these
-    // estimates separate from the client cast time, cooldown and crew multipliers.
-    const int RevealRadius = 50, AlarmRadius = 24;
-    static float Alert(Player p, HeistContractPlan plan) =>
-        HeistCrew.Alert(p, plan, .05f, HeistCrew.Bonus(p, plan, Stat.HeistContractAlertLevelFromMonstersPlusPct));
+    // The reveal distance isn't in the exported skill (estimate).
+    const int RevealRadius = 50;
+
+    // The totem skill's ExecuteGEAL row (93) pulses over __col5 and dispatches
+    // "increase_alert N" in thousandths of the bar, the unit HeistChests.Weight uses
+    // (poewiki: one pulse adds about 15-20%). A pulse isn't a monster kill, so the
+    // "from killing monsters" bonus doesn't apply.
+    static readonly ConcurrentDictionary<int, (int Radius, int Alert)> Pulses = [];
+    static (int Radius, int Alert) Pulse(Player p, int effect) => Pulses.GetOrAdd(effect, e =>
+    {
+        string id = SkillsFor(p).BehaviourVariation(e).ToString();
+        if (ClientTables.Table("ExecuteGEAL").First("Id", id) is not { } row) return default;
+        var match = System.Text.RegularExpressions.Regex.Match(row.TextOrNull("ScriptCommand") ?? "", @"increase_alert (\d+)");
+        return (row.Int("__col5"), match.Success ? int.Parse(match.Groups[1].Value) : 0);
+    });
+    static float Alert(Player p, HeistContractPlan plan, int effect) =>
+        HeistCrew.Alert(p, plan, Pulse(p, effect).Alert / 1000f);
 
     static async Task Tick(Player p, HeistMissionController missions)
     {
@@ -213,7 +225,7 @@ static class HeistSecurity
                     {
                         if (now < site.AlarmAt) continue;
                         site.AlarmAt = m.BusyUntil = 0;
-                        if (site.Generation == m.ActionGeneration) await missions.RaiseAlert(p, plan, Alert(p, plan));
+                        if (site.Generation == m.ActionGeneration) await missions.RaiseAlert(p, plan, Alert(p, plan, skill.Effect));
                         continue;
                     }
                 }
@@ -223,7 +235,7 @@ static class HeistSecurity
                 {
                     if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
                     var aim = peer.Walk.Position(now);
-                    if (!site.Inside(aim) || !Nearby(here, aim, site.Alarm ? AlarmRadius : skill.Attack.Range)) continue;
+                    if (!site.Inside(aim) || !Nearby(here, aim, site.Alarm ? Pulse(p, skill.Effect).Radius : skill.Attack.Range)) continue;
                     int generation = ++m.ActionGeneration;
                     var attack = skill.Attack;
                     ushort sequence = m.NextSequence();

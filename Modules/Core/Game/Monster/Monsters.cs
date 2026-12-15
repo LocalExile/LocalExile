@@ -427,7 +427,34 @@ public static partial class Game
                     StateMachine = RestoredStates(o.StateMachine, saved.States), CurrentAction = saved.CurrentAction,
                     MercenaryBuild = saved.ActorBuild, TerrainBlocked = saved.TerrainBlocked,
                 },
-                ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects ? BossKits.KitFromEffects(player, variety, saved.Level, effects) : null);
+                ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects ? OwnedKit(player, variety, saved.Level, effects) : null);
+    }
+
+    // A saved own kit, rebuilt in its saved order: each entry keeps the actor skill id the client was told
+    // (0x4000 + its place in the kit), including continuation-only ones (saved as ~effect) between chosen ones.
+    // The kit comes from the module that built it (MonsterKitHooks.OwnedKit), so its own shaping survives; any entry,
+    // continuations included, matches by effect. Without one it is rebuilt from the bare effects, and an entry the
+    // rebuilt kit lacks, and every continuation, is the effect's plain attack.
+    static IReadOnlyList<MonsterKitSkill> OwnedKit(Player player, MonsterCatalog.Variety variety, byte level, IReadOnlyList<int> effects)
+    {
+        var owned = MonsterKitHooks.HasOwnedKitProviders ? MonsterKitHooks.OwnedKit(player, variety, level, effects) : null;
+        List<MonsterKitSkill> rebuilt = owned is not null ? [.. owned]
+            : [.. BossKits.KitFromEffects(player, variety, level, [.. effects.Where(e => e >= 0)])];
+        var all = new MonsterKitSkill[effects.Count];
+        for (int i = 0; i < effects.Count; i++)
+        {
+            bool continuation = effects[i] < 0;
+            int effect = continuation ? ~effects[i] : effects[i];
+            ushort id = (ushort)(0x4000 + i);
+            int at = owned is not null ? rebuilt.FindIndex(k => k.Effect == effect)
+                : continuation ? -1 : rebuilt.FindIndex(k => k.Effect == effect && !k.ContinuationOnly);
+            MonsterKitSkill skill;
+            if (at >= 0) { skill = rebuilt[at]; rebuilt.RemoveAt(at); }
+            else skill = new(effect, BossKits.ApplyNativeConversion(BossKits.AttackFor(player, variety, level, effect, id))
+                with { Effect = effect }, 0);
+            all[i] = skill with { Attack = skill.Attack with { SkillId = id }, ContinuationOnly = continuation };
+        }
+        return all;
     }
 
     // An area's monsters are all placed at its first entry (14-monster-packs.md §2). One placed far from the player is
@@ -1304,7 +1331,8 @@ public static partial class Game
                 Kit = refreshKit ? kit.ToArray() : kit,
                 KitSource = !refreshKit ? null : fromOrdinaryKit ? new(effect, null, DamagePacket.Empty, 0, null)
                     : new(effect, attack, baseDamage, swing, nativeStats) { Extra = extraKit },
-                OwnedSkillEffects = ownKit ? kit.Select(k => k.Effect).ToArray() : null,
+                // A continuation-only entry (played by a script, never chosen) is saved complemented (~effect): see OwnedKit.
+                OwnedSkillEffects = ownKit ? kit.Select(k => k.ContinuationOnly ? ~k.Effect : k.Effect).ToArray() : null,
                 SkillIds = skillIds, Hostile = !friendly, Level = level, Rarity = rarity, Movement = movement,
                 // The native Transitionable makes this actor collidable once its descent completes.
                 Variety = dropBear ? variety with { PositionedBlocking = true } : variety,
@@ -1846,6 +1874,8 @@ public static partial class Game
             var at = mate.Walk.Position(now);
             double dx = at.X - origin.X, dy = at.Y - origin.Y;
             if (dx * dx + dy * dy > r2) continue;
+            // A packmate behind a closed door does not hear the alarm: it would only walk to the door.
+            if (DoorSides.Separated(player, player.Walk.Position(now), at)) continue;
             MonsterBrains.SetAggro(mate, true);
             MonsterBrains.SetReturningHome(mate, false, now);
             MonsterBrains.Wake(mate, now);
@@ -4655,7 +4685,7 @@ public static partial class Game
                 if (entry.TryGetTarget(out var ally) && (includePeerAllies || ally.Owner == player)
                     && ally.Current(player) && !a.Damage.IsZero && !InGracePeriod(ally.Owner) && Touches(ally.Body)
                     && hitOnce?.Add(ally.Id) != false)
-                    ally.Hit(now);
+                    ally.Hit(id, now);
         bool allyHit = false;
         foreach (var golem in player.Golems.All.Values.Concat(player.Reservations.Fighters.Values)
             .Concat(player.Summons.Fighters.Values).ToArray())

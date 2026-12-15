@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Heist;
@@ -64,7 +65,14 @@ static partial class HeistWingGuards
                 // MasterDamageFinalVsUniqueMonsters in addition to his gear.
                 const uint unique = Stat.MasterDamagePlusPctFinalVsUniqueMonsters;
                 equipment[unique] = MonsterModRolls.SpeciesEffects(type.ActiveSpeciesModsOrEmpty, AreaRng(player))[unique];
-                id = await SpawnRogue(player, SoldierSlot, type, rank, equipment, CombatKit(player, type, rank, equipment), (cx, cy));
+                var kit = CombatKit(player, type, rank, equipment);
+                // His warcry is an Actor skill, numbered after the kit.
+                var skills = SkillsFor(player);
+                List<GrantedSkill>? actor = null;
+                if ((type.GrantedEffects ?? []).FirstOrDefault(effect => IsHuckCry(player, effect)) is > 0 and var cry
+                    && skills.FindByRow((ushort)(0x4000 + kit.Length), cry, skills.MonsterEffectLevel(cry, rank)) is { } granted)
+                    actor = [.. BossKits.SkillsOf(player, type, rank, kit), granted];
+                id = await SpawnRogue(player, SoldierSlot, type, rank, equipment, kit, (cx, cy), actor);
                 if (id == 0 || player.Instance != instance || player.Closed || player.LeavingArea) return;
             }
             soldier.Support = new Support(SoldierRow, Equipment(player, Bonus), Huck(player));

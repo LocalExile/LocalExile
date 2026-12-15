@@ -20,7 +20,6 @@ public sealed partial class HeistModule : IModule
     const string HubLockerModel = "Metadata/Terrain/Doodads/Leagues/Heist/HeistStash.ao";
     static readonly (int X, int Y, float Rotation) HubLockerFallback = (275, 354, 0f);
     static readonly uint HubLockerTypeHash = InstanceEntities.ObjectTypeHash(HubLockerType);
-    const string HeistCoinId = "Metadata/Items/Heist/HeistCoin";
     const string NpcPrefix = "Metadata/NPC/League/Heist/";
     internal static byte HubRules { get; private set; }
     static byte Rule(string name) => checked((byte)ClientTables.Table("Rulesets").Single(r => r.Text("Id") == name).Index);
@@ -191,13 +190,13 @@ public sealed partial class HeistModule : IModule
         // sending 0x027f. Without its NPC list the client crashes on selection.
         HubRules = Rule("HeistHubRules");
         byte contractRules = Rule("HeistContractRules");
+        InstanceEvents.AreaStats.Add(id, request => HeistTables.WingAreaStats(request.Area));
         GameEvents.AreaRuleset.Add(id, p => HeistTables.IsRogueHarbour(p.Layout.Id)
             ? (HubRules, null)
             : HeistTables.IsMissionArea(p.Layout.Id, p.Layout.Hash) && HeistTrip.Plan(MapRunOf(p)) is not null
                 ? (contractRules, null) : null);
         GameEvents.ItemCurrencyEffect.Add(id, HeistEnchantments.Effect);
         VendorStock.Provide(id, HeistStock.Whakano, HeistStock.Open);
-        VendorStock.Provide(id, HeistStock.Adiyah, HeistStock.Open);
         module.Lifetime.Own(new Cleanup(() =>
         {
             _states.Clear();
@@ -206,6 +205,8 @@ public sealed partial class HeistModule : IModule
         }));
 
         GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) => npc.Id.StartsWith(NpcPrefix, StringComparison.Ordinal));
+        GameEvents.NewItemContent.Add(id, HeistContractDrops.Fresh);
+        GameEvents.NewItemCompleted.Add(id, HeistBlueprintRolls.Fresh);
         // Kurai in Act 6 Lioneye's Watch (part2_beach_town.arm L157).
         GameEvents.ExtraTownNpcs.Add(id, player => player.Layout.Hash == StashCatalog.LioneyesWatchAct6
             ? TownNpcs.PlacementsFor(player, new TownNpcs.Line("Metadata/NPC/League/Heist/TheBossLioneyes", 240, 378, -0.853181f, Z: -310.462f))
@@ -223,6 +224,8 @@ public sealed partial class HeistModule : IModule
             return true;
         });
         GameEvents.ItemUse.Add(id, (player, row, item, type) => UseHeistCoin(module, player, row, item, type));
+        GameEvents.ObjectUse.Add(id, UseMarkerPortal);
+        GameEvents.CharacterAtRest.Add(id, ForgetMarkerPortal);
 
         GameEvents.HideoutReady.Add(id, async player =>
         {
@@ -240,7 +243,8 @@ public sealed partial class HeistModule : IModule
                 await SpawnRogueHarbourLocker(player);
             if (_states.TryGetValue(player.Area, out var hub) && hub.Table != 0 && hub.Table == use.TargetId)
             {
-                if (await WorldOf(player).WalkUpTo(hub.TableAt.X, hub.TableAt.Y, 10, at))
+                if (await WorldOf(player).WalkUpTo(hub.TableAt.X, hub.TableAt.Y, 10, at)
+                    && await HeistPlanning.ClearWinglessBlueprint(player))
                 {
                     await HeistProgress.SendState(player, reason: "planning table");
                     await HeistPlanning.Open(player, HeistPlanning.BlueprintUi, 1, uint.MaxValue,
@@ -267,6 +271,8 @@ public sealed partial class HeistModule : IModule
 
         GameEvents.PlayerEntered.Add(id, async player =>
         {
+            await ShowStandingMarkerPortal(player);
+            await HeistEscapeRoute.Show(player);
             if (HeistTables.IsRogueHarbour(player.Layout.Id))
             {
                 await SpawnRogueHarbourLocker(player);
@@ -294,6 +300,7 @@ public sealed partial class HeistModule : IModule
             HeistPlanning.RefusedSlotPlace(player, place) || HeistLocker.RefusedPlace(module, player, place)));
         GameEvents.InventoryItemAction.Add(id, (player, action) => Task.FromResult(
             HeistPlanning.RefusedSlotItemAction(player, action) || HeistLocker.RefusedItemAction(module, player, action)));
+        GameEvents.InventoryPlacementRefusal.Add(id, HeistPlanning.PlacementRefusal);
         GameEvents.LockerAffinityStore.Add(id, HeistLocker.StoreFromAffinityAsync);
 
         GameEvents.MessagesHandled.Add(id, async (player, ids) =>
@@ -316,6 +323,7 @@ public sealed partial class HeistModule : IModule
                 var mode = ClientTables.Table("HeistNPCBlueprintTypes").By("NPCsKey")[npc.Npc.Row]
                     .Select(r => r.Int("__col1")).FirstOrDefault();
                 if (mode == 0) return false;
+                if (!await HeistPlanning.ClearWinglessBlueprint(talk.Player)) return true;
                 await WorldOf(talk.Player).NpcClose("0x0084 close NPC dialogue for Heist screen");
                 await HeistProgress.SendState(talk.Player, reason: "open blueprint screen");
                 await HeistPlanning.Open(talk.Player, HeistPlanning.BlueprintUi, (uint)mode, (uint)npc.Npc.Row,
@@ -333,6 +341,7 @@ public sealed partial class HeistModule : IModule
                 _ => 0,
             };
             if (ui == 0) return false;
+            if (ui == HeistPlanning.BlueprintUi && !await HeistPlanning.ClearWinglessBlueprint(talk.Player)) return true;
             await WorldOf(talk.Player).NpcClose("0x0084 close NPC dialogue for Heist screen");
             await HeistProgress.SendState(talk.Player, reason: $"open {screen}");
             await HeistPlanning.Open(talk.Player, ui, Argument(call.Groups[2]), Argument(call.Groups[3]),
@@ -371,61 +380,10 @@ public sealed partial class HeistModule : IModule
             return;
         }
         if (AreaTransitionCatalog.HashOf(WaypointCatalog.HeistHub) is { } harbour && player.Layout.Hash != harbour)
-            await ChangeArea(player, new PendingTransfer(harbour, 0, false, AtSpawn: true)
+            // Arrives by waypoint: beside the Gondolier, the harbour's waypoint.
+            await ChangeArea(player, new PendingTransfer(harbour, 0, false, AtWaypoint: true)
             {
                 TransitionType = InstanceTransfer.TransitionWaypoint,
             }, why);
-    }
-
-    static async Task<bool> UseHeistCoin(IModuleContext module, Player player, byte row, InventoryItem item, ItemCatalog.BaseType type)
-    {
-        if (!type.Id.Equals(HeistCoinId, StringComparison.Ordinal)) return false;
-        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null || player.PlayerLife == 0) return true;
-        if (row is not (PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory)) return true;
-
-        bool inTownOrHideout = WaypointCatalog.Areas.IsTown(player.Layout.Hash)
-            || HideoutCatalog.ByArea(player.Layout.Hash) is not null;
-        if (!inTownOrHideout)
-        {
-            await PlayerOf(player).Tell("Rogue's Markers can only be used in a town or hideout.");
-            return true;
-        }
-        if (!ClientHasQuestFlag(player, "Visited-6_town")
-            && !player.Character.LeagueQuestFlags.Contains(Quests.League.HeistVisitedHub))
-        {
-            await PlayerOf(player).Tell("You must reach Act 6 before travelling to the Rogue Harbour.");
-            return true;
-        }
-
-        var items = ItemsOf(player);
-        PlayerInventories.Consumption? consumed = null;
-        Saves.Atomically(() => consumed = items.ConsumeOne(row, item.Id));
-        if (consumed is null) return true;
-
-        uint invId = PlayerInventories.InventoryId(row);
-        await PlayerOf(player).Send(
-            InstanceItems.InventoryChange(invId, items.NextRevision(row), [item.Id],
-                consumed.Left is { } left ? [left] : []),
-            "0x0013 consumed 1 Rogue's Marker");
-
-        if (!ClientHasQuestFlag(player, Quests.UsedHeistCoin))
-            await SetQuestFlags(player, [Quests.UsedHeistCoin]);
-        var missing = new List<int>();
-        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistFoundCoin))
-            missing.Add(Quests.League.HeistFoundCoin);
-        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistVisitedHub))
-            missing.Add(Quests.League.HeistVisitedHub);
-        if (missing.Count > 0)
-            await SetLeagueQuestFlags(player, missing);
-
-        if (AreaTransitionCatalog.HashOf(WaypointCatalog.HeistHub) is { } harbour && player.Layout.Hash != harbour)
-        {
-            module.Log($"{PlayerOf(player).Character} used Rogue's Marker -> Rogue Harbour");
-            await ChangeArea(player, new PendingTransfer(harbour, 0, false, AtSpawn: true)
-            {
-                TransitionType = InstanceTransfer.TransitionTownPortal,
-            }, "Rogue's Marker to Rogue Harbour");
-        }
-        return true;
     }
 }

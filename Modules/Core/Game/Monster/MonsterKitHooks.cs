@@ -52,6 +52,11 @@ public static class MonsterKitHooks
     /// modules).</summary>
     public delegate StateMachineData? StateTransitionProvider(MonsterCatalog.Variety variety, StateMachineData? current);
 
+    /// <summary>Provider of a saved own kit's skills when its monster is restored (an instance reload): the kit its
+    /// owner built at spawn for <paramref name="variety"/>, or <c>null</c> when this provider did not build one. The
+    /// saved order, actor skill ids and continuation flags still come from the save; an entry is matched by effect.</summary>
+    public delegate IReadOnlyList<MonsterKitSkill>? OwnedKitProvider(Player player, MonsterCatalog.Variety variety, byte level, IReadOnlyList<int> savedEffects);
+
     static readonly Lock Gate = new();
     static ImmutableArray<EffectFilter> effectFilters = [];
     static ImmutableArray<ComboBindingProvider> comboProviders = [];
@@ -59,6 +64,7 @@ public static class MonsterKitHooks
     static ImmutableArray<ActionLifecycleObserver> actionObservers = [];
     static ImmutableArray<ContactOwner> contactOwners = [];
     static ImmutableArray<StateTransitionProvider> stateProviders = [];
+    static ImmutableArray<OwnedKitProvider> ownedKitProviders = [];
     static int effectFilterVersion;
     static int comboProviderVersion;
 
@@ -68,6 +74,7 @@ public static class MonsterKitHooks
     public static bool HasActionLifecycleObservers => !actionObservers.IsEmpty;
     public static bool HasContactOwners => !contactOwners.IsEmpty;
     public static bool HasStateProviders => !stateProviders.IsEmpty;
+    public static bool HasOwnedKitProviders => !ownedKitProviders.IsEmpty;
 
     /// <summary>Monotonic version incremented whenever effect filters change (for cache-key invalidation).</summary>
     public static int EffectFilterVersion => Volatile.Read(ref effectFilterVersion);
@@ -139,6 +146,22 @@ public static class MonsterKitHooks
         return new Token(() => { lock (Gate) stateProviders = stateProviders.Remove(provider); });
     }
 
+    public static IDisposable AddOwnedKitProvider(OwnedKitProvider provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        lock (Gate) ownedKitProviders = ownedKitProviders.Add(provider);
+        return new Token(() => { lock (Gate) ownedKitProviders = ownedKitProviders.Remove(provider); });
+    }
+
+    /// <summary>The first registered provider's kit for a restored own kit, or <c>null</c> when none answers.</summary>
+    public static IReadOnlyList<MonsterKitSkill>? OwnedKit(Player player, MonsterCatalog.Variety variety, byte level, IReadOnlyList<int> savedEffects)
+    {
+        var list = ownedKitProviders;
+        for (int i = 0; i < list.Length; i++)
+            if (list[i](player, variety, level, savedEffects) is { Count: > 0 } kit) return kit;
+        return null;
+    }
+
     /// <summary>Returns false if any registered effect filter rejects <paramref name="effect"/> for
     /// <paramref name="variety"/>. Zero allocations; immediate true when no filters are registered.</summary>
     public static bool AllowEffect(MonsterCatalog.Variety variety, int effect, string? effectId)
@@ -206,6 +229,7 @@ public static class MonsterKitHooks
             actionObservers = [];
             contactOwners = [];
             stateProviders = [];
+            ownedKitProviders = [];
             Interlocked.Increment(ref effectFilterVersion);
             Interlocked.Increment(ref comboProviderVersion);
         }

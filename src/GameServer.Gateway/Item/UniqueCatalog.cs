@@ -350,9 +350,10 @@ public sealed partial class UniqueCatalog
             definition = definition with { BaseTypeId = selected.BaseTypeId ?? definition.BaseTypeId,
                 Mods = [.. definition.Mods.Where(id => !variantMods.Contains(id)), .. selected.Mods] };
         }
-        if (items.Find(definition.BaseTypeId) is not { Supported: true } type) return null;
+        // A quest contract base is complete once its fixed contract is written (the unique Heist contracts).
+        if (items.Find(definition.BaseTypeId) is not { } type || !type.Supported && type.QuestContract is null) return null;
         if (Identity(definition, type) is not { } unique) return null;
-        var item = ItemCatalog.Create(type) with
+        var item = ItemCatalog.CreateWithoutContract(type) with
         {
             ItemLevel = definition.ItemLevel, Rarity = ItemRarity.Unique, Identified = true,
             Corrupted = definition.Corrupted, Mirrored = definition.Mirrored, Influences = definition.Influences,
@@ -361,6 +362,7 @@ public sealed partial class UniqueCatalog
             CustomName = !string.IsNullOrEmpty(definition.CustomName) ? definition.CustomName
                 : unique.SyntheticWord ? definition.Name : null,
         };
+        item = ItemCatalog.WithContract(item, type, random);
         if (definition.Name == "Impossible Escape")
         {
             if (ImpossibleEscapeCatalogue.All is not { Count: > 0 } keystones) return null;
