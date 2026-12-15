@@ -3384,9 +3384,10 @@ BuffDefinitions row 1873 is `trauma`, with a countdown and stack count. The nati
   kills feed "1% increased Rarity of Items found per X Rampage Kills" (whole groups of X); the melee-hit source grants
   stacks on hits. The "on Rampage threshold" modifiers trigger once per tier crossed (life recovery, dispelling
   ailments, physical damage immunity, phasing); per-stack area (per 25 kills) and Chain Hook / Shield Charge attack
-  speed (per 10) count, and a kill grants the extra Vaal Soul during a streak. Not modelled: the threshold smoke cloud,
-  Unholy Might, the frenzy charge every 50 kills, starting at maximum endurance charges and losing them at the end, map
-  and leaguestone Rampage modifiers, and Soulthirst's loss of eaten souls on flask use.
+  speed (per 10) count, and a kill grants the extra Vaal Soul during a streak. The threshold smoke cloud, Unholy Might,
+  the frenzy charge every 50 kills and starting at maximum Endurance Charges are modelled, and Wyrmsign loses every
+  Endurance Charge when the streak ends (`Stat.LoseEnduranceChargesOnRampageEnd`). Not modelled: map and leaguestone
+  Rampage modifiers, and Soulthirst's loss of eaten souls on flask use.
 - **Flesh and Stone and Blood and Sand** share one persisted stance (`AuraCatalog.FleshAndStone*`): recasting switches
   both without releasing reservation, and `/auras off <name|effectId|all>` turns them off. Blood and Sand changes melee
   area damage and area; Flesh and Stone uses the gem's distance-dependent more physical hit damage and less incoming hit
