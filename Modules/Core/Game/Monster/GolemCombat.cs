@@ -742,7 +742,8 @@ public static partial class Game
         if (g.Definition.Kind == "Spectre")
         {
             if (ReleaseSpectreRoleLocked(player, g, action, now)) return;
-            QueueSpectreChildrenLocked(player, g, action);
+            if (action.Ability.Effect != SpectreSpiderMortar)
+                QueueSpectreChildrenLocked(player, g, action.Ability.Effect, action.Aim);
         }
         if (SpectreChargeRoar(g, action.Ability.Effect) is { } charge)
         {
@@ -1526,7 +1527,7 @@ public static partial class Game
         bool canReturn = !profile.CannotReturn && (profile.Returns || profile.ReturnChancePercent > 0);
         double returnMore = canReturn ? ProjectileReturn.DamageMore(name => mods[name] + GolemStat(a.Stats, name)) : 1;
         IReadOnlyList<ProjectileVector>? landings = null;
-        if (p.Lobbed && SpectreShoulderMortar(a.Effect) && GolemStat(a.Stats, Stat.ProjectileSpreadRadius) is > 0 and var scatter)
+        if (p.Lobbed && (SpectreShoulderMortar(a.Effect) || a.Effect == SpectreSpiderMortar) && GolemStat(a.Stats, Stat.ProjectileSpreadRadius) is > 0 and var scatter)
         {
             var random = AreaRng(player);
             var targets = new ProjectileVector[profile.Count];
@@ -1538,6 +1539,8 @@ public static partial class Game
             }
             landings = targets;
         }
+        bool summonsOnLanding = g.Definition.Kind == "Spectre" && a.Effect == SpectreSpiderMortar;
+        if (summonsOnLanding) profile = profile with { DirectDamage = false, EndArea = null };
         bool spiral = p.SpiralAngle != 0 && profile.Count > 1 && !nova;
         double flightCells = p.Lobbed ? distance : nova || spiral ? maxRange : distance;
         var presentation = MonsterProjectilePresentation(SkillsFor(player).Clips(p.Metadata), flightCells / profile.Speed);
@@ -1553,7 +1556,11 @@ public static partial class Game
                 projectileDistance: contact.IsArea ? null : contact.Projectile.Distance, releasedByShattering: releasedByShattering);
             if (hit || blocked) s.Enqueue(() => PublishMinionOutcomes(player));
             return hit || blocked ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
-        }) { Quiet = true, Presentation = presentation };
+        })
+        {
+            Quiet = true, Presentation = presentation,
+            OnLanding = summonsOnLanding ? at => QueueSpectreChildrenLocked(player, g, a.Effect, at) : null,
+        };
         if (spiral)
         {
             int total = Math.Clamp(profile.Count, 2, 256);

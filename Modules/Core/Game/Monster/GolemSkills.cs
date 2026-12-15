@@ -586,6 +586,8 @@ public static partial class Game
             bool spell = catalog.IsSpell(effect) && !catalog.IsAttack(effect);
             var projectile = effect == ElementalHitCloneShot ? ElementalHitCloneArrow(catalog, prismatic) : null;
             projectile ??= catalog.MonsterProjectile(effect, includeWeaponAttacks: true) ?? GolemProjectile(effect, catalog, raw);
+            if (effect == SpectreSpiderMortar && projectile is not null)
+                projectile = projectile with { Count = Math.Max(1, 1 + Raw(Stat.NumberOfAdditionalProjectiles)) };
             // Hostile monster profiles use Count as a simultaneous volley. Only the minion launcher
             // expands a spiral into separately timed shots.
             if (projectile is { SpiralAngle: not 0 } && Raw(Stat.NumberOfProjectilesOverride) <= 0
@@ -951,6 +953,7 @@ public static partial class Game
         529 => NamedProjectile(skills, "Metadata/Projectiles/AtlasEyrieArcherArrow"),
         1858 => NamedProjectile(skills, "Metadata/Projectiles/AtlasEyrieArcherShatterProjectile"),
         6525 or 6526 or 6527 => NamedProjectile(skills, "Metadata/Projectiles/BetrayalSecretPoliceDagger"),
+        SpectreSpiderMortar => NamedProjectile(skills, "Metadata/Projectiles/AzmeriSpiderBloodMortar", lobbed: true),
         9992 or 9994 => NamedProjectile(skills, "Metadata/Projectiles/AtlasExileBasiliskShoulderSnakeMortar", lobbed: true),
         9427 or 9428 => NamedProjectile(skills, "Metadata/Projectiles/SummonPhantasmFadingProjectile"),
         _ => null,
