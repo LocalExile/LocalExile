@@ -52,7 +52,7 @@ public static partial class Game
                 && Sum(Stat.IntimidateOnHitChanceWithAttacksWhileAtMaximumEnduranceChargesPct) is int intimidateChance and > 0
                 && IsAtMaximumCharges(player, ChargeType.Endurance, playerStats)
                 && RandomRolls.Chance(intimidateChance, 100, random))
-                ApplyIntimidateLocked(target, now, now + HitDebuffSeconds,
+                ApplyIntimidateLocked(target, now, now + HitDebuffSeconds / target.RecipientDebuffRate,
                     Sum(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), Sum);
         }
 

@@ -1136,7 +1136,7 @@ public static partial class Game
                     IntimidateOnRuthlessHitLocked(m, state.Ruthless.HitMore, playerStats, at);
                 if (IsDualStrike(state.EffectId) && playerStats.GetValueOrDefault(global::Stat.DualStrikeIntimidateOnHitWhileWieldingAxe) != 0
                     && WeaponProfileFor(player).Axe)
-                    ApplyPlayerIntimidateLocked(player, m, at, at + HitDebuffSeconds, 0);
+                    ApplyPlayerIntimidateLocked(player, m, at, at + HitDebuffSeconds / m.RecipientDebuffRate, 0);
                 if (state.Sunder is not null && !sunderShockwave) state.Sunder.RecordEmitter(id, m.Walk.Position(at));
                 var fortificationDamage = RawFortificationDamage(rolled, critical, multiplier);
                 if (snap.IsStrikeSkill) BeheadOnStrikeLocked(player, m, skillStats, applied.Value.Life == 0, snap.WeaponAttack && state.Weapon.Melee);
