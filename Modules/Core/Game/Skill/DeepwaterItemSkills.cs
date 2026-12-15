@@ -18,7 +18,7 @@ public static partial class Game
     sealed class GhostCannonCooldown
     {
         public int Epoch;
-        public double ReadyAt;
+        public SingleUseCooldownState? Use;
     }
     static readonly RuleTable<Player, GhostCannonCooldown> GhostCannonCooldowns = new();
 
@@ -56,9 +56,6 @@ public static partial class Game
         var session = ProjectilesFor(player);
         if (!session.Active) return 0;
 
-        var cd = GhostCannonCooldowns.GetOrCreateValue(player);
-        if (cd.Epoch == player.ProjectileEpoch && now < cd.ReadyAt) return 0;
-
         uint matchingHost = 0;
         SkillCatalog.Unarmed? matchingWeapon = null;
         CheckHand(hand == AttackHand.Off ? PlayerInventories.Offhand1 : PlayerInventories.Weapon1, weapon);
@@ -74,11 +71,17 @@ public static partial class Game
             return 0;
 
         var skills = SkillsFor(player);
-        int cdMs = skills.CooldownMs(gem.Effect, gem.Level);
-        cd.Epoch = player.ProjectileEpoch;
-        cd.ReadyAt = now + (cdMs > 0 ? cdMs : GhostCannonsCooldownMs) / 1000.0;
-
         var playerStats = CharacterPlayerStats(player);
+        var cooldown = CooldownPlan(player, gem, playerStats)
+            ?? new SingleUseCooldown(GhostCannonsCooldownMs, playerStats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct));
+        var cd = GhostCannonCooldowns.GetOrCreateValue(player);
+        if (cd.Epoch != player.ProjectileEpoch || cd.Use is null)
+        {
+            cd.Epoch = player.ProjectileEpoch;
+            cd.Use = new(now, cooldown.RecoveryRate);
+        }
+        if (!cd.Use.TryUse(now, cooldown with { Uses = 1 })) return 0;
+
         int baseCannons = gem.Stats.GetValueOrDefault(Stat.TriggeredGhostCannonsBaseNumberOfCannonsToFire);
         if (baseCannons <= 0) baseCannons = GhostCannonsBaseCount;
         int extraProj = Math.Max(0,
@@ -95,23 +98,19 @@ public static partial class Game
 
         int span = gem.Stats.GetValueOrDefault(Stat.ActiveSkillAdditionalProjectilesFireParallelXDist);
         double width = span > 0 ? span : GhostCannonsParallelSpan;
-        int fireConvert = Math.Clamp(gem.Stats.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToFire), 0, 100);
-        if (fireConvert <= 0) fireConvert = 50;
+        var stats = MergeSkillStats(playerStats, gem.Stats);
+        if (stats.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToFire) <= 0)
+            stats[Stat.SkillPhysicalDamagePctToConvertToFire] = 50;
 
-        var basePacket = matchingWeapon.LocalDamage
-            ?? DamagePacket.Of(DamageType.Physical, matchingWeapon.MinDamage, Math.Max(matchingWeapon.MinDamage, matchingWeapon.MaxDamage));
-        var phys = basePacket[DamageType.Physical];
-        double convertedMin = phys.Min * fireConvert / 100.0;
-        double convertedMax = phys.Max * fireConvert / 100.0;
-        var packet = DamagePacket.Of(DamageType.Physical, phys.Min - convertedMin, phys.Max - convertedMax)
-            .Add(DamageType.Fire, new(convertedMin, convertedMax));
-        foreach (var type in new[] { DamageType.Fire, DamageType.Cold, DamageType.Lightning, DamageType.Chaos })
-            if (!basePacket[type].IsZero) packet = packet.Add(type, basePacket[type]);
-
-        double inc = 1 + (playerStats.GetValueOrDefault(Stat.DamagePlusPct)
-            + playerStats.GetValueOrDefault(Stat.AttackDamagePlusPct)
-            + playerStats.GetValueOrDefault(Stat.FireDamagePlusPct)) / 100.0;
-        packet = packet.Scale(Math.Max(0.1, inc));
+        var coefficients = skills.DamageCoefficients(gem.Effect, gem.Level);
+        var basePacket = SupportedAttackDamage.Raw(matchingWeapon, stats.GetValueOrDefault, new(0),
+            coefficients.Base, coefficients.Added, melee: false);
+        var supportTypes = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
+        var supportStats = gem.Supports.SelectMany(support => support.Stats).Select(stat => (stat.Key, stat.Value)).ToArray();
+        var packet = PlayerHitDamage.Resolve(basePacket, stats.GetValueOrDefault,
+            DamageStats.Conversion(stats, Stats, attack: true), spell: false, area: true, projectile: true,
+            supportModifiers: supportStats, skillTypes: supportTypes,
+            wieldingWand: matchingWeapon.WieldingWand, wieldingBow: matchingWeapon.Bow);
 
         double range = 90.0;
         var emitter = new ProjectileActorKey(player.Id, 0);
@@ -209,7 +208,9 @@ public static partial class Game
             k => playerStats.GetValueOrDefault(k), k => gem.Stats.GetValueOrDefault(k),
             DurationKinds(player, gem.Effect)));
         int rateMs = gem.Stats.GetValueOrDefault(Stat.BarnacleSnapBaseActivateRateMs, BarnacleSnapBaseRateMs);
-        double speedFactor = Math.Max(0.2, 1 + playerStats.GetValueOrDefault(Stat.AttackSpeedPlusPct) / 100.0);
+        double attackSpeed = (double)playerStats.GetValueOrDefault(Stat.AttackSpeedPlusPct)
+            + gem.Stats.GetValueOrDefault(Stat.AttackSpeedPlusPct);
+        double speedFactor = Math.Max(0.2, 1 + attackSpeed / 100.0);
         double interval = Math.Max(0.15, (rateMs > 0 ? rateMs : BarnacleSnapBaseRateMs) / 1000.0 / speedFactor);
         int baseRadius = gem.Stats.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius, BarnacleSnapBaseRadius);
         int radius = SkillRadius(player, baseRadius > 0 ? baseRadius : BarnacleSnapBaseRadius, gem.Stats, spell: false, gem.Effect, playerStats);
@@ -252,7 +253,10 @@ public static partial class Game
         double inc = 1 + (playerStats.GetValueOrDefault(Stat.DamagePlusPct)
             + playerStats.GetValueOrDefault(Stat.PhysicalDamagePlusPct)
             + playerStats.GetValueOrDefault(Stat.AttackDamagePlusPct)) / 100.0;
-        return DamagePacket.Of(DamageType.Physical, min, max).Scale(Math.Max(0.1, inc));
+        var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
+        var modifiers = gem.Supports.SelectMany(support => support.Stats).Select(stat => (stat.Key, stat.Value));
+        var (general, typed) = GemSupportDamage.Multipliers(DamageTypeHistory.Physical, modifiers, types);
+        return DamagePacket.Of(DamageType.Physical, min, max).Scale(Math.Max(0.1, inc) * general * typed);
     }
 
     internal static void ClearDeepwaterItemSkills(Player player)
@@ -298,17 +302,27 @@ public static partial class Game
             }
             if (hitMonsters.Count == 0) continue;
             snaps++;
+            var session = ProjectilesFor(player);
+            int critChance = SupportedCriticalChanceFor(player, barnacle.Gem, release: false,
+                extraIncrease: 0, weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
+            int critMultiplier = SupportedCriticalMultiplier(player, barnacle.Gem, null, playerStats);
+            var critRoll = CaptureSkillCriticalRoll(player, barnacle.SkillId);
+            var hitRolls = HitRollsFor(playerStats).ForSkill(barnacle.Gem.Stats.GetValueOrDefault, spell: false,
+                elementalSkill: IsElementalSkill(player, barnacle.Gem.Effect), area: true);
+            var mods = HitResistMods(playerStats, barnacle.Gem.Stats);
+            var penetration = Penetration.Of(playerStats, Stats, false, barnacle.Gem.Stats);
             foreach (var (id, monster) in hitMonsters)
             {
-                var rolled = HitRollModifiers.ApplyStrikeDamage(packet.Roll(rng), critical: false, playerStats);
-                var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster, rolled,
-                    critical: false, attack: true, now, HitResistMods(playerStats, barnacle.Gem.Stats),
-                    Penetration.Of(playerStats, Stats, false, barnacle.Gem.Stats), false, rng,
-                    trapOrMine: false, spell: false);
-                int chaos = MonsterHitChaosDamage(monster, resisted, spell: false, now, damage, takenRules);
-                if (ApplyTypedMonsterHitLocked(player, monster, damage, chaos, playerStats: playerStats) is { } accepted)
-                    CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, BarnacleSnapEffect,
-                        playerKill: true, skill: barnacle.Gem.Stats);
+                if (ApplyItemHitLocked(player, id, monster, now, playerStats, barnacle.Gem, true, critChance,
+                    critMultiplier, critRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
+                    continue;
+                if (accepted.StageStarts)
+                {
+                    CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
+                    accepted = accepted with { StageStarts = false };
+                }
+                CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, BarnacleSnapEffect,
+                    playerKill: true, skill: barnacle.Gem.Stats);
             }
         }
         return snaps;

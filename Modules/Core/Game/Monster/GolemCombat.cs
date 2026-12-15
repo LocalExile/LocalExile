@@ -972,7 +972,8 @@ public static partial class Game
         ResolveGolemHitLocked(player, g, a, id, target, now, deliveryMore, projectile, fireOnlySplash, out _);
 
     static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
-        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash, out bool blocked, double? projectileDistance = null)
+        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile,
+        bool fireOnlySplash, out bool blocked, double? projectileDistance = null, DamageRange projectileAddedFire = default)
     {
         blocked = false;
         if (InGracePeriod(player) || !GolemCurrent(player, g) || !CurrentGameWork || target.Dead || target.Invulnerable || !target.Hostile
@@ -1087,7 +1088,8 @@ public static partial class Game
         int extraDoubleDamage = ActorScale.Saturate((long)MinionDoubleDamageChanceLocked(player, g, fullLife, now)
             + HighImpactDoubleDamage(target, now) + a.RepeatDoubleDamageChance);
         MinionHitProfiles.TryGetValue(a, out var profile);
-        var hitPacket = MinionHitAgainst(a, profile, target, now);
+        var addedFire = ImmolateAddedFire(player, supported.Stats, target, now).Add(projectileAddedFire);
+        var hitPacket = MinionHitAgainst(a, profile, target, now, addedFire);
         int bloodlust = GolemStat(g.Own, Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies);
         if (bloodlust != 0 && !a.Attack.Secondary && target.Bleeds.IgnitedAt(now))
             hitPacket = hitPacket.ScalePhysicalOrigin(1 + bloodlust / 100d);
@@ -1520,7 +1522,10 @@ public static partial class Game
             double more = contact.Multiplier * (contact.Phase > 0 ? returnMore : 1);
             bool hit = ResolveGolemHitLocked(player, g, a, contact.Target.Id, victim, at, more, !contact.IsArea,
                 fireOnlySplash: false, out bool blocked,
-                projectileDistance: contact.IsArea ? null : contact.Projectile.Distance);
+                projectileDistance: contact.IsArea ? null : contact.Projectile.Distance,
+                projectileAddedFire: ProjectileSession.FlameWallAddedFire(contact.Projectile));
+            if (hit)
+                ProjectileSession.ApplyFlameWallBurn(contact, victim, player.Area);
             if (hit || blocked) s.Enqueue(() => PublishMinionOutcomes(player));
             return hit || blocked ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
         }) { Quiet = true, Presentation = presentation };

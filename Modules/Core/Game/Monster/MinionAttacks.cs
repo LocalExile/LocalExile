@@ -204,6 +204,8 @@ public static partial class Game
         if (supported is not null) MinionHitProfiles.TryGetValue(supported, out profile);
         int chieftainIncrease = player.Minions.OwnsSpiritChieftain(id, m)
             ? CharacterPlayerStats(player).GetValueOrDefault(Stat.MinionDamagePlusPct) : 0;
+        if (supported is not null && beast is not null)
+            addedFire = ImmolateAddedFire(player, beast.Own, t, now).Add(addedFire);
         DamagePacket offense = supported is not null
             ? MinionHitAgainst(supported, profile, t, now, addedFire) : FriendlyHitAgainst(m, a, t, now, addedFire, chieftainIncrease);
         if (t.Rarity == MonsterRarity.Unique && m.Variety?.Id == "Metadata/Monsters/Masters/Einhar")
