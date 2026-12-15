@@ -308,7 +308,8 @@ public static partial class Game
             int degrees = GolemStat(own, Stat.ProjectileSpiralNovaAngle);
             // Capture once at the cast contact. Walking after release cannot interrupt a paid spiral.
             ProjectileUse? captured = null;
-            bool SpiralCurrent() => session.Active && player.PlayerLife > 0
+            bool convertedToSplit = false;
+            bool SpiralCurrent() => !convertedToSplit && session.Active && player.PlayerLife > 0
                 && (captured is null ? Valid() && VaalAdmissionCurrent(player, paid)
                     : RetainedVaalPaymentCurrent(player, paid, skillId, gem.Effect));
             for (int i = 0; i < count; i++)
@@ -316,8 +317,13 @@ public static partial class Game
                 double turn = i / (double)count;
                 session.Schedule(ProjectileRuntime.Time(acceptedAt + delay + turn * span / 1000d), SpiralCurrent, () =>
                     {
-                        captured ??= CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, sequence,
-                            sacrifice: sacrifice, reoccurrenceMore: paid.PactDamageMore);
+                        if (captured is null)
+                        {
+                            convertedToSplit = (long)PlayerStat(player, Stat.ModifiersToNumberOfProjectilesInsteadApplyToSplitting)
+                                + GolemStat(own, Stat.ModifiersToNumberOfProjectilesInsteadApplyToSplitting) != 0;
+                            captured = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, sequence,
+                                sacrifice: sacrifice, reoccurrenceMore: paid.PactDamageMore);
+                        }
                         var direction = (captured.Aim - captured.Origin).Unit.Rotate(turn * degrees * Math.PI / 180);
                         return captured with { Aim = captured.Origin + direction * captured.Profile.Range };
                     });
