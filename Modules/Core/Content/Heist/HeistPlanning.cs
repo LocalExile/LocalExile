@@ -13,6 +13,66 @@ public static class HeistPlanning
     public const byte MissionUi = 0x34;
     public const byte BlueprintUi = 0x35;
     public const byte NpcInventoryUi = 0x36;
+    const string ContractWindow = "heist-contract", BlueprintWindow = "heist-blueprint";
+
+    internal static Task Open(Player p, byte ui, uint first, uint second, string log)
+    {
+        string window = ui switch
+        {
+            MissionUi => ContractWindow,
+            BlueprintUi => BlueprintWindow,
+            _ => "heist-equipment",
+        };
+        var here = p.Walk.Position(AreaTime(p));
+        p.ModuleWindow = window;
+        p.ModuleWindowAnchor = (window, here.X, here.Y);
+        return PlayerOf(p).Send(InstanceWaypoints.OpenUi(ui, first, second), log);
+    }
+
+    internal static async Task<bool> QuickMove(Player p, byte[] packet)
+    {
+        if (!InstanceHeist.TryReadPlanningMove(packet, out ushort id, out var move)) return true;
+        bool contract = id == InstanceHeist.ContractMoveId;
+        byte slot = contract ? HeistTables.ContractMissionRow : HeistTables.BlueprintMissionRow;
+        byte bag = move.FromExpanded ? PlayerInventories.ExpandedInventory : PlayerInventories.MainInventory;
+        byte from = move.Into ? bag : slot, to = move.Into ? slot : bag;
+        var items = ItemsOf(p);
+        InventoryItem? placed = null;
+        Saves.Atomically(() =>
+        {
+            if (!Current(p) || p.PlayerLife == 0 || p.PendingTransfer is not null || !HeistTables.IsRogueHarbour(p.Layout.Id)
+                || p.ModuleWindow != (contract ? ContractWindow : BlueprintWindow)
+                || p.ModuleWindowAnchor is not { } anchor || anchor.Owner != p.ModuleWindow
+                || Dist(p.Walk.Position(AreaTime(p)), (anchor.X, anchor.Y)) > InteractionCloseRange(0)
+                || GameEvents.HoldsItems(p, from) || items.Items(PlayerInventories.Cursor).Count != 0 || items.IsOffered(move.ItemId)
+                || move.FromExpanded && !ExpandedInventoryGranted(p)
+                || items.Items(from).FirstOrDefault(i => i.Id == move.ItemId) is not { } source
+                || source.Item.Stolen || source.Item.Reservation is not null || ShapeOf(source.Item) is not { } shape
+                || !move.Into && Refusal(p, slot, source.Item) is not null)
+                return;
+
+            // No swap or partial transfer. Reserve a real destination before removing the original id.
+            if (move.Into && items.Items(slot).Count != 0) return;
+            var cell = items.FreeCell(to, shape.Width, shape.Height, ShapeOf);
+            if (cell is null && !move.Into && !move.FromExpanded && ExpandedInventoryGranted(p))
+            {
+                to = PlayerInventories.ExpandedInventory;
+                cell = items.FreeCell(to, shape.Width, shape.Height, ShapeOf);
+            }
+            if (cell is not { } dest || GameEvents.FirstInventoryRefusal(p, to, source.Item, null, dest.X, dest.Y) is not null
+                || items.Remove(from, source.Id) is not { } removed) return;
+            placed = items.Put(to, removed with { X = dest.X, Y = dest.Y });
+        });
+        if (placed is null) return true;
+        await PlayerOf(p).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(from), items.NextRevision(from),
+            [placed.Id], []), $"Heist remove {placed.Id} from row {from}");
+        await PlayerOf(p).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(to), items.NextRevision(to),
+            [], [placed]), $"Heist place {placed.Id} in row {to}");
+        await GameEvents.RunInventoryChanged(p, from);
+        await GameEvents.RunInventoryChanged(p, to);
+        await HeistProgress.SendState(p, reason: "planning slot changed");
+        return true;
+    }
 
     static readonly HashSet<string> HeistEquipmentClasses = new(StringComparer.Ordinal)
     {
@@ -33,7 +93,8 @@ public static class HeistPlanning
                 && HeistContractPlan.CanSign(item, baseType.Row)
                 ? null : "Place an unsigned Heist Contract here.";
         if (row == HeistTables.BlueprintMissionRow)
-            return baseType?.Class == "HeistBlueprint" ? null : "Only a Heist Blueprint can be placed here.";
+            return baseType?.Class == "HeistBlueprint" && item.HeistBlueprint is { } bp
+                && HeistBlueprintPlan.Biome(bp, baseType.Row) is not null ? null : "Only a valid Heist Blueprint can be placed here.";
         if (row == HeistTables.HeistLockerRow)
             return HeistLocker.RegionOf(item.TypeHash) is null
                 ? "Only Heist Contracts, Blueprints, and Rogue's Markers can be placed in the Heist Locker."

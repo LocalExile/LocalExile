@@ -172,6 +172,9 @@ static class HeistTrip
             Map = run, Seed = seed, TransitionType = InstanceTransfer.TransitionMapPortal,
         };
         byte row = plan.Blueprint ? HeistTables.BlueprintMissionRow : HeistTables.ContractMissionRow;
+        player.ModuleWindow = null;
+        player.ModuleWindowAnchor = null;
+        await PlayerOf(player).Send(InstanceHeist.HubTarget(HeistModule.HubRules, area), "Heist signed destination");
         if (!await HeistTravel.Sign(player, transfer, row, entry.Id, ticket[Payload]))
             await ChangeArea(player, transfer, "Heist contract");
         return true;
