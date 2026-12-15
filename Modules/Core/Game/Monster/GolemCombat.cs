@@ -1062,6 +1062,7 @@ public static partial class Game
         var effects = g.Monster.Mods.Effects;
         blocked = MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now, supported.Stats,
             attacker: null, projectile: projectile);
+        if (effects[Stat.DealNoDamageWhenNotOnLowLife] != 0 && !MonsterOnLowLife(g.Monster)) return true;
         double shieldLeechDamage = MinionShieldLeechDamageFactor(g, a);
         if (shieldLeechDamage != 1) a = MinionDamageScale(a, shieldLeechDamage, shieldLeechDamage);
         double doedre = currentPlayer.TryGetValue(Stat.DoedreAuraDamagePlusPctFinal, out int penalty)
