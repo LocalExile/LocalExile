@@ -1181,7 +1181,7 @@ public static partial class Game
             double effective = HitResistances.FinalValue(type, resistance, strike, resistanceMods, invert);
             return range.Scale(Math.Max(0, 1 - effective / 100));
         });
-        bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, effects, target, random, a.Stats, currentPlayer);
+        bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, effects, target, now, random, a.Stats, currentPlayer);
         int projectileTaken = projectile ? ProjectileCurseStat(target, Stat.ProjectileDamageTakenPlusPct, now) : 0;
         int damage = MonsterTakesMitigatedCore(target, mitigated, a.Attack.Spell, now, projectileTaken, ignorePhysical, random);
         bool melee = MinionMelee(player, a);
@@ -1397,10 +1397,11 @@ public static partial class Game
         RecoverMinionLifeLocked(player, minion, gain);
     }
 
-    static bool MinionIgnoresPhysicalReduction(DamagePacket hit, MonsterModEffects effects, SpawnedMonster target, Random random,
+    static bool MinionIgnoresPhysicalReduction(DamagePacket hit, MonsterModEffects effects, SpawnedMonster target, double now, Random random,
         IReadOnlyDictionary<uint, int>? skill = null, IReadOnlyDictionary<uint, int>? ownerStats = null)
     {
-        if (hit[DamageType.Physical].Min <= 0 || target.Effects.PhysicalReduction <= 0) return false;
+        double physical = hit[DamageType.Physical].Min;
+        if (physical <= 0 || MonsterPhysicalReduction(target, physical, now) <= 0) return false;
         uint chance = Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance;
         int ownerMinionIgnore = ownerStats is not null
             ? GolemStat(ownerStats, Stat.MinionHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance) : 0;
