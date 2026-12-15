@@ -340,14 +340,11 @@ public static partial class Game
         bool playerIgnite = true) =>
         IgniteOnHitLocked(player, id, target, settings, critical, now, attackGains, out _, playerIgnite);
 
-    static List<byte[]>? IgniteOnHitLocked(Player player, uint id, SpawnedMonster target,
-        MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
-        out double igniteDps, bool playerIgnite = true, bool ownIgnite = true,
-        IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool? cursedBeforeHit = null)
+    // The hit's ignite against this target: its chilled ranges, the chance against cursed enemies, and the target's own
+    // ignite duration and chance to be ignited.
+    static MonsterIgnites.Settings IgniteAgainst(Player player, SpawnedMonster target, MonsterIgnites.Settings settings, double now,
+        bool playerIgnite, IReadOnlyDictionary<uint, int>? playerStats, IReadOnlyDictionary<uint, int>? skillStats, bool? cursedBeforeHit)
     {
-        igniteDps = 0;
-        if (target.Invulnerable) return null;
         if (settings.ChilledTarget is { } chilled && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
             settings = settings.WithRanges(chilled);
         if (playerIgnite && (cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now))))
@@ -359,11 +356,43 @@ public static partial class Game
                 settings = settings with { Chance = ActorScale.Saturate((long)settings.Chance + extraChance) };
         }
         var e = target.Effects;
-        settings = settings with
+        return settings with
         {
             Seconds = settings.Seconds * MonsterIgnites.SelfDuration(name => e[name]),
             Chance = ActorScale.Saturate((long)settings.Chance + e[Stat.ChanceToBeIgnitedPct]),
         };
+    }
+
+    static int AvoidIgnitePct(MonsterModEffects e) =>
+        ActorScale.Saturate((long)e[Stat.AvoidIgnitePct] + e[Stat.BaseAvoidIgnitePct] + e[Stat.AvoidAllElementalStatusPct]);
+
+    static bool CannotBeIgnited(MonsterModEffects e) =>
+        e[Stat.BaseImmuneToIgnite] != 0 || e[Stat.ImmuneToIgnite] != 0
+            || e[Stat.CannotBeIgnited] != 0 || e[Stat.BaseCannotBeIgnited] != 0;
+
+    // A lethal hit never puts its ignite on the monster (there is nothing left to burn), but one that would have ignited it
+    // killed an ignited enemy ("Ignited Enemies you Kill Explode"). No on-ignite effect runs for it.
+    static void KillIgnitedLocked(Player player, SpawnedMonster target, MonsterIgnites.Settings settings, bool critical, double now,
+        bool playerIgnite = true, IReadOnlyDictionary<uint, int>? playerStats = null,
+        IReadOnlyDictionary<uint, int>? skillStats = null, bool? cursedBeforeHit = null)
+    {
+        if (target.Invulnerable || target.Ignites.DiedBurning) return;
+        settings = IgniteAgainst(player, target, settings, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
+        var e = target.Effects;
+        if (target.Ignites.KilledBy(settings, critical, AvoidIgnitePct(e), CannotBeIgnited(e), player.IgniteRandom) && playerIgnite)
+            target.MarkSource(player.Id, InflictedKeys[(int)AilmentType.Ignite], now + settings.Seconds);
+    }
+
+    static List<byte[]>? IgniteOnHitLocked(Player player, uint id, SpawnedMonster target,
+        MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
+        out double igniteDps, bool playerIgnite = true, bool ownIgnite = true,
+        IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
+        bool? cursedBeforeHit = null)
+    {
+        igniteDps = 0;
+        if (target.Invulnerable) return null;
+        settings = IgniteAgainst(player, target, settings, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
+        var e = target.Effects;
         var controlledBlaze = playerIgnite && ownIgnite && target.Hostile ? settings.ControlledBlaze : null;
         if (controlledBlaze is { } blaze && ControlledBlazeIgnitesLocked(player, blaze, now)?.Count is > 0 and int recent)
             settings = settings.ScaleDamage(ControlledBlazeIgniteFactor(blaze.IgnitePer, blaze.IgniteCap, recent)
@@ -374,8 +403,7 @@ public static partial class Game
             && (UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
                 || ((playerStats?.GetValueOrDefault(Stat.IgnitedEnemiesHaveMalediction) ?? 0) != 0));
         if (!target.Ignites.TryApply(settings, critical, now,
-                ActorScale.Saturate((long)e[Stat.AvoidIgnitePct] + e[Stat.BaseAvoidIgnitePct] + e[Stat.AvoidAllElementalStatusPct]),
-                e[Stat.ImmuneToIgnite] != 0 || e[Stat.CannotBeIgnited] != 0, player.IgniteRandom,
+                AvoidIgnitePct(e), CannotBeIgnited(e), player.IgniteRandom,
                 flaskIgnitedTaken, out igniteDps,
                 player, malediction: maledictionIgnite)) return null;
         player.Area.ActiveIgniteMonsters.Add(id);

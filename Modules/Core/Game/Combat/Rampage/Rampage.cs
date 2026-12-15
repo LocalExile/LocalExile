@@ -83,7 +83,7 @@ public static partial class Game
     {
         uint? meleeKey = (RampageSession.Source), killKey = (RampageSession.KillSource);
         int Get(uint key) => playerStats is not null ? playerStats.GetValueOrDefault(key) : PlayerStat(player, key);
-        return (meleeKey is uint m2 && Get(m2) != 0, killKey is uint k2 && Get(k2) != 0
+        return (meleeKey is uint m2 && Get(m2) != 0, DancingDervishManifested(player) || killKey is uint k2 && Get(k2) != 0
             || MapModsOf(player)?.Get(Stat.MapPlayersGainRampageStacks) > 0);
     }
 
@@ -103,7 +103,7 @@ public static partial class Game
         bool enabled = meleeGrants || killSource;
         // Kills alone (player_gain_rampage_stacks) do not make ordinary melee hits grant stacks.
         double now = ProjectileWorldTime(player);
-        ReconcileRampage(player, enabled, now);
+        ReconcileRampage(player, enabled, now, playerStats);
         int movement = player.Rampage.Current.MovementPercent;
         player.Rampage.MeleeHit(now, enabled, true, true, meleeGrants, true);
         RampageThresholdEffects(player);
@@ -117,7 +117,7 @@ public static partial class Game
         if (!target.Hostile || player.PlayerLife == 0 || !CurrentRampageWork || !RampageActive(player)) return;
         bool enabled = source ?? RampageSource(player, playerStats);
         double now = ProjectileWorldTime(player);
-        ReconcileRampage(player, enabled, now);
+        ReconcileRampage(player, enabled, now, playerStats);
         int movement = player.Rampage.Current.MovementPercent;
         if (player.Rampage.Kill(now, target, enabled, true, true, true)
             && player.Rampage.KillsInStreak % 50 == 0
@@ -170,10 +170,18 @@ public static partial class Game
     }
 
     // Contact accounting needs only this mechanic, not a full character/skill stat rebuild for every victim.
-    static RampageState.Value ReconcileRampage(Player player, bool enabled, double now)
+    static RampageState.Value ReconcileRampage(Player player, bool enabled, double now, IReadOnlyDictionary<uint, int>? playerStats = null)
     {
         var before = player.Rampage.Current;
         var value = player.Rampage.Observe(now, enabled, player.PlayerLife > 0, !player.Closed && !player.RageRetired);
+        if (before.Active && !value.Active && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea && !player.RageRetired
+            && (playerStats ?? StatSourceValues(player)).GetValueOrDefault(Stat.LoseEnduranceChargesOnRampageEnd) != 0)
+        {
+            var charges = ChargesOf(player);
+            int removable = charges.Converted(ChargeType.Endurance) ? 0
+                : Math.Max(0, charges.Effective(ChargeType.Endurance) - charges.Limits(ChargeType.Endurance).Minimum);
+            if (removable > 0) charges.Enqueue(new ChargeEvent.Spend(ChargeType.Endurance, removable, "Rampage ended"));
+        }
         if (before.MovementPercent != value.MovementPercent)
             player.ApplyMovementSpeedAt(enabled && player.PlayerLife > 0 && before.ExpiresAt is double end && now >= end ? end : now);
         if (enabled && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea && !player.RageRetired)
@@ -201,7 +209,7 @@ public static partial class Game
     {
         if (!CurrentRampageWork) return;
         double now = player.LeavingArea && player.RampageTransferAt is double frozen ? frozen : ProjectileWorldTime(player);
-        ReconcileRampage(player, RampageSource(player, stats), now);
+        ReconcileRampage(player, RampageSource(player, stats), now, stats);
     }
 
     static void WithRampage(Player player, StatMap stats)

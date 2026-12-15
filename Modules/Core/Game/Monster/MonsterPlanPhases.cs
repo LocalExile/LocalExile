@@ -297,6 +297,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
             // A melee swing starts at the end of its walk-up: the estimate's walk ends where the monster stands.
             // An in-place action comes only once the walk has ended (above).
             if (!a.InPlace && m.LastTarget is not null) m.Walk.Order(mx, my, now);
+            m.Walk.Face((mx, my), (px, py));
             m.LastTarget = null;
             m.SwingGeneration = ++m.ActionGeneration;
             cadence.BeginSwing(m, m.ActionGeneration);
@@ -367,6 +368,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
                 if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) walk-up swing is skill 0x{m.Attack?.SkillId ?? 0:x4}");
                 m.BusyUntil = begun + MonsterSwingSeconds(player, m, begun) / action + player.LockstepActionTail;
                 m.LastTarget = null;
+                m.Walk.Face(m.Walk.Position(begun), (px, py));
                 m.SwingGeneration = m.ActionGeneration;
                 m.SwingOrderedAt = begun;
                 cadence.BeginSwing(m, m.ActionGeneration);
@@ -464,9 +466,21 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
         var (mx, my) = at;
         var (px, py) = step.PlayerAt;
         // The player's fighting minions attack his enemies near them; with none they follow him.
-        if (!(player.Minions.Fights(id) || m.FightsForPlayers) || m.Attack is null
-            || MinionTargetLocked(player, id, m, (mx, my), (px, py), now, chooseAkoyaSkill: true) is not { } target)
-            return false;
+        if (!(player.Minions.Fights(id) || m.FightsForPlayers) || m.Attack is null) return false;
+        if (MinionTargetLocked(player, id, m, at, (px, py), now, chooseAkoyaSkill: true) is not { } target)
+        {
+            if (m.AlliedCombatAnchor is null) return false;
+            var home = m.SpawnAnchor;
+            if (!still && Dist(at, home) > 2
+                && (m.LastTarget != home || now >= m.Walk.ArrivesAt && now >= m.NextChaseRetryAt))
+            {
+                m.NextChaseRetryAt = now + 0.5;
+                m.LastTarget = home;
+                m.SwingGeneration = null;
+                plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, home, now), home, "minion returns to its tower"));
+            }
+            return true;
+        }
         var ma = m.Attack!;
         // A lockstep client takes no Move within 2 cells (07 §6), so a minion that near its approach cell gets its
         // attack aimed at the target instead. A melee (pathing) attack walks up on the client (0x141e9afc0), as a melee
@@ -487,7 +501,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
             }
             if (m.Variety?.Row == AkoyaSpiritVariety && m.Kit.Count > 1) BossKits.Consume(m, ma, begins);
             var repeats = BeastMeleeSequence(player, id, m, ma, begins);
-            double seconds = repeats?.Seconds ?? (m.BlightTowerDamageMore is not null && ma.Spell
+            double seconds = repeats?.Seconds ?? (m.AlliedMinion || m.BlightTowerDamageMore is not null && ma.Spell
                 ? MonsterBuffedSkillSeconds(m, ma, ma.Seconds) : ma.Seconds);
             m.BusyUntil = begins + seconds;
             m.LastTarget = null;

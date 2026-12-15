@@ -187,6 +187,7 @@ public static partial class MapBeyond
             await SendWorldRecord(player, player.Id,
                 InstanceEntities.AddBuff(player.Id, inst, row, player.Id),
                 $"beyond: boss buff {row}");
+        MarkPlayerStats(player, PlayerStatStep.Sources);
         player.Pools = PoolsFor(player, player.Pools.Level);
         player.ApplyMovementSpeed();
         await SendPlayerStatSnapshot(player,

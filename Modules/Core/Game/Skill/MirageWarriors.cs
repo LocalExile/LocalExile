@@ -62,6 +62,7 @@ public static partial class Game
         public double ChannelInterval;
         public bool Repeating;
         public bool VaalDouble;
+        public int ExertingWarcries;
     }
 
     sealed record RepeatingMirageRequest(ushort AttackSkillId, SupportedGem AttackGem,
@@ -102,6 +103,18 @@ public static partial class Game
         var stats = SkillsFor(player).EffectStats(supportRow, cryLevel, cryQuality);
         int pct = stats.Where(s => s.Item1 == Stat.SupportSpiritualCryDamagePlusPctFinal).Sum(s => s.Item2);
         return Math.Max(0, 1 + pct / 100.0);
+    }
+
+    // General's Cry is the warcry exerting its own Mirage Warriors. The hidden support carries
+    // number_of_warcries_exerting_this_action = 1 in client data; fall back to the single source warcry if the row
+    // is absent rather than treating the unset per-skill stat as zero.
+    static int GeneralsCryExertingWarcries(Player player, SupportedGem cryGem)
+    {
+        int supportRow = SkillsFor(player).EffectRow(GeneralsCrySupportEffect);
+        if (supportRow < 0) return 1;
+        int count = SkillsFor(player).EffectStats(supportRow, cryGem.Level, cryGem.Quality)
+            .Where(s => s.Item1 == Stat.NumberOfWarcriesExertingThisAction).Sum(s => s.Item2);
+        return count > 0 ? count : 1;
     }
 
     /// <summary>
@@ -180,6 +193,7 @@ public static partial class Game
             Own(Stat.BaseSkillEffectDuration) is > 0 and var baseDur ? baseDur : 4000,
             PlayerStat, Own, DurationKinds(player, cryGem.Effect)));
         double damageFactor = MirageWarriorDamageFactor(player, cryGem.Level, cryGem.Quality);
+        int exertingWarcries = GeneralsCryExertingWarcries(player, cryGem);
         int extraMovePct = PlayerStat(Stat.SpiritualCryDoubleMovementVelocityPlusPct) + Own(Stat.SpiritualCryDoubleMovementVelocityPlusPct);
         double speedFactor = MirageWarriorBaseSpeedFactor * Math.Max(0.25, 1 + extraMovePct / 100.0);
 
@@ -266,6 +280,7 @@ public static partial class Game
                         ExpiresAt = now + duration,
                         ActiveLimit = maxWarriors,
                         Channelled = SkillsFor(player).IsChannelled(linkedGem.Effect),
+                        ExertingWarcries = exertingWarcries,
                     };
                     releaseState.Warriors.Add(warrior);
                 });
@@ -398,12 +413,13 @@ public static partial class Game
             string label = req.VaalDouble ? "Vaal Double Strike double" : "saviour reflection";
 
             List<uint> replaced = [];
-            var repeating = state.Warriors.Where(w => w.Repeating && w.VaalDouble == req.VaalDouble)
+            var repeating = state.Warriors.Where(w => w.Repeating && w.VaalDouble == req.VaalDouble && w.ExpiresAt > now)
                 .OrderBy(w => w.SpawnedAt).ToList();
+            if (!req.VaalDouble && repeating.Count(w => w.LinkedGem.Effect == req.AttackGem.Effect) >= limit) continue;
             while (repeating.Count >= limit)
             {
-                var oldest = repeating[0];
-                repeating.RemoveAt(0);
+                var oldest = req.VaalDouble ? repeating[0] : repeating.First(w => w.LinkedGem.Effect != req.AttackGem.Effect);
+                repeating.Remove(oldest);
                 state.Warriors.Remove(oldest);
                 player.Area.Monsters.Remove(oldest.Id);
                 player.MinionOrigins.TryRemove(oldest.Id, out _);
@@ -443,6 +459,9 @@ public static partial class Game
                         Channelled = SkillsFor(player).IsChannelled(req.AttackGem.Effect),
                         Repeating = true,
                         VaalDouble = req.VaalDouble,
+                        // Repeating mirages (The Saviour's Reflections and Vaal doubles) are not summoned by an
+                        // exerting warcry and never inherit General's Cry exertion.
+                        ExertingWarcries = 0,
                     };
                     MirageWarriorStateOfLocked(player).Warriors.Add(warrior);
                 });
@@ -704,8 +723,12 @@ public static partial class Game
             var weapon = HandWeapon(player, w.Hand);
             var local = weapon.LocalSources;
             var criticalRoll = w.AttackCritical ?? CaptureSkillCriticalRoll(player, skillId);
-            // Vaal doubles have no summoning warcry and cannot inherit an exertion from General's Cry.
-            double factor = w.VaalDouble ? w.DamageFactor : w.DamageFactor * OverexertionDamageMore(skillStats, warcries: 1);
+            // Repeating mirages (The Saviour's Reflections and Vaal doubles) have no exerting warcry.
+            int exertingWarcries = w.VaalDouble || w.Repeating ? 0
+                : GolemStat(skillStats, Stat.NumberOfWarcriesExertingThisAction) is > 0 and var statWarcries
+                    ? statWarcries : w.ExertingWarcries;
+            double factor = exertingWarcries <= 0 ? w.DamageFactor
+                : w.DamageFactor * OverexertionDamageMore(skillStats, warcries: exertingWarcries);
             if (IsBoneshatter(gem.Effect))
             {
                 using var mutation = ProjectileMutation(player, advance: false);
@@ -752,8 +775,9 @@ public static partial class Game
             ProjectileStrikeContact? wildStrikeContact = null;
             uint meleeExcludedId = 0;
 
-            // Resolve melee strike / area hit.
-            if (SupportedHitInputsFor(player, skillId, weapon: weapon, capturedGem: admittedGem,
+            // Projectile-only attacks deliver their damage through the projectile runtime.
+            if ((!hasProjectiles || MeleeAttack(player, gem.Effect))
+                && SupportedHitInputsFor(player, skillId, weapon: weapon, capturedGem: admittedGem,
                 area: IsSmite(gem.Effect) ? true : null) is { } capturedInputs)
             {
                 var off = w.Hand == AttackHand.Both ? OffhandWeaponFor(player) : null;

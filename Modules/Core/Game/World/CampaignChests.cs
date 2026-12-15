@@ -36,7 +36,7 @@ public static class CampaignChests
 
     sealed record Theme(string[] Clusters, string[] Standalones);
 
-    sealed record PlacedChest(uint Id, int Index, string Type, int X, int Y, float Rotation, float? Z);
+    sealed record PlacedChest(uint Id, int Index, string Type, int X, int Y, float Rotation, float? Z, string? Wall = null);
 
     sealed class Area
     {
@@ -319,7 +319,7 @@ public static class CampaignChests
     {
         bool labyrinth = LabyrinthTrials.InLabyrinth(player.Layout.Id);
         if (player.Instance is null || player.Layout.Walkable is null
-            || (!labyrinth && (IsNonCombatHub(player) || !IsCampaignCombatArea(player.Layout.Id)
+            || (!labyrinth && player.Layout.Id != "Delve_Main" && (IsNonCombatHub(player) || !IsCampaignCombatArea(player.Layout.Id)
                 || MapDevices.IsMapArea(player.Layout.Hash))))
             return;
         if (player.Layout.Id == PromenadeGarden.Area) RestorePromenade(player);
@@ -389,6 +389,22 @@ public static class CampaignChests
     static List<PlacedChest> Plan(Player player)
     {
         var result = new List<PlacedChest>();
+        if (player.Layout.Id == "Delve_Main")
+        {
+            const string chest = "Metadata/Chests/Chest2v1";
+            if (!Catalog.ContainsKey(chest) || player.Layout.Level?.RoomObjects is not { } objects) return result;
+            var walls = objects.Where(o => o.Type == "Metadata/Terrain/Leagues/Delve/Objects/DelveWall").ToArray();
+            if (walls.Length == 0) return result;
+            const string marker = "Metadata/Terrain/Leagues/Delve/Objects/ChestLocators/WalledChest";
+            foreach (var point in objects)
+            {
+                if (point.Type != marker && (point.Type != marker + "Chance" || AreaRng(player).Next(2) != 0)) continue;
+                var wall = walls.OrderBy(w => (long)(point.X - w.X) * (point.X - w.X) + (long)(point.Y - w.Y) * (point.Y - w.Y)).First();
+                result.Add(new(player.Instance.World.TakeObjectId(), result.Count, chest, point.X, point.Y, point.Rotation,
+                    float.IsNaN(point.Z) ? null : point.Z, $"delve.wall.broken.{wall.X}.{wall.Y}"));
+            }
+            return result;
+        }
         double density = DensityMultiplier();
         if (density <= 0 || Catalog.Count == 0 || player.Layout.Walkable is not { } walkable) return result;
         var layout = player.Layout;
@@ -846,6 +862,7 @@ public static class CampaignChests
 
     static async Task Open(Player player, Area area, PlacedChest chest, int? action = null)
     {
+        if (chest.Wall is { } wall && !player.Instance.ContentState.ContainsKey(wall)) return;
         if (!Catalog.TryGetValue(chest.Type, out var def)) return;
         if (chest.Type == PromenadeGarden.Chest)
         {
@@ -925,7 +942,13 @@ public static class CampaignChests
         var league = LeagueFor(player);
         var chestContext = DropContext.Container(areaId: areaId, leagueId: league.Id, hardMode: league.HardMode);
         var rolled = new List<ItemDrops.Drop>();
-        switch (def.Tier)
+        if (chest.Wall is not null)
+        {
+            int baseRow = rng.Next(4) == 0 ? rng.Next(306, 309) : rng.Next(269, 279);
+            if (ItemsFor(player).Row(baseRow) is { Supported: true } reward)
+                rolled.Add(new(ItemCatalog.Create(reward), reward));
+        }
+        else switch (def.Tier)
         {
             case ChestTier.Rich when def.Id == PromenadeGarden.Chest:
                 if (drops.UniqueDrop(level, rng, itemLevel: level, context: chestContext) is not { } reward) return [];

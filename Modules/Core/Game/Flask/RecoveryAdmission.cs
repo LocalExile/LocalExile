@@ -38,7 +38,7 @@ public static partial class Game
         state.Packets.Add(new(InstanceItems.ItemUsed(flask.Item.TypeHash,
             PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id), $"0x0263 flask {slot} used (native use sound)"));
         double now = AreaTime(player);
-        QueueMapFlaskMeteor(player, now);
+        QueueMapFlaskMeteor(player, now, character(Stat.CreateEnemyMeteorDaemonOnFlaskUsePctChance));
         TriggerTauntingContraptionOnFlaskUseLocked(player, now);
         QueueWrithingWorms(player, local.GetValueOrDefault(Stat.LocalNumberOfBloodwormsToSpawnOnFlaskUse), now);
         TryRestoreBrokenWard(player, now, character(Stat.WardPctChanceToRestoreOnFlaskUse), AreaRng(player));
@@ -183,12 +183,12 @@ public static partial class Game
         return null;
     }
 
-    static void QueueWrithingWorms(Player player, int count, double now)
+    static void QueueWrithingWorms(Player player, int count, double now, (int X, int Y)? at = null)
     {
         if (count <= 0 || InTown(player)
             || Monsters.Find("Metadata/Monsters/BloodWorm/FlaskWorm") is not { Supported: true } worm) return;
         var area = player.Area;
-        var centre = player.Walk.Position(now);
+        var centre = at ?? player.Walk.Position(now);
         int epoch = player.ProjectileEpoch;
         byte level = (byte)Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
         bool Current() => CurrentGameWork && player.ProjectileActive(epoch) && ReferenceEquals(player.Area, area)

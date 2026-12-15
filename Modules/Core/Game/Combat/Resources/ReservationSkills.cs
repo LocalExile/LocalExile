@@ -40,7 +40,8 @@ public static partial class Game
                 || aura.EffectId == "HeraldOfIce" && kill.Monster.Ailments.Shattered))
                 player.Reservations.Procs.Enqueue(new(aura.SkillId, kill.At,
                     aura.EffectId == "HeraldOfAsh" ? (uint)kill.Monster.Overkill : 0));
-        if (ReservationAura(player, "HeraldOfThunder") is { } thunder && kill.Monster.Ailments.ShockedAtDeath(now))
+        if (ReservationAura(player, "HeraldOfThunder") is { } thunder
+            && (kill.Monster.ShockedAtDeath ?? kill.Monster.Ailments.ShockedAtDeath(now)))
             StartThunderStormLocked(player, thunder, now);
     }
 
@@ -425,6 +426,8 @@ public static partial class Game
                     if (thunder)
                         CursesOnHitLocked(player, m, aura.SkillId, spell: false, now, own, playerStats,
                             playerHit: false, ownHit: false, random: AreaRng(player), allowSecondaryHextouch: true);
+                    if (m.Life == 0)
+                        KillIgnitedLocked(player, m, profile.Ignite, critical, now, playerStats: playerStats, skillStats: own);
                     if (m.Life > 0 && (critical ? profile.Ignite.CriticalMax : profile.Ignite.Max) > 0
                         && IgniteOnHitLocked(player, id, m, profile.Ignite, critical, now) is { } packets)
                         (ignited, igniteLog) = (packets, IgnitedLog(id, m, critical, now));
@@ -552,11 +555,13 @@ public static partial class Game
             TickHeraldHiveLocked(player, now);
             ReservationArcticTrailLocked(player, now);
             LeaveBootGroundsLocked(player, now);
+            TickItemShockedGroundsLocked(player, now);
             if (IsMonsterRunner(player))
             {
                 TickBootGroundsLocked(player, now);
                 TickPlayerShockedGroundsLocked(player, now);
             }
+            TickNearbyBootScorchLocked(player, now);
             SpiderAspectTickLocked(player, now);
             ManiaReconcileLocked(player, now, player.Madness.Active);
             MadnessExplosionsLocked(player, now);

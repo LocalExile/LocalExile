@@ -5,7 +5,10 @@ namespace GameServer.Modules.Ultimatum;
 public static partial class UltimatumTables
 {
     public enum DaemonKind { Cloud, BloodRing, Sand, Graveyard, Frost, Flame, Saw, Revenant }
-    public sealed record DaemonConfig(DaemonKind Kind, MonsterCatalog.Variety Variety, int Count, int Rank, double Interval, int EmitterEffect = -1);
+    public sealed record DaemonConfig(DaemonKind Kind, MonsterCatalog.Variety Variety, int Count, int Rank, double Interval, int EmitterEffect = -1)
+    {
+        public bool TrialGraveyard { get; init; }
+    }
     static readonly Dictionary<ushort, DaemonConfig> daemons = [];
     public static DaemonConfig? Daemon(ushort hash) => daemons.GetValueOrDefault(hash);
 
@@ -26,7 +29,10 @@ public static partial class UltimatumTables
                 var id when id.StartsWith("SawbladeDaemon", StringComparison.Ordinal) => DaemonKind.Saw,
                 _ => (DaemonKind?)null,
             };
-            if (kind is null || !char.IsDigit(choice.Id[^1])) continue;
+            if (kind is null) continue;
+            bool trialGraveyard = kind == DaemonKind.Graveyard && choice.Id.EndsWith("Trial", StringComparison.Ordinal);
+            char tier = trialGraveyard ? choice.Id[^6] : choice.Id[^1];
+            if (tier is < '1' or > '9') continue;
             var row = ClientTables.Table("UltimatumModifiers")[choice.Row];
             if (row.IntOrNull("DaemonSpawningData") is not int spawn
                 || ClientTables.Table("DaemonSpawningData").Row(spawn) is not { } data
@@ -34,7 +40,7 @@ public static partial class UltimatumTables
             var variety = global::Game.Monsters.Find(ClientTables.Table("MonsterVarieties")[monster].Text("Id") ?? "");
             if (kind == DaemonKind.Revenant) variety = global::Game.Monsters.Find("Metadata/Monsters/LeagueUltimatum/Wraith/Revenant");
             if (variety is not { Supported: true } || kind != DaemonKind.Graveyard && variety.GrantedEffects is not { Count: > 0 }) continue;
-            int rank = choice.Id[^1] - '0';
+            int rank = tier - '0';
             int emitter = variety.GrantedEffects?.FirstOrDefault() ?? -1;
             int count = kind == DaemonKind.Sand ? 1 : Math.Clamp(data.Int("__col2"), 1, 5);
             if (kind == DaemonKind.Saw)
@@ -57,7 +63,7 @@ public static partial class UltimatumTables
                 count = summon.Count;
             }
             daemons[choice.Hash] = new(kind.Value, variety, count, rank,
-                kind == DaemonKind.Sand ? Math.Max(.1, data.Int("__col4") / 1000d) : 0, emitter);
+                kind == DaemonKind.Sand ? Math.Max(.1, data.Int("__col4") / 1000d) : 0, emitter) { TrialGraveyard = trialGraveyard };
         }
     }
 }

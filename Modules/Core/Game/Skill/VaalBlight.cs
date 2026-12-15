@@ -11,7 +11,8 @@ public static partial class Game
         const double VaalBlightWaveGap = .3;
 
         internal bool ScheduleVaalBlight(ushort skill, SupportedGem source, (int X, int Y) aim, double releaseAt,
-            Func<bool> current, double pact)
+            Func<bool> current, Func<IReadOnlyDictionary<uint, int>> casterAt, double pact, Func<(int X, int Y)> originAt,
+            bool totem = false, Func<bool>? waveCurrent = null)
         {
             if (!Active || !current()) return false;
             int epoch = Player.ProjectileEpoch;
@@ -20,8 +21,8 @@ public static partial class Game
             ScheduleContact(release, () => Active && current()
                 && SameTriggerSource(source, SupportedSkill(Player, skill)), () =>
             {
-                var caster = CharacterPlayerStats(Player);
                 var own = source.Stats;
+                var caster = casterAt();
                 int Own(uint key) => own.GetValueOrDefault(key);
                 int Caster(uint key) => caster.GetValueOrDefault(key);
                 int Get(uint key) => Caster(key) + Own(key);
@@ -41,11 +42,12 @@ public static partial class Game
                     + Own(Stat.BlightHinderEnemyChaosDamageTakenPlusPct) + Caster(Stat.BlightHinderEnemyChaosDamageTakenPlusPct);
                 int regeneration = Own(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct)
                     + Caster(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct);
-                var origin = SpellCentre(Player, source.Effect, Player.Walk.Position(ProjectileWorldTime(Player)), aim);
+                var origin = originAt();
                 var hindered = new HashSet<SpawnedMonster>();
                 long first = Runtime.Now;
                 bool WavesCurrent() => Active && CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime)
-                    && Player.ProjectileActive(epoch) && Player.PlayerLife > 0;
+                    && Player.ProjectileActive(epoch) && Player.PlayerLife > 0
+                    && (waveCurrent?.Invoke() ?? true);
                 for (int wave = 0; wave < VaalBlightWaveRadii.Length; wave++)
                 {
                     int radius = SkillRadius(Player, VaalBlightWaveRadii[wave], own, spell: true, source.Effect, caster);

@@ -768,7 +768,7 @@ public static class AstrolabesAndVaults
             foreach (var (dx, dy) in offsets)
             {
                 var (cx, cy) = player.Layout.Near((player.Layout.SpawnX + dx, player.Layout.SpawnY + dy));
-                var reward = RollVaultReward(player, rng);
+                var reward = RollVaultReward(player, vault, rng);
                 if (reward is null) continue;
                 uint id = player.TakeObjectId();
                 var obj = new QuestObject(cx, cy, displayInfo.Components, Rotation: 0f)
@@ -784,21 +784,71 @@ public static class AstrolabesAndVaults
         }
     }
 
-    static Item? RollVaultReward(Player player, Random rng)
+    static readonly string[] ScholarCurrencies =
+    [
+        "Metadata/Items/Currency/CurrencyRerollRare",
+        "Metadata/Items/Currency/CurrencyAddModToRare",
+        "Metadata/Items/Currency/CurrencyModValues",
+        "Metadata/Items/Currency/CurrencyRemoveMod",
+        "Metadata/Items/Currency/CurrencyCorrupt",
+    ];
+
+    static Item? RollVaultReward(Player player, VaultDef vault, Random rng)
     {
-        var catalog = ItemsFor(player);
-        string[] candidates =
-        [
-            "Metadata/Items/Currency/CurrencyRerollRare",
-            "Metadata/Items/Currency/CurrencyAddModToRare",
-            "Metadata/Items/Currency/CurrencyModValues",
-            "Metadata/Items/Currency/CurrencyCorrupt",
-            "Metadata/Items/Currency/AstrolabeGeneric",
-        ];
-        string pick = candidates[rng.Next(candidates.Length)];
-        var type = catalog.Find(pick) ?? catalog.All.FirstOrDefault(t => t.Supported && t.Class == "StackableCurrency");
-        if (type is null) return null;
-        return ItemCatalog.Create(type) with { ItemLevel = 84 };
+        var items = ItemsFor(player);
+        const byte level = 84;
+
+        Item? Named(string id, int stack = 1) => items.Find(id) is { Supported: true } type
+            ? ItemCatalog.Create(type, random: rng) with { ItemLevel = level, StackSize = (ushort)Math.Clamp(stack, 1, Math.Max(1, (int)type.MaxStack)) }
+            : null;
+
+        Item? Unique(Func<ItemCatalog.BaseType, bool> matches)
+        {
+            var drops = DropsFor(player);
+            var uniques = UniquesFor(player);
+            var pool = uniques.All.Where(u => !u.EncounterOnly && drops.IsDropEligibleUnique(u, level)
+                && items.Find(u.BaseTypeId) is { Supported: true } type && matches(type)).ToArray();
+            return drops.PickUnique(pool, rng) is { } def && uniques.Create(def, rng) is { } item
+                ? item with { ItemLevel = level }
+                : null;
+        }
+
+        Item? Gem()
+        {
+            var pool = items.All.Where(type => ItemDrops.Droppable(type)
+                && items.Gem(type) is { MaxLevel: >= 20, IsSupport: false }).ToArray();
+            if (pool.Length == 0) return null;
+            var type = pool[rng.Next(pool.Length)];
+            return ItemCatalog.Create(type, random: rng) with
+            {
+                ItemLevel = level, Quality = 20, Corrupted = true,
+                GemExperience = items.Gem(type)!.ExperienceFor(21),
+            };
+        }
+
+        Item? Scarab()
+        {
+            var pool = items.All.Where(type => type.Id.StartsWith("Metadata/Items/Scarabs/", StringComparison.Ordinal)
+                && ItemDrops.Droppable(type) && type.DropLevel <= level).ToArray();
+            if (pool.Length == 0) return null;
+            return ItemCatalog.Create(pool[rng.Next(pool.Length)], random: rng) with { ItemLevel = level };
+        }
+
+        // The curio weights are server-side. Use the supported catalog and the existing unique weights.
+        return vault.AreaId switch
+        {
+            "MapWorldsMemoryVault1" => (rng.Next(2) == 0
+                ? Unique(t => t.Id.StartsWith("Metadata/Items/Weapons/", StringComparison.Ordinal) || t.Class is "Ring" or "Amulet" or "Jewel")
+                : null) ?? Named("Metadata/Items/DivinationCards/DivinationCardDeck", 5),
+            "MapWorldsMemoryVault2" => (rng.Next(2) == 0 ? Gem()
+                : Unique(t => t.Id.StartsWith("Metadata/Items/Armours/", StringComparison.Ordinal) || t.Class is "Ring" or "Amulet" or "Jewel"))
+                ?? Named("Metadata/Items/Currency/CurrencyGemQuality", 5),
+            "MapWorldsMemoryVault3" => (rng.Next(3) == 0 ? Named("Metadata/Items/Currency/CurrencyValdoPuzzleBox")
+                : rng.Next(2) == 0 ? Scarab() : Unique(_ => true))
+                ?? Named("Metadata/Items/Maps/MapKeyTier16"),
+            "MapWorldsMemoryVault4" => Named(ScholarCurrencies[rng.Next(ScholarCurrencies.Length)]),
+            _ => null,
+        };
     }
 
     static async Task<bool> OnObjectUse(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)

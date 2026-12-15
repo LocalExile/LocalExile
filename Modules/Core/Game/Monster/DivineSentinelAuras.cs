@@ -13,6 +13,17 @@ public static partial class Game
         public readonly HashSet<(uint Recipient, ushort Row)>? PublishedSpectreBuffs = Source.Kind == "Spectre" ? [] : null;
     }
     static readonly RuleTable<GameArea, Dictionary<uint, MinionAuraEmitter>> SharedMinionAuraEmitters = new();
+    static readonly RuleTable<MinionAuraEmitter, HashSet<uint>> CancelledLightningGolemWrath = new();
+
+    static bool CancelSharedLightningGolemWrath(Player recipient, uint source, double now)
+    {
+        if (!SharedMinionAuraEmitters.TryGetValue(recipient.Area, out var emitters)
+            || !emitters.TryGetValue(source, out var emitter) || !SharedMinionAuraActive(emitter, now)
+            || !emitter.Auras.Any(aura => aura.BuffRow == 676 && ReachesFromMinionAura(emitter, aura, recipient.Id))) return false;
+        CancelledLightningGolemWrath.GetOrCreateValue(emitter).Add(recipient.Id);
+        RefreshMinionAuraRecipient(emitter, recipient.Id);
+        return true;
+    }
 
     static void LoadDivineSentinelAuraData()
     {
@@ -195,6 +206,7 @@ public static partial class Game
 
     static bool ReachesFromMinionAura(MinionAuraEmitter emitter, PlayerMinions.Aura aura, uint recipient) =>
         (aura.AffectsSource || recipient != emitter.Source.Id)
+        && (aura.BuffRow != 676 || !CancelledLightningGolemWrath.TryGetValue(emitter, out var cancelled) || !cancelled.Contains(recipient))
         && InZone(emitter.Owner, emitter.Source.Id, MinionAuraZones, aura.BuffRow, recipient);
 
     static void ClearSharedMinionAuras(Player owner, uint source)
@@ -251,6 +263,12 @@ public static partial class Game
             .ToArray();
         if (same.Length == 0) return false;
         var playerRaw = AuraCatalog.RawStats(same, effect, SkillsFor(player), Stats).ToArray();
+        if (family == "Smite")
+        {
+            var temporary = new Dictionary<uint, int>();
+            WithTemporaryAuraStats(same, effect, temporary);
+            return temporary.Values.Sum(value => (long)value) >= minion.Stats.Sum(s => (long)s.Value);
+        }
         var playerPool = AuraCatalog.Bonus(same, effect, SkillsFor(player), Stats);
         return SharedAuraStrength(family, playerRaw, playerPool) >= SharedAuraStrength(family, minion.Stats, minion.PoolBonus);
     }

@@ -583,7 +583,8 @@ public static partial class Game
 
     static void CursesOnHitLocked(Player player, SpawnedMonster target, ushort sourceSkill, bool spell, double now,
         IReadOnlyDictionary<uint, int>? sourceStats, IReadOnlyDictionary<uint, int> hitStats,
-        bool playerHit, bool ownHit, Random random, bool meleeStrike = false, bool allowSecondaryHextouch = false)
+        bool playerHit, bool ownHit, Random random, bool meleeStrike = false, bool allowSecondaryHextouch = false,
+        bool secondaryHit = false)
     {
         bool secondary = player.Reservations.Secondary;
         if (target.Dead || target.Life == 0 || secondary && !allowSecondaryHextouch) return;
@@ -602,7 +603,7 @@ public static partial class Game
                     now, hitStats, ignoresLimit: true);
         }
         if (ownHit) ApplySocketedHitHexesLocked(player, target, now, hitStats, random);
-        bool markOnHit = !secondary && ownHit && !spell && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
+        bool markOnHit = !secondary && !secondaryHit && ownHit && !spell && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
         bool mayHextouch = sourceSkill != 0
             && (sourceStats is null || GolemStat(sourceStats, Stat.ApplyLinkedCursesOnHitPct) > 0);
         if (!mayHextouch && !markOnHit) return;
@@ -617,23 +618,34 @@ public static partial class Game
             if (!CurseCatalog.All.TryGetValue(effect, out var curse)) continue;
             var gem = SupportedSkill(player, skill.Id);
             if (!gem.RequirementsMet) continue;
-            if (!curse.Mark && hextouch && source!.Host != 0 && gem.Host == source.Host && gem.Group == source.Group
-                && GolemStat(gem.Stats, Stat.CurseTriggeredByHextouch) != 0)
-                ApplyCurseLocked(player, target, skill.Id, now, false, gem, playerStats, 0, 1, fromPlacement: !ownHit);
-            if (curse.Mark && markOnHit
-                && GolemStat(gem.Stats, Stat.TriggerOnAttackHitAgainstRareOrUnique) != 0)
+            if (!curse.Mark && hextouch && source!.Host != 0 && gem.Host == source.Host && gem.Group == source.Group)
+            {
+                if (!CurrentGameWork || !TriggerPayloadExecutable(player, skill.Id, gem, TriggerSourceFamily.Hextouch)) continue;
+                var release = PrepareTriggeredPayload(player, ProjectilesFor(player), skill.Id, target.Walk.Position(now),
+                    () => true, triggerTarget: target.ObjectId,
+                    options: new() { CurseTarget = target, CurseFromPlacement = !ownHit, At = now, WrapTriggerbots = false },
+                    family: TriggerSourceFamily.Hextouch);
+                release?.Invoke();
+            }
+            if (curse.Mark && markOnHit)
             {
                 int markKey = CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level);
                 if (now < player.SkillReadyAt.GetValueOrDefault(markKey) - 1e-9) continue;
+                if (!CurrentGameWork || !TriggerPayloadExecutable(player, skill.Id, gem, TriggerSourceFamily.MarkOnHit)) continue;
+                var release = PrepareTriggeredPayload(player, ProjectilesFor(player), skill.Id, target.Walk.Position(now),
+                    () => true, triggerTarget: target.ObjectId,
+                    options: new() { CurseTarget = target, At = now, WrapTriggerbots = false },
+                    family: TriggerSourceFamily.MarkOnHit);
+                if (release is null) continue;
                 if (!PayMana(player, skill.Id, out uint manaCost, out uint lifeCost, 100, triggered: true)) continue;
                 if (lifeCost > 0 || manaCost > 0)
                 {
                     player.Frames.Area?.Life.Resend(player);
-                    if (player.ProjectileRuntime is { Active: true } session)
-                        session.Enqueue(() => SendSkillCost(player, lifeCost, "Mark on Hit cost"));
+                    if (player.ProjectileRuntime is { Active: true } runtime)
+                        runtime.Enqueue(() => SendSkillCost(player, lifeCost, "Mark on Hit cost"));
                 }
                 player.SkillReadyAt[markKey] = now + MarkOnHitCooldownSeconds(player, gem, playerStats);
-                ApplyCurseLocked(player, target, skill.Id, now, false, gem, playerStats);
+                release();
             }
         }
     }
@@ -710,6 +722,23 @@ public static partial class Game
             if (gap <= 6 && gap < bestGap) { best = m; bestGap = gap; }
         }
         return best;
+    }
+
+    // Shared curse release entry used by the trigger registry's Curse route (Hextouch/Mark on Hit hit target and
+    // Vixen's socketed curse cast/wave path); direct casts use the same ApplyCurse*/ApplyCurseTargetsLocked helpers.
+    static void ReleaseCursePayloadLocked(Player player, ushort skill, SupportedGem gem, string effect,
+        (int X, int Y) aim, uint targetId, SpawnedMonster? target, double now, bool fromPlacement,
+        (int X, int Y)? cascadeFrom)
+    {
+        if (!CurseCatalog.All.TryGetValue(effect, out var curse)) return;
+        var playerStats = CharacterPlayerStats(player);
+        if (target is not null)
+        {
+            ApplyCurseLocked(player, target, skill, now, false, gem, playerStats, 0, 1, fromPlacement: fromPlacement);
+            return;
+        }
+        ApplyCurseTargetsLocked(player, skill, gem, curse, aim, targetId, now, playerStats,
+            cascadeFrom: cascadeFrom, fromPlacement: fromPlacement);
     }
 
     static void ApplyCurseTargetsLocked(Player player, ushort skill, SupportedGem gem, CurseCatalog.Definition curse,
@@ -1190,6 +1219,7 @@ public static partial class Game
                 m.Ignites.SetExpiryRate(now, rate); m.Poisons.SetExpiryRate(now, rate); m.Ailments.SetExpiryRate(now, rate);
                 m.RetimeSourceMarks(InflictedKeys[(int)AilmentType.Poison], now, oldRate, rate);
                 RetimeGlacialCageChills(m, now, oldRate, rate);
+                RetimePetrification(player.Area, id, m, now, oldRate, rate);
                 m.Decay.SetExpiryRate(now, rate);
                 RetimeSearingBondBurns(m, now, rate);
                 if (!m.Contagion.Idle) m.Contagion.SetExpiryRate(now, rate);
@@ -1199,6 +1229,8 @@ public static partial class Game
                 m.RuleAilments.SetExpiryRate(now, rate);
                 m.SpiderWebs.SetExpiryRate(now, rate);
                 m.TauntedUntil = RecipientEffectTime.RetimedDeadline(m.TauntedUntil, now, oldRate, rate);
+                m.IntimidatedUntil = RecipientEffectTime.RetimedDeadline(m.IntimidatedUntil, now, oldRate, rate);
+                if (IntimidateStunDurations.TryGetValue(m, out var intimidate)) intimidate.Retime(now, oldRate, rate);
                 m.CoveredInFrostUntil = RecipientEffectTime.RetimedDeadline(m.CoveredInFrostUntil, now, oldRate, rate);
                 if (m.CoveredInAshUntil > now)
                 {

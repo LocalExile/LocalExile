@@ -353,10 +353,15 @@ public static partial class Game
         ItemsOf(player).Items(row).Where(i => !IsInactive(player, i.Id))
             .Select(i => ItemsFor(player).ByHash(i.Item.TypeHash)).FirstOrDefault();
 
+    static ushort VisualOf(Item i, ItemCatalog.BaseType t) =>
+        Items.IsVisual(i.VisualIdentity) ? i.VisualIdentity : t.VisualIdentity;
+
     // The record's type is the item's ItemClasses row + 1: the client checks skills' weapon restrictions against it.
+    // The art is the item's own (a unique's is not its base type's), or the base type's when the client has no such row.
     public static VisibleItem? LookOf(Item i) => Items.ByHash(i.TypeHash) is { } t
-        ? new VisibleItem(0, t.VisualIdentity, t.Stance,
-            t.ClassRow is >= 0 and < 255 ? (byte)(t.ClassRow + 1) : (byte)1) : null;
+        ? new VisibleItem(0, VisualOf(i, t), t.Stance,
+            t.ClassRow is >= 0 and < 255 ? (byte)(t.ClassRow + 1) : (byte)1)
+            { SkinVisual = i.SkinTransferSource is { } source && Items.ByHash(source.TypeHash) is { } donor ? VisualOf(source, donor) : (ushort)0 } : null;
 
     // What the model wears: the equipped items, dressed in the worn cosmetics (CosmeticEffects). A skin replaces the item's
     // art in its entry's first reference and a weapon effect fills the second; attachments and character effects fill the
@@ -384,14 +389,18 @@ public static partial class Game
         {
             int quiver = looks.FindIndex(l => l.Slot == 1 && l.VisualIdentity != 0);
             ushort quiverArt = quiver >= 0 ? looks[quiver].VisualIdentity : ItemsFor(player).Visual("DefaultQuiver") ?? 0x328b;
+            var heldBow = looks.Find(l => l.Slot == 0);
+            ushort bowArt = heldBow is { VisualIdentity: not 0 } ? heldBow.VisualIdentity : bow.VisualIdentity;
+            byte quiverType = quiver >= 0 && looks[quiver].Type != 0 ? looks[quiver].Type : BowSetup.NoWeaponType;
+            ushort bowSkin = heldBow?.SkinVisual ?? 0, quiverSkin = quiver >= 0 ? looks[quiver].SkinVisual : (ushort)0;
             // The bow moves to the left hand's entry and the worn quiver to the back; the default quiver is no item.
             classes.Remove(0);
             classes.Remove(7);
             if (quiver >= 0) classes[7] = looks[quiver].Type - 1;
             classes[1] = bow.ClassRow;
             looks.RemoveAll(l => l.Slot is 0 or 1 or 7);
-            byte quiverType = quiver >= 0 && looks[quiver].Type != 0 ? looks[quiver].Type : BowSetup.NoWeaponType;
-            looks.AddRange(BowSetup.Entries(bow, ItemsFor(player).Visual("DefaultArrow") ?? 0xb2f6, quiverArt, quiverType));
+            looks.AddRange(BowSetup.Entries(bow, bowArt, ItemsFor(player).Visual("DefaultArrow") ?? 0xb2f6, quiverArt, quiverType)
+                .Select(l => l.Slot switch { 1 => l with { SkinVisual = bowSkin }, 7 => l with { SkinVisual = quiverSkin }, _ => l }));
         }
         var cosmeticSlots = CosmeticEffects.CosmeticOnlySlots.ToDictionary(s => s, VisibleItem.Empty);
         foreach (var worn in WornCosmetics(player))
@@ -523,7 +532,7 @@ public static partial class Game
 
     // The hands' part of the model (main hand 0, off hand 1, a bow's quiver 7) as it was last sent.
     public static string HandsKey(IEnumerable<VisibleItem> equipped) => string.Join(",",
-        equipped.Where(e => e.Slot is 0 or 1 or 7).OrderBy(e => e.Slot).Select(e => $"{e.Slot}:{e.VisualIdentity:x4}:{e.Type}"));
+        equipped.Where(e => e.Slot is 0 or 1 or 7).OrderBy(e => e.Slot).Select(e => $"{e.Slot}:{e.VisualIdentity:x4}:{e.SkinVisual:x4}:{e.Type}"));
 
     // A weapon's requirements can start or stop being met while the equipment stays (a level, a passive, another item's
     // attributes): the model follows, so a weapon that became inactive leaves the hands and one that qualifies again returns.

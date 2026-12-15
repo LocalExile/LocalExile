@@ -14,7 +14,7 @@ namespace GameServer.Modules.Atlas;
 /// fights, <c>EndgameMemoryTearBenevolenceQuest</c> ("Colourful Roses"), the <c>MapWorldsMemoryTear</c> finale, and
 /// Originator-influenced maps (<c>MapZanaInfluenced</c>).
 /// </summary>
-public static class MemoryTears
+public static partial class MemoryTears
 {
     /// <summary>S→C 0x007b kind 0x42: Eagon's Memory Lines Map Device UI (inventory mode 0x5e, MemoryLineMaps1).</summary>
     public const byte MemoryLinesMapDeviceUi = 0x42;
@@ -135,13 +135,17 @@ public static class MemoryTears
 
     public sealed record SavedMemoryLine(
         uint LineId, ushort StartNodeHash16, string TypeId, ushort TypeHash16,
-        byte CurrentStepIndex, byte TotalSteps, List<string> StepNodeIds, string FinalAreaId, int Tier);
+        byte CurrentStepIndex, byte TotalSteps, List<string> StepNodeIds, string FinalAreaId, int Tier)
+    {
+        public List<MemoryAltarReward>? AltarRewards { get; init; }
+    }
 
     public sealed record AreaInfo(string Id, ushort Hash16, string Name, int Level);
 
     static readonly Dictionary<int, AtlasProgress.Node[]> Neighbours = [];
     static Dictionary<string, MemoryLineTypeInfo> _typesById = new(StringComparer.OrdinalIgnoreCase);
     static Dictionary<int, MemoryLineTypeInfo> _typesByCurrencyRow = [];
+    static Dictionary<(int Type, int Step), int> _densityByTypeAndStep = [];
     static Dictionary<string, AreaInfo> _areasById = new(StringComparer.OrdinalIgnoreCase);
 
     static readonly string[] MemoryEncounterAreas =
@@ -356,8 +360,24 @@ public static class MemoryTears
                 if (currencyRow is int cr) byCurrency[cr] = info;
             }
         }
+        var densityByTypeAndStep = new Dictionary<(int Type, int Step), int>();
+        if (ClientTables.Has("MemoryLineModifiers"))
+        {
+            foreach (var row in ClientTables.Table("MemoryLineModifiers"))
+            {
+                if (row.IntOrNull("MemoryLineType") is not int type || type < 0
+                    || row.IntOrNull("__col1") is not int step || step < 0) continue;
+                int[] statRows = [.. row.Ints("Stats")];
+                int[] values = [.. row.Ints("StatValues")];
+                for (int i = 0; i < Math.Min(statRows.Length, values.Length); i++)
+                    if (statRows[i] == (int)Stat.MapZanaInfluenceDoodadDensity - 1)
+                        densityByTypeAndStep[(type, step)] = values[i];
+            }
+        }
         _typesById = byId;
+        _densityByTypeAndStep = densityByTypeAndStep;
         _typesByCurrencyRow = byCurrency;
+        LoadMemoryAltarMods();
     }
 
     public static void Register(string owner)
@@ -447,7 +467,10 @@ public static class MemoryTears
         SavedMemoryLine? Try(uint id)
         {
             if (id == 0 || used.Contains(id) || Walk(id, start, type.Hash16, total) is not { } path) return null;
-            return new(id, start.Hash16, type.Id, type.Hash16, current, (byte)total, path, type.FinalAreaId, type.Tier);
+            return new(id, start.Hash16, type.Id, type.Hash16, current, (byte)total, path, type.FinalAreaId, type.Tier)
+            {
+                AltarRewards = saved?.AltarRewards
+            };
         }
 
         if (saved is not null && Try(saved.LineId) is { } valid) return valid;
@@ -521,7 +544,7 @@ public static class MemoryTears
         return Saves.Atomically(() =>
         {
             var lines = LoadLines(data);
-            var created = BuildLine(data, type, startNode?.Hash16, stepCountOverride ?? type.MinSteps,
+            var created = BuildLine(data, type, startNode?.Hash16, stepCountOverride ?? Random.Shared.Next(type.MinSteps, type.MaxSteps + 1),
                 lines.Select(l => l.LineId).ToHashSet());
             if (created is null) return null;
             lines.RemoveAll(l => l.TypeId == type.Id);
@@ -700,8 +723,15 @@ public static class MemoryTears
             [Stat.MapPackSizePlusPct] = 15,
         };
         if (_typesById.TryGetValue(active.TypeId, out var typeInfo))
+        {
             foreach (var (statKey, statVal) in typeInfo.Stats)
                 extraStats[statKey] = extraStats.GetValueOrDefault(statKey) + statVal;
+
+            if (_densityByTypeAndStep.TryGetValue((typeInfo.Row, active.CurrentStepIndex), out var density))
+                extraStats[Stat.MapZanaInfluenceDoodadDensity] = density;
+        }
+        foreach (var reward in active.AltarRewards ?? [])
+            extraStats[reward.Stat] = extraStats.GetValueOrDefault(reward.Stat) + reward.Value;
 
         var mods = new MapMods(extraStats) { Implicit = extraStats, MapRarity = ItemRarity.Rare };
         request.Opening = new MapDevice.Opening(area, mods)
@@ -1750,21 +1780,24 @@ public static class MemoryTears
     // ---- Boss Kill & Memory Line Step Completion -----------------------------------------------------------------------
 
     /// <summary>Called when a map's final boss dies: advances any active Originator Memory Line step.</summary>
-    public static async Task OnMapCompleted(Player player, AtlasProgress.Node node)
+    public static async Task OnMapCompleted(Player player, AtlasProgress.Node node, MonsterInfo? boss)
     {
-        var run = MapDevice.ForInstance(player);
-        if (run?.ContentData is null || !run.ContentData.TryGetValue("memory.lineId", out string? lineIdStr)
-            || !uint.TryParse(lineIdStr, out uint lineId))
+        if (global::Game.MapRunOf(player) is not { ContentData: { } content } run
+            || !string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)
+            || !content.TryGetValue("memory.lineId", out string? lineIdStr) || !uint.TryParse(lineIdStr, out uint lineId)
+            || !content.TryGetValue("memory.step", out string? stepStr) || !byte.TryParse(stepStr, out byte step))
             return;
 
         var data = WorldOf(PlayerOf(player)).AccountData;
         int? readyLqf = null;
+        bool offerReward = false;
         bool changed = Saves.Atomically(() =>
         {
             var lines = LoadLines(data);
             int idx = lines.FindIndex(l => l.LineId == lineId);
             if (idx < 0) return false;
             var line = lines[idx];
+            if (line.CurrentStepIndex != step) return false;
             if (line.CurrentStepIndex + 1 >= line.TotalSteps)
             {
                 lines.RemoveAt(idx);
@@ -1773,6 +1806,7 @@ public static class MemoryTears
             {
                 byte nextStep = (byte)(line.CurrentStepIndex + 1);
                 lines[idx] = line with { CurrentStepIndex = nextStep };
+                offerReward = node.IsNormalMap;
                 if (nextStep == line.TotalSteps - 1)
                 {
                     readyLqf = line.FinalAreaId switch
@@ -1792,6 +1826,8 @@ public static class MemoryTears
         if (readyLqf is int lqf && !player.Character.LeagueQuestFlags.Contains(lqf))
             await SetLeagueQuestFlags(player, [lqf]);
         await SendMemoryLines(player);
+        if (offerReward)
+            await SpawnMemoryAltar(player, boss is not null ? (boss.X, boss.Y) : player.Walk.Position(AreaTime(player)), lineId, step);
     }
 
     static async Task OnMonsterKilled(Player player, MonsterInfo monster)

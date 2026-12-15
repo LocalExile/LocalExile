@@ -86,7 +86,12 @@ public static partial class Game
                     "Remnant of Corruption aura", WorldId: conn.Id));
             }
         }
-        if (slowChanged && !conn.Closed) conn.ApplyMovementSpeed();
+        if (slowChanged && !conn.Closed)
+        {
+            MarkPlayerStats(conn, PlayerStatStep.Sources);
+            conn.Pools = PoolsFor(conn, conn.Pools.Level);
+            conn.ApplyMovementSpeed();
+        }
     }
 
     /// <summary>GameEvents.PlayerStatSources: the −30% movement velocity slow while inside a Remnant of Corruption aura.
