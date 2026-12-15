@@ -196,7 +196,8 @@ public static partial class Game
         // A totem placement's hold lets the client's own Move cut in once past its placement contact fraction,
         // while the skill's own hold stays strict. Any other busy extension (a pickup, a charge, a get-up) pushes
         // the busy time past the totem hold's own end.
-        if (forMove && at < player.LockstepTotemHoldUntil && player.LockstepBusyUntil <= player.LockstepTotemHoldUntil + 1e-9)
+        if (forMove && (MineThrowAllowsMove(player, at)
+            || at < player.LockstepTotemHoldUntil && player.LockstepBusyUntil <= player.LockstepTotemHoldUntil + 1e-9))
             return true;
         if (player.LockstepCastWindow is not { } cast) return false;
         if (player.LockstepHold.Active)
@@ -369,6 +370,7 @@ public static partial class Game
                 else if (moveFree && !pinned && LockstepMoveDue(player, frameStart) is { } due)
                 {
                     target = due;
+                    bool cancelsMineThrow = MineThrowAllowsMove(player, frameStart);
                     moveFromClient = StrikeRunning(player, frameStart);
                     EndShieldChargeIfInterrupted(player);
                     CancelMeleeRepeats(player, at);
@@ -382,7 +384,7 @@ public static partial class Game
                     // A Move taken inside a totem placement's hold does not end that hold: the next cast still
                     // waits for the client's own cadence, so the held key cannot repeat on the next frame and stop
                     // the walk again at once.
-                    if (free) player.LockstepBusyUntil = frameStart;
+                    if (free || cancelsMineThrow) player.LockstepBusyUntil = frameStart;
                     sequence = NextLockstepSequence(player);
                 }
             }

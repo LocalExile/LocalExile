@@ -358,6 +358,13 @@ public static partial class Game
     const double ExtraMineThrowFraction = .1;
     static double MineThrowTimeMultiplier(int mines) => 1 + ExtraMineThrowFraction * Math.Max(0, mines - 1);
 
+    sealed record MineThrowMoveWindow(int Action, double Until);
+    static readonly RuleTable<Player, MineThrowMoveWindow> MineThrowMoveWindows = new();
+
+    static bool MineThrowAllowsMove(Player player, double at) =>
+        MineThrowMoveWindows.TryGetValue(player, out var window) && player.ActionCount == window.Action
+            && at < window.Until && player.LockstepBusyUntil <= window.Until + 1e-9;
+
     static double PlacedThrowActionSeconds(Player player, int effect, Func<uint, int> get, bool mine, int mineCount)
     {
         double duration = PlacedThrowSeconds(get, mine, ChargesOf(player).Effective(ChargeType.Frenzy),
@@ -626,252 +633,264 @@ public static partial class Game
             seconds = PlacedThrowActionSeconds(player, gem.Effect, Get, admission.Mine, admittedMines);
         }
         double started = AreaTime(player);
-        double contact = seconds * PlacedThrowContactFraction(player);
-        double release = started + contact;
+        double baseSeconds = seconds / MineThrowTimeMultiplier(admittedMines);
+        double contact = baseSeconds * PlacedThrowContactFraction(player);
+        double interval = baseSeconds * ExtraMineThrowFraction;
+        if (admittedMines > 1 && player.Connection.LockstepClient && current())
+            MineThrowMoveWindows.AddOrUpdate(player, new(player.ActionCount, player.LockstepBusyUntil));
         Console.WriteLine($"[gateway] {(admission.Mine ? "mine" : "trap")} throw of skill 0x{admission.Skill:x4}: {seconds:0.000} s (contact {contact:0.000} s)");
-        // The trap or mine leaves the player's hand at the throw clip's contact keyframe; once contact passes it still
-        // lands even if the action is replaced, while a cancel before contact aborts the throw.
-        bool replaced = false;
-        while (true)
+        for (int index = 0; index < Math.Max(1, admittedMines); index++)
         {
-            if (!PlacedCastStructuralOwnerCurrentLocked(player, admission)) return false;
-            if (!current() || recovery != player.ActionInterruptionGeneration)
+            double release = started + contact + index * interval;
+            bool replaced = false;
+            while (true)
             {
-                if (AreaTime(player) - started < contact) return false;
-                replaced = true;
-                break;
-            }
-            if (!player.Paused && AreaTime(player) >= release) break;
-            if (AreaUpdateContext.Value is not null)
-                await AreaWait(PlayerUpdateRole.Minions, 25);
-            else
-                await AreaDelay(player, player.Paused ? FrameSeconds : Math.Clamp(release - AreaTime(player), 0.001, FrameSeconds));
-        }
-        // A replaced throw is no longer the current action, so it is held to its source and area, not to the action.
-        int? action = replaced ? null : recovery;
-        bool accepted = false;
-        bool splitBirths = false;
-        var trapUse = !admission.Mine && cooldownUse is { Reserved: true, State: not null } ? cooldownUse : null;
-        bool refreshCooldown = false;
-        var born = new List<(uint Id, double Land, (int X, int Y) At, byte[]? DeferredCreate)>();
-        void PublishBirth(WorldRecordBuilder bytes, uint id, (int X, int Y) point, double flight, byte[] create)
-        {
-            bytes.Create(id, create);
-            bytes.Presentation(id, InstanceProtocol.EnterWakeZone(id));
-            if (!player.Connection.LockstepClient)
-                foreach (var record in PlacedThrowRecords(player, id, from, point, flight)) bytes.Presentation(id, record);
-        }
-                if (admission.Mine)
-        await SendWorldBatch(player, [], worldAdmission =>
-        {
-            {
-                if (!PlacedCastStructuralOwnerCurrentLocked(player, admission, action)
-                    || (!replaced && !current())) return null;
-                if (ClampPlacedThrowAim(player.Layout, from, aim) is not { } clamped) return null;
-                aim = clamped;
-                using var scope = new PlayerStatScope(player, fresh: true);
-                var gem = SupportedSkill(player, admission.Skill);
-                if (!PlacedCastAdmissionCurrentLocked(player, admission, gem, action)) return null;
-                var playerStats = CharacterPlayerStats(player);
-                int Get(uint n) => GolemStat(gem.Stats, n) + GolemStat(playerStats, n);
-                int count = vaalUse?.PlacedCopies ?? (PlacedSkillCount(player, gem, admission.Mine) + randomExtra);
-                int circle = Get(Stat.ThrowTrapsInCircleRadius);
-                int sunblastRadius = admission.Mine ? 0 : Get(Stat.UniqueSunblastThrowTrapsInCircleRadius);
-                bool enemiesCanTrigger = Get(Stat.TrapsCannotBeTriggeredByEnemies) == 0;
-                int limit = PlacedSkillLimit(player, gem, admission.Mine);
-                count = admission.Mine
-                    ? ReservableMineCount(player, admission.Skill, gem, Math.Min(count, admittedMines), limit)
-                    : Math.Min(count, limit);
-                if (count <= 0 || limit <= 0) return null;
-                var context = ReservationContext(player, admission.Skill);
-                var reserve = admission.Mine ? SupportedReservation(player, admission.Skill) : null;
-                string? placedEffect = SkillsFor(player).EffectId(gem.Effect);
-                DamageType? tornadoElement = TornadoEffect(placedEffect) ? TornadoElement(player, gem) : null;
-                var offense = CapturePlacedDamage(player, admission.Skill, TornadoDamageSource(gem, tornadoElement));
-                if (offense is not null && tornadoElement is DamageType kindElement)
-                    PlacedTornadoElements.Add(offense, new(kindElement));
-                if (offense is not null && HydrosphereEffect(placedEffect))
-                    PlacedHydrosphereDamage.Add(offense, new(
-                        CapturePlacedDamage(player, admission.Skill, HydroDamageSource(gem, 0, 100)),
-                        CapturePlacedDamage(player, admission.Skill, HydroDamageSource(gem, 50, 50))));
-                var damage = offense?.Normal.Hit ?? SupportedHitFor(player, admission.Skill, suppress: false);
-                var payload = new Dictionary<uint, int>(gem.Stats);
-                foreach (uint flag in new[] { Stat.IsTrap, Stat.IsRemoteMine, Stat.BaseSkillIsTrapped,
-                    Stat.BaseSkillIsMined, Stat.SkillIsTrapped, Stat.SkillIsMined })
-                    payload[flag] = 0;
-                payload[Stat.UsesNoMana] = 1;
-                payload[Stat.ManaCost] = 0;
-                payload[Stat.SkillIsNonPathing] = 1;
-                int castMs = SkillsFor(player).CastTimeMs(gem.Effect);
-                if (castMs > 0)
-                {
-                    payload[Stat.BaseSpellCastTimeMs] = castMs;
-                    payload[Stat.VirtualBaseSpellCastTimeMs] = castMs;
-                }
-                if (!SkillsFor(player).IsAttack(gem.Effect))
-                    payload[Stat.CastSpeedPlusPct] = FinalCastSpeedPct(player, MergeSkillStats(playerStats, gem.Stats),
-                        CastSpeedPct(playerStats) + GolemStat(gem.Stats, Stat.BaseCastSpeedPlusPct));
-                if (GolemStat(gem.Stats, Stat.BaseSkillEffectDuration) is int baseDuration and > 0)
-                    payload[Stat.SkillEffectDuration] = (int)Math.Round(1000 * SkillDurationModifiers.Seconds(baseDuration,
-                        n => GolemStat(playerStats, n), n => GolemStat(gem.Stats, n), DurationKinds(player, gem.Effect)));
-                if (IsWaveOfConviction(SkillsFor(player).EffectId(gem.Effect)))
-                    payload[Stat.SkillBehaviourVariation] = SkillsFor(player).BehaviourVariation(gem.Effect);
-                if (SkillsFor(player).IsNova(gem.Effect) && playerStats.GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0)
-                    payload[Stat.VirtualSelfTargetedSkillsTargetLocationInstead] = 1;
-                bool spellArea = !SkillsFor(player).IsAttack(gem.Effect);
-                var areaStats = SkillAreaStats(player, gem.Stats, gem.Effect, playerStats);
-                int AreaGet(uint key) => areaStats.GetValueOrDefault(key);
-                var effectId = SkillsFor(player).EffectId(gem.Effect);
-                var bladeTrap = CaptureBladeTrap(player, admission.Skill, gem, effectId, playerStats, offense, payload);
-                if (IsSpectralHelix(effectId))
-                    payload[Stat.SkillBehaviourVariation] = SkillsFor(player).BehaviourVariation(gem.Effect);
-                int baseRadius = SkillArea.BaseRadius(effectId, Get);
-                // Manabond's action adds its built-in 18-cell radius to the transmitted base stat.
-                payload[Stat.ActiveSkillBaseAreaOfEffectRadius] = effectId == ManabondEffect
-                    ? Get(Stat.ActiveSkillBaseAreaOfEffectRadius) : baseRadius;
-                payload[Stat.ActiveSkillAreaOfEffectRadius] = SkillArea.Radius(baseRadius, AreaGet, spellArea);
-                payload[Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal] = SkillArea.RadiusPercent(AreaGet, spellArea);
-                payload[Stat.SkillAreaOfEffectPlusPct] = SkillArea.Increased(AreaGet, spellArea);
-                var explosiveTrap = CaptureExplosiveTrap(effectId, payload, areaStats);
-                var iceTrap = CaptureIceTrap(effectId, payload, areaStats);
-                var flamethrower = CaptureFlamethrower(effectId, payload, Get);
-                var lightningSpire = CaptureLightningSpireTrap(player, gem.Effect, effectId, payload, Get);
-                var seismic = CaptureSeismicTrap(player, gem.SourceGem?.TypeHash ?? 0, effectId, payload, Get);
-                var proxy = SkillsFor(player).FindByRow(0x4000, gem.Effect, gem.Level, [.. payload.Select(p => (p.Key, p.Value))]);
-                if (proxy is null) return null;
-                proxy = proxy with { Parent = (player.Id, admission.Skill) };
-                string path = admission.Mine ? MineObjectPath(gem.Effect, Get) : PlacedObjectPath(false, Get);
+                if (!PlacedCastStructuralOwnerCurrentLocked(player, admission)) return index > 0;
                 double now = AreaTime(player);
-                double flight = PlacedFlightSeconds(admission.Mine, Get);
-                var stats = PlacedObjectStats(admission.Mine, flight);
-                AddPlacedInvulnerableStats(playerStats, admission.Mine, stats);
-                var bytes = new WorldRecordBuilder(player, worldAdmission);
-                if (!admission.Mine && !ReservationBudgetFits(player)) return null;
-                if (trapUse?.State is { } trapCooldown && count > 1)
+                if (!current() || recovery != player.ActionInterruptionGeneration)
                 {
-                    // The accepted action already owns its first use. Each additional trap needs another stored use.
-                    trapCooldown.Refresh(now, trapCooldown.Rate);
-                    int stored = trapCooldown.UseVersion == trapUse.UseVersion
-                        ? Math.Min(trapCooldown.Uses, trapCooldown.Uses - trapCooldown.SpentUses + (trapUse.CooldownReset ? 0 : 1))
-                        : 1;
-                    count = Math.Min(count, Math.Max(1, stored));
-                    if (count > 1)
-                    {
-                        if (!trapCooldown.CompleteReservedUse(now, trapUse.UseVersion, count)) return null;
-                        player.SkillReadyAt[CooldownKey(player, gem.Effect, admission.Skill)] = now + trapCooldown.RemainingSeconds;
-                        refreshCooldown = true;
-                    }
+                    if (index > 0 || now < release) return index > 0;
+                    replaced = true;
+                    break;
                 }
-                // Replace only placements for which the throw actually reached contact.
-                int excess = player.Placed.All.Values.Count(p => p.Mine == admission.Mine) + count - limit;
-                while (excess-- > 0 && player.Placed.All.Values.Where(p => p.Mine == admission.Mine)
-                    .MinBy(p => (p.Armed, p.Id)) is { } oldest)
-                    RemovePlacedLocked(player, oldest, bytes);
-                splitBirths = bytes.Count > 0;
-                bool committed = false;
-                bool spectralTrap = !admission.Mine
-                    && (GatewayProjectileSkillProfiles.IsSpectralThrowTrap(effectId) || effectId == SpectralHelixTrapEffect);
-                var spectralHands = spectralTrap ? HandsFit(player, gem.Effect, gem.Stats) : default;
-                int multiFlags = Get(Stat.MultiTrapAndMineSupportFlags);
-                bool locusArc = admission.Mine && Get(Stat.SupportLocusMineThrowMinesInAnArc) != 0;
-                for (int i = 0; i < count; i++)
-                {
-                    // Several from one use form a line (Multiple Traps), an arc (Locus Mine), or scatter around the aim.
-                    var random = AreaRng(player);
-                    var point = sunblastRadius > 0
-                        ? ScatterPlacedPoint(aim, sunblastRadius, random, uniform: true)
-                        : PlacedThrowPoint(from, aim, i, count, circle, multiFlags, locusArc, random);
-                    if (!player.Layout.WalkableFor(point.X, point.Y, 0)) point = aim;
-                    uint id = player.TakeObjectId();
-                    double land = now + (admission.Mine ? Math.Min(flight, MineLandSeconds) : flight);
-                    double armed = admission.Mine ? now : land;
-                    var placement = new PlacedSkills.Placed(id, admission.Skill, gem.Effect, point, admission.Mine, armed,
-                        land + PlacedDurationSeconds(admission.Mine, Get),
-                        damage, new Dictionary<uint, int>(gem.Stats), reserve?.Flat ?? 0, reserve?.Percent ?? 0,
-                        context.Life, context.Efficiency)
-                    {
-                        LandAt = land, Landed = false, Offense = offense, TriggerRadius = TrapTriggerRadius(Get),
-                        Source = admission.Source,
-                        VaalPreventionSeconds = vaalUse?.PlacedCopies is not null ? vaalUse.PreventionSeconds : 0,
-                        VaalTemptationPerMinute = vaalUse?.PlacedCopies is not null ? vaalUse.TemptationPerMinute : 0,
-                        EnemiesCanTrigger = enemiesCanTrigger,
-                        TrapRepeatChance = admission.Mine ? 0 : Get(Stat.TrapPctChanceToTriggerTwice),
-                        EffectDurationSeconds = GolemStat(payload, Stat.SkillEffectDuration) / 1000d,
-                    };
-                    if (admission.Mine) MineFlights.Add(placement, new(from, now));
-                    player.Placed.All.Add(id, placement);
-                    if (CastingMasterDistiller(player, admission.Skill) is { } distiller) PlacedDistillers.Add(placement, distiller);
-                    if (bladeTrap is not null) BladeTrapSpins.Add(placement, bladeTrap);
-                    if (explosiveTrap is not null) ExplosiveTrapBursts.Add(placement, explosiveTrap);
-                    if (iceTrap is not null) IceTrapLayouts.Add(placement, iceTrap);
-                    if (flamethrower is not null) FlamethrowerTraps.Add(placement, flamethrower);
-                    if (lightningSpire is not null) LightningSpireTraps.Add(placement, lightningSpire);
-                    if (seismic is not null) SeismicTraps.Add(placement, seismic);
-                    // Register the zone during flight so the movement phase finds targets before the mine arms.
-                    if (admission.Mine) KeepEnemyMineAura(player, placement, pyroclast: false);
-                    if (spectralTrap)
-                    {
-                        ushort roll = spectralHands is (true, true) ? (ushort)AreaRng(player).Next(2) : (ushort)0;
-                        SpectralTrapHands.Add(placement, new(AttackHands.Choose(spectralHands.Main, spectralHands.Off,
-                            doubleHits: false, sequence: roll)));
-                    }
-                    byte[] create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(path),
-                        new TrapMineObject(from.X, from.Y, admission.Mine, [proxy], stats).Blob());
-                    if (!splitBirths) PublishBirth(bytes, id, point, flight, create);
-                    born.Add((id, land, point, splitBirths ? create : null));
-                    committed = true;
-                }
-                if (!committed) return null;
-                player.RecentEvents.Record(StatConditions.PlacedTrapOrMine, now);
-                if (!admission.Mine && !triggered) GainTrapThrowSpeedLocked(player, playerStats, now);
-                PhaseRunOnSkillUse(player, admission.Skill);
-                WitheringStepOnSkillUse(player, admission.Skill);
-                RecordAcceptedGemUse(player, gem.Effect, clamped, triggered: triggered, manaCost: manaCost);
-                TryTriggerShadeFormOnChestSkillUse(player, admission.Skill, now);
-                player.Placed.Dirty = true;
-                player.Minions.StatRevision++;
-                ClampReservedResources(player);
-                if (!splitBirths) PublishRoster(bytes);
-                accepted = true;
-                return bytes.Build();
+                if (!player.Paused && now >= release) break;
+                if (AreaUpdateContext.Value is not null)
+                    await AreaWait(PlayerUpdateRole.Minions, player.Paused ? 25 : Math.Clamp((int)Math.Ceiling((release - now) * 1000), 1, 25));
+                else
+                    await AreaDelay(player, player.Paused ? FrameSeconds : Math.Clamp(release - now, .001, FrameSeconds));
             }
-        });
-        void PublishRoster(WorldRecordBuilder bytes)
-        {
-            PlacedResourcesLocked(player, bytes);
-            bool detonation = CanDetonateMines(player);
-            var added = new List<MinionOwnershipChange>(born.Count);
-            foreach (var birth in born)
-                if (player.Placed.All.ContainsKey(birth.Id))
-                    added.Add(new(birth.Id, admission.Skill, PlacedMinionType(admission.Mine)));
-            if (added.Count == 0) return;
-            bytes.World(player.Id, InstanceEntities.PlayerMinionsChange(player.Id, [.. added], detonation));
-            RecordDetonationPublished(player, detonation);
+            if (!await Release(index, replaced ? null : recovery)) return index > 0;
+            if (replaced) break;
         }
-        // Publish replacements after the old objects' packet. Sending them together made the client move an old
-        // object to the new mine's position instead (live 2026-11-17).
-        if (splitBirths)
+        return true;
+
+        async Task<bool> Release(int mineIndex, int? action)
+        {
+            bool accepted = false;
+            bool splitBirths = false;
+            var trapUse = !admission.Mine && cooldownUse is { Reserved: true, State: not null } ? cooldownUse : null;
+            bool refreshCooldown = false;
+            var born = new List<(uint Id, double Land, (int X, int Y) At, byte[]? DeferredCreate)>();
+            void PublishBirth(WorldRecordBuilder bytes, uint id, (int X, int Y) point, double flight, byte[] create)
+            {
+                bytes.Create(id, create);
+                bytes.Presentation(id, InstanceProtocol.EnterWakeZone(id));
+                if (!player.Connection.LockstepClient)
+                    foreach (var record in PlacedThrowRecords(player, id, from, point, flight)) bytes.Presentation(id, record);
+            }
             await SendWorldBatch(player, [], worldAdmission =>
-            {
-                if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, admission.Area)
-                    || !ReferenceEquals(CombatLifetime, admission.Lifetime)) return null;
-                var bytes = new WorldRecordBuilder(player, worldAdmission);
-                double now = AreaTime(player);
-                foreach (var (id, land, point, create) in born)
-                    if (create is not null && player.Placed.All.ContainsKey(id))
-                        PublishBirth(bytes, id, point, Math.Max(0, land - now), create);
-                PublishRoster(bytes);
-                return bytes.Build();
-            });
-        if (refreshCooldown) await SendNativeCooldownRefresh(player);
-        if (player.Connection.LockstepClient)
-            foreach (var (id, landsAt, point, _) in born)
-                await SendWorldRecords(player, id, () =>
                 {
-                    if (player.Closed || player.LeavingArea || !player.Placed.All.ContainsKey(id)) return null;
-                    return [.. PlacedThrowRecords(player, id, from, point, Math.Max(0, landsAt - AreaTime(player)))];
-                }, "throw trap/mine after birth");
-        return accepted;
+                    if (!PlacedCastStructuralOwnerCurrentLocked(player, admission, action)
+                        || (action is not null && !current())) return null;
+                    if (ClampPlacedThrowAim(player.Layout, from, aim) is not { } clamped) return null;
+                    aim = clamped;
+                    using var scope = new PlayerStatScope(player, fresh: true);
+                    var gem = SupportedSkill(player, admission.Skill);
+                    if (!PlacedCastAdmissionCurrentLocked(player, admission, gem, action)) return null;
+                    var playerStats = CharacterPlayerStats(player);
+                    int Get(uint n) => GolemStat(gem.Stats, n) + GolemStat(playerStats, n);
+                    int count = vaalUse?.PlacedCopies ?? (PlacedSkillCount(player, gem, admission.Mine) + randomExtra);
+                    int circle = Get(Stat.ThrowTrapsInCircleRadius);
+                    int sunblastRadius = admission.Mine ? 0 : Get(Stat.UniqueSunblastThrowTrapsInCircleRadius);
+                    bool enemiesCanTrigger = Get(Stat.TrapsCannotBeTriggeredByEnemies) == 0;
+                    int limit = PlacedSkillLimit(player, gem, admission.Mine);
+                    count = admission.Mine
+                        ? ReservableMineCount(player, admission.Skill, gem, 1, limit)
+                        : Math.Min(count, limit);
+                    if (count <= 0 || limit <= 0) return null;
+                    var context = ReservationContext(player, admission.Skill);
+                    var reserve = admission.Mine ? SupportedReservation(player, admission.Skill) : null;
+                    string? placedEffect = SkillsFor(player).EffectId(gem.Effect);
+                    DamageType? tornadoElement = TornadoEffect(placedEffect) ? TornadoElement(player, gem) : null;
+                    var offense = CapturePlacedDamage(player, admission.Skill, TornadoDamageSource(gem, tornadoElement));
+                    if (offense is not null && tornadoElement is DamageType kindElement)
+                        PlacedTornadoElements.Add(offense, new(kindElement));
+                    if (offense is not null && HydrosphereEffect(placedEffect))
+                        PlacedHydrosphereDamage.Add(offense, new(
+                            CapturePlacedDamage(player, admission.Skill, HydroDamageSource(gem, 0, 100)),
+                            CapturePlacedDamage(player, admission.Skill, HydroDamageSource(gem, 50, 50))));
+                    var damage = offense?.Normal.Hit ?? SupportedHitFor(player, admission.Skill, suppress: false);
+                    var payload = new Dictionary<uint, int>(gem.Stats);
+                    foreach (uint flag in new[] { Stat.IsTrap, Stat.IsRemoteMine, Stat.BaseSkillIsTrapped,
+                        Stat.BaseSkillIsMined, Stat.SkillIsTrapped, Stat.SkillIsMined })
+                        payload[flag] = 0;
+                    payload[Stat.UsesNoMana] = 1;
+                    payload[Stat.ManaCost] = 0;
+                    payload[Stat.SkillIsNonPathing] = 1;
+                    int castMs = SkillsFor(player).CastTimeMs(gem.Effect);
+                    if (castMs > 0)
+                    {
+                        payload[Stat.BaseSpellCastTimeMs] = castMs;
+                        payload[Stat.VirtualBaseSpellCastTimeMs] = castMs;
+                    }
+                    if (!SkillsFor(player).IsAttack(gem.Effect))
+                        payload[Stat.CastSpeedPlusPct] = FinalCastSpeedPct(player, MergeSkillStats(playerStats, gem.Stats),
+                            CastSpeedPct(playerStats) + GolemStat(gem.Stats, Stat.BaseCastSpeedPlusPct));
+                    if (GolemStat(gem.Stats, Stat.BaseSkillEffectDuration) is int baseDuration and > 0)
+                        payload[Stat.SkillEffectDuration] = (int)Math.Round(1000 * SkillDurationModifiers.Seconds(baseDuration,
+                            n => GolemStat(playerStats, n), n => GolemStat(gem.Stats, n), DurationKinds(player, gem.Effect)));
+                    if (IsWaveOfConviction(SkillsFor(player).EffectId(gem.Effect)))
+                        payload[Stat.SkillBehaviourVariation] = SkillsFor(player).BehaviourVariation(gem.Effect);
+                    if (SkillsFor(player).IsNova(gem.Effect) && playerStats.GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0)
+                        payload[Stat.VirtualSelfTargetedSkillsTargetLocationInstead] = 1;
+                    bool spellArea = !SkillsFor(player).IsAttack(gem.Effect);
+                    var areaStats = SkillAreaStats(player, gem.Stats, gem.Effect, playerStats);
+                    int AreaGet(uint key) => areaStats.GetValueOrDefault(key);
+                    var effectId = SkillsFor(player).EffectId(gem.Effect);
+                    var bladeTrap = CaptureBladeTrap(player, admission.Skill, gem, effectId, playerStats, offense, payload);
+                    if (IsSpectralHelix(effectId))
+                        payload[Stat.SkillBehaviourVariation] = SkillsFor(player).BehaviourVariation(gem.Effect);
+                    int baseRadius = SkillArea.BaseRadius(effectId, Get);
+                    // Manabond's action adds its built-in 18-cell radius to the transmitted base stat.
+                    payload[Stat.ActiveSkillBaseAreaOfEffectRadius] = effectId == ManabondEffect
+                        ? Get(Stat.ActiveSkillBaseAreaOfEffectRadius) : baseRadius;
+                    payload[Stat.ActiveSkillAreaOfEffectRadius] = SkillArea.Radius(baseRadius, AreaGet, spellArea);
+                    payload[Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal] = SkillArea.RadiusPercent(AreaGet, spellArea);
+                    payload[Stat.SkillAreaOfEffectPlusPct] = SkillArea.Increased(AreaGet, spellArea);
+                    var explosiveTrap = CaptureExplosiveTrap(effectId, payload, areaStats);
+                    var iceTrap = CaptureIceTrap(effectId, payload, areaStats);
+                    var flamethrower = CaptureFlamethrower(effectId, payload, Get);
+                    var lightningSpire = CaptureLightningSpireTrap(player, gem.Effect, effectId, payload, Get);
+                    var seismic = CaptureSeismicTrap(player, gem.SourceGem?.TypeHash ?? 0, effectId, payload, Get);
+                    var proxy = SkillsFor(player).FindByRow(0x4000, gem.Effect, gem.Level, [.. payload.Select(p => (p.Key, p.Value))]);
+                    if (proxy is null) return null;
+                    proxy = proxy with { Parent = (player.Id, admission.Skill) };
+                    string path = admission.Mine ? MineObjectPath(gem.Effect, Get) : PlacedObjectPath(false, Get);
+                    double now = AreaTime(player);
+                    double flight = PlacedFlightSeconds(admission.Mine, Get);
+                    var stats = PlacedObjectStats(admission.Mine, flight);
+                    AddPlacedInvulnerableStats(playerStats, admission.Mine, stats);
+                    var bytes = new WorldRecordBuilder(player, worldAdmission);
+                    if (!admission.Mine && !ReservationBudgetFits(player)) return null;
+                    if (trapUse?.State is { } trapCooldown && count > 1)
+                    {
+                        // The accepted action already owns its first use. Each additional trap needs another stored use.
+                        trapCooldown.Refresh(now, trapCooldown.Rate);
+                        int stored = trapCooldown.UseVersion == trapUse.UseVersion
+                            ? Math.Min(trapCooldown.Uses, trapCooldown.Uses - trapCooldown.SpentUses + (trapUse.CooldownReset ? 0 : 1))
+                            : 1;
+                        count = Math.Min(count, Math.Max(1, stored));
+                        if (count > 1)
+                        {
+                            if (!trapCooldown.CompleteReservedUse(now, trapUse.UseVersion, count)) return null;
+                            player.SkillReadyAt[CooldownKey(player, gem.Effect, admission.Skill)] = now + trapCooldown.RemainingSeconds;
+                            refreshCooldown = true;
+                        }
+                    }
+                    // Replace only placements for which the throw actually reached contact.
+                    int excess = player.Placed.All.Values.Count(p => p.Mine == admission.Mine) + count - limit;
+                    while (excess-- > 0 && player.Placed.All.Values.Where(p => p.Mine == admission.Mine)
+                        .MinBy(p => (p.Armed, p.Id)) is { } oldest)
+                        RemovePlacedLocked(player, oldest, bytes);
+                    splitBirths = bytes.Count > 0;
+                    bool committed = false;
+                    bool spectralTrap = !admission.Mine
+                        && (GatewayProjectileSkillProfiles.IsSpectralThrowTrap(effectId) || effectId == SpectralHelixTrapEffect);
+                    var spectralHands = spectralTrap ? HandsFit(player, gem.Effect, gem.Stats) : default;
+                    int multiFlags = Get(Stat.MultiTrapAndMineSupportFlags);
+                    bool locusArc = admission.Mine && Get(Stat.SupportLocusMineThrowMinesInAnArc) != 0;
+                    for (int i = 0; i < count; i++)
+                    {
+                        // Several from one use form a line (Multiple Traps), an arc (Locus Mine), or scatter around the aim.
+                        var random = AreaRng(player);
+                        var point = sunblastRadius > 0
+                            ? ScatterPlacedPoint(aim, sunblastRadius, random, uniform: true)
+                            : PlacedThrowPoint(from, aim, admission.Mine ? mineIndex : i, admission.Mine ? admittedMines : count,
+                                circle, multiFlags, locusArc, random);
+                        if (!player.Layout.WalkableFor(point.X, point.Y, 0)) point = aim;
+                        uint id = player.TakeObjectId();
+                        double land = now + (admission.Mine ? Math.Min(flight, MineLandSeconds) : flight);
+                        double armed = admission.Mine ? now : land;
+                        var placement = new PlacedSkills.Placed(id, admission.Skill, gem.Effect, point, admission.Mine, armed,
+                            land + PlacedDurationSeconds(admission.Mine, Get),
+                            damage, new Dictionary<uint, int>(gem.Stats), reserve?.Flat ?? 0, reserve?.Percent ?? 0,
+                            context.Life, context.Efficiency)
+                        {
+                            LandAt = land, Landed = false, Offense = offense, TriggerRadius = TrapTriggerRadius(Get),
+                            Source = admission.Source,
+                            VaalPreventionSeconds = vaalUse?.PlacedCopies is not null ? vaalUse.PreventionSeconds : 0,
+                            VaalTemptationPerMinute = vaalUse?.PlacedCopies is not null ? vaalUse.TemptationPerMinute : 0,
+                            EnemiesCanTrigger = enemiesCanTrigger,
+                            TrapRepeatChance = admission.Mine ? 0 : Get(Stat.TrapPctChanceToTriggerTwice),
+                            EffectDurationSeconds = GolemStat(payload, Stat.SkillEffectDuration) / 1000d,
+                        };
+                        if (admission.Mine) MineFlights.Add(placement, new(from, now));
+                        player.Placed.All.Add(id, placement);
+                        if (CastingMasterDistiller(player, admission.Skill) is { } distiller) PlacedDistillers.Add(placement, distiller);
+                        if (bladeTrap is not null) BladeTrapSpins.Add(placement, bladeTrap);
+                        if (explosiveTrap is not null) ExplosiveTrapBursts.Add(placement, explosiveTrap);
+                        if (iceTrap is not null) IceTrapLayouts.Add(placement, iceTrap);
+                        if (flamethrower is not null) FlamethrowerTraps.Add(placement, flamethrower);
+                        if (lightningSpire is not null) LightningSpireTraps.Add(placement, lightningSpire);
+                        if (seismic is not null) SeismicTraps.Add(placement, seismic);
+                        // Register the zone during flight so the movement phase finds targets before the mine arms.
+                        if (admission.Mine) KeepEnemyMineAura(player, placement, pyroclast: false);
+                        if (spectralTrap)
+                        {
+                            ushort roll = spectralHands is (true, true) ? (ushort)AreaRng(player).Next(2) : (ushort)0;
+                            SpectralTrapHands.Add(placement, new(AttackHands.Choose(spectralHands.Main, spectralHands.Off,
+                                doubleHits: false, sequence: roll)));
+                        }
+                        byte[] create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(path),
+                            new TrapMineObject(from.X, from.Y, admission.Mine, [proxy], stats).Blob());
+                        if (!splitBirths) PublishBirth(bytes, id, point, flight, create);
+                        born.Add((id, land, point, splitBirths ? create : null));
+                        committed = true;
+                    }
+                    if (!committed) return null;
+                    if (mineIndex == 0)
+                    {
+                        player.RecentEvents.Record(StatConditions.PlacedTrapOrMine, now);
+                        if (!admission.Mine && !triggered) GainTrapThrowSpeedLocked(player, playerStats, now);
+                        PhaseRunOnSkillUse(player, admission.Skill);
+                        WitheringStepOnSkillUse(player, admission.Skill);
+                        RecordAcceptedGemUse(player, gem.Effect, clamped, triggered: triggered, manaCost: manaCost);
+                        TryTriggerShadeFormOnChestSkillUse(player, admission.Skill, now);
+                    }
+                    player.Placed.Dirty = true;
+                    player.Minions.StatRevision++;
+                    ClampReservedResources(player);
+                    if (!splitBirths) PublishRoster(bytes);
+                    accepted = true;
+                    return bytes.Build();
+                });
+            void PublishRoster(WorldRecordBuilder bytes)
+            {
+                PlacedResourcesLocked(player, bytes);
+                bool detonation = CanDetonateMines(player);
+                var added = new List<MinionOwnershipChange>(born.Count);
+                foreach (var birth in born)
+                    if (player.Placed.All.ContainsKey(birth.Id))
+                        added.Add(new(birth.Id, admission.Skill, PlacedMinionType(admission.Mine)));
+                if (added.Count == 0) return;
+                bytes.World(player.Id, InstanceEntities.PlayerMinionsChange(player.Id, [.. added], detonation));
+                RecordDetonationPublished(player, detonation);
+            }
+            // Publish replacements after the old objects' packet. Sending them together made the client move an old
+            // object to the new mine's position instead (live 2026-11-17).
+            if (splitBirths)
+                await SendWorldBatch(player, [], worldAdmission =>
+                {
+                    if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, admission.Area)
+                        || !ReferenceEquals(CombatLifetime, admission.Lifetime)) return null;
+                    var bytes = new WorldRecordBuilder(player, worldAdmission);
+                    double now = AreaTime(player);
+                    foreach (var (id, land, point, create) in born)
+                        if (create is not null && player.Placed.All.ContainsKey(id))
+                            PublishBirth(bytes, id, point, Math.Max(0, land - now), create);
+                    PublishRoster(bytes);
+                    return bytes.Build();
+                });
+            if (refreshCooldown) await SendNativeCooldownRefresh(player);
+            if (player.Connection.LockstepClient)
+                foreach (var (id, landsAt, point, _) in born)
+                    await SendWorldRecords(player, id, () =>
+                    {
+                        if (player.Closed || player.LeavingArea || !player.Placed.All.ContainsKey(id)) return null;
+                        return [.. PlacedThrowRecords(player, id, from, point, Math.Max(0, landsAt - AreaTime(player)))];
+                    }, "throw trap/mine after birth");
+            return accepted;
+        }
     }
 
     static void RemovePlacedLocked(Player player, PlacedSkills.Placed placed, WorldRecordBuilder bytes)
