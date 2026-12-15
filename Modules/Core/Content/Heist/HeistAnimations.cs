@@ -18,45 +18,6 @@ static partial class HeistAnimations
     public static int? EventMs(string? model, string animation, string name) =>
         !string.IsNullOrEmpty(model) && Events.GetOrAdd(model, Load).TryGetValue((animation, name), out int ms) ? ms : null;
 
-    /// <summary>The clip and event where a rogue's single-clip job skill lands (when the object gives way). Keyed by
-    /// the rogue's .ao file name and the skill's GrantedEffects Id. The skill-to-clip link is in the .act, which is
-    /// not in the game pack. Tibbs (HeistHeavyLifter1.act): HeavyStrike is groundslam_01 and Frenzy is attack_02.</summary>
-    static readonly Dictionary<string, (string Clip, string Event)> Impacts = new(StringComparer.OrdinalIgnoreCase)
-    {
-        // A punch: attack_02 is the only Tibbs attack whose hit bone is his right wrist (R_wrist_jntBnd). The
-        // others hit with R_Weapon. Its hit is its melee trail, since the clip has no contact event.
-        ["HeistHeavyLifter1.ao|HeistTibbsMelee2"] = ("attack_02", "melee_trail"),
-        // The weapon slammed down: groundslam_01's contact.
-        ["HeistHeavyLifter1.ao|EAAHeistTibbsSmash"] = ("groundslam_01", "contact"),
-    };
-
-    /// <summary>When the rogue's single-clip <paramref name="skill"/> lands and how long it plays (s), with its
-    /// clip stretched to the skill's <paramref name="castMs"/>. Null when the rogue, the skill or the clip is unknown.</summary>
-    public static (double Impact, double Length)? ImpactSeconds(string? rogue, string skill, int castMs)
-    {
-        if (rogue is null || !Impacts.TryGetValue($"{Path.GetFileName(rogue.Replace('\\', '/'))}|{skill}", out var hit)) return null;
-        return EventSeconds(rogue, hit.Clip, hit.Event, castMs);
-    }
-
-    /// <summary>When <paramref name="name"/> fires in the model's <paramref name="clip"/> and how long the clip plays
-    /// (s), stretched to <paramref name="castMs"/> (0 keeps the clip's own length). Null when either is unknown.</summary>
-    public static (double At, double Length)? EventSeconds(string? model, string clip, string name, int castMs)
-    {
-        if (ClipMs(model, clip) is not int ms || ms <= 0 || EventMs(model, clip, name) is not int at) return null;
-        double scale = castMs > 0 ? castMs / (double)ms : 1;
-        return (at * scale / 1000.0, ms * scale / 1000.0);
-    }
-
-    // Demolition (the user's retail check): the rogue sets the barrel down at its bomb_start_01's place_bomb, then
-    // shields itself with EGHeistDemolitionistBarrelDetonate (place_cover_01 in Tibbs' and Vinderi's .act), and the
-    // barrel blows up as the cover lands (its contact). The barrel's own explosion clip and how long its effect stays
-    // (explode_door.amd / explode_chest.amd "animate", 1000 ms) come from their rigs.
-    public const string PlaceClip = "bomb_start_01", PlaceEvent = "place_bomb", CoverClip = "place_cover_01", CoverEvent = "contact";
-    public const string DoorBlast = "Metadata/Particles/monster_effects/League_Heist/demolition/explode_door.ao",
-        ChestBlast = "Metadata/Particles/monster_effects/League_Heist/demolition/explode_chest.ao";
-    // How long an explosion's effect object stays before it is removed, past its clip (s; Estimated).
-    public const double BlastLinger = 1.0;
-
     static readonly ConcurrentDictionary<string, Dictionary<string, int>> Clips = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The length (ms) of the model's <paramref name="animation"/> clip in its rig (the .amd its

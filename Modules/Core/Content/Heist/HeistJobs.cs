@@ -48,18 +48,6 @@ static class HeistJobs
             if (Started && at < Ends && (avoid <= 0 || random.Next(100) >= avoid)) hits.Enqueue(attacker);
         }
 
-        // A single-clip skill that opens the object on its hit, swung at now and again every length (s): the job
-        // ends on the hit nearest its own time (at least the first), so the object gives way under the rogue's blow.
-        public void EndOnHit(double now, double impact, double length)
-        {
-            double left = Ends - now - impact;
-            Ends = now + impact + (left <= 0 ? 0 : Math.Round(left / length, MidpointRounding.AwayFromZero) * length);
-        }
-
-        // A single clip without a known hit (Tullina's flip through a laser grid, a vent climb) must play out:
-        // the job ends with the clip, never before it, or the rogue's next order cuts the clip short.
-        public void EndAfter(double until) => Ends = Math.Max(Ends, until);
-
         // A one-off blow that opens the object (a ram): the job ends on it, whatever its own time.
         public void EndAt(double at) => Ends = at;
 
@@ -95,17 +83,7 @@ static class HeistJobs
         public (int X, int Y) Stand;
         // A chest's opening side: the cell before it that the rogue works from.
         public (int X, int Y)? Front;
-        // A single-clip skill with a known hit (HeistAnimations.ImpactSeconds): its clip length, and when the
-        // rogue swings it next while the job lasts.
-        public double? Swing;
-        public double NextSwing = double.PositiveInfinity;
         public double Retry = double.PositiveInfinity;
-        // Demolition (job 3): the barrel the rogue sets down, when and where, and the stage after the arming
-        // (0 arming, 1 stepping aside, 2 shielded until the blast, 3 blown).
-        public uint Barrel;
-        public (int X, int Y) BarrelAt;
-        public double PlaceAt = double.PositiveInfinity, StageAt;
-        public int Stage;
     }
 
     // Walk retry pacing for a rogue on its way to a job (Estimated, our own
@@ -121,25 +99,15 @@ static class HeistJobs
     // timed job: it reads the target's heist_lock_type, takes the job from that
     // HeistLockType row and times the work and the progress bar from it
     // (0x141af4920), so the skill only picks the rogue's animation. Every
-    // rogue owns at least one skill of that action. A few objects play one of
-    // the rogue's own single-clip skills instead (OneShot): those run without
-    // the client's bar and its hit setback.
+    // rogue owns at least one skill of that action. The ram through a strength
+    // door (OneShot) runs without the client's bar and its hit setback.
     static bool Channel(int effect) => SkillCatalog.ActionTypeId(effect) == "HeistLockPick";
 
-    // Tibbs' smash, Isla/Vinderi/Huck's bridge mortar, Tullina/Karst's climbs
-    // into a vent and Tullina's run through a laser grid.
-    // Detonator: Tibbs/Vinderi/Huck's shield before their barrel blows (Demolition).
     // DoorSmash: Tibbs/Huck's ram through a strength door.
-    static readonly string[] OneShot = ["EAAHeistTibbsSmash", "MMSHeistEngineerBridgeMortar",
-        "EASHeistAgilityClimbUp", "EASHeistAgilityClimbInFloor", "EASTullinaFlippyFlip", Detonator, DoorSmash];
-    const string Detonator = "EGHeistDemolitionistBarrelDetonate";
+    static readonly string[] OneShot = [DoorSmash];
 
     internal static bool IsJobSkill(int effect) =>
         Channel(effect) || ClientTables.TableOrNull("GrantedEffects")?.Row(effect)?.Text("Id") is { } id && OneShot.Contains(id);
-
-    // Combat skills that a job plays as a single clip. The rogue already owns them in its combat kit
-    // (HeistWingGuards.CombatKit), so they are not job skills to grant a second time.
-    static readonly string[] KitArt = ["HeistTibbsMelee2"];
 
     // The rogue's skills for each job, by exact GrantedEffects Id (Estimated:
     // HeistJobs has no skill column; the Art variants are the same job on
@@ -153,70 +121,19 @@ static class HeistJobs
         ["HeistEngineerBlowtorch"],
     ];
 
-    // The skills an object's HeistLockType row (and, for Blowtorch, its drill
-    // state) plays before its job's JobArt; the lock types missing here use
-    // JobArt alone.
-    // Estimated: no client column links a lock type to a skill. BruteForceSmash
-    // (Strength_SmashMarker) takes Tibbs' ground slam, read from the name.
-    // BruteForceCharge (Door_NPCStrength) takes HeistDoorSmash, the only
-    // charge both Tibbs and Huck own (Ram); a rogue without it punches. Its
-    // door is not pickable (Door_NPCStrength.ot extends Door_NPCBase, not
-    // Door_NPCPickableBase), so HeistLockPick plays nothing on it.
-    // Blowtorch's drill state: 0 (engineer door) the blowtorch, 1 (vault
-    // dial) the drill, 2 (turret panel) the laser, the last one a guess.
-    // A vent entrance (Agility, ventin_npccatburglar.ot) animates by its
-    // wall_vent state; the rogue plays the matching climb from its .act:
-    // climb_in_vent_01 (Hide) into a wall vent, submerge_vent_ground_01
-    // (GlacialHammer) into a floor vent. An Agility door (Door_NPCCatburglar,
-    // no ventrance state) is a wall vent too: its tiles are
-    // thickwall_*catburglarin/out with npcdoorcatburglar.ao, so it takes the
-    // wall climb. A laser grid (AgilityLaserGridMarker, laser_grid state) takes
-    // Tullina's EASTullinaFlippyFlip (SpellProjectileChaos, lazer_ruckus_01).
-    // Without these both fell back to HeistLockPickGround, whose art 1
-    // (BarrageStart) Tullina's .act does not have, so nothing played.
-    static string[]? LockArt(int type, int drill, int wallVent, bool laser, bool door) => type switch
-    {
-        6 when wallVent >= 0 => [wallVent == 0 ? "EASHeistAgilityClimbInFloor" : "EASHeistAgilityClimbUp"],
-        6 when laser => ["EASTullinaFlippyFlip"],
-        6 when door => ["EASHeistAgilityClimbUp"],
-        8 => drill switch
-        {
-            1 => ["HeistEngineerDrill", "HeistEngineerDrillArt4"],
-            2 => ["HeistEngineerLaser", "HeistEngineerLaserArt5"],
-            _ => ["HeistEngineerBlowtorch"],
-        },
-        // Brute force on a strength door: the rogue rams through it (the user's retail check). Tibbs and Huck
-        // both own HeistDoorSmash (MonsterVarieties), a NewNewShieldCharge whose charge_start_01/charge_01/
-        // charge_end_01 clips are in both rigs. A rogue without it punches (Tibbs' HeistTibbsMelee2) or slams.
-        1 => [DoorSmash, "HeistTibbsMelee2", "EAAHeistTibbsSmash"],
-        11 => ["EAAHeistTibbsSmash"],
-        12 => ["HeistLockPickSlideDoor", "HeistLockPickSlideDoorArt3"],
-        13 => ["MMSHeistEngineerBridgeMortar"],
-        _ => null,
-    };
+    // Brute force on a strength door (lock type 1): the rogue rams through it (the user's retail check). Tibbs and
+    // Huck both own HeistDoorSmash (MonsterVarieties), a NewNewShieldCharge whose charge_start_01/charge_01/
+    // charge_end_01 clips are in both rigs. Every other object plays the job's plain HeistLockPick skill (JobArt).
+    static string[]? LockArt(int type) => type == 1 ? [DoorSmash] : null;
 
     static (ushort Id, bool Channel, int Effect) JobSkill(Player p, SpawnedMonster ally, int job, StateMachineData? target)
     {
         var skills = SkillsFor(p);
-        int type = -1, drill = -1, wallVent = -1;
-        bool laser = false, door = false;
-        if (target is { } states)
-        {
-            if (!states.TryGet("heist_lock_type", out type)) type = -1;
-            if (!states.TryGet("drill", out drill)) drill = -1;
-            if (!states.TryGet("ventrance", out _) || !states.TryGet("wall_vent", out wallVent)) wallVent = -1;
-            laser = states.TryGet("laser_grid", out _);
-            door = states.TryGet("heist_door", out _);
-        }
-        // A chest (no states): retail's Tibbs slams his weapon down on it, not the lift of his HeistLockPick channel
-        // (str_door_*). Only a rogue whose slam hit HeistAnimations knows takes it, so the chest opens on the blow.
-        string[]? chest = target is null && job == 1
-            && HeistAnimations.ImpactSeconds(ally.Variety?.AnimatedObject, "EAAHeistTibbsSmash", 0) is not null
-            ? ["EAAHeistTibbsSmash"] : null;
-        foreach (string[]? art in (string[]?[])[chest, LockArt(type, drill, wallVent, laser, door), JobArt[job]])
+        int type = target is { } states && states.TryGet("heist_lock_type", out int t) ? t : -1;
+        foreach (string[]? art in (string[]?[])[LockArt(type), JobArt[job]])
             foreach (string name in art ?? [])
                 foreach (var (effect, id) in ally.SkillIds)
-                    if (skills.EffectId(effect) == name && (IsJobSkill(effect) || KitArt.Contains(name))) return (id, Channel(effect), effect);
+                    if (skills.EffectId(effect) == name && IsJobSkill(effect)) return (id, Channel(effect), effect);
         foreach (var (effect, id) in ally.SkillIds)
             if (Channel(effect)) return (id, true, effect);
         return (0, false, -1);
@@ -563,7 +480,6 @@ static class HeistJobs
             if (!runner.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead)
             {
                 if (orders.TryRemove(id, out _) && order.Job == 4) await HeistBarriers.Working(runner, order.Target, false);
-                if (order.Barrel != 0 && order.Stage < 3) await SendWorldRemoval(p, order.Barrel, $"Heist barrel 0x{order.Barrel:x} goes with its rogue");
                 continue;
             }
             if (live && now < order.Progress.Ends)
@@ -574,16 +490,14 @@ static class HeistJobs
                     HeistWingGuards.Observe(p, order.Plan, id, ally);
                     await JobState(runner, id, ally, order.Job, order.Tier);
                     order.Bar = await Act(runner, id, ally, order, now);
-                    if (order.Job == 3) order.PlaceAt = now + (HeistAnimations.EventSeconds(ally.Variety?.AnimatedObject,
-                        HeistAnimations.PlaceClip, HeistAnimations.PlaceEvent, 0)?.At ?? PlaceFallback);
                     if (order.Job == 4) await HeistBarriers.Working(runner, order.Target, true);
                     await Say(p, order.Plan, order.Hired, id, JobEvent(p, order));
                 }
                 // The hit's 0x1af is what sets the client's action back, so the
                 // timer loses the same 2 s only for a hit the client is shown:
                 // the attacker must still be an Actor there. A rogue without a
-                // job skill, or one playing a single-clip skill (no HeistLockPick
-                // action), shows no action to set back: its hits are dropped.
+                // job skill, or one ramming a door (no HeistLockPick action),
+                // shows no action to set back: its hits are dropped.
                 else
                     while (order.Progress.Next(out uint attacker))
                     {
@@ -606,20 +520,7 @@ static class HeistJobs
                 // in the same tick and the follow cannot take it off the job.
                 if (ally.BusyUntil == order.BusyUntil && order.BusyUntil != Math.Max(order.Progress.Ends, order.RunsUntil))
                     ally.BusyUntil = order.BusyUntil = Math.Max(order.Progress.Ends, order.RunsUntil);
-                if (order.Job == 3 && order.Barrel == 0 && now >= order.PlaceAt) await PlaceBarrel(runner, ally, order);
-                // A job longer than one swing gets the swing again, back to back. The last swing lands as the
-                // job ends (Work.EndOnHit).
-                if (order.Swing is double length && now >= order.NextSwing && order.NextSwing < order.Progress.Ends)
-                {
-                    order.NextSwing += length;
-                    await Act(runner, id, ally, order, now);
-                }
                 continue;
-            }
-            if (order.Job == 3 && order.Watch && order.Stage < 3)
-            {
-                if (live && await Demolish(runner, id, ally, order, now)) continue;
-                if (!live && order.Barrel != 0) await SendWorldRemoval(p, order.Barrel, $"Heist barrel 0x{order.Barrel:x} is left unblown");
             }
             if (!orders.TryRemove(id, out _)) continue;
             if (ally.BusyUntil == order.BusyUntil)
@@ -627,8 +528,7 @@ static class HeistJobs
                 ally.Aggro = true;
                 ally.BusyUntil = order.RunsUntil > now ? order.RunsUntil : 0;
             }
-            // A single-clip skill ends by itself; ending it would cut a clip
-            // longer than the job (Tibbs' 2170 ms smash on a 500 ms marker).
+            // The ram ends by itself.
             if (order.Bar) await SendWorldRecord(runner, id, InstanceProtocol.ActionEnded(id), $"Heist rogue 0x{id:x} ends job {order.Job}");
             if (order.Watch) await JobState(runner, id, ally, -1, -1);
             if (live) await order.Complete(p);
@@ -641,40 +541,16 @@ static class HeistJobs
         }
     }
 
-    // True when the rogue plays a HeistLockPick skill. A single-clip skill
-    // (Tibbs' smash, the bridge mortar) plays once at the start;
-    // the rogue then stands until the job's time is over, as the job keeps
-    // its own length (the object's pick time, not the clip's). The exception is one
-    // whose hit HeistAnimations knows (Tibbs' punch and slam): it swings again until
-    // a hit lands at the job's end.
+    // True when the rogue plays a HeistLockPick skill (the client's bar); the ram returns false.
     static async Task<bool> Act(Player runner, uint id, SpawnedMonster ally, Order order, double now)
     {
         var (skill, channel, effect) = JobSkill(order.Leader, ally, order.Job, order.States);
         if (skill == 0) return false;
-        // The granted record carries no skill_art_variation, so an Art skill
-        // (HeistDemolitionistTrapDisarmArt3: art 3, the DoubleSlash keys of
-        // Isla's .act) played art 0's ChannelUnleash/Channel keys, which her
-        // .act does not have: nothing played. The art goes on the skill's own
-        // stats before the action, as monster skills carry it (Monsters.Art).
-        if (SkillsFor(order.Leader).ArtVariation(effect) is int art and > 0)
-            await SendWorldRecord(runner, id, InstanceEntities.SkillStatsUpdate(id, skill, 0,
-                [(Stat.SkillArtVariation, art)]), $"Heist rogue 0x{id:x} skill 0x{skill:x} art {art}");
         var pos = ally.Walk.Position(now);
         if (SkillsFor(order.Leader).EffectId(effect) == DoorSmash) return await Ram(runner, id, ally, order, skill, pos, now);
         bool sent = await SendWorldRecord(runner, id, () => InstanceProtocol.ActionStarted(id, pos.X, pos.Y,
             order.X, order.Y, skill, ally.NextSequence(), 0x0800, order.Target),
             $"Heist rogue 0x{id:x} works job {order.Job} with skill 0x{skill:x}");
-        // The first swing of a single-clip skill with a known hit moves the job's end onto a hit.
-        if (sent && !channel && order.Swing is null
-            && HeistAnimations.ImpactSeconds(ally.Variety?.AnimatedObject, SkillsFor(order.Leader).EffectId(effect) ?? "",
-                SkillsFor(order.Leader).CastTimeMs(effect)) is { } hit)
-        {
-            order.Swing = hit.Length;
-            order.NextSwing = now + hit.Length;
-            order.Progress.EndOnHit(now, hit.Impact, hit.Length);
-        }
-        else if (sent && !channel && order.Swing is null)
-            order.Progress.EndAfter(now + SkillsFor(order.Leader).CastTimeMs(effect) / 1000d);
         return sent && channel;
     }
 
@@ -751,119 +627,6 @@ static class HeistJobs
         // The job ends mid-run: the rogue stays busy (no follow walk cutting the charge) until the run is over.
         order.RunsUntil = arrives;
         return false;
-    }
-
-    // Demolition, in retail's order (the user's retail check): the rogue sets a barrel down (HeistSetupBarrel's
-    // bomb_start_01 place_bomb), arms it for the job's time, steps aside, shields up (Detonator, place_cover_01 with
-    // the .act's shield_barrier effect), and the barrel and the door blow as the cover lands. Only then does the job
-    // complete, so the door or chest opens after the blast.
-    const string BarrelType = "Metadata/MiscellaneousObjects/Heist/DemolitionistBarrel";
-    // Estimated: cells the barrel stands before the rogue toward the target, and how far the rogue steps from it.
-    const int BarrelAhead = 3, StepAside = 12;
-    // Estimated: used only when the rogue's .ao lacks the event (s).
-    const double PlaceFallback = 0.7, CoverFallback = 1.0;
-    // DemolitionistBarrel.ot's Transitionable states: 1 arming (bomb_arming_01), 2 armed (idle_01, pulsing glow),
-    // 3 blown (open).
-    const byte BarrelArmed = 2, BarrelBlown = 3;
-
-    static async Task PlaceBarrel(Player runner, SpawnedMonster ally, Order order)
-    {
-        order.PlaceAt = double.PositiveInfinity;
-        if (QuestObjectTypes.Find(BarrelType) is not { } info || !QuestObject.CanSerialize(info.Components, true)) return;
-        var pos = ally.Walk.Position(AreaTime(runner));
-        int dx = order.X - pos.X, dy = order.Y - pos.Y;
-        double length = Math.Sqrt(dx * dx + dy * dy);
-        double ahead = Math.Min(BarrelAhead, length / 2);
-        (int X, int Y) at = length < 1 ? pos : ((int)Math.Round(pos.X + dx / length * ahead), (int)Math.Round(pos.Y + dy / length * ahead));
-        // A Positioned object at rotation θ faces (sin θ, -cos θ): the barrel faces the target.
-        var obj = new QuestObject(at.X, at.Y, info.Components, Rotation: length < 1 ? 0 : (float)Math.Atan2(dx, -dy));
-        uint barrel = runner.Instance.World.TakeObjectId();
-        if (await SendWorldCreate(runner, barrel, () => InstanceEntities.CreateObject(barrel, InstanceEntities.ObjectTypeHash(BarrelType), obj.Blob()),
-                $"0x02bb Heist barrel 0x{barrel:x} at ({at.X}, {at.Y}) for job {order.Job}", wake: true, awaitBirth: false))
-            (order.Barrel, order.BarrelAt) = (barrel, at);
-    }
-
-    static Task Barrel(Player runner, Order order, byte state) =>
-        order.Barrel == 0 || QuestObjectTypes.Find(BarrelType) is not { } info ? Task.CompletedTask
-            : SendWorldRecord(runner, order.Barrel, InstanceEntities.TransitionableUpdate(order.Barrel,
-                (byte)QuestObject.TransitionableIndex(info.Components), state), $"Heist barrel 0x{order.Barrel:x} state {state}");
-
-    // The stages after the arming. True while the rogue is still on it.
-    static async Task<bool> Demolish(Player runner, uint id, SpawnedMonster ally, Order order, double now)
-    {
-        (int X, int Y) site = order.Barrel != 0 ? order.BarrelAt : (order.X, order.Y);
-        switch (order.Stage)
-        {
-            case 0:
-                if (order.Barrel == 0 && double.IsFinite(order.PlaceAt)) await PlaceBarrel(runner, ally, order);
-                if (order.Bar) await SendWorldRecord(runner, id, InstanceProtocol.ActionEnded(id), $"Heist rogue 0x{id:x} has armed its barrel");
-                order.Bar = false;
-                await Barrel(runner, order, BarrelArmed);
-                ally.BusyUntil = order.BusyUntil = double.PositiveInfinity;
-                order.Stage = 1;
-                order.StageAt = now;
-                if (Aside(ally, site, now) is { } walk)
-                {
-                    order.StageAt = walk.Arrives;
-                    await SendWorldRecord(runner, id, () => InstanceProtocol.ActionStarted(id, walk.From.X, walk.From.Y,
-                        walk.To.X, walk.To.Y, 0x2909, 0xffff, order.Leader.MonsterOrderFlags), $"Heist rogue 0x{id:x} steps away from its barrel");
-                }
-                return true;
-            case 1:
-                if (now < order.StageAt) return true;
-                order.Stage = 2;
-                order.StageAt = now;
-                foreach (var (effect, skill) in ally.SkillIds)
-                {
-                    if (SkillsFor(order.Leader).EffectId(effect) != Detonator) continue;
-                    var pos = ally.Walk.Position(now);
-                    if (await SendWorldRecord(runner, id, () => InstanceProtocol.ActionStarted(id, pos.X, pos.Y, site.X, site.Y,
-                            skill, ally.NextSequence(), 0x0800, order.Barrel != 0 ? order.Barrel : order.Target),
-                            $"Heist rogue 0x{id:x} shields from its barrel"))
-                        order.StageAt = now + (HeistAnimations.EventSeconds(ally.Variety?.AnimatedObject, HeistAnimations.CoverClip,
-                            HeistAnimations.CoverEvent, SkillsFor(order.Leader).CastTimeMs(effect))?.At ?? CoverFallback);
-                    break;
-                }
-                return true;
-            case 2:
-                if (now < order.StageAt) return true;
-                order.Stage = 3;
-                await Barrel(runner, order, BarrelBlown);
-                // A chest's work carries no states: its blast is the chest one.
-                string ao = order.States is null ? HeistAnimations.ChestBlast : HeistAnimations.DoorBlast;
-                uint blast = runner.Instance.World.TakeObjectId();
-                var blob = new EffectObject(site.X, site.Y, ao) { Flags0 = EffectObject.FixedRotation }.Blob();
-                if (await SendWorldCreate(runner, blast, () => InstanceEntities.CreateObject(blast, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
-                        $"0x02bb Heist barrel blast 0x{blast:x} at ({site.X}, {site.Y})", wake: true, awaitBirth: false))
-                {
-                    var instance = runner.Instance;
-                    SendAfter(runner, (HeistAnimations.ClipMs(ao, "animate") ?? 1000) / 1000.0 + HeistAnimations.BlastLinger, async () =>
-                    {
-                        if (runner.Instance == instance && !runner.Closed && !runner.LeavingArea) await SendWorldRemoval(runner, blast, null);
-                    });
-                }
-                return false;
-        }
-        return false;
-    }
-
-    // A floor cell StepAside cells from the barrel, to the side of the rogue's line to it before straight back.
-    static ((int X, int Y) From, (int X, int Y) To, double Arrives)? Aside(SpawnedMonster ally, (int X, int Y) site, double now)
-    {
-        var from = ally.Walk.Position(now);
-        double ax = from.X - site.X, ay = from.Y - site.Y, length = Math.Sqrt(ax * ax + ay * ay);
-        if (length < 1) (ax, ay, length) = (1, 0, 1);
-        double away = Math.Atan2(ay / length, ax / length);
-        foreach (double turn in (double[])[Math.PI / 3, -Math.PI / 3, Math.PI / 2, -Math.PI / 2, 0])
-        {
-            var goal = ((int)Math.Round(site.X + StepAside * Math.Cos(away + turn)), (int)Math.Round(site.Y + StepAside * Math.Sin(away + turn)));
-            if (!ally.Walk.Floor(goal.Item1, goal.Item2)) continue;
-            var (_, to, arrives) = ally.Walk.Approach(goal.Item1, goal.Item2, 1, now);
-            if (ally.Walk.Floor(to.X, to.Y) && Math.Abs(to.X - goal.Item1) <= 2 && Math.Abs(to.Y - goal.Item2) <= 2) return (from, to, arrives);
-        }
-        // Every try above started a walk: the rogue stays put instead.
-        ally.Walk.Cancel(now);
-        return null;
     }
 
     // A hot reload discards completion delegates. Release the job animation

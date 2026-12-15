@@ -427,17 +427,25 @@ static partial class HeistWingGuards
         Dictionary<uint, int> gear = plan.Wing.Crew.Contains(hired)
             ? HeistCrew.Combat(player, plan, escaping: false, hired) : [];
         var kit = CombatKit(player, type, level, gear);
-        // Kurai's finale is an Actor skill, never a selectable melee attack.
-        IReadOnlyList<GrantedSkill>? actor = null;
-        if (plan.Quest?.Index == 33 && hired == 10 && type.Row == 8776)
+        // Kurai's finale and the job actions are Actor skills, never selectable attacks. The job actions are the
+        // client's HeistLockPick channel (it times and draws the job bar and takes the 2 s hit setback) and the ram
+        // through a strength door (HeistJobs.IsJobSkill).
+        var skills = SkillsFor(player);
+        List<GrantedSkill> actor = [.. BossKits.SkillsOf(player, type, level, kit)];
+        int added = 0;
+        void Grant(int effect)
         {
-            var skills = SkillsFor(player);
-            const int execute = HeistQuest.KuraiExecute;
-            if (skills.FindByRow((ushort)(0x4000 + kit.Length), execute, skills.MonsterEffectLevel(execute, level)) is { } finish)
-                actor = [.. BossKits.SkillsOf(player, type, level, kit), finish];
+            if (skills.FindByRow((ushort)(0x4000 + kit.Length + added), effect, skills.MonsterEffectLevel(effect, level)) is { } granted)
+            {
+                actor.Add(granted);
+                added++;
+            }
         }
+        if (plan.Quest?.Index == 33 && hired == 10 && type.Row == 8776) Grant(HeistQuest.KuraiExecute);
+        foreach (int effect in type.GrantedEffects ?? [])
+            if (HeistJobs.IsJobSkill(effect)) Grant(effect);
         uint presetId = ReserveCompanionId(player, plan, hired);
-        await SpawnRogue(player, slot, type, level, gear, kit, player.Walk.Position(AreaTime(player)), actor, presetId);
+        await SpawnRogue(player, slot, type, level, gear, kit, player.Walk.Position(AreaTime(player)), added > 0 ? actor : null, presetId);
     }
 
     static Task<uint> SpawnRogue(Player player, string slot, MonsterCatalog.Variety type, byte level,
