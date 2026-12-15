@@ -227,7 +227,8 @@ public static partial class Game
             + extraChance + target.Effects[Stat.ReceiveBleedingChancePctWhenHitByAttack]);
         if (!RandomRolls.Chance(chance, 100, player.IgniteRandom)) return null;
         var e = target.Mods.Effects;
-        if (!target.Bleeds.TryApply(settings with { Chance = 100 }, critical, now, e[Stat.AvoidBleedPct] + e[Stat.BaseAvoidBleedPct],
+        if (!target.Bleeds.TryApply(settings with { Chance = 100 }, critical, now,
+                ActorScale.Saturate(CriticalAilmentAvoidance(target.Effects, critical) + e[Stat.AvoidBleedPct] + e[Stat.BaseAvoidBleedPct]),
                 e[Stat.ImmuneToBleeding] != 0 || e[Stat.CannotGainBleeding] != 0 || e[Stat.BaseCannotGainBleeding] != 0,
                 player.IgniteRandom, out double perSecond)) return null;
         target.Bleeds.Stacks = settings.Stacks;

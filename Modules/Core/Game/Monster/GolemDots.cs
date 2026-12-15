@@ -347,8 +347,7 @@ public static partial class Game
             if (!ailments.NeverIgnite && fire > 0 && CanIgniteMinion(victim)
                 && now - target.Ignites.LastApplied >= victim[Stat.IgnitePreventionMsWhenIgnited] / 1000d
                 && IgniteFromHit(fire, critical, IgniteStat, igniteFactor, target, random) is { } ignite
-                && !RandomRolls.Chance(victim[Stat.AvoidIgnitePct] + victim[Stat.BaseAvoidIgnitePct]
-                    + victim[Stat.AvoidAllElementalStatusPct], 100, random))
+                && !RandomRolls.Chance(AvoidIgnitePct(victim, critical), 100, random))
                 AddGolemIgniteLocked(player, golem, attacker, now, ignite.DamagePerSecond, ignite.RemainingSeconds);
         }
 
@@ -373,7 +372,8 @@ public static partial class Game
                 || victim[Stat.BaseCannotGainBleeding] != 0;
             if (!immune && RandomRolls.Chance(settings.Chance, 100, random)
                 && target.Bleeds.TryApply(settings with { Chance = 100 }, critical, now,
-                    victim[Stat.AvoidBleedPct] + victim[Stat.BaseAvoidBleedPct], immune, random)
+                    ActorScale.Saturate(CriticalAilmentAvoidance(victim, critical) + victim[Stat.AvoidBleedPct]
+                        + victim[Stat.BaseAvoidBleedPct]), immune, random)
                 && LabyrinthTrials.BleedingBuffRow is ushort row)
             {
                 target.Bleeds.BuffSource = attacker;
@@ -407,7 +407,8 @@ public static partial class Game
             bool immune = victim[Stat.CannotBePoisoned] != 0 || victim[Stat.ImmuneToPoison] != 0
                 || victim[Stat.Of("base_cannot_be_poisoned")] != 0;
             if (target.Poisons.TryApply(settings, critical, now,
-                    victim[Stat.AvoidPoisonPct] + victim[Stat.BaseAvoidPoisonPct], immune, random))
+                    ActorScale.Saturate(CriticalAilmentAvoidance(victim, critical) + victim[Stat.AvoidPoisonPct]
+                        + victim[Stat.BaseAvoidPoisonPct]), immune, random))
             {
                 target.Poisons.BuffSource = attacker;
                 ShowGolemDotBuffLocked(player, golem, ref target.Poisons.Buff, ref target.Poisons.BuffSource, PoisonBuffRow, attacker,

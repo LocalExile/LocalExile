@@ -465,19 +465,21 @@ public sealed class MonsterElementalAilments
         // together stop hits inflicting any ailment (poewiki /wiki/Perfect_Agony).
         if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (attacker(Stat.KeystoneAilmentCrit) != 0 && !critical) return added;
+        int critAvoid = critical ? Math.Max(0, target(Stat.AvoidAilmentsPctFromCrit)) : 0;
         void Add(Effect effect)
         {
             int avoidance = effect.Kind switch
             {
-                Kind.Chill => ActorScale.Saturate((long)target(Stat.BaseAvoidChillPct) + target(Stat.AvoidChillPct) + target(Stat.AvoidAllElementalStatusPct)),
-                Kind.Freeze => ActorScale.Saturate((long)target(Stat.BaseAvoidFreezePct) + target(Stat.AvoidFreezePct) + target(Stat.AvoidAllElementalStatusPct)),
-                Kind.Shock => ActorScale.Saturate((long)target(Stat.BaseAvoidShockPct) + target(Stat.AvoidShockPct) + target(Stat.AvoidAllElementalStatusPct)),
+                Kind.Chill => ActorScale.Saturate((long)critAvoid + target(Stat.BaseAvoidChillPct) + target(Stat.AvoidChillPct) + target(Stat.AvoidAllElementalStatusPct)),
+                Kind.Freeze => ActorScale.Saturate((long)critAvoid + target(Stat.BaseAvoidFreezePct) + target(Stat.AvoidFreezePct) + target(Stat.AvoidAllElementalStatusPct)),
+                Kind.Shock => ActorScale.Saturate((long)critAvoid + target(Stat.BaseAvoidShockPct) + target(Stat.AvoidShockPct) + target(Stat.AvoidAllElementalStatusPct)),
                 _ => 0,
             };
             if (effect.Magnitude <= 0 || RandomRolls.Chance(avoidance, 100, random)) return;
             if (Apply(effect, attacker, target, rules) is { } e) added.Add(e);
         }
-        bool guaranteedByCritical = critical && attacker(Stat.CriticalStrikesDoNotAlwaysApplyNonDamagingAilments) == 0;
+        bool guaranteedByCritical = critical && attacker(Stat.CriticalStrikesDoNotAlwaysApplyNonDamagingAilments) == 0
+            && target(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
         double freezing = Inflicting(Kind.Freeze, DamageType.Cold, damage, attacker, critical);
         double shocking = Inflicting(Kind.Shock, DamageType.Lightning, damage, attacker, critical);
         bool chillIncreasesColdTaken = coldTakenFromChill || attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0;
@@ -485,7 +487,7 @@ public sealed class MonsterElementalAilments
         // the one this hit is about to add.
         bool wasChilled = Magnitude(Kind.Chill, now) > 0;
         // The chill of the hit itself is not rolled in Add, so its avoidance rolls here, before the chill is applied.
-        if (!RandomRolls.Chance(ActorScale.Saturate((long)target(Stat.BaseAvoidChillPct) + target(Stat.AvoidChillPct)
+        if (!RandomRolls.Chance(ActorScale.Saturate((long)critAvoid + target(Stat.BaseAvoidChillPct) + target(Stat.AvoidChillPct)
                 + target(Stat.AvoidAllElementalStatusPct)), 100, random)
             && ChillFromHit(damage, critical, threshold, now, attacker, target, area, chillIncreasesColdTaken,
                 includeAllDamage: false, source: 0, maceChillDamage) is { } chilled)

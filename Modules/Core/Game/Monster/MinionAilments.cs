@@ -89,13 +89,14 @@ public static partial class Game
         {
             Loot = loot,
             Chance = ActorScale.Saturate((long)profile.Ignite.Chance + target.Effects[Stat.ChanceToBeIgnitedPct]),
+            CriticalNeedsIgniteChance = profile.Ignite.CriticalNeedsIgniteChance
+                || target.Effects[Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments] != 0,
             Seconds = profile.Ignite.Seconds * MonsterIgnites.SelfDuration(n => target.Effects[n]),
             Min = profile.Ignite.Min * igniteMore, Max = profile.Ignite.Max * igniteMore,
             CriticalMin = profile.Ignite.CriticalMin * igniteMore, CriticalMax = profile.Ignite.CriticalMax * igniteMore,
         };
         if (target.Ignites.TryApply(ignite, critical, now,
-            ActorScale.Saturate((long)target.Effects[Stat.AvoidIgnitePct] + target.Effects[Stat.BaseAvoidIgnitePct]
-                + target.Effects[Stat.AvoidAllElementalStatusPct]),
+            AvoidIgnitePct(target.Effects, critical),
             target.Effects[Stat.ImmuneToIgnite] != 0 || target.Effects[Stat.CannotBeIgnited] != 0, AreaRng(player)))
         {
             if (controlledBlaze)
@@ -119,7 +120,8 @@ public static partial class Game
         if (target.HasCurses && target.Curses.HasActive(now))
             poisonChance = ActorScale.Saturate((long)poisonChance + minion.Monster.Effects[Stat.ChanceToPoisonPctVsCursedEnemies]);
         if (profile.Poison.Seconds > 0 && poisonChance > 0 && RandomRolls.Chance(poisonChance, 100, AreaRng(player))
-            && target.Effects[Stat.CannotBePoisoned] == 0 && !RandomRolls.Chance(target.Effects[Stat.AvoidPoisonPct], 100, AreaRng(player)))
+            && target.Effects[Stat.CannotBePoisoned] == 0 && !RandomRolls.Chance(ActorScale.Saturate(
+                CriticalAilmentAvoidance(target.Effects, critical) + target.Effects[Stat.AvoidPoisonPct]), 100, AreaRng(player)))
         {
             var p = profile.Poison;
             double min = critical ? p.CriticalMin : p.Min, max = critical ? p.CriticalMax : p.Max;

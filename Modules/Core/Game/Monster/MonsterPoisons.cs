@@ -203,7 +203,7 @@ public static partial class Game
         if (!settings.TriggeredSpellPoisonsOnHit && !poisonAgainstVines && !(cursed && Get(Stat.PoisonCursedEnemiesOnHit) != 0)
             && (chance <= 0 || !RandomRolls.Chance((int)Math.Clamp(chance, 0, 100), 100, random))) return false;
         if (target.Mods.Effects[Stat.CannotBePoisoned] != 0) return false;
-        int avoid = target.Mods.Effects[Stat.AvoidPoisonPct];
+        int avoid = ActorScale.Saturate(CriticalAilmentAvoidance(target.Effects, critical) + target.Mods.Effects[Stat.AvoidPoisonPct]);
         if (avoid > 0 && RandomRolls.Chance(avoid, 100, random)) return false;
 
         var ranges = poisonAgainstVines && settings.AllDamageAgainstVines is { } vines
