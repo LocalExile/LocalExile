@@ -429,6 +429,7 @@ public static partial class MapEssences
 
     static async Task RefreshStats(Player c)
     {
+        MarkPlayerStats(c, PlayerStatStep.Sources);
         c.Pools = PoolsFor(c, c.Pools.Level);
         c.ApplyMovementSpeed();
         await SendPlayerStatSnapshot(c, () => PlayerStatsOffFrames(c), null);

@@ -278,6 +278,7 @@ public static partial class MapTorment
                 InstanceEntities.AddBuff(player.Id, buff, TormentCatalog.PossessedPlayerBuff), "torment: player possessed");
         foreach (ushort buff in remove)
             await SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, buff), "torment: possession ends");
+        MarkPlayerStats(player, PlayerStatStep.Sources);
         player.Pools = PoolsFor(player, player.Pools.Level);
         player.ApplyMovementSpeed();
         await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player), null);
@@ -300,6 +301,7 @@ public static partial class MapTorment
         await SendWorldRecord(player, player.Id,
             InstanceEntities.RemoveBuff(player.Id, buffInstance), "torment: possession cancelled");
         using var fresh = new PlayerStatScope(player, fresh: true);
+        MarkPlayerStats(player, PlayerStatStep.Sources);
         player.Pools = PoolsFor(player, player.Pools.Level);
         player.ApplyMovementSpeed();
         await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player), null);
