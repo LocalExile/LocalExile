@@ -965,6 +965,12 @@ public static partial class Game
                 ? LeechSources.Coefficients("energy_shield", LeechStat, !spell, weaponLocal is null ? null : weaponLocal.GetValueOrDefault)
                 : DamagePacket.Empty;
             bool canAddDamage = !rawDamage.IsZero && Raw(Stat.BaseDealNoDamage) == 0 && addedDamageEffectiveness > 0;
+            DamageRange againstBleeding = default;
+            if (canAddDamage && !spell && golem.Definition.Kind == "Clone")
+            {
+                int min = Math.Max(0, mods[Stat.MinimumAddedPhysicalDamageVsBleedingEnemies]);
+                againstBleeding = new(min, Math.Max(min, mods[Stat.MaximumAddedPhysicalDamageVsBleedingEnemies]));
+            }
             bool drillneck = !spell && projectile is not null && golem.Definition.Kind == "Clone"
                 && golem.Weapon is { Bow: true } && mods[Stat.ArrowDamagePlus50PctVsPiercedTargets] != 0;
             var profile = BuildHitProfile(0) with { AgainstPierced = PiercedAlternative(0) };
@@ -1038,6 +1044,7 @@ public static partial class Game
                 return new(ignite, bleed, poison, chance, AilmentStat(Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies),
                     penetration, lifeLeech, shieldLeech)
                 {
+                    AddedPhysicalAgainstBleeding = againstBleeding,
                     HitWithAddedDamage = canAddDamage ? WithAddedDamage : null,
                 };
 

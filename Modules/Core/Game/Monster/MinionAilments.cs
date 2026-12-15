@@ -10,6 +10,7 @@ public static partial class Game
     {
         public GolemState.Ability? AgainstPierced { get; init; }
         public GolemState.Ability? AgainstBlinded { get; init; }
+        public DamageRange AddedPhysicalAgainstBleeding { get; init; }
         public GolemState.Ability? AgainstAbyssal { get; init; }
         public Func<DamageRange, DamageRange, DamageRange, int, DamageRange, DamagePacket>? HitWithAddedDamage { get; init; }
     }
@@ -20,6 +21,8 @@ public static partial class Game
     {
         if (profile?.HitWithAddedDamage is not { } resolve) return ability.Attack.Damage;
         var added = PoachersAddedPhysical(target, now).Add(addedPhysical);
+        if (!profile.AddedPhysicalAgainstBleeding.IsZero && target.Bleeds.IgnitedAt(now))
+            added = added.Add(profile.AddedPhysicalAgainstBleeding);
         if (added.IsZero && addedFire.IsZero && addedChaos.IsZero && addedLightning.IsZero && hitIncrease == 0) return ability.Attack.Damage;
         var hit = resolve(added, addedFire, addedChaos, hitIncrease, addedLightning);
         return MinionDamageScalings.TryGetValue(ability, out var scaling) && scaling.HitMore != 1
