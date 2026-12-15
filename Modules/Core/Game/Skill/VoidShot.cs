@@ -161,7 +161,7 @@ public static partial class Game
                 SourceSkill = source.Id,
                 Valid = () => player.ProjectileActive(epoch) && player.PlayerLife > 0,
                 VoidShotArrival = (at, arrived) => ApplyWeaponAreaTriggerHitLocked(player, session, source.Id, gem,
-                    at, 18, arrived, AttackHand.Main, "Void Shot", snapshot: snapshot),
+                    at, 18, arrived, AttackHand.Main, "Void Shot", useSkillCoefficients: true, snapshot: snapshot),
             },
         });
 
@@ -191,11 +191,12 @@ public static partial class Game
         var weapon = snapshot?.Weapon ?? (hand == AttackHand.Off
             ? WeaponIn(player, ActiveOffHand(player)) ?? WeaponFor(player)
             : WeaponFor(player));
+        bool isMelee = SkillsFor(player).HasType(gem.Effect, "Melee");
         var baseDamage = weapon.HitDamage(playerStats);
         if (useSkillCoefficients)
         {
             var coefficients = SkillsFor(player).DamageCoefficients(gem.Effect, gem.Level);
-            baseDamage = SupportedAttackDamage.Raw(weapon, Get, new(0), coefficients.Base, coefficients.Added, melee: true);
+            baseDamage = SupportedAttackDamage.Raw(weapon, Get, new(0), coefficients.Base, coefficients.Added, melee: isMelee);
         }
         if (baseDamage.IsZero) return 0;
 
@@ -206,8 +207,8 @@ public static partial class Game
             .Select(s => (s.Key, s.Value)).ToList();
         var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
         var packet = PlayerHitDamage.Resolve(baseDamage, Get, conversion,
-            spell: false, area: true, projectile: SkillsFor(player).HasType(gem.Effect, "Projectile"),
-            supportModifiers: modifiers, skillTypes: types);
+            spell: false, melee: isMelee, area: true, projectile: SkillsFor(player).HasType(gem.Effect, "Projectile"),
+            supportModifiers: modifiers, skillTypes: types, wieldingWand: weapon.WieldingWand, wieldingBow: weapon.Bow);
         int areaMorePct = gem.Stats.GetValueOrDefault(Stat.ActiveSkillAreaDamagePlusPctFinal);
         if (areaMorePct != 0) packet = packet.Scale(Math.Max(0, 1 + areaMorePct / 100d));
         if (packet.IsZero) return 0;

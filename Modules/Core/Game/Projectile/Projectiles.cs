@@ -1884,7 +1884,7 @@ public static partial class Game
                         await GameEvents.RunBreakablesHit(Player, (bx, by), 3);
                     });
                 }
-                if (value.Reason == ProjectileEndReason.Distance
+                if (value.Reason is ProjectileEndReason.Distance or ProjectileEndReason.Terrain
                     && p.Use.Payload is ProjectileOffense { VoidShotArrival: { } arrive })
                     arrive((x, y), value.At / (double)ProjectileRuntime.QuantaPerSecond);
                 if (value.Reason == ProjectileEndReason.Returned && p.Use.Payload is ProjectileOffense { VenomGyre: { } caught })

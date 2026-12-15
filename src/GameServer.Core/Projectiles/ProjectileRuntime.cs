@@ -49,8 +49,9 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             if (speeds.Count != use.Profile.Count)
                 throw new ArgumentException("Speed count must match initial projectile count.", nameof(use));
             foreach (double s in speeds)
-                if (!double.IsFinite(s) || s <= 0)
-                    throw new ArgumentOutOfRangeException(nameof(use), "Per-projectile speed must be finite and positive.");
+                if (!double.IsFinite(s) || s <= 0
+                    || use.Profile.Acceleration < 0 && s * s + 2 * use.Profile.Acceleration * use.Profile.Range <= 1e-6)
+                    throw new ArgumentOutOfRangeException(nameof(use), "Per-projectile speed must be finite and positive across its range.");
         }
         long useId = ++sequence, emission = ++sequence;
         // One sample per released use, independent of spread, damage and child RNG streams.
@@ -139,11 +140,13 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
 
     static void Validate(ProjectileProfile p)
     {
+        double minSpeed = p.Speed * (1 - p.SpeedVariationPercent / 100d);
         if (p.Count is < 0 or > 256 || p.Count == 0 && p.LaunchArea is null || !double.IsFinite(p.Speed) || p.Speed <= 0
             || !double.IsFinite(p.Range) || p.Range <= 0 || !double.IsFinite(p.Radius) || p.Radius < 0
             || !double.IsFinite(p.ForkAfterDistance) || p.ForkAfterDistance < 0
             || p.Lifetime <= 0 || p.SequentialDelay < 0 || p.ReturnChancePercent is < 0 or > 100
-            || !double.IsFinite(p.Acceleration) || p.Acceleration < 0
+            || !double.IsFinite(p.Acceleration)
+            || p.Acceleration < 0 && (p.Returns || p.ReturnChancePercent > 0 || minSpeed * minSpeed + 2 * p.Acceleration * p.Range <= 1e-6)
             || p.SpeedVariationPercent is < 0 or > 99
             || p.ReturnRolls is { } rolls && rolls.Count < p.Count
             || !double.IsFinite(p.ReturnSpeedMultiplier) || p.ReturnSpeedMultiplier <= 0
@@ -337,18 +340,21 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     {
         if (p.WaitUntil > now) return;
         double distance = Math.Min(p.Remaining, TravelDistance(p, seconds));
-        p.Speed += seconds * p.Acceleration;
+        p.Speed = Math.Max(0, p.Speed + seconds * p.Acceleration);
         p.Position += p.Direction * distance;
         p.Remaining -= distance;
         p.Distance += distance;
     }
 
-    static double TravelDistance(ProjectileEntity p, double seconds) =>
-        seconds * (p.Speed + .5 * p.Acceleration * seconds);
+    static double TravelDistance(ProjectileEntity p, double seconds)
+    {
+        if (p.Acceleration < 0) seconds = Math.Min(seconds, -p.Speed / p.Acceleration);
+        return seconds * (p.Speed + .5 * p.Acceleration * seconds);
+    }
 
     static double TravelSeconds(ProjectileEntity p, double distance) =>
         p.Acceleration == 0 ? distance / p.Speed
-            : 2 * distance / (p.Speed + Math.Sqrt(p.Speed * p.Speed + 2 * p.Acceleration * distance));
+            : 2 * distance / (p.Speed + Math.Sqrt(Math.Max(0, p.Speed * p.Speed + 2 * p.Acceleration * distance)));
 
     // A step commits just one contact. Search changed flights first, then only the flights that can still beat
     // or tie the best time. A deferred time never decides a contact: the winning sweep always uses this step.
@@ -544,7 +550,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             var endPosition = end == actorHorizon ? sweep.To : end == Now ? sweep.From : actor.Position(end);
             var endGap = to - endPosition;
             long at;
-            if (p.Acceleration > 0 && stepSeconds > 0 && endPosition != sweep.From)
+            if (p.Acceleration != 0 && stepSeconds > 0 && endPosition != sweep.From)
             {
                 var actorTravel = (endPosition - sweep.From) * (travelSeconds / stepSeconds);
                 var linear = to - p.Position - curve - actorTravel;
