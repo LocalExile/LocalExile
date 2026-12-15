@@ -284,6 +284,8 @@ public static partial class Game
         if (flaskSources.Count > 0 || hasOnslaught)
             foreach (var (stat, value) in UtilityFlasks.Strongest(utility))
                 AddStat(stat, value);
+        if (values.GetValueOrDefault(Stat.CurrentlyHasOnslaught) != 0)
+            AddStat(Stat.BaseAvoidChillPct, values.GetValueOrDefault(Stat.BaseAvoidChillPctWhileHaveOnslaught));
         if (golem.CombatCharges is { } charges)
         {
             int frenzy = charges.Held(ChargeType.Frenzy);
