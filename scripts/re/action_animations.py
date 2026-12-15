@@ -18,6 +18,7 @@
 # none of the routines is reached within two calls. A cmov between two rows prints both ("Melee|Backstab").
 # Needs capstone and pefile.
 import bisect, json, os, re, sqlite3, struct, sys
+from pathlib import Path
 
 import pefile
 from capstone import CS_ARCH_X86, CS_MODE_64, Cs
@@ -249,7 +250,7 @@ def exile_action_types(db):
 
 
 def main():
-    db = sqlite3.connect(f"file:{os.path.join(REPO, 'data', 'client.db')}?mode=ro", uri=True)
+    db = sqlite3.connect(Path(REPO, "data", "client.db").resolve().as_uri() + "?mode=ro", uri=True)
     anim = {r[0]: r[1] for r in db.execute("SELECT _row, Id FROM Animation")}
     reg = registry()
     for name in NAMES or exile_action_types(db):

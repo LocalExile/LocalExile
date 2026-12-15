@@ -100,7 +100,9 @@ public static partial class Game
         double contact = startedAt + castMs / 1000d
             * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
         ProjectilesFor(player).ScheduleVaalBlight(gem.Id, source, aim, contact,
-            () => current() && player.ActionInterruptionGeneration == vaalUse.RecoveryGeneration, vaalUse.PactDamageMore);
+            () => current() && player.ActionInterruptionGeneration == vaalUse.RecoveryGeneration,
+            () => CharacterPlayerStats(player), vaalUse.PactDamageMore,
+            () => SpellCentre(player, source.Effect, player.Walk.Position(ProjectileWorldTime(player)), aim));
     }
 
     static double BlightRegenerationFactor(SpawnedMonster monster, double from, double to)
