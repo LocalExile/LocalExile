@@ -296,14 +296,10 @@ public static partial class Game
             "blind" => fx[Stat.CannotBeBlinded] != 0,
             "exposure" => fx[Stat.ImmuneToExposure] != 0,
             "wither" => fx[Stat.ImmuneToWither] != 0,
-            "chill" => fx[Stat.ImmuneToChill] != 0 || fx[Stat.BaseImmuneToChill] != 0
-                || fx[Stat.CannotBeChilled] != 0 || fx[Stat.BaseCannotBeChilled] != 0,
-            "freeze" => fx[Stat.ImmuneToFreeze] != 0 || fx[Stat.BaseImmuneToFreeze] != 0
-                || fx[Stat.CannotBeFrozen] != 0 || fx[Stat.BaseCannotBeFrozen] != 0,
-            "shock" => fx[Stat.ImmuneToShock] != 0 || fx[Stat.BaseImmuneToShock] != 0
-                || fx[Stat.CannotBeShocked] != 0 || fx[Stat.BaseCannotBeShocked] != 0,
-            "ignite" => fx[Stat.ImmuneToIgnite] != 0 || fx[Stat.BaseImmuneToIgnite] != 0
-                || fx[Stat.CannotBeIgnited] != 0 || fx[Stat.BaseCannotBeIgnited] != 0,
+            "chill" => PlayerElementalAilments.Immune(PlayerElementalAilments.Kind.Chill, key => fx[key]),
+            "freeze" => PlayerElementalAilments.Immune(PlayerElementalAilments.Kind.Freeze, key => fx[key]),
+            "shock" => PlayerElementalAilments.Immune(PlayerElementalAilments.Kind.Shock, key => fx[key]),
+            "ignite" => PlayerElementalAilments.Immune(PlayerElementalAilments.Kind.Ignite, key => fx[key]),
             "bleed" or "bleeding" => fx[Stat.ImmuneToBleeding] != 0 || fx[Stat.VirtualImmuneToBleeding] != 0,
             "poison" => fx[Stat.ImmuneToPoison] != 0 || fx[Stat.CannotBePoisoned] != 0,
             "curse" => fx[Stat.ImmuneToCurses] != 0,

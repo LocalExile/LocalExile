@@ -100,9 +100,7 @@ public static partial class Game
             if (ReferenceEquals(other, killed) || other.Dead || other.Life == 0 || !other.Hostile || other.Invulnerable)
                 continue;
             if (Dist(other.Walk.Position(now), at) > BerekIgniteSpreadRadius) continue;
-            if (other.Effects[Stat.ImmuneToIgnite] != 0
-                || other.Effects[Stat.CannotBeIgnited] != 0
-                || other.Effects[Stat.BaseCannotBeIgnited] != 0)
+            if (CannotBeIgnited(other.Effects))
                 continue;
             if (other.Ignites.Add(now, dps, duration, loot, spreadOwner: player))
             {

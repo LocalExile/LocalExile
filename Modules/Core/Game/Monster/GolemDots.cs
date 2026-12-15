@@ -297,8 +297,7 @@ public static partial class Game
     }
 
     static bool CanIgniteMinion(MonsterModEffects target) =>
-        target[Stat.ImmuneToIgnite] == 0 && target[Stat.CannotBeIgnited] == 0
-        && target[Stat.BaseCannotBeIgnited] == 0;
+        !CannotBeIgnited(target);
 
     static void AddGolemIgniteLocked(Player player, GolemState.Golem golem, uint attacker, double now,
         double damagePerSecond, double seconds)

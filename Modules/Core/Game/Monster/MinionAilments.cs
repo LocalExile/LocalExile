@@ -96,7 +96,7 @@ public static partial class Game
         if (target.Ignites.TryApply(ignite, critical, now,
             ActorScale.Saturate((long)target.Effects[Stat.AvoidIgnitePct] + target.Effects[Stat.BaseAvoidIgnitePct]
                 + target.Effects[Stat.AvoidAllElementalStatusPct]),
-            target.Effects[Stat.ImmuneToIgnite] != 0 || target.Effects[Stat.CannotBeIgnited] != 0, AreaRng(player)))
+            CannotBeIgnited(target.Effects), AreaRng(player)))
         {
             if (controlledBlaze)
             {
