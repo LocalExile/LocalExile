@@ -259,6 +259,24 @@ public sealed partial class DelveModule : IModule
             deepestDepth: deepest, mineshaftDepth: mineshaft, soloDepth: deepest, flag: flag);
     }
 
+    static int[] _dynamiteRarityPcts = [100, 30, 15, 3];
+
+    static void LoadDynamiteDamagePcts()
+    {
+        if (!ClientTables.Has("DelveDynamite")) return;
+        foreach (var row in ClientTables.Table("DelveDynamite"))
+        {
+            if (row.IntOrNull("__col4") is int normal and > 0
+                && row.IntOrNull("__col5") is int magic and > 0
+                && row.IntOrNull("__col6") is int rare and > 0
+                && row.IntOrNull("__col7") is int unique and > 0)
+            {
+                _dynamiteRarityPcts = [normal, magic, rare, unique];
+                return;
+            }
+        }
+    }
+
     /// <summary>This module's game data, built in a fixed order when it loads: before the Gateway listens, as the
     /// Gateway's own (WorldLoader). Tests that use the module call it once.</summary>
     public static void LoadData()
@@ -266,9 +284,9 @@ public sealed partial class DelveModule : IModule
         LoadDelveModuleData();
         LoadDelveRoutesData();
         DelveEquipment.LoadDelveProgressData();
+        LoadDynamiteDamagePcts();
     }
 
-    /// <inheritdoc/>
     static VendorStock.Window OpenAzuriteShop(VendorStock.NpcWindowContext ctx)
     {
         int depth = int.TryParse(CharacterSaves.ModuleData(ctx.Character, DepthKey), out int d) ? d : 0;
@@ -308,6 +326,7 @@ public sealed partial class DelveModule : IModule
         };
     }
 
+    /// <inheritdoc/>
     public void Load(IModuleContext module)
     {
         LoadData();
@@ -834,12 +853,13 @@ public sealed partial class DelveModule : IModule
             {
                 if (!m.Hostile || m.Dead || m.Life <= 0) continue;
                 // DelveDynamite columns 4..7, in MonsterRarity order.
+                var pcts = _dynamiteRarityPcts;
                 int percent = m.Rarity switch
                 {
-                    MonsterRarity.Normal => 100,
-                    MonsterRarity.Magic => 30,
-                    MonsterRarity.Rare => 15,
-                    _ => 3
+                    MonsterRarity.Normal => pcts[0],
+                    MonsterRarity.Magic => pcts[1],
+                    MonsterRarity.Rare => pcts[2],
+                    _ => pcts[3]
                 };
                 int baseDamage = (int)Math.Clamp(Math.Round(m.MaxLife * (percent / 100d) * (dmgPct / 100d)), 1, int.MaxValue);
                 await global::Game.HitMonster(player, id, m, baseDamage, "Delve Dynamite", log: false);
