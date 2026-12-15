@@ -400,7 +400,9 @@ public static partial class Game
                 int Raw(uint stat) => effects[stat] + GolemStat(supported.Stats, stat);
                 int Get(uint stat) => PanelStats.Of(stat, Raw);
                 if (damage > 0) MinionExposureOnHitLocked(beast.Own, t, mitigated, now, random);
-                t.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(t), now, Get, stat => t.Effects[stat], random);
+                double ailmentArea = Raw(Stat.ElementalStatusEffectAuraRadius) > 0
+                    ? SkillArea.Modifier(Raw, a.Spell) : 1;
+                t.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(t), now, Get, stat => t.Effects[stat], random, ailmentArea);
                 HitDebuffsOnHitLocked(t, Get, a.Spell, critical, now, random,
                     targetWasFullLife: false, minionAttack: !a.Spell && !a.Secondary);
                 WitherOnHitLocked(t, Get, now, random);
