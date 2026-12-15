@@ -372,24 +372,12 @@ public static partial class Game
         if (totem is null || !totem.Alive(now) || directDamage <= 0 || !target.Hostile || target.Invulnerable
             || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0)
             return;
-        long extraLife = 0, extraEs = 0;
+        var (extraLife, _, extraEs) = sources.TargetBonuses(target, now);
         if (sources.Attack && target.HasCurses)
-            extraLife = Math.Max(0, target.Curses[Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad]);
-        if (sources.LifeLeechVsBleeding > 0 && target.Bleeds.IgnitedAt(now)) extraLife += sources.LifeLeechVsBleeding;
-        if (sources.LifeLeechVsShocked > 0 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0)
-            extraLife += sources.LifeLeechVsShocked;
-        if (sources.LifeLeechVsChilled > 0 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
-            extraLife += sources.LifeLeechVsChilled;
-        if (sources.LifeLeechVsMaimed > 0 && target.MaimedUntil > now) extraLife += sources.LifeLeechVsMaimed;
-        if (sources.LifeLeechVsCursed > 0 && target.HasCurses && target.Curses.HasActive(now))
-            extraLife += sources.LifeLeechVsCursed;
-        if (sources.EnergyShieldLeechVsFrozen > 0 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0)
-            extraEs += sources.EnergyShieldLeechVsFrozen;
-        if (sources.Spell && sources.EnergyShieldLeechFromSpellPerCurse > 0 && target.HasCurses)
-            extraEs += (long)sources.EnergyShieldLeechFromSpellPerCurse * TargetStateSnapshot.CountActiveCurses(target, now);
+            extraLife += Math.Max(0, target.Curses[Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad]);
         var amounts = sources.Amounts(taken, directDamage, extraLife, 0, extraEs);
-        if (critical && sources.LifeLeechOnAttackCritical > 0 && taken.MinTotal > 0)
-            amounts.Life += directDamage * (sources.LifeLeechOnAttackCritical / 10000d);
+        if (critical && taken.MinTotal > 0)
+            amounts.Life += directDamage * (((long)sources.LifeLeechOnAttackCritical + sources.LifeLeechOnCritical) / 10000d);
         amounts.Life += sources.OverkillLife(directDamage, targetLifeBefore);
         if (critical && sources.NoLifeLeechOnCritical || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0)
             amounts.Life = 0;
