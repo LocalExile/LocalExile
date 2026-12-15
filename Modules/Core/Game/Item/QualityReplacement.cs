@@ -45,21 +45,8 @@ static class QualityReplacement
         return values;
     }
 
-    static readonly uint Murderous = ItemCatalog.ComputeHash32("Metadata/Items/Jewels/JewelAbyssMelee");
-    static readonly uint Searching = ItemCatalog.ComputeHash32("Metadata/Items/Jewels/JewelAbyssRanged");
-    static readonly uint Hypnotic = ItemCatalog.ComputeHash32("Metadata/Items/Jewels/JewelAbyssCaster");
-
     static ItemModStats.DerivedValue[]? Work(Item item, ModCatalog mods)
     {
-        List<ItemModStats.DerivedValue>? socketed = null;
-        void PerEye(uint type, uint target, int value)
-        {
-            long sum = 0;
-            foreach (var socket in item.Sockets)
-                if (socket is { Colour: SocketColour.Abyss, Gem: { } jewel } && jewel.TypeHash == type)
-                    sum += value;
-            if (sum != 0) (socketed ??= []).Add(new(target, ActorScale.Saturate(sum), Local: true));
-        }
         long quality = item.Quality;
         List<(int Rule, long Value)>? found = null;
         foreach (var mod in ItemModStats.AllMods(item))
@@ -68,19 +55,10 @@ static class QualityReplacement
                 {
                     uint id = row.Stats[s].Id;
                     if (id == Stat.LocalItemQualityPlus) { quality += mod.Values[s]; continue; }
-                    switch (id)
-                    {
-                        case Stat.LocalPhysicalDamagePlusPctPerSocketedMurderousJewel:
-                            PerEye(Murderous, Stat.LocalPhysicalDamagePlusPct, mod.Values[s]); continue;
-                        case Stat.LocalAttackSpeedPlusPctPerSocketedSearchingJewel:
-                            PerEye(Searching, Stat.LocalAttackSpeedPlusPct, mod.Values[s]); continue;
-                        case Stat.LocalCriticalStrikeChancePlusPctPerSocketedHypnoticJewel:
-                            PerEye(Hypnotic, Stat.LocalCriticalStrikeChancePlusPct, mod.Values[s]); continue;
-                    }
                     for (int rule = 0; rule < Rules.Length; rule++)
                         if (Rules[rule].Source == id) { (found ??= []).Add((rule, mod.Values[s])); break; }
                 }
-        if (found is null || quality <= 0) return socketed?.ToArray();
+        if (found is null || quality <= 0) return null;
         var values = new ItemModStats.DerivedValue[found.Count];
         for (int i = 0; i < found.Count; i++)
         {
@@ -88,6 +66,6 @@ static class QualityReplacement
             long total = value * (quality / Rules[rule].Step);
             values[i] = new(Rules[rule].Target, (int)Math.Clamp(total, int.MinValue, int.MaxValue), Rules[rule].Local);
         }
-        return socketed is null ? values : [.. values, .. socketed];
+        return values;
     }
 }

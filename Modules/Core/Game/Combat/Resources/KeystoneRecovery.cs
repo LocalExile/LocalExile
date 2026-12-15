@@ -112,7 +112,7 @@ public static partial class Game
             && get(Stat.SkillNoCostOrReservation) == 0 ? 3 : 0;
     }
 
-    internal static double LifeRegenerationKeystoneFactor(Func<uint, int> get) =>
+    static double LifeRegenerationKeystoneFactor(Func<uint, int> get) =>
         PanelStats.ZealotsOath(get) ? 1 : (get(Stat.KeystoneEternalYouth) != 0 ? .5 : 1)
             * (HasSacrificeOfBlood(get) ? .5 : 1);
 
