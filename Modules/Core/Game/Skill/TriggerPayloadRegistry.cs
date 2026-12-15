@@ -194,7 +194,7 @@ public static partial class Game
         new("arrow-rain", TriggerPayloadKind.ArrowRain, TriggerPayloadSources.SpellOrItem | TriggerPayloadSources.BowAttack,
             l => TriggeredArrowRain(l.Effect), PrepareArrowRainRoute, WrapTriggerbots: false),
         new("zone-spell", TriggerPayloadKind.ZoneSpell, TriggerPayloadSources.SpellOrItem,
-            l => l.Effect is FrostShieldEffect or SigilOfPowerEffect && l.Gem.Stats.GetValueOrDefault(Stat.IsTotem) == 0,
+            l => l.Effect is FrostShieldEffect or SigilOfPowerEffect or PetrificationStatueEffect && l.Gem.Stats.GetValueOrDefault(Stat.IsTotem) == 0,
             PrepareZoneSpellRoute, WrapTriggerbots: false),
         new("self-buff", TriggerPayloadKind.SelfBuff, TriggerPayloadSources.SpellOrItem | TriggerPayloadSources.Automation,
             l => IsTriggerSelfBuffEffect(l.Effect), PrepareSelfBuffRoute, WrapTriggerbots: false),

@@ -209,6 +209,8 @@ public static partial class Game
     {
         if (ctx.AllowDead) return null;
         string effectId = SkillsFor(ctx.Player).EffectId(ctx.Gem.Effect)!;
+        if (effectId == PetrificationStatueEffect)
+            return () => _ = CastPetrificationStatue(ctx.Player, ctx.SkillId, ctx.Aim, ctx.Current);
         return () => CastZoneSpell(ctx.Player, effectId, ctx.SkillId, ctx.Aim, ctx.Current);
     }
 
