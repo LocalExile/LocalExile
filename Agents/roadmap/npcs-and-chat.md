@@ -22,7 +22,6 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Start:** the remaining quest reward offers and offer 8's magic-armour choices.
   NPCDialogueWindow's option handler is `0x1407253a0` / `0x140720d10`.
   Ordinary shops persist stock and Kirac accepts paid refreshes.
-  Live checks remain for merchant highlights, vendor speech, Black Market reveals and partial exchange claims.
   Special and influenced maps remain open.
   Measure generation weights and progression transitions against the documented local assumptions.
   Common vendor recipes and transactional quoted settlement are implemented.

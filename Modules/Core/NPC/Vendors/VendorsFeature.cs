@@ -18,13 +18,27 @@ static class VendorsFeature
     static readonly InstanceInventories.Slot AsyncTradeTab = new(83, 0x0f, 12, 12);
     static readonly ConditionalWeakTable<OpenShop, AsyncTradeShop> AsyncTradeShops = new();
     static readonly ConditionalWeakTable<Player, AsyncTradeTarget> AsyncTradeTargets = new();
-    static readonly ushort? MarketplacePurchaseSound = ClientTables.TableOrEmpty("SoundEffects")
-        .Where(r => r.TextOrNull("Id") == "MarketplacePurchaseItem").Select(r => checked((ushort?)r.Index)).FirstOrDefault();
     static readonly Regex AsyncPricePattern = new(@"^\s*~(?:b/o|price|exact)\s+(\d+)\s+(.+?)\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     static readonly Regex AsyncTagLinePattern = new(@"^\s*~(?:b/o|price|exact|skip)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     static readonly object NoteCodeGate = new();
     static object? _noteCodeRevision;
     static Dictionary<string, int> _noteCodes = new(StringComparer.OrdinalIgnoreCase);
+    static object? _soundRevision;
+    static ushort? _marketplacePurchaseSound;
+
+    static ushort? MarketplacePurchaseSound()
+    {
+        lock (NoteCodeGate)
+        {
+            if (Equals(_soundRevision, ClientTables.CacheKey)) return _marketplacePurchaseSound;
+            _marketplacePurchaseSound = ClientTables.TableOrEmpty("SoundEffects")
+                .Where(r => r.TextOrNull("Id") == "MarketplacePurchaseItem")
+                .Select(r => checked((ushort?)r.Index))
+                .FirstOrDefault();
+            _soundRevision = ClientTables.CacheKey;
+            return _marketplacePurchaseSound;
+        }
+    }
 
     sealed record AsyncTradeListing(int StashTab, uint StashItemId, uint CurrencyHash, uint CurrencyAmount, bool IsGold, string ExpectedItemJson);
     sealed record AsyncTradeTarget(string OwnerAccount, string League, AsyncTradeListing Listing);
@@ -374,7 +388,7 @@ static class VendorsFeature
         {
             asyncShop.Listings.Remove((tabOrdinal, id));
             AsyncTradeTargets.Remove(player);
-            if (MarketplacePurchaseSound is { } sound)
+            if (MarketplacePurchaseSound() is { } sound)
                 await Send(player, InstanceProtocol.PlaySoundEffect(0, sound), "0x01c9 MarketplacePurchaseItem");
             await Send(player, InstanceEntities.Gold(stash.Gold), "0x02aa merchant purchase gold balance");
             await Send(player, InstanceVendors.VendorDialogue(InstanceVendors.DialogueEvent.AsyncBuyItem),
@@ -960,11 +974,13 @@ static class VendorsFeature
     {
         // Local hideout visits carry no search result. Only a sole listing or the buyer's own retry is unambiguous.
         AsyncTradeTargets.Remove(player, out var pending);
-        if (pending is null ? merchant.Listings.Count != 1
-            : pending.OwnerAccount != merchant.OwnerAccount || pending.League != merchant.League) return null;
+        bool matchesPending = pending is not null
+            && string.Equals(pending.OwnerAccount, merchant.OwnerAccount, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(pending.League, merchant.League, StringComparison.OrdinalIgnoreCase);
+        if (!matchesPending && merchant.Listings.Count != 1) return null;
         foreach (var (key, (item, listing)) in merchant.Listings)
         {
-            if (pending is not null && listing != pending.Listing) continue;
+            if (matchesPending && listing != pending!.Listing) continue;
             int tab = listing.StashTab;
             if (!stash.IsShownTab(tab) || !stash.IsPublic(tab) || stash.TabType(tab) != StashRules.Trade
                 || stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == listing.StashItemId) is not { } current
