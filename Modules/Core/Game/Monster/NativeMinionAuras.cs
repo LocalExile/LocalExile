@@ -114,7 +114,8 @@ public static partial class Game
                  (Stat.SpellMaximumAddedLightningDamage, Get(Stat.SpellMaximumAddedLightningDamage))]);
         var state = NativeMinionAuraStates.GetOrCreateValue(fighter);
         state.Auras = [aura];
-        state.Until = ability.Effect == 5906 ? now + Get(Stat.BaseSkillEffectDuration) / 1000.0 : double.PositiveInfinity;
+        state.Until = ability.Effect == 5906 ? now + SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration),
+            _ => 0, key => Get(key) + GolemStat(fighter.Own, key), DurationKinds(player, ability.Effect)) : double.PositiveInfinity;
         if (ability.Effect == 5906) fighter.WrathUntil = state.Until;
         if (player.Minions.All.FirstOrDefault(minion => minion.Id == fighter.Id) is { } source)
             SyncNativeMinionAuras(player, source, now);
