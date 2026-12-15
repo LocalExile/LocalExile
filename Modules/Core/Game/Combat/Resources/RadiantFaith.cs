@@ -242,16 +242,17 @@ public static partial class Game
         return NearbyPeerRadiantFaith(owner, at, now, active, armour, shield);
     }
 
-    internal static void ApplyMinionRadiantFaith(Player owner, GolemState.Golem minion, double now)
+    internal static void ApplyMinionRadiantFaith(Player owner, GolemState.Golem minion, double now, (int X, int Y)? spawnAt = null)
     {
         IReadOnlyDictionary<uint, int>? playerStats = null;
-        ApplyMinionRadiantFaithCore(owner, minion, now, refreshIfChanged: false, ref playerStats);
+        ApplyMinionRadiantFaithCore(owner, minion, now, refreshIfChanged: false, ref playerStats, spawnAt);
     }
 
     static void ApplyMinionRadiantFaithCore(Player owner, GolemState.Golem minion, double now,
-        bool refreshIfChanged, ref IReadOnlyDictionary<uint, int>? playerStats)
+        bool refreshIfChanged, ref IReadOnlyDictionary<uint, int>? playerStats, (int X, int Y)? spawnAt = null)
     {
-        var (targetArmour, targetEs) = RadiantFaithForAlly(owner, minion.Monster?.Walk.Position(now) ?? owner.Walk.Position(now), now);
+        var at = spawnAt ?? minion.Monster?.Walk.Position(now) ?? owner.Walk.Position(now);
+        var (targetArmour, targetEs) = RadiantFaithForAlly(owner, at, now);
         bool hadBefore = MinionRadiantFaithStates.TryGetValue(minion, out var applied);
         if (!hadBefore && targetArmour == 0 && targetEs == 0) return;
 
