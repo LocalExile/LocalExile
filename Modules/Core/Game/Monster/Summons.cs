@@ -1045,6 +1045,7 @@ public static partial class Game
         if (animated is not null)
         {
             fighter.Equipment = animated.Equipment;
+            fighter.AnimatedLingeringBlade = animated.BladeSource is not null || replacement?.Old.AnimatedLingeringBlade == true;
             var catalog = ItemsFor(player);
             bool inheritGloves = definition.Family == "Clone"
                 && fighter.Equipment.GetValueOrDefault(PlayerInventories.Offhand1) is { } quiver
