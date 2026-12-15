@@ -16,6 +16,7 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     public static readonly TimeSpan DefaultPruneInterval = TimeSpan.FromSeconds(15);
 
     readonly Dictionary<(ulong Id, long Created, string? SoloOwner), InstanceState> _instances = [];
+    int _holderCount;
 
     /// <summary>Current UTC timestamp from this store's clock.</summary>
     public DateTimeOffset Now => clock.GetUtcNow();
@@ -51,16 +52,29 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
             {
                 var presence = _instances.Where(e => e.Key.Id == id && e.Key.Created == created)
                     .Select(e => e.Value.Presence).FirstOrDefault();
+                var held = holds is not null && _instances.ContainsValue(holds) ? holds : null;
                 _instances[instanceKey] = state = new InstanceState(presence)
                 {
                     EmptySince = now,
-                    Holds = holds is not null && _instances.ContainsValue(holds) ? holds : null,
+                    Holds = held,
                 };
+                if (held is not null) _holderCount++;
             }
-            else if (state.Connections == 0)
+            else
             {
-                // Refresh expiry so an empty instance near its lifetime is not pruned between Prepare and Enter.
-                state.EmptySince = now;
+                // A concurrent entrant can prepare or enter the destination before the holding transfer finishes;
+                // attach the missing hold once under the store lock without introducing cycles.
+                if (state.Holds is null && holds is not null && !ReferenceEquals(holds, state)
+                    && _instances.ContainsValue(holds) && !HoldsTransitively(holds, state))
+                {
+                    state.Holds = holds;
+                    _holderCount++;
+                }
+                if (state.Connections == 0)
+                {
+                    // Refresh expiry so an empty instance near its lifetime is not pruned between Prepare and Enter.
+                    state.EmptySince = now;
+                }
             }
         }
         NotifyClosing(evicted);
@@ -75,11 +89,21 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
                 state.ReleasePreparedLayout();
     }
 
+    static bool HoldsTransitively(InstanceState start, InstanceState target)
+    {
+        for (var current = start; current is not null; current = current.Holds)
+            if (ReferenceEquals(current, target)) return true;
+        return false;
+    }
+
     internal bool Remove(ulong id, long created, string? soloOwner = null)
     {
         InstanceState? removed;
         lock (_instances)
-            _instances.Remove((id, created, soloOwner?.ToUpperInvariant()), out removed);
+        {
+            if (_instances.Remove((id, created, soloOwner?.ToUpperInvariant()), out removed) && removed.Holds is not null)
+                _holderCount--;
+        }
         if (removed is null) return false;
         InstanceEvents.RunInstanceClosing(removed);
         return true;
@@ -144,11 +168,14 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
             if (state.EmptySince is { } t && now - t >= lifetime)
                 (gone ??= new(ReferenceEqualityComparer.Instance)).Add(state);
         // An instance held by one that stays, stays too (and then keeps what it holds), as on Auth.
-        for (bool kept = gone is not null; kept && gone!.Count > 0;)
+        if (_holderCount > 0 && gone is not null)
         {
-            kept = false;
-            foreach (var holder in _instances.Values)
-                if (holder.Holds is { } held && !gone.Contains(holder) && gone.Remove(held)) kept = true;
+            for (bool kept = true; kept && gone.Count > 0;)
+            {
+                kept = false;
+                foreach (var holder in _instances.Values)
+                    if (holder.Holds is { } held && !gone.Contains(holder) && gone.Remove(held)) kept = true;
+            }
         }
         List<(ulong Id, long Created, string? SoloOwner)>? expiredKeys = null;
         List<InstanceState>? evicted = null;
@@ -165,8 +192,11 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
             }
         }
         if (expiredKeys is not null)
-            foreach (var key in expiredKeys)
-                _instances.Remove(key);
+            for (int i = 0; i < expiredKeys.Count; i++)
+            {
+                _instances.Remove(expiredKeys[i]);
+                if (evicted![i].Holds is not null) _holderCount--;
+            }
         return evicted;
     }
 
@@ -449,9 +479,14 @@ public sealed partial class InstanceState
     public volatile List<SavedMonster>? Monsters;
     public int Connections;
     public DateTimeOffset? EmptySince;
+    InstanceState? _holds;
     /// <summary>The instance this one holds, as on Auth (<c>AreaInstanceState.Holds</c>): it is not dropped while this
-    /// one is kept. Set when the store creates this state (<see cref="InstanceStore.Prepare"/>).</summary>
-    public InstanceState? Holds { get; internal init; }
+    /// one is kept. Set when the store creates or attaches the hold (<see cref="InstanceStore.Prepare"/>).</summary>
+    public InstanceState? Holds
+    {
+        get => Volatile.Read(ref _holds);
+        internal set => Volatile.Write(ref _holds, value);
+    }
     readonly Dictionary<string, (uint Id, Item Weapon)> _startWeapons = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Puts a character's start weapon (<see cref="PlayerInventories.StartWeapon"/>) on this instance's ground

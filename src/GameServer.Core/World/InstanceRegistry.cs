@@ -20,6 +20,7 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
     private readonly Dictionary<ulong, AreaInstanceState> _instances = [];
     private readonly Dictionary<(string Character, string League, ushort Area), ulong> _last = [];
     private ulong _nextId = 1;
+    private int _holderCount;
 
     public TimeSpan Lifetime { get; init; } = TimeSpan.FromMinutes(6);
 
@@ -231,6 +232,7 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
     {
         if (inst.EmptySince is not { } t) return Lifetime;
         var left = Lifetime - (now - t);
+        if (_holderCount == 0 || left >= Lifetime) return left;
         // A holder is always newer than what it holds, so this ends.
         foreach (var holder in _instances.Values)
             if (holder.Holds == inst.Id && holder.Id > inst.Id && TimeLeftLocked(holder, now) is var h && h > left) left = h;
@@ -261,9 +263,11 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
         bool town = IsTown(area);
         // Towns use seed 1 (their layout is fixed anyway); other areas the requested seed, else SeedFor's, else random.
         uint seed = town ? 1u : requested != 0 ? requested : SeedFor?.Invoke(area) ?? (uint)Random.Shared.Next(1, int.MaxValue);
+        ulong effectiveHolds = town ? 0 : holds;
         var inst = new AreaInstanceState(_nextId++, area, town, seed, _clock.GetUtcNow(), LeagueKey(league), soloOwner)
-        { Owner = owner, Creator = creator, SinglePlayer = singlePlayer, Holds = town ? 0 : holds };
+        { Owner = owner, Creator = creator, SinglePlayer = singlePlayer, Holds = effectiveHolds };
         _instances[inst.Id] = inst;
+        if (effectiveHolds != 0) _holderCount++;
         return inst;
     }
 
@@ -280,19 +284,26 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
 
     private void Prune()
     {
+        if (_instances.Count == 0) return;
         var now = _clock.GetUtcNow();
-        var gone = _instances.Values.Where(i => i.EmptySince is { } t && now - t >= Lifetime).Select(i => i.Id).ToHashSet();
-        if (gone.Count == 0) return;
+        HashSet<ulong>? gone = null;
+        foreach (var inst in _instances.Values)
+            if (inst.EmptySince is { } t && now - t >= Lifetime)
+                (gone ??= []).Add(inst.Id);
+        if (gone is null) return;
         // An instance held by one that stays, stays too (and then keeps what it holds).
-        for (bool kept = true; kept && gone.Count > 0;)
+        if (_holderCount > 0)
         {
-            kept = false;
-            foreach (var holder in _instances.Values)
-                if (holder.Holds != 0 && !gone.Contains(holder.Id) && gone.Remove(holder.Holds)) kept = true;
+            for (bool kept = true; kept && gone.Count > 0;)
+            {
+                kept = false;
+                foreach (var holder in _instances.Values)
+                    if (holder.Holds != 0 && !gone.Contains(holder.Id) && gone.Remove(holder.Holds)) kept = true;
+            }
         }
         foreach (var id in gone)
         {
-            _instances.Remove(id);
+            if (_instances.Remove(id, out var removed) && removed.Holds != 0) _holderCount--;
             foreach (var key in _last.Where(kv => kv.Value == id).Select(kv => kv.Key).ToList()) _last.Remove(key);
         }
     }
