@@ -10,6 +10,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Burden of Shadows drains Life while equipped after area entry protection ends.
 - Ground items survive logouts, disconnects and crashes. Nearby labels return without replaying drop sounds.
   Docs: [13](../docs/protocol/13-items.md) §5.
+- Sentinel items send the [SentinelDrone component](../docs/protocol/13-items.md#2-the-item-data) (charges spent).
 - Life and mana flasks: recovery over time, flask mods, queueing, full-pool refusal and the drinking sound.
   Docs: [13](../docs/protocol/13-items.md) §8.
 - Flask charges from kills, crits, hits and time; towns and hideouts refill them.

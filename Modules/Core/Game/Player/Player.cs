@@ -1006,6 +1006,7 @@ public static partial class Game
         {
             int effect = sources.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct);
             Add(Stat.RighteousFireSpellDamagePlusPctFinal, ScaleReceivedBuff(rf!.SpellDamageMore, effect));
+            Add(Stat.SpellDamagePlusPct, ScaleReceivedBuff(rf.SpellDamageIncreased, effect));
             Add(Stat.RighteousFireCastSpeedPlusPctFinal, ScaleReceivedBuff(rf.CastSpeedMore, effect));
         }
         if (alwaysIgnite) projected[Stat.AlwaysIgnite] = 1;
@@ -1091,12 +1092,15 @@ public static partial class Game
         {
             int more = Stat.RighteousFireSpellDamagePlusPctFinal is var key
                 ? supported.Stats.GetValueOrDefault(key) : 0;
+            int spellIncreased = supported.Stats.GetValueOrDefault(Stat.RighteousFireSpellDamagePlusPct);
             int castSpeed = supported.Stats.GetValueOrDefault(Stat.RighteousFireCastSpeedPlusPctFinal);
             int radius = RighteousFireRadius(player, supported.Stats);
             SetRighteousFireSupportProfileLocked(player, rf, supported.Stats);
-            bool changed = rf.SpellDamageMore != more || rf.CastSpeedMore != castSpeed || rf.Radius != radius;
+            bool changed = rf.SpellDamageMore != more || rf.SpellDamageIncreased != spellIncreased
+                || rf.CastSpeedMore != castSpeed || rf.Radius != radius;
             if (!changed) return;
             rf.SpellDamageMore = more;
+            rf.SpellDamageIncreased = spellIncreased;
             rf.CastSpeedMore = castSpeed;
             if (rf.Radius != radius)
             {
@@ -1236,6 +1240,7 @@ public static partial class Game
                     RingArt = ringAo,
                     SpellDamageMore = Stat.RighteousFireSpellDamagePlusPctFinal is var key
                         ? supported.Stats.GetValueOrDefault(key) : 0,
+                    SpellDamageIncreased = supported.Stats.GetValueOrDefault(Stat.RighteousFireSpellDamagePlusPct),
                     CastSpeedMore = supported.Stats.GetValueOrDefault(Stat.RighteousFireCastSpeedPlusPctFinal),
                     AuraVisual = auraVisual,
                     EnergyShieldBurnPctPerMinute = Get(Stat.BaseNonlethalFireDamagePctOfMaximumEnergyShieldTakenPerMinute, scalesWithMana ? 0 : 4200),
@@ -2468,8 +2473,8 @@ public static partial class Game
             && StatSourceValues(player).GetValueOrDefault(Stat.ArcaneSurgeDuringManaFlaskEffect) != 0;
         if (changed || arcaneSurgeEnded) RecomputePoolsAndSpeed(player);
         bool endedLifeFlask = ended.Any(e => e.LifePerSecond > 0 && e.BuffRow != 0) && !player.FlaskEffects.AnyLife;
-        bool carrierChanged = ended.Count > 0 && (!player.FlaskEffects.Any || endedLifeFlask)
-            && EffectRules.HasCarrierRules(player, ItemCarrier);
+        bool carrierChanged = ended.Count > 0 && ((!player.FlaskEffects.Any || endedLifeFlask)
+            && EffectRules.HasCarrierRules(player, ItemCarrier) || EffectRules.HasDuringFlaskWornRules(player));
         if (carrierChanged) MarkPlayerStats(player, PlayerStatStep.Sources);
         bool conditionalChanged = !changed && (!player.FlaskEffects.Any || endedLifeFlask) && ended.Count > 0 && EnsureConditionalItemPools(player);
         if (changed) Console.WriteLine($"[gateway] {player.Connection.Remote} recovery flask during effect ends ({why})");
