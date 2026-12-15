@@ -197,15 +197,17 @@ public static class AilmentPanelStats
             if (!context.PoisonTargetConditionsKnown)
             {
                 int fresh = get(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct);
+                int bleedingIncrease = get(Stat.PoisonDamagePlusPctVsBleedingEnemies);
                 int bleeding = get(Stat.KeystoneAilmentCrit) == 0 ? get(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) : 0;
                 int active = (fresh != 0 ? MonsterPoisons.FreshTarget : 0)
-                    | (bleeding != 0 ? MonsterPoisons.BleedingTarget : 0);
+                    | (bleeding != 0 || bleedingIncrease != 0 ? MonsterPoisons.BleedingTarget : 0);
                 for (int conditions = 1; active != 0 && conditions <= (MonsterPoisons.FreshTarget | MonsterPoisons.BleedingTarget); conditions++)
                 {
                     if ((conditions & active) != conditions) continue;
                     var conditioned = context with
                     {
-                        PoisonOnlyIncrease = context.PoisonOnlyIncrease + ((conditions & MonsterPoisons.FreshTarget) != 0 ? fresh : 0),
+                        PoisonOnlyIncrease = context.PoisonOnlyIncrease + ((conditions & MonsterPoisons.FreshTarget) != 0 ? fresh : 0)
+                            + ((conditions & MonsterPoisons.BleedingTarget) != 0 ? bleedingIncrease : 0),
                         PoisonDotMultiplierPlus = (conditions & MonsterPoisons.BleedingTarget) != 0 ? bleeding : 0,
                     };
                     AddContactPoison(poison, conditioned, conditions, vines: false);

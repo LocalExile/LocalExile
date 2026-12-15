@@ -176,15 +176,23 @@ public static partial class Game
                 ? Get(Stat.SpellsChanceToPoisonOnHitPct)
                 : settings.Secondary ? 0
                 : Get(Stat.ChanceToPoisonOnHitWithAttacksPct) + settings.WeaponChance + settings.ProjectileChance);
-        if (!spell && !settings.Secondary && settings.MeleeAttack) chance += Get(Stat.ChanceToPoisonOnMeleeHitPct);
+        if (!spell && !settings.Secondary && settings.MeleeAttack)
+        {
+            chance += Get(Stat.ChanceToPoisonOnMeleeHitPct);
+            if (critical) chance += Get(Stat.PoisonOnMeleeCriticalStrikePct);
+        }
         if (!spell && !settings.Secondary && critical) chance += settings.WeaponCriticalChance;
-        if (chaos > 0) chance += Get(Stat.ChaosDamageChanceToPoisonPct);
+        if (chaos > 0)
+        {
+            chance += Get(Stat.ChaosDamageChanceToPoisonPct);
+            if (Get(Stat.ChaosDamagePoisons) != 0) chance = Math.Max(100, chance);
+        }
         bool cursed = cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now));
         if (cursed)
             chance += (long)Get(Stat.ChanceToPoisonPctVsCursedEnemies)
                 + Get(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies);
 
-        if (!settings.TriggeredSpellPoisonsOnHit && !poisonAgainstVines
+        if (!settings.TriggeredSpellPoisonsOnHit && !poisonAgainstVines && !(cursed && Get(Stat.PoisonCursedEnemiesOnHit) != 0)
             && (chance <= 0 || !RandomRolls.Chance((int)Math.Clamp(chance, 0, 100), 100, random))) return false;
         if (target.Mods.Effects[Stat.CannotBePoisoned] != 0) return false;
         int avoid = target.Mods.Effects[Stat.AvoidPoisonPct];

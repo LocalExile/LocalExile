@@ -1275,8 +1275,11 @@ public static partial class Game
             && effectivePoison.Seconds > 0 && (effectivePoison.Max > 0 || effectivePoison.CriticalMax > 0))
         {
             double poisonScale = 1;
-            if (poisonStacksBefore == 0
-                && (long)Player(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) + Skill(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) is long freshPct and not 0)
+            long conditionalIncrease = poisonStacksBefore == 0
+                ? (long)Player(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) + Skill(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) : 0;
+            if (m.Bleeds.IgnitedAt(now))
+                conditionalIncrease += (long)Player(Stat.PoisonDamagePlusPctVsBleedingEnemies) + Skill(Stat.PoisonDamagePlusPctVsBleedingEnemies);
+            if (conditionalIncrease != 0)
             {
                 long baseIncreased = 100L + Player(Stat.DamagePlusPct) + Skill(Stat.DamagePlusPct)
                     + Player(Stat.OnWeaponGlobalDamagePlusPct) + Skill(Stat.OnWeaponGlobalDamagePlusPct)
@@ -1287,7 +1290,7 @@ public static partial class Game
                     + Player(Stat.BasePoisonDamagePlusPct) + Skill(Stat.BasePoisonDamagePlusPct)
                     + (!spell ? (long)Player(Stat.AttackAilmentDamagePlusPct) + Skill(Stat.AttackAilmentDamagePlusPct) : 0);
                 if (baseIncreased > 0)
-                    poisonScale *= Math.Max(0, (baseIncreased + freshPct) / (double)baseIncreased);
+                    poisonScale *= Math.Max(0, (baseIncreased + conditionalIncrease) / (double)baseIncreased);
             }
             double nonCritScale = poisonScale, critScale = poisonScale;
             if (m.Bleeds.IgnitedAt(now) && Player(Stat.KeystoneAilmentCrit) == 0 && Skill(Stat.KeystoneAilmentCrit) == 0

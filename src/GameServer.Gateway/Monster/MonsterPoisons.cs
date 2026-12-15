@@ -107,7 +107,7 @@ public sealed class MonsterPoisons
             bool againstVines = get(Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines) > 0;
             ContactPoisonRanges?[]? targetConditions = null;
             if (get(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) != 0
-                || get(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) != 0)
+                || get(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) != 0 || get(Stat.PoisonDamagePlusPctVsBleedingEnemies) != 0)
             {
                 for (int condition = 1; condition <= (FreshTarget | BleedingTarget); condition++)
                 {
@@ -124,7 +124,7 @@ public sealed class MonsterPoisons
                 chance = (int)Math.Clamp(Quantities.Of("poison_chance_clamped", chance, ChanceInputs, [rawChance, chaosChance]), 0, 100);
             int projectileChance = projectileAttack
                 ? Math.Clamp(get(Stat.ProjectileAttacksChanceToPoisonOnHitPctIfYouHaveBeastMinion), 0, 100) : 0;
-            var duration = new DurationInputs(get(Stat.BasePoisonDurationPlusPct), get(Stat.PoisonDurationPlusPct),
+            var duration = new DurationInputs(get(Stat.BasePoisonDurationPlusPct), PoisonDurationIncrease(get),
                 get(Stat.BaseAllAilmentDurationPlusPct), additionalDurationPct, faster, MonsterIgnites.DurationMultiplier(get),
                 get(Stat.ActiveSkillPoisonDurationPlusPctFinal), get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently));
             double seconds = duration.Seconds();
@@ -201,8 +201,12 @@ public sealed class MonsterPoisons
         }
     }
 
+    static int PoisonDurationIncrease(Func<uint, int> get) =>
+        ActorScale.Saturate((long)get(Stat.PoisonDurationPlusPct)
+            + (get(Stat.Intelligence) >= 150 ? get(Stat.PoisonDurationPlusPctWithOver150Intelligence) : 0));
+
     public static double BaseSeconds(Func<uint, int> get, int additionalDurationPct = 0) =>
-        BaseSeconds(get(Stat.BasePoisonDurationPlusPct), get(Stat.PoisonDurationPlusPct),
+        BaseSeconds(get(Stat.BasePoisonDurationPlusPct), PoisonDurationIncrease(get),
             get(Stat.BaseAllAilmentDurationPlusPct), additionalDurationPct);
 
     static double BaseSeconds(int baseInc, int poisonInc, int allInc, int additionalDurationPct)

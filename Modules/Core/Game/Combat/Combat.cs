@@ -1385,10 +1385,12 @@ public static partial class Game
         long ailmentIncrease = additionalIncreased + modifiers.AilmentIncrease + tsEffects.AilmentIncreased;
         var ignite = DefaultAttackIgnite(player, playerStats, weapon, ailmentIncrease, conversion, rating, tsEffects);
         var bleed = DefaultAttackBleed(player, playerStats, weapon, ailmentIncrease, conversion, rating, tsEffects);
-        int freshPoison = target.Poisons.Stacks(at) == 0 ? Get(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) : 0;
-        int bleedingPoisonDotMulti = target.Bleeds.IgnitedAt(at) ? Get(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) : 0;
+        bool bleeding = target.Bleeds.IgnitedAt(at);
+        int poisonIncrease = ActorScale.Saturate((target.Poisons.Stacks(at) == 0 ? (long)Get(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) : 0)
+            + (bleeding ? Get(Stat.PoisonDamagePlusPctVsBleedingEnemies) : 0));
+        int bleedingPoisonDotMulti = bleeding ? Get(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) : 0;
         var poison = DefaultAttackPoisonForContact(player, playerStats, weapon, ailmentIncrease, conversion, rating, tsEffects,
-            freshPoison, bleedingPoisonDotMulti);
+            poisonIncrease, bleedingPoisonDotMulti);
         double ailmentMore = modifiers.AilmentMore * tsEffects.GeneralMoreFactor;
         if (ailmentMore != 1)
         {
