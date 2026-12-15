@@ -492,6 +492,10 @@ public static partial class Game
     public static async Task RefreshCosmeticStats(Player player)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
+        player.PlayerSkillsCache = null;
+        PlayerSkillsInputs.Remove(player);
+        ActiveSkillSets.Remove(player);
+        MarkPlayerStats(player, PlayerStatStep.ActorScale);
         PresentStats(player);
         if (StatsPublishedByFrame(player))
             await SendCharacterStats(player, PlayerStatChange.Panel);
