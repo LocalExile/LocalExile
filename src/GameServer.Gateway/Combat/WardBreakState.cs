@@ -59,7 +59,11 @@ public sealed class WardBreakState
     {
         if (!SustainedAdrenaline && (!removeTimed || double.IsNegativeInfinity(TimedAdrenalineUntil))) return;
         SustainedAdrenaline = false;
-        if (removeTimed && TimedAdrenalineSource == 0) TimedAdrenalineUntil = double.NegativeInfinity;
+        if (removeTimed)
+        {
+            TimedAdrenalineUntil = double.NegativeInfinity;
+            TimedAdrenalineSource = 0;
+        }
         Changed?.Invoke();
     }
 

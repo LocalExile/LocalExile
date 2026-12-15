@@ -86,6 +86,11 @@ public static partial class Game
         double seconds, bool endsOnDeath, int casterIncreased = 0, double casterMore = 1) =>
         ApplyPlayerDebuff(player, row, caster, stats, seconds, null, endsOnDeath, casterIncreased, casterMore);
 
+    internal static Task AddPlayerDebuffStacks(Player player, ushort row, uint caster, IReadOnlyDictionary<uint, int> stats,
+        double seconds, int count, bool endsOnDeath = false) =>
+        count <= 0 ? Task.CompletedTask
+            : ApplyPlayerDebuff(player, row, caster, stats, seconds, null, endsOnDeath, stackCount: count);
+
     /// <summary>A debuff kept until <see cref="ReleasePlayerDebuff"/> with the same holder (a ground's, while the player
     /// stands in it). Holding the same row with the same stats again changes nothing.</summary>
     public static Task HoldPlayerDebuff(Player player, object holder, ushort row, uint caster, IReadOnlyDictionary<uint, int> stats) =>
@@ -136,6 +141,20 @@ public static partial class Game
             if (debuff.Row == BossKits.ThrusterDebuff && debuff.Until > now)
                 return debuff.Stats.GetValueOrDefault(Stat.SkillGrantedOmnitectThrusterDamagePlusPctFinal);
         return 0;
+    }
+
+    static (int Count, double NextExpiry) PlayerWitherAt(Player player, double now)
+    {
+        int count = 0;
+        double next = double.PositiveInfinity;
+        if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout))
+            foreach (var debuff in set.Active)
+                if (debuff.Row == WitheredBuffRow && debuff.Until > now)
+                {
+                    count++;
+                    next = Math.Min(next, debuff.Until);
+                }
+        return (count, next);
     }
 
     /// <summary>All active debuffs currently on the player (curses deduplicated to the strongest active per row).</summary>
@@ -346,7 +365,7 @@ public static partial class Game
 
     static async Task ApplyPlayerDebuff(Player player, ushort row, uint caster, IReadOnlyDictionary<uint, int> stats,
         double seconds, object? holder, bool endsOnDeath = false, int casterIncreased = 0, double casterMore = 1,
-        bool canReflect = true, bool allowLinkRedirect = true, ushort? displayStacks = null)
+        bool canReflect = true, bool allowLinkRedirect = true, ushort? displayStacks = null, int stackCount = 1)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player) || seconds <= 0) return;
         double now = AreaTime(player);
@@ -445,14 +464,19 @@ public static partial class Game
             && PlayerStat(player, Stat.CannotHaveMoreThan1NonDamagingAilment) != 0
             && MasteryMechanics.HasActiveNonDamagingAilment(player, now)) return;
         foreach (var expired in set.Active.Where(d => d.Until <= now).ToArray()) { replaced.Add(expired); set.Active.Remove(expired); }
+        int toAdd = 1;
         if (row != 0 && info is { Stacks: true })
         {
+            toAdd = holder is null ? Math.Max(1, info.Limit > 0 ? Math.Min(stackCount, info.Limit) : stackCount) : 1;
             var same = set.Active.Where(d => d.Row == row && d.Holder is null).ToList();
-            if (holder is null && info.Limit > 0 && same.Count >= info.Limit)
+            if (holder is null && info.Limit > 0 && same.Count + toAdd > info.Limit)
             {
-                var first = same.MinBy(d => d.Until)!;
-                replaced.Add(first);
-                set.Active.Remove(first);
+                int evict = same.Count + toAdd - info.Limit;
+                foreach (var oldest in same.OrderBy(d => d.Until).Take(evict))
+                {
+                    replaced.Add(oldest);
+                    set.Active.Remove(oldest);
+                }
             }
         }
         else if (row != 0 && holder is null)
@@ -509,30 +533,33 @@ public static partial class Game
                 }
             }
         }
-        instance = player.NextBuff++;
-        set.Active.Add(new(instance, row, caster, stats, holder is null ? now + seconds : double.PositiveInfinity, holder)
-        {
-            EndsOnDeath = endsOnDeath || info?.CancelOnDeath == true,
-            RawCurseStats = rawCurseStats,
-            RawHinderStats = row == HinderedBuffRow ? stats : null,
-            CurseCasterIncreased = casterIncreased,
-            CurseCasterMore = casterMore,
-            AppliedSelfEffect = appliedSelfEffect,
-            AppliedSelfFinalEffect = appliedSelfFinalEffect,
-        });
         foreach (var old in replaced) ClearPlayerDebuff(player, old);
-        // Each debuff is a buff of its own (its instance number is its tag: a row that stacks has several from one caster).
-        // Curses and exposures never stack across sources: RefreshDebuffedPlayer presents only the strongest active
-        // instance per row.
-        if (row != 0)
+        double until = holder is null ? now + seconds : double.PositiveInfinity;
+        bool cancelOnDeath = endsOnDeath || info?.CancelOnDeath == true;
+        for (int i = 0; i < toAdd; i++)
         {
-            if (!isCurse && !exposure)
+            instance = player.NextBuff++;
+            set.Active.Add(new(instance, row, caster, stats, until, holder)
+            {
+                EndsOnDeath = cancelOnDeath,
+                RawCurseStats = rawCurseStats,
+                RawHinderStats = row == HinderedBuffRow ? stats : null,
+                CurseCasterIncreased = casterIncreased,
+                CurseCasterMore = casterMore,
+                AppliedSelfEffect = appliedSelfEffect,
+                AppliedSelfFinalEffect = appliedSelfFinalEffect,
+            });
+            // Each debuff is a buff of its own (its instance number is its tag: a row that stacks has several from one caster).
+            // Curses and exposures never stack across sources: RefreshDebuffedPlayer presents only the strongest active
+            // instance per row.
+            if (row != 0 && !isCurse && !exposure)
             {
                 var buff = BuffRows.Spec(row, caster, stats, holder is null ? seconds : null, instance);
                 player.Area.Buffs.Set(player.Id, (displayStacks ?? stacks) is { } count ? buff with { Stacks = count } : buff);
             }
-            Console.WriteLine($"[gateway] the player gets {info?.Id ?? row.ToString()} from 0x{caster:x}" + (holder is null ? $" for {seconds:0.#} s" : " while in it"));
         }
+        if (row != 0)
+            Console.WriteLine($"[gateway] the player gets {(toAdd > 1 ? $"{toAdd}x " : "")}{info?.Id ?? row.ToString()} from 0x{caster:x}" + (holder is null ? $" for {seconds:0.#} s" : " while in it"));
         await RefreshDebuffedPlayer(player);
     }
 
@@ -743,6 +770,8 @@ public static partial class Game
         RetimeTriggeredGuard(player, now, buffExpiryRate);
         player.IncomingAilments.SetExpiryRate(now, stats.GetValueOrDefault);
         RefreshDebuffDegenerationLocked(player, set);
+        if (stats.GetValueOrDefault(Stat.LifeRecoveryRatePlusPctPerWitherOnSelf) != 0)
+            MarkPlayerStats(player, PlayerStatStep.Recovery);
         if (!PublishByFrame(player, PlayerStatChange.Sources))
         {
             player.ApplyMovementSpeedAt(now);

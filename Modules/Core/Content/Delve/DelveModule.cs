@@ -259,6 +259,24 @@ public sealed partial class DelveModule : IModule
             deepestDepth: deepest, mineshaftDepth: mineshaft, soloDepth: deepest, flag: flag);
     }
 
+    static int[] _dynamiteRarityPcts = [100, 30, 15, 3];
+
+    static void LoadDynamiteDamagePcts()
+    {
+        if (!ClientTables.Has("DelveDynamite")) return;
+        foreach (var row in ClientTables.Table("DelveDynamite"))
+        {
+            if (row.IntOrNull("__col4") is int normal and > 0
+                && row.IntOrNull("__col5") is int magic and > 0
+                && row.IntOrNull("__col6") is int rare and > 0
+                && row.IntOrNull("__col7") is int unique and > 0)
+            {
+                _dynamiteRarityPcts = [normal, magic, rare, unique];
+                return;
+            }
+        }
+    }
+
     /// <summary>This module's game data, built in a fixed order when it loads: before the Gateway listens, as the
     /// Gateway's own (WorldLoader). Tests that use the module call it once.</summary>
     public static void LoadData()
@@ -266,6 +284,46 @@ public sealed partial class DelveModule : IModule
         LoadDelveModuleData();
         LoadDelveRoutesData();
         DelveEquipment.LoadDelveProgressData();
+        LoadDynamiteDamagePcts();
+    }
+
+    static VendorStock.Window OpenAzuriteShop(VendorStock.NpcWindowContext ctx)
+    {
+        int depth = int.TryParse(CharacterSaves.ModuleData(ctx.Character, DepthKey), out int d) ? d : 0;
+        var stock = new List<(Item Item, int Price)>();
+        int total = 0;
+        (Item Item, int Price)? fossil = null;
+        var random = new Random(depth);
+        foreach (var row in ClientTables.TableOrEmpty("DelveAzuriteShop"))
+        {
+            if (row.IntOrNull("MinDepth") > depth || row.IntOrNull("Cost") is not int price || price <= 0
+                || row.IntOrNull("BaseItemTypesKey") is not int key || ctx.Items.Row(key) is not { Supported: true } type
+                || row.IntOrNull("SpawnWeight") is not int weight || weight <= 0) continue;
+            var entry = (ItemCatalog.Create(type), price);
+            if (row.IntOrNull("IsResonator") == 1) stock.Add(entry);
+            else if (random.Next(total += weight) < weight) fossil = entry;
+        }
+        if (fossil is { } rare) stock.Add(rare);
+        var prices = new Dictionary<uint, uint>();
+        var tabs = new List<NpcShops.ShopTab>();
+        foreach (var group in stock.GroupBy(o => o.Price))
+        {
+            var page = new List<InventoryItem>();
+            foreach (var offer in group)
+            {
+                uint id = ctx.NextId();
+                page.Add(new(id, (byte)(page.Count * 2), 0, offer.Item));
+                prices[id] = (uint)offer.Price;
+            }
+            tabs.Add(new($"{group.Key} Azurite", page));
+        }
+        return new(tabs, VendorStock.Key(ctx.Npc, ctx.League), [], Labelled: true)
+        {
+            PayResource = (player, id) => prices.TryGetValue(id, out uint cost) &&
+                ChangeEquipment(WorldOf(player).AccountData, p => p.Azurite >= cost ? p with { Azurite = p.Azurite - cost } : null),
+            RefreshBalance = async player => await PlayerOf(player).Send(
+                InstanceDelve.AzuriteChanged(Equipment(WorldOf(player).AccountData).Azurite), "Niko purchase"),
+        };
     }
 
     /// <inheritdoc/>
@@ -273,6 +331,7 @@ public sealed partial class DelveModule : IModule
     {
         LoadData();
         DelveRailRoute.Warmup();
+        module.Lifetime.Own(VendorStock.Provide(module.Manifest.Id, "Metadata/NPC/League/Delve/DelveMinerHub", OpenAzuriteShop));
         module.Lifetime.Own(DelveRailRoute.ForgetOnUnload());
         module.Lifetime.Own(new DarknessCleanup(ClearDarknessOnUnload));
         RegisterSulphite(module);
@@ -718,12 +777,12 @@ public sealed partial class DelveModule : IModule
         });
         if (!spent) return;
 
+        var spot = isFlare ? player.Walk.Position(AreaTime(player)) : player.Layout.Near(target);
         if (isFlare)
             await global::Game.SendWorldRecord(player, player.Id, InstanceDelve.EquipmentCount(player.Id, remaining),
                 $"0x022f Delve flare remaining: {remaining}");
         await modPlayer.Send(DelveData(modPlayer, flag: 2), $"0x0228 Delve mid-instance resync (flag=2, {(isFlare ? "flares" : "dynamite")}={remaining})");
 
-        var spot = player.Layout.Near(target);
         var state = _states.GetOrCreateValue(modPlayer);
         var stats = DelveEquipment.Stats(Equipment(world.AccountData)).GroupBy(s => s.Key)
             .ToDictionary(g => g.Key, g => g.Sum(x => x.Value));
@@ -793,7 +852,16 @@ public sealed partial class DelveModule : IModule
             foreach (var (id, m) in targets)
             {
                 if (!m.Hostile || m.Dead || m.Life <= 0) continue;
-                int baseDamage = Math.Max(50, (int)Math.Round(m.MaxLife * 0.25 * (dmgPct / 100.0)));
+                // DelveDynamite columns 4..7, in MonsterRarity order.
+                var pcts = _dynamiteRarityPcts;
+                int percent = m.Rarity switch
+                {
+                    MonsterRarity.Normal => pcts[0],
+                    MonsterRarity.Magic => pcts[1],
+                    MonsterRarity.Rare => pcts[2],
+                    _ => pcts[3]
+                };
+                int baseDamage = (int)Math.Clamp(Math.Round(m.MaxLife * (percent / 100d) * (dmgPct / 100d)), 1, int.MaxValue);
                 await global::Game.HitMonster(player, id, m, baseDamage, "Delve Dynamite", log: false);
             }
         }

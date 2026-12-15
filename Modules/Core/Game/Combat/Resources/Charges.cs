@@ -445,8 +445,9 @@ public static partial class Game
         bool relevant = amount > 0
             && PlayerHitMitigation.ArmourPercent(player.Pools, type, stats.GetValueOrDefault) > 0
             && (type == DamageType.Physical || DamageModel.Mitigate(amount, resistance, maxResistance) > 0);
-        var armour = IncomingArmourLocked(player, relevant, priorContacts, stats);
-        return MitigateTakenWithArmour(player, type, amount, resistance, maxResistance, armour.EffectiveArmour, stats);
+        var armour = IncomingArmourLocked(player, relevant, priorContacts, stats,
+            nonPhysicalRelevant: relevant && type != DamageType.Physical);
+        return MitigateTakenWithArmour(player, type, amount, resistance, maxResistance, armour.ArmourFor(type), stats);
     }
 
     // Then, as a monster's hit: the flat damage taken, a ranged attack's physical (Turtle Shell) and the increased damage

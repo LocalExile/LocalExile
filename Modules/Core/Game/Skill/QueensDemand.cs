@@ -34,14 +34,20 @@ public static partial class Game
         double seconds = castMs / 1000d;
         double release = Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
         int repeats = SpellRepeats(player, id, parent.Effect);
-        for (int repeat = 0; repeat <= repeats; repeat++)
-            session.ScheduleContact(ProjectileRuntime.Time(start + seconds * (release + repeat)), Current,
-                () => ReleaseQueensDemand(player, session, grant, aim));
+        int seals = UnleashSeals(player, id, parent, ProjectileWorldTime(player), spend: true);
+        double sealMore = Math.Max(0, 1 + GolemStat(parent.Stats, Stat.SupportSpellRapidFireRepeatUseDamagePlusPctFinal) / 100d);
+        for (int i = 0; i <= repeats + seals; i++)
+        {
+            double offset = Math.Min(i, seals) * .1 + Math.Max(0, i - seals);
+            double more = i > 0 && i <= seals ? sealMore : 1;
+            session.ScheduleContact(ProjectileRuntime.Time(start + seconds * (release + offset)), Current,
+                () => ReleaseQueensDemand(player, session, grant, aim, more));
+        }
         return true;
     }
 
     static void ReleaseQueensDemand(Player player, ProjectileSession session, WornGrantedSkills.Grant parent,
-        (int X, int Y) aim)
+        (int X, int Y) aim, double more)
     {
         if (!QueensDemandState.TryGetValue(player, out var state) || state.Grant != parent)
             QueensDemandState.AddOrUpdate(player, state = new(parent));
@@ -68,7 +74,8 @@ public static partial class Game
         if (delay <= 0) return;
         var critical = CaptureSkillCriticalRoll(player, child.Id);
         var gem = (child.Id, child.Effect, child.Name, child.Level, child.Quality, child.Gem);
-        var from = player.Walk.Position(now);
+        var origins = HasActiveTriggerbots(player) ? TriggerbotPositions(player, now) : [];
+        if (origins.Count == 0) origins = [player.Walk.Position(now)];
         ushort sequence = NextLockstepSequence(player);
         if (!player.Connection.LockstepClient) sequence &= 0x7fff;
         bool Current() => session.Active && CurrentGameWork && !player.Closed && !player.LeavingArea
@@ -79,17 +86,22 @@ public static partial class Game
         int radius = SkillRadius(player, storm ? StormMarkerRadius : FlameJudgementRadius(player, source, child.Id, delay),
             source.Stats, spell: true, child.Effect, stats);
         int spread = storm ? SkillRadius(player, StormMarkerSpread, source.Stats, spell: true, child.Effect, stats) : 0;
-        var points = storm ? StormJudgementPoints(player, source, aim, spread) : new[] { from, aim };
-        session.ScheduleJudgement(storm, points, aim, radius, now, delay, Current, centre =>
+        foreach (var origin in origins)
+        {
+            var points = storm ? StormJudgementPoints(player, source, aim, spread) : [origin, aim];
+            session.ScheduleJudgement(storm, points, aim, radius, now, delay, Current, Hit);
+            if (ServerTrace.Skills)
+                Console.WriteLine($"[gateway] Queen's Demand triggered {child.Name}, {points.Length} markers, radius {radius}, delay {delay:0.###}");
+        }
+
+        void Hit((int X, int Y) centre)
         {
             var hit = AreaSkillHitForUse(null, player, child.Id, gem, centre, centre, immediate: true, sequence: sequence,
                 melee: false, criticalRoll: critical, radiusOverride: radius, triggeredCurrent: Current,
-                nearbyOnly: true, triggeredSpellSource: source, scheduledSession: session);
+                nearbyOnly: true, triggeredSpellSource: source, scheduledSession: session, hitAndAilmentMore: more);
             if (!hit.IsCompleted) throw new InvalidOperationException("A Judgement marker contact must not yield.");
             hit.GetAwaiter().GetResult();
-        });
-        if (ServerTrace.Skills)
-            Console.WriteLine($"[gateway] Queen's Demand triggered {child.Name}, {points.Length} markers, radius {radius}, delay {delay:0.###}");
+        }
     }
 
     static int FlameJudgementRadius(Player player, SupportedGem source, ushort id, double duration)

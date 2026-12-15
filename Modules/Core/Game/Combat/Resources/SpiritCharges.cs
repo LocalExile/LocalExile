@@ -94,7 +94,7 @@ public static partial class Game
         bool Current() => session.Active && CurrentGameWork && player.ProjectileActive(epoch)
             && ReferenceEquals(rules, CombatLifetime) && !player.Paused && player.PlayerLife > 0
             && player.PendingTransfer is null && SameTriggerSource(gem, SupportedSkill(player, skill.Id));
-        var release = PrepareTriggeredPayload(player, session, skill.Id, aim, Current);
+        var release = PrepareTriggeredPayload(player, session, skill.Id, aim, Current, family: TriggerSourceFamily.ItemGrant);
         if (release is null || !PayMana(player, skill.Id, out uint mana, out uint life, 100, triggered: true)) return;
         ChangeSpiritCharges(player, state, held - 1, at, stats);
         release();

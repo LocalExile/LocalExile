@@ -121,9 +121,7 @@ public static partial class Game
         {
             double now = AreaTime(player);
             var here = player.Walk.Position(now);
-            foreach (var corpse in player.Area.Monsters.Values)
-                if (IsCorpse(corpse) && !corpse.Ailments.Shattered && Dist(corpse.Walk.Position(now), here) <= NecromancerCorpseRadius)
-                    count++;
+            count = NearbyCorpsewalkerCorpses(player, here, now);
         }
         if (count == 0 && !CorpsewalkerCounts.TryGetValue(player, out _)) return;
         var state = CorpsewalkerCounts.GetOrCreateValue(player);
@@ -134,6 +132,10 @@ public static partial class Game
         RecomputePoolsAndSpeed(player);
         await SendCharacterStats(player, PlayerStatChange.Sources);
     }
+
+    static int NearbyCorpsewalkerCorpses(Player player, (int X, int Y) at, double now) =>
+        player.Area.Monsters.Values.Count(corpse => IsCorpse(corpse) && !corpse.Ailments.Shattered
+            && Dist(corpse.Walk.Position(now), at) <= NecromancerCorpseRadius);
 
     static void AddCorpsewalkerStats(Player player, Dictionary<uint, int> stats)
     {

@@ -41,6 +41,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         internal (uint Mana, double Remaining) ReplicaKalisa { get; init; }
         internal (uint Mana, double Remaining) FoulbornKalisa { get; init; }
         public (uint Amount, double Remaining)[] DelayedHitLifeLoss { get; init; } = [];
+        internal WornGrantedSkills.Grant[] CraftedAspects { get; init; } = [];
         internal VaalTemptationState.Snapshot? Temptation { get; init; }
         internal int TawhanukuPaidSpells { get; init; }
     }
@@ -68,6 +69,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         Kalisa = Kalisa.Capture(at),
         ReplicaKalisa = ReplicaKalisa.Capture(at),
         FoulbornKalisa = FoulbornKalisa.Capture(at),
+        CraftedAspects = player is null ? [] : Game.CaptureCraftedAspects(player),
         Temptation = Temptation?.Capture(at),
         TawhanukuPaidSpells = TawhanukuPaidSpells,
     };
@@ -104,6 +106,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         if (TransferCheckpoint is { } snapshot)
         {
             TawhanukuPaidSpells = snapshot.TawhanukuPaidSpells;
+            if (player is not null) Game.RestoreCraftedAspects(player, snapshot.CraftedAspects);
             RestoreDelayedHitLifeLoss(snapshot, at);
             RestoreKalisa(snapshot, at);
         }
@@ -122,6 +125,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         if (player is not null && value.ChargeDegeneration is { } degeneration) Game.RestoreChargeDegeneration(player, degeneration, at);
         if (player is not null) Game.RestoreRecentHitLifeLoss(player, value.RecentHitLifeLoss, at);
         if (player is not null) Game.RestoreCatCycle(player, value.Cat);
+        if (player is not null) Game.RestoreCraftedAspects(player, value.CraftedAspects);
         RestoreDelayedHitLifeLoss(value, at);
         RestoreKalisa(value, at);
         RestoreTemptation(value.Temptation, at);
@@ -484,11 +488,13 @@ public static partial class Game
         }
         AdvanceWardLocked(player, now);
         AdvancePlayerAilmentsLocked(player, from, now, stats, lifeRecoveryCover);
+        uint lifeBeforeResourceDamage = player.PlayerLife;
         if (player.PlayerLife > 0) AdvanceSiphoningDamageLocked(player, now, stats);
         if (player.PlayerLife > 0) AdvanceHerEmbraceDamageLocked(player, now, stats);
         if (player.PlayerLife > 0) AdvanceFlameTouchedDamage(player, now, stats);
         if (player.PlayerLife > 0) AdvanceUtilityFlaskChaosDamageLocked(player, now, stats);
         if (player.PlayerLife > 0) AdvanceChargeDegenerationLocked(player, now, stats);
+        RecordRechargeLifeDamage(player, (long)lifeBeforeResourceDamage - player.PlayerLife, now, stats);
         if (player.PlayerLife > 0) AdvanceRageLifeLossLocked(player, stats, now);
         if (player.PlayerLife > 0) AdvanceVaalTemptationLocked(player, from, now, stats);
         if (player.PlayerLife > 0) AdvanceRecentHitLifeLossLocked(player, now);
