@@ -63,6 +63,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     public DamageOverTime? TrarthusBurn { get; init; }
     internal DamageOverTime? ConflagrationBurn { get; init; }
     internal MonsterContagion.Cast? Soulrend { get; init; }
+    internal (int Slow, int Regeneration, int ChaosTaken) SoulrendHinder { get; init; }
     internal Game.FleshrendCast? Fleshrend { get; init; }
     internal double GhorrDotMore { get; init; } = 1;
     /// <summary>Caustic Arrow's non-stacking caustic ground cloud, spawned at every arrow impact and end (CausticClouds.cs).</summary>

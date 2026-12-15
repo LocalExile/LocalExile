@@ -65,6 +65,7 @@ public static partial class Game
             },
             Payload = shot with
             {
+                SoulrendHinder = SoulrendHinderStats(get),
                 Soulrend = new(damage.DamagePerSecond, seconds, radius, Caster: player) { Loot = KillLootSupport.Read(shot.SkillStats) },
             },
         };
@@ -139,8 +140,15 @@ public static partial class Game
         }
     }
 
+    static (int Slow, int Regeneration, int ChaosTaken) SoulrendHinderStats(Func<uint, int> get)
+    {
+        int movement = get(Stat.SoulrendAppliesHinderMovementSpeedPlusPct);
+        return movement < 0 ? (ActorScale.Saturate(-(long)movement),
+            get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct), get(Stat.HinderEnemyChaosDamageTakenPlusPct)) : default;
+    }
+
     static ProjectileHitResult ApplySoulrendDamage(Player player, uint id, SpawnedMonster target,
-        MonsterContagion.Cast cast, double now)
+        MonsterContagion.Cast cast, double now, (int Slow, int Regeneration, int ChaosTaken) hinder)
     {
         if (!target.Hostile || target.OwnerId is not null || target.Invulnerable || target.Effects[Stat.BaseCannotBeDamaged] != 0
             || cast.DamagePerSecond <= 0) return ProjectileHitResult.Miss;
@@ -150,6 +158,23 @@ public static partial class Game
         var dot = entry.Damage;
         var previous = dot.ApplicationAt(now)?.Cast;
         dot.Apply(now, cast, trackContagion: false, target.RecipientDebuffRate);
+        if (hinder.Slow > 0 && cast.Seconds > 0 && target.Effects[Stat.ImmuneToHinder] == 0
+            && target.Effects[Stat.YouCannotBeHindered] == 0)
+        {
+            int pct = (int)Math.Clamp(Math.Round(hinder.Slow * (1 + target.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d)), 0, 100);
+            if (pct > 0)
+            {
+                var hinders = target.WitherHinders ??= [];
+                double seconds = cast.Seconds / Math.Max(.25, target.RecipientDebuffRate);
+                double until = now + seconds;
+                int same = hinders.FindIndex(h => h.Pct == pct);
+                if (same < 0) hinders.Add((until, pct));
+                else hinders[same] = (Math.Max(until, hinders[same].Until), pct);
+                RecordHinderRegeneration(target, now, until, hinder.Regeneration);
+                RecordHinderChaosTakenLocked(target, now, seconds, hinder.ChaosTaken);
+                if (same < 0) target.PresentationChanged?.Invoke();
+            }
+        }
         if (dot.Buff is null || !ReferenceEquals(previous, dot.ApplicationAt(now)?.Cast))
             PresentSoulrendDamage(player, id, dot, now);
         return ProjectileHitResult.Hit;

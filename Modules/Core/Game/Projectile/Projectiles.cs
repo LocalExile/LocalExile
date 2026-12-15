@@ -1172,7 +1172,7 @@ public static partial class Game
                 || Key(contact.Target.Id, target) != contact.Target) return ProjectileHitResult.Miss;
             if (contact.Stage == SoulrendPulseStage && shot.Soulrend is { } soulrend)
                 return ApplySoulrendDamage(Player, contact.Target.Id, target, soulrend,
-                    contact.At / (double)ProjectileRuntime.QuantaPerSecond);
+                    contact.At / (double)ProjectileRuntime.QuantaPerSecond, shot.SoulrendHinder);
             if (contact.Stage == GatewayProjectileSkillProfiles.EssenceDrainBurstStage)
                 return EssenceDrainBurstLocked(contact.Target.Id, target, shot, contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             if (contact.Stage == FleshrendPulseStage && shot.Fleshrend is { } fleshrend)
