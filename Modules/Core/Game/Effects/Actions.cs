@@ -206,6 +206,7 @@ public static partial class Game
             if (player.Instance is { } instance)
             {
                 uint id = instance.Ground.Add(ground, player);
+                if (id == 0) continue;
                 ids.Add(id);
                 player.Minions.OutputQueue.Add(new([], null, id, null, PlayerMinions.OutputKind.GroundItem, At: (x, y)));
             }

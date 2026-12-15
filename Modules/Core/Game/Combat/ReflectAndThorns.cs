@@ -444,7 +444,8 @@ public static partial class Game
         return false;
     }
 
-    /// <summary>The Fulcrum (<c>elemental_ailments_reflected_to_self</c>): reflects an Ignite inflicted on a
+    /// <summary>The Fulcrum (<c>elemental_ailments_reflected_to_self</c>) and Skysunder
+    /// (<c>ignites_reflected_to_self</c>, Ignites only): reflects an Ignite inflicted on a
     /// hostile monster back onto the player, preserving base magnitude and duration through the player's own
     /// ailment immunity, avoidance, duration, and <c>UnaffectedBy</c> rules.</summary>
     public static void ReflectIgniteToSelfLocked(Player player, double dps, double seconds, double now,
@@ -453,7 +454,8 @@ public static partial class Game
         if (dps <= 0 || seconds <= 0 || player.PlayerLife == 0 || player.Closed || player.LeavingArea || player.Immune)
             return;
         var stats = playerStats ?? PlayerStatValues(player);
-        if (stats.GetValueOrDefault(Stat.ElementalAilmentsReflectedToSelf) == 0) return;
+        if (stats.GetValueOrDefault(Stat.ElementalAilmentsReflectedToSelf) == 0
+            && stats.GetValueOrDefault(Stat.IgnitesReflectedToSelf) == 0) return;
         var defences = PlayerElementalDefencesAt(player, now, stats.GetValueOrDefault);
         var rng = random ?? AreaRng(player);
         ApplyPlayerAilmentsLocked(player, now, ailments =>

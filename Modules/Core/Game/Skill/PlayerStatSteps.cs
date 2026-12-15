@@ -98,21 +98,6 @@ public static partial class Game
                         foreach (var (k, v) in ItemRuleStats(equipped.Item, itemNow))
                             if (v != 0) AddTo(stats, k, v);
             }
-            var altQuality = EquippedAltQuality(player);
-            if (altQuality.AnyGlobal)
-            {
-                if (altQuality.Life != 0) AddTo(stats, Stat.BaseMaximumLife, altQuality.Life);
-                if (altQuality.Mana != 0) AddTo(stats, Stat.BaseMaximumMana, altQuality.Mana);
-                if (altQuality.Strength != 0) AddTo(stats, Stat.AdditionalStrength, altQuality.Strength);
-                if (altQuality.Dexterity != 0) AddTo(stats, Stat.AdditionalDexterity, altQuality.Dexterity);
-                if (altQuality.Intelligence != 0) AddTo(stats, Stat.AdditionalIntelligence, altQuality.Intelligence);
-                if (altQuality.FireResistance != 0) AddTo(stats, Stat.BaseFireDamageResistancePct, altQuality.FireResistance);
-                if (altQuality.ColdResistance != 0) AddTo(stats, Stat.BaseColdDamageResistancePct, altQuality.ColdResistance);
-                if (altQuality.LightningResistance != 0) AddTo(stats, Stat.BaseLightningDamageResistancePct, altQuality.LightningResistance);
-                if (altQuality.AccuracyPct != 0) AddTo(stats, Stat.AccuracyRatingPlusPct, altQuality.AccuracyPct);
-                if (altQuality.ElementalDamagePct != 0) AddTo(stats, Stat.ElementalDamagePlusPct, altQuality.ElementalDamagePct);
-                if (altQuality.AreaOfEffectPct != 0) AddTo(stats, Stat.BaseSkillAreaOfEffectPlusPct, altQuality.AreaOfEffectPct);
-            }
             if (GetIn(stats, Stat.ImmuneToStatusAilmentsWhileFocused) != 0 && GetIn(stats, Stat.HasFocus) != 0)
             {
                 stats[Stat.ImmuneToElementalAilments] = 1;

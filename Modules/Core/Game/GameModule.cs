@@ -295,6 +295,8 @@ public sealed class GameModule : IModule, IDisposable
         InstanceEvents.AreaStats.Add(module.Manifest.Id, Rules.MapAreaStats);
         InstanceEvents.AreaDisplayStats.Add(module.Manifest.Id, Rules.MapAreaDisplayStats);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapScarabContent.Describe);
+        GameEvents.GroundItemClaiming.Add(module.Manifest.Id, MapPilfering.Claim);
+        MapPilfering.SeedOpenAreas();
         GameEvents.MapOpening.Add(module.Manifest.Id, MapScarabPacks.Opening);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapTempests.Opening);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapWisps.Opening);
