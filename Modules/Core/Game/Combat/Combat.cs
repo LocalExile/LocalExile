@@ -356,15 +356,6 @@ public static partial class Game
             CriticalProhibitedBy(playerStats, !spell, skillStats));
     }
 
-    internal static int StunnedTargetCriticalMultiplier(SpawnedMonster target, int multiplier,
-        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats, double now)
-    {
-        if (!(target.FlinchUntil > now)) return multiplier;
-        long bonus = (long)playerStats.GetValueOrDefault(Stat.CriticalStrikeMultiplierPlusVsStunnedEnemies)
-            + (skillStats?.GetValueOrDefault(Stat.CriticalStrikeMultiplierPlusVsStunnedEnemies) ?? 0);
-        return ActorScale.Saturate(multiplier + bonus);
-    }
-
     static bool SwingInReach(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) target, double reach) =>
         player.Walk.InReachOf(from, target, (int)reach, m.StopRange - 2);
 
@@ -910,13 +901,12 @@ public static partial class Game
                         && WeaponProfileFor(player, activeSet: true).Shield
                         ? shieldMeleeCrit : 0);
                 double at = ProjectileWorldTime(player);
-                int sourceCriticalMultiplier = StunnedTargetCriticalMultiplier(m, CriticalMultiplierWithWeapon(
-                    CriticalHitMultiplier(weaponMultiplier, playerStats, ownPenetration), m, weapon.LocalSources),
-                    playerStats, ownPenetration, at);
-                int criticalMultiplier = CriticalMultiplierOn(m, sourceCriticalMultiplier, at, playerStats, ownPenetration);
+                int sourceCriticalMultiplier = CriticalMultiplierWithWeapon(
+                    CriticalHitMultiplier(weaponMultiplier, playerStats, ownPenetration), m, weapon.LocalSources);
+                int criticalMultiplier = CriticalMultiplierOn(m, sourceCriticalMultiplier, at, playerStats, ownPenetration, player);
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, at, playerStats);
                 int overwhelmPhys = TargetStateModifiers.OverwhelmPhysicalPct(playerStats, ownPenetration, weapon.LocalSources, attack: true);
-                bool cannotSuppress = TargetStateModifiers.CannotBeBlockedOrSuppressed(m, at, player.Id, playerStats, ownPenetration);
+                bool cannotSuppress = TargetStateModifiers.CannotSuppressSpell(m, at, player.Id, playerStats, ownPenetration);
                 (damage, resistance, var mitigated, var takenRules) = ResolveMonsterHit(m, ownRolled, critical, attack: true, at, resistanceMods,
                     PenetrationAgainst(player, targetId, at, pen),
                     OffHandInvertsElementalResistance(hand, playerStats) || damageRoll.InvertsResistance(AreaRng(player)),
@@ -959,7 +949,7 @@ public static partial class Game
                 bool impaledBeforeBowHit = weapon.Bow && m.Impale.LiveStacks(at) > 0;
                 var ailmentsBeforeHit = (Bleeding: m.Bleeds.Burning || m.Bleeds.IgnitedAt(at), Frozen: m.Ailments.FrozenAtDeath(at));
                 (damage, stored, impaled) = WithImpaleHitLocked(player, m, damage, ownRolled, critical,
-                    ActorScale.Saturate((long)sourceCriticalMultiplier + LifeCriticalMultiplier(m, playerStats, ownPenetration)),
+                    ActorScale.Saturate((long)sourceCriticalMultiplier + ImpaleCriticalBonus(m, playerStats, ownPenetration, at, player)),
                     WeaponImpaleRules(playerStats, Stats, attack: true, ownPenetration, weapon, critical, melee: weapon.Melee), splashDamageMore);
                 if (impaled) player.RecentEvents.Record("impaled", at);
                 impaleStacks = m.Impale.Stacks;
@@ -1388,10 +1378,12 @@ public static partial class Game
         long ailmentIncrease = additionalIncreased + modifiers.AilmentIncrease + tsEffects.AilmentIncreased;
         var ignite = DefaultAttackIgnite(player, playerStats, weapon, ailmentIncrease, conversion, rating, tsEffects);
         var bleed = DefaultAttackBleed(player, playerStats, weapon, ailmentIncrease, conversion, rating, tsEffects);
-        int freshPoison = target.Poisons.Stacks(at) == 0 ? Get(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) : 0;
-        int bleedingPoisonDotMulti = target.Bleeds.IgnitedAt(at) ? Get(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) : 0;
+        bool bleeding = target.Bleeds.IgnitedAt(at);
+        int poisonIncrease = ActorScale.Saturate((target.Poisons.Stacks(at) == 0 ? (long)Get(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) : 0)
+            + (bleeding ? Get(Stat.PoisonDamagePlusPctVsBleedingEnemies) : 0));
+        int bleedingPoisonDotMulti = bleeding ? Get(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) : 0;
         var poison = DefaultAttackPoisonForContact(player, playerStats, weapon, ailmentIncrease, conversion, rating, tsEffects,
-            freshPoison, bleedingPoisonDotMulti);
+            poisonIncrease, bleedingPoisonDotMulti);
         double ailmentMore = modifiers.AilmentMore * tsEffects.GeneralMoreFactor;
         if (ailmentMore != 1)
         {

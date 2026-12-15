@@ -10,7 +10,7 @@ public static partial class Game
     const int CannibalMoltenStrike = 3756, CannibalCremation = 8817;
     const string SerpentWarrior = "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/Basalisk";
     const int SerpentSword = 417, SerpentShroud = 6863, ConjurorCausticGround = 5778;
-    const int NavalCannonFire = 10349, NavalCannonImpact = 7603;
+    const int NavalCannonFire = 10349, NavalCannonImpact = 7603, SlashingHorrorEnrage = 3361;
     const int SecretPoliceDaggersCast = 8003,
         SecretPoliceDagger1 = 6525, SecretPoliceDagger2 = 6526, SecretPoliceDagger3 = 6527;
     const int EyrieArcherTrickshot = 8124, EyrieArcherScatter = 1858,
@@ -24,7 +24,7 @@ public static partial class Game
     static bool SpectreShoulderMortar(int effect) => effect is 9992 or 9994;
 
     static bool SpectreUtilityAction(int effect) => effect is NavalCannonFire or SpectreFireOffering or SpectreChaosOffering
-        or AstralMineCast or PustuleCast or AstralProjectileCast or DruidicFlaskCast or ConjurorCausticGround
+        or AstralMineCast or PustuleCast or AstralProjectileCast or DruidicFlaskCast or ConjurorCausticGround or SlashingHorrorEnrage
         or DemonHarpyScreechCast or RhexScreechCast
         or SecretPoliceDaggersCast or EyrieArcherTrickshot;
 
@@ -135,6 +135,19 @@ public static partial class Game
             if (duration > 0 && dps > 0)
                 fighter.Hazards.Add(new(ground.Effect, action.Aim, now + duration, ground.Radius, dps, DamageType.Chaos,
                     UnitDamagePerSecond: basis, NormalDamageIncrease: increase) { LastAt = now });
+            return true;
+        }
+        if (action.Ability is { Effect: SlashingHorrorEnrage } enrage)
+        {
+            var stats = new Dictionary<uint, int>
+            {
+                [Stat.AttackSpeedPlusPct] = GolemStat(enrage.Stats, Stat.AttackSpeedPlusPct),
+                [Stat.BaseMovementVelocityPlusPct] = GolemStat(enrage.Stats, Stat.BaseMovementVelocityPlusPct),
+            };
+            if (GolemStat(enrage.Stats, Stat.PhysicalDamagePctToAddAsFire) is int extraFire and not 0)
+                stats[Stat.PhysicalDamagePctToAddAsFire] = extraFire;
+            AddMinionStatBuff(player, fighter, fighter, 303, fighter.Id, stats,
+                GolemStat(enrage.Stats, Stat.BaseSkillEffectDuration) / 1000d);
             return true;
         }
         if (action.Ability.Effect is SpectreFireOffering or SpectreChaosOffering)

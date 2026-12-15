@@ -335,7 +335,7 @@ public static partial class Game
             {
                 int multiplier = CriticalHitMultiplier(DamageModel.BaseCriticalStrikeMultiplier
                     + (long)Get(Stat.BaseCriticalStrikeMultiplierPlus), ownerStats, source?.Skill);
-                criticalMultiplier = CriticalMultiplierOn(enemy, multiplier, now, ownerStats, source?.Skill);
+                criticalMultiplier = CriticalMultiplierOn(enemy, multiplier, now, ownerStats, source?.Skill, player);
                 damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
             }
             var taken = new HitTakenRules(0, witheredElemental, false);
@@ -641,7 +641,7 @@ public static partial class Game
         {
             if (pct <= 0) return;
             double raw = corpse.MaxLife * (double)pct / 100;
-            explosions.Add((SecondaryKillExplosionPacket(corpse.MaxLife, kind, pct, playerStats, conversion),
+            explosions.Add((ApplyRoilingTempest(SecondaryKillExplosionPacket(corpse.MaxLife, kind, pct, playerStats, conversion), Get),
                 DamagePacket.Of(kind, raw, raw), reach));
         }
         AddExplosion(DamageType.Physical, percent);
@@ -686,14 +686,17 @@ public static partial class Game
             {
                 var (packet, basis, reach) = explosions[i];
                 if (distance > reach) continue;
+                bool rollLightning = Get(Stat.KeystoneLightningPurist) != 0
+                    && packet[DamageType.Lightning].Min != packet[DamageType.Lightning].Max;
                 var added = PoachersAddedPhysical(m, now);
                 DamagePacket contact;
-                if (added.IsZero) contact = hitRolls.WithPerHitChances(packet, rng);
+                if (added.IsZero) contact = rollLightning ? hitRolls.RollBeforeDamageMultiplier(packet, rng)
+                    : hitRolls.WithPerHitChances(packet, rng);
                 else
                 {
                     var addedPacket = PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Physical, added), Get,
                         conversion, spell: false, area: true, secondary: true);
-                    contact = packet.PendingChaosGain.IsZero && addedPacket.PendingChaosGain.IsZero && hitRolls.MoreAreaDamageChance <= 0
+                    contact = !rollLightning && packet.PendingChaosGain.IsZero && addedPacket.PendingChaosGain.IsZero && hitRolls.MoreAreaDamageChance <= 0
                         ? packet.Add(addedPacket.Roll(rng))
                         : hitRolls.RollWithExtraRolls(packet.Add(addedPacket), rng, 0);
                 }

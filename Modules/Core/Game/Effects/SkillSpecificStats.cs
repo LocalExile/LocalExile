@@ -79,13 +79,19 @@ public static partial class Game
             }
 
             matchedEffects.Clear();
+            bool nativeFamily = false;
             if (hasBelongs && stat is >= 1 and <= int.MaxValue && statsTable!.Row((int)(stat - 1)) is { } statRow)
             {
                 foreach (string activeId in statRow.Texts("BelongsActiveSkillsKey"))
                     if (byActiveId.TryGetValue(activeId, out var belongsEffects))
+                    {
+                        nativeFamily |= activeId.Equals(row.Skill, StringComparison.OrdinalIgnoreCase);
                         foreach (int e in belongsEffects) matchedEffects.Add(e);
+                    }
             }
-            if (byName.TryGetValue(row.Skill, out var namedEffects))
+            // The client lists eligible variants individually. A shared name alone would also grant
+            // Fire Trap and Glacial Hammer modifiers to Vaal skills that omit those inputs.
+            if (!nativeFamily && byName.TryGetValue(row.Skill, out var namedEffects))
                 foreach (int e in namedEffects) matchedEffects.Add(e);
 
             if (matchedEffects.Count == 0)
@@ -94,7 +100,7 @@ public static partial class Game
                 continue;
             }
 
-            if (byRegular.Count > 0)
+            if (!nativeFamily && byRegular.Count > 0)
             {
                 int[] seeds = [.. matchedEffects];
                 foreach (int seed in seeds)
@@ -105,6 +111,13 @@ public static partial class Game
             valid++;
             foreach (int effect in matchedEffects)
             {
+                // CasterCurseEffect already adds the caster's named modifier on application, including for
+                // curses without a gem. Folding it into the gem's generic curse effect would count it twice.
+                if (gives == Stat.CurseEffectPlusPct && row.Scale == 1 && granted.Row(effect)?.Text("Id") is { } id)
+                {
+                    string family = ItemEffectRules.MarkFamily(id) ?? CurseCatalog.Family(id);
+                    if (CurseCatalog.All.ContainsKey(family) && stat == NamedCurseEffect(family)) continue;
+                }
                 if (!byEffect.TryGetValue(effect, out var list)) byEffect[effect] = list = [];
                 list.Add((stat, gives, row.Scale));
             }

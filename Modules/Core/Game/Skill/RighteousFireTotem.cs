@@ -54,7 +54,8 @@ public static partial class Game
                 if (!Current()) return false;
                 var variety = Monsters.Find(totem.VarietyId);
                 int baseResistance = variety is null ? 0 : Monsters.BaseResistance(variety, totem.Level, DamageType.Fire) ?? 0;
-                int resistance = DamageModel.Capped(baseResistance + TotemElementalResistanceBonus(CharacterPlayerStats(player)));
+                int resistance = DamageModel.Capped(ActorScale.Saturate((long)baseResistance
+                    + TotemElementalResistanceBonus(CharacterPlayerStats(player)) + totem.SkillElementalResistancePct));
                 int lifeBurn = gem.Stats.GetValueOrDefault(Stat.BaseNonlethalFireDamagePctOfMaximumLifeTakenPerMinute, 5400);
                 int shieldBurn = gem.Stats.GetValueOrDefault(Stat.BaseNonlethalFireDamagePctOfMaximumEnergyShieldTakenPerMinute, 4200);
                 double burnPerSecond = (totem.MaxLife * (double)lifeBurn + shield.Maximum * (double)shieldBurn) / 6000d;

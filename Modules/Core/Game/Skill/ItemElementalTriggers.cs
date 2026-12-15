@@ -22,10 +22,11 @@ public static partial class Game
                 gem.Stats, attack, criticalRoll, stats);
         var rolled = HitRollModifiers.ApplyStrikeDamage(rolls.RollBeforeDamageMultiplier(packet, random), critical, stats);
         (damage, _, resisted, var takenRules) = ResolveMonsterHit(target, rolled, critical, attack, now, mods,
-            PenetrationAgainst(player, id, now, penetration), rolls.InvertsResistance(random), random);
+            PenetrationAgainst(player, id, now, penetration), rolls.InvertsResistance(random), random,
+            cannotSuppress: TargetStateModifiers.CannotSuppressSpell(target, now, player.Id, stats, gem.Stats));
         if (critical)
             damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(
-                CriticalMultiplierOn(target, multiplier, now, stats, gem.Stats), twice));
+                CriticalMultiplierOn(target, multiplier, now, stats, gem.Stats, player), twice));
         int chaos = MonsterHitChaosDamage(target, resisted, !attack, now, damage, takenRules);
         var hit = ApplyTypedMonsterHitLocked(player, target, damage, chaos, playerStats: stats,
             cull: new Cull(0, 0, CannotKill: stats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)

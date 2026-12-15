@@ -155,7 +155,8 @@ public static partial class Game
     /// <summary>Torchoak Step: when a totem is hit, deal #% of totem's max life as AoE fire damage to nearby enemies.</summary>
     internal static void OnUniqueHitTotemHitLocked(Player player, TotemState.Totem totem, IReadOnlyDictionary<uint, int> stats, double now)
     {
-        int pct = stats.GetValueOrDefault(Stat.TotemPctMaximumLifeInflictedAsAoeFireDamageWhenHit);
+        int pct = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.TotemPctMaximumLifeInflictedAsAoeFireDamageWhenHit)
+            + totem.SkillFireBurstPct);
         if (pct <= 0 || totem.MaxLife == 0) return;
         double rawFire = Math.Max(1.0, (double)totem.MaxLife * pct / 100.0);
         List<(uint Id, SpawnedMonster Enemy)>? targets = null;

@@ -431,14 +431,25 @@ public static partial class Game
 
     static readonly ConcurrentDictionary<string, uint> CurseEffectStats = new();
 
+    // Item curses and scripted allies can apply raw curse stats without going through a supported gem.
+    // Read the named bonus here for both paths. Sniper's Mark retains its old Projectile Weakness input.
+    static uint NamedCurseEffect(string effect) => effect switch
+    {
+        "WarlordsMark" => Stat.WarlordsMarkCurseEffectPlusPct,
+        "AssassinsMark" => Stat.AssassinsMarkCurseEffectPlusPct,
+        "SnipersMark" => Stat.ProjectileWeaknessCurseEffectPlusPct,
+        "PoachersMark" => Stat.PoachersMarkCurseEffectPlusPct,
+        "AlchemistsMark" => Stat.AlchemistsMarkCurseEffectPlusPct,
+        _ => CurseEffectStats.GetOrAdd(effect, static key => Stat.Of(ReservationStatName(key) + "_curse_effect_+%")),
+    };
+
     static int CasterCurseEffect(string effect, bool mark, IReadOnlyDictionary<uint, int> caster,
         IReadOnlyDictionary<uint, int> curse)
     {
         int Get(uint stat) => caster.GetValueOrDefault(stat) + curse.GetValueOrDefault(stat);
-        uint effectStat = CurseEffectStats.GetOrAdd(effect, static key => Stat.Of(ReservationStatName(key) + "_curse_effect_+%"));
         return Get(Stat.CurseEffectPlusPct) + Get(Stat.Of(mark ? "mark_effect_+%" : "hex_effect_+%"))
             + (mark ? Get(Stat.MarkSkillsCurseEffectPlusPct) : 0)
-            + Get(effectStat);
+            + Get(NamedCurseEffect(effect));
     }
 
     static double CurseSupportEffect(IReadOnlyDictionary<uint, int> curse) =>

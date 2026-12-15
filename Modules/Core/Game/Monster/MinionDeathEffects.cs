@@ -14,6 +14,10 @@ public static partial class Game
             || SpectreGroundHex(dead.Definition.Kind) is not null) return;
         dead.DeathEffectsApplied = true;
         player.RecentEvents.Record(StatConditions.OwnedMinionDied, now);
+        int nearbyFrenzy = dead.Monster.Effects[Stat.GrantXFrenzyChargesToNearbyAlliesOnDeath];
+        if (nearbyFrenzy > 0)
+            GrantNearbyChargesLocked(player, dead.Monster.Walk.Position(now), now, NearbyChargeRadius,
+                new(ChargeType.Frenzy, nearbyFrenzy, "nearby minion death"), includeOwner: true, exceptFighter: dead.Id);
         RaiseDeathRuleEvent(player, "minion", dead.Monster);
         var stats = PlayerStatValues(player);
         int recovery = GolemStat(stats, Stat.MinionRecoverPctMaximumLifeOnMinionDeath);

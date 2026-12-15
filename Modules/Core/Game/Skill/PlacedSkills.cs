@@ -2003,18 +2003,14 @@ public static partial class Game
             SupportedCriticalChanceVsBlinded(player, placed.Skill, release: true, weaponCritical: null, extraIncrease: extra, extraBaseCrit: 0),
             SupportedCriticalChanceVsGround(player, placed.Skill, release: true, weaponCritical: null, extraIncrease: extra, extraBaseCrit: 0));
         var normalCritical = currentSkill ? CriticalChances(extraCriticalIncrease) : default;
-        int shockedIncrease = currentSkill ? placed.Own.GetValueOrDefault(Stat.CriticalStrikeChancePlusPctVsShockedEnemies) : 0;
-        var shockedCritical = shockedIncrease != 0
-            ? CriticalChances(ActorScale.Saturate((long)extraCriticalIncrease + shockedIncrease)) : default;
         int multiplier = currentSkill ? SupportedCriticalMultiplier(player, placed.Skill) : 100;
         var criticalRoll = currentSkill ? sharedCritical ?? new SkillCriticalRoll(CriticalExtraRollsFor(player, owner, placed.Own)) : null;
         bool Critical(uint id, SpawnedMonster monster, out bool twiceCritical)
         {
             twiceCritical = false;
             if (!currentSkill || !CanCritTarget(monster, owner, now)) return false;
-            var chances = shockedIncrease != 0 && AilmentOn(monster, AilmentType.Shock, now) ? shockedCritical : normalCritical;
             int chance = TargetStateCriticalChance(player, monster,
-                CriticalChanceOn(player, id, chances.Chance, chances.VsBlinded, chances.VsGround,
+                CriticalChanceOn(player, id, normalCritical.Chance, normalCritical.VsBlinded, normalCritical.VsGround,
                     applyTargetStateFactors: false),
                 owner, placed.Own, spell, includeFullLifeIncrease: true, at: now, targetId: id,
                 melee: !spell && SkillsFor(player).IsMelee(placed.Effect));
@@ -2044,7 +2040,8 @@ public static partial class Game
         bool resolveHit = targetedSpell || placed.Own.GetValueOrDefault(Stat.HitsIgnoreAllEnemyMonsterResistances) != 0
             || placed.Own.GetValueOrDefault(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReduction) != 0;
         var mods = resolveHit ? HitResistMods(playerStats, placed.Own) : default;
-        var penetration = targetedSpell ? Penetration.Of(playerStats, Stats, attack, placed.Own)
+        var penetration = targetedSpell
+            ? WithLowManaLightningPenetration(player, playerStats, placed.Own, Penetration.Of(playerStats, Stats, attack, placed.Own))
             : new Penetration.PerType { FireVsBlinded = ActorScale.Saturate((long)owner.GetValueOrDefault(Stat.ReduceEnemyFireResistancePctVsBlindedEnemies)
                 + placed.Own.GetValueOrDefault(Stat.ReduceEnemyFireResistancePctVsBlindedEnemies)) };
         penetration = WithPlacedPenetration(penetration, playerStats, placed.Own, placed.Mine);
@@ -2096,7 +2093,10 @@ public static partial class Game
                     Projectile: spider.Projectile,
                     Bow: spider.Bow,
                     HasWeapon: spider.Local is not null,
-                    EffectId: effect);
+                    EffectId: effect)
+                {
+                    UsesShield = SkillsFor(player).RequiresShield(placed.Effect),
+                };
                 var tsEffects = TargetStateModifiers.Evaluate(in tsSnapshot, tsContext, spider.Stats, null, spider.Local);
                 // The target-state path rebuilds the hit from the frozen spider source, so it must carry the same
                 // extra raw Chaos the ordinary profile adds for Dark Bargain (added before conversion/scaling).
@@ -2138,7 +2138,7 @@ public static partial class Game
                     PenetrationAgainst(player, id, now, penetration),
                     hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), trapOrMine: true,
                     overwhelmPhysicalReduction: TargetStateModifiers.OverwhelmPhysicalPct(owner, placed.Own, offenseSnapshot?.WeaponLocal, attack),
-                    cannotSuppress: TargetStateModifiers.CannotBeBlockedOrSuppressed(m, now, player.Id, owner, placed.Own),
+                    cannotSuppress: TargetStateModifiers.CannotSuppressSpell(m, now, player.Id, owner, placed.Own),
                     spell: fireTrap ? spell : null);
             }
             else
@@ -2148,13 +2148,12 @@ public static partial class Game
                         GolemStat(placed.Own, Stat.CannotPenetrateOrIgnoreElementalResistances)),
                     elementalUsesLowestResistance: playerStats.GetValueOrDefault(Stat.ElementalDamageResistedByLowestElementalResistance) != 0);
                 int overwhelmPhys = TargetStateModifiers.OverwhelmPhysicalPct(owner, placed.Own, offenseSnapshot?.WeaponLocal, attack);
-                bool cannotSuppress = TargetStateModifiers.CannotBeBlockedOrSuppressed(m, now, player.Id, owner, placed.Own);
+                bool cannotSuppress = TargetStateModifiers.CannotSuppressSpell(m, now, player.Id, owner, placed.Own);
                 damage = MonsterTakesMitigatedCore(m, mitigated, spell, now, BearTrapDamageTaken(m, now),
                     ignorePhysicalReduction: false, AreaRng(player), overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress);
                 takenRules = new(BearTrapDamageTaken(m, now), 0, false, overwhelmPhys);
             }
-            int sourceMultiplier = StunnedTargetCriticalMultiplier(m, multiplier, owner, placed.Own, now);
-            int hitMultiplier = critical ? CriticalMultiplierOn(m, sourceMultiplier, now, owner, placed.Own) : 100;
+            int hitMultiplier = critical ? CriticalMultiplierOn(m, multiplier, now, owner, placed.Own, player) : 100;
             int criticalDamageMultiplier = BifurcatedCriticalMultiplier(hitMultiplier, twiceCritical);
             if (critical) damage = DamageModel.CriticalDamage(damage, criticalDamageMultiplier);
             if (perChill > 0)

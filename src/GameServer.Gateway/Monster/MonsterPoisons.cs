@@ -107,7 +107,7 @@ public sealed class MonsterPoisons
             bool againstVines = get(Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines) > 0;
             ContactPoisonRanges?[]? targetConditions = null;
             if (get(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) != 0
-                || get(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) != 0)
+                || get(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) != 0 || get(Stat.PoisonDamagePlusPctVsBleedingEnemies) != 0)
             {
                 for (int condition = 1; condition <= (FreshTarget | BleedingTarget); condition++)
                 {
@@ -124,7 +124,7 @@ public sealed class MonsterPoisons
                 chance = (int)Math.Clamp(Quantities.Of("poison_chance_clamped", chance, ChanceInputs, [rawChance, chaosChance]), 0, 100);
             int projectileChance = projectileAttack
                 ? Math.Clamp(get(Stat.ProjectileAttacksChanceToPoisonOnHitPctIfYouHaveBeastMinion), 0, 100) : 0;
-            var duration = new DurationInputs(get(Stat.BasePoisonDurationPlusPct), get(Stat.PoisonDurationPlusPct),
+            var duration = new DurationInputs(get(Stat.BasePoisonDurationPlusPct), PoisonDurationIncrease(get),
                 get(Stat.BaseAllAilmentDurationPlusPct), additionalDurationPct, faster, MonsterIgnites.DurationMultiplier(get),
                 get(Stat.ActiveSkillPoisonDurationPlusPctFinal), get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently));
             double seconds = duration.Seconds();
@@ -164,6 +164,21 @@ public sealed class MonsterPoisons
     public static uint VinePoisonDamageRow(string hand, bool maximum, bool critical) =>
         Stat.Of($"server_poison_against_grasping_vines_{hand}_{(maximum ? "maximum" : "minimum")}_{(critical ? "critical" : "non_critical")}");
 
+    // Restrictions on the hit's source types also apply to "all damage can poison".
+    // They do not prohibit the resulting chaos damage over time.
+    public readonly record struct SourceLimits(bool PhysicalBlocked, bool ChaosBlocked, bool OnlyChaos)
+    {
+        public static SourceLimits Read(Func<uint, int> get) => new(
+            get(Stat.PhysicalDamageCannotPoison) != 0 || get(Stat.VirtualPhysicalDamageCannotPoison) != 0,
+            get(Stat.ChaosDamageCannotPoison) != 0 || get(Stat.VirtualChaosDamageCannotPoison) != 0,
+            get(Stat.NonChaosDamageCannotPoison) != 0);
+
+        public bool Allows(DamageType type) => type == DamageType.Chaos ? !ChaosBlocked
+            : !OnlyChaos && (type != DamageType.Physical || !PhysicalBlocked);
+
+        public DamageType[] Filter(DamageType[] types) => this == default ? types : [.. types.Where(Allows)];
+    }
+
     /// <summary>Whether the attacker cannot poison: poison deals chaos damage, so a chaos prohibition stops it even from
     /// physical damage (PoB CalcOffence gates poison on <c>canDeal.Chaos</c>). There is no attacker-side
     /// "cannot_poison_enemies" row in the client Stats table, so only the real prohibitions are read:
@@ -186,8 +201,12 @@ public sealed class MonsterPoisons
         }
     }
 
+    static int PoisonDurationIncrease(Func<uint, int> get) =>
+        ActorScale.Saturate((long)get(Stat.PoisonDurationPlusPct)
+            + (get(Stat.Intelligence) >= 150 ? get(Stat.PoisonDurationPlusPctWithOver150Intelligence) : 0));
+
     public static double BaseSeconds(Func<uint, int> get, int additionalDurationPct = 0) =>
-        BaseSeconds(get(Stat.BasePoisonDurationPlusPct), get(Stat.PoisonDurationPlusPct),
+        BaseSeconds(get(Stat.BasePoisonDurationPlusPct), PoisonDurationIncrease(get),
             get(Stat.BaseAllAilmentDurationPlusPct), additionalDurationPct);
 
     static double BaseSeconds(int baseInc, int poisonInc, int allInc, int additionalDurationPct)

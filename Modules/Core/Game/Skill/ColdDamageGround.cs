@@ -118,8 +118,18 @@ public static partial class Game
                 || value.Reason is not (ProjectileEndReason.Enemy or ProjectileEndReason.Terrain
                     or ProjectileEndReason.Distance or ProjectileEndReason.Lifetime)) return;
             var caster = shot.ActualCaster ?? CharacterPlayerStats(Player);
-            var own = shot.SkillStats;
-            var stats = SkillAreaStats(Player, own, shot.Effect, caster);
+            CreepingGroundAtEnd(value, shot.Effect, shot.SkillStats, caster, shot.FromMine, shot.FromTrapOrMine,
+                shot.FromTotem, shot.GhorrDotMore * (shot.FromTotem || shot.FromTrapOrMine ? shot.DotProfileMore : 1),
+                playerCaster: true, proxy: shot.FromTotem || shot.FromTrapOrMine || shot.Mirage || shot.ActualCaster is not null);
+        }
+
+        public void CreepingGroundAtEnd(ProjectileEvent value, int effect, IReadOnlyDictionary<uint, int> own,
+            IReadOnlyDictionary<uint, int> caster, bool mine = false, bool trapOrMine = true, bool totem = false,
+            double more = 1, bool playerCaster = false, bool proxy = true)
+        {
+            if (value.Reason is not (ProjectileEndReason.Enemy or ProjectileEndReason.Terrain
+                or ProjectileEndReason.Distance or ProjectileEndReason.Lifetime or ProjectileEndReason.Landing)) return;
+            var stats = SkillAreaStats(Player, own, effect, caster);
             int Get(uint stat) => stats.GetValueOrDefault(stat);
             int Own(uint stat) => own.GetValueOrDefault(stat);
             int Source(uint stat) => caster.GetValueOrDefault(stat);
@@ -127,11 +137,9 @@ public static partial class Game
                 stat => stat == Stat.SkillEffectDurationPlusPct ? Own(stat) + Get(Stat.ArcticBreathDurationPlusPct) : Own(stat));
             int secondary = Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius);
             int radius = SkillArea.Radius(secondary > 4 ? secondary : 18 + secondary, Get, spell: true);
-            double baseDps = ColdGroundDps(Get, Own, spell: true, shot.FromMine,
-                trap: shot.FromTrapOrMine && !shot.FromMine, totem: shot.FromTotem);
-            double releaseMore = shot.FromTotem || shot.FromTrapOrMine ? shot.DotProfileMore : 1;
+            double baseDps = ColdGroundDps(Get, Own, spell: true, mine, trap: trapOrMine && !mine, totem: totem);
             double dps = new SkillDamageContext(SkillHitKind.Spell, caster)
-                .OverTime(new(DamageType.Cold, baseDps * shot.GhorrDotMore * releaseMore, duration)).DamagePerSecond;
+                .OverTime(new(DamageType.Cold, baseDps * more, duration)).DamagePerSecond;
             // Local starting speed for the chilling ground. The Floes gem's native movement modifier applies to it.
             double increase = (long)Get(Stat.ArcticBreathChillingAreaMovementVelocityPlusPct)
                 + Get(Stat.ChillingAreaMovementVelocityPlusPct);
@@ -141,11 +149,11 @@ public static partial class Game
             if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
             {
                 dps *= PlayerHitDamage.SpellDamageMore(Source, DamageTypeHistory.Cold);
-                if (ArcaneSurgeActive(Player, now))
+                if (playerCaster && ArcaneSurgeActive(Player, now))
                     dps *= Math.Max(0, 1 + Own(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) / 100d);
             }
-            PlaceCreepingGround(value.Position, radius, duration, dps, stats, new(shot.Effect, pace, limit), KillLootSupport.Read(own),
-                proxy: shot.FromTotem || shot.FromTrapOrMine || shot.Mirage || shot.ActualCaster is not null);
+            PlaceCreepingGround(value.Position, radius, duration, dps, stats, new(effect, pace, limit), KillLootSupport.Read(own),
+                proxy: proxy);
         }
 
         internal void PlaceVortexGround((int X, int Y) at, int effect, IReadOnlyDictionary<uint, int> own,

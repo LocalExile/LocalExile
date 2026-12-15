@@ -60,7 +60,7 @@ public static partial class Game
             && (target.X - Origin.X) * Direction.X + (target.Y - Origin.Y) * Direction.Y >= 0;
     }
 
-    internal static bool MeleeArcSight(Player player, (int X, int Y) origin, (int X, int Y) target) =>
+    public static bool MeleeArcSight(Player player, (int X, int Y) origin, (int X, int Y) target) =>
         player.Layout?.Sight is not { } sight || !ClientPathfinder.LineBelow(target, origin, sight, 1);
 
     static int CleaveRadius(Player player, int effect, IReadOnlyDictionary<uint, int> own,

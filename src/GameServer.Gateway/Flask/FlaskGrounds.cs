@@ -165,6 +165,7 @@ public static class FlaskGrounds
     public sealed record Ground(Kind Kind, int X, int Y, int Radius, double Ends, uint? Object = null,
         int EnemyDamageTakenPct = 0)
     {
+        public bool ChillIncreasesColdDamageTaken { get; init; }
         static uint lastId;
         /// <summary>The ground's own id (its zone's key); a copy made with <c>with</c> is the same ground.</summary>
         public uint Id { get; init; } = Interlocked.Increment(ref lastId);

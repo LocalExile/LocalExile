@@ -97,6 +97,7 @@ public sealed class MonsterElementalAilments
         expiryRate = rate;
     }
     // The strongest of each kind another enemy's proliferation puts on this one, set again on every AI tick.
+    Dictionary<Kind, double>? preventionUntil;
     readonly Dictionary<Kind, Effect> spread = [];
     Effect? coldTakenSpread;
     // What the client was last sent: each kind's magnitude, the action speed stat and the factor its walk speed carries.
@@ -124,6 +125,8 @@ public sealed class MonsterElementalAilments
     {
         if (ReferenceEquals(this, target)) return;
         target.effects.AddRange(effects);
+        target.preventionUntil = preventionUntil;
+        preventionUntil = null;
         target.spread.Clear();
         foreach (var (kind, effect) in spread) target.spread[kind] = effect;
         target.coldTakenSpread = coldTakenSpread;
@@ -711,13 +714,16 @@ public sealed class MonsterElementalAilments
         Func<uint, int> target, int? stated, bool coldTakenFromChill, uint owner) =>
         ApplyAuraEffect(kind, source, seconds, now, attacker, target, stated, coldTakenFromChill, owner, default);
 
+    bool Prevented(Kind kind, double now) =>
+        preventionUntil is not null && now < preventionUntil.GetValueOrDefault(kind, double.NegativeInfinity);
+
     Effect? ApplyAuraEffect(Kind kind, ulong source, double seconds, double now, Func<uint, int> attacker,
         Func<uint, int> target, int? stated, bool coldTakenFromChill, uint owner, ShockRules rules)
     {
         var effect = Apply(new(kind, now, now + seconds, BaseWithoutDamage(kind, attacker, target, stated, rules))
             { AuraSource = source, Source = owner, ColdTaken = kind == Kind.Chill && coldTakenFromChill },
             attacker, target, new(rules, default));
-        if (effect is null) RemoveAura(kind, source);
+        if (effect is null && (Grace || Immune(kind, target) || !Prevented(kind, now))) RemoveAura(kind, source);
         return effect;
     }
 
@@ -733,9 +739,9 @@ public sealed class MonsterElementalAilments
         {
             var effect = effects[i];
             if (effect.Kind != kind || effect.AuraSource != source) continue;
-            if (magnitude > 0 && effect.Magnitude == magnitude
+            if (magnitude > 0 && (Prevented(kind, now) || (effect.Magnitude == magnitude
                 && (kind != Kind.Shock || effect.PhysicalToLightning == attacker(Stat.EnemiesShockedByYouHavePhysicalDamagePctConvertedToLightning))
-                && double.IsPositiveInfinity(effect.Until)) return true;
+                && double.IsPositiveInfinity(effect.Until)))) return true;
             RemoveAura(kind, source);
             break;
         }
@@ -757,9 +763,9 @@ public sealed class MonsterElementalAilments
         {
             var effect = effects[i];
             if (effect.Kind != kind || effect.AuraSource != source) continue;
-            if (magnitude > 0 && effect.Magnitude == magnitude
+            if (magnitude > 0 && (Prevented(kind, now) || (effect.Magnitude == magnitude
                 && (kind != Kind.Shock || effect.PhysicalToLightning == attacker(Stat.EnemiesShockedByYouHavePhysicalDamagePctConvertedToLightning))
-                && effect.Until == until) return true;
+                && effect.Until == until))) return true;
             RemoveAura(kind, source);
             break;
         }
@@ -868,6 +874,7 @@ public sealed class MonsterElementalAilments
     {
         if (Grace) return null;
         var (kind, now) = (effect.Kind, effect.From);
+        if (Prevented(kind, now)) return null;
         double seconds = effect.Until - now;
         int buildup = kind == Kind.Freeze && now < freezeBuildupUntil ? freezeBuildupStacks : 0;
         if (!effect.FixedGroundExpiry && !double.IsPositiveInfinity(seconds))
@@ -939,6 +946,13 @@ public sealed class MonsterElementalAilments
             && e.AuraSource == effect.AuraSource);
         if (effect.ShockStackLimit > 0) ReplaceOldestStackingShockAtCap(effect.ShockStackLimit);
         effects.Add(effect);
+        int preventionMs = target(kind switch
+        {
+            Kind.Chill => Stat.ChillPreventionMsWhenChilled,
+            Kind.Freeze => Stat.FreezePreventionMsWhenFrozen,
+            _ => Stat.ShockPreventionMsWhenShocked,
+        });
+        if (preventionMs > 0) (preventionUntil ??= [])[kind] = now + preventionMs / 1000d;
         Interlocked.Increment(ref anyAdded);
         if (effect.Spread > 0) Interlocked.Increment(ref spreadsAdded);
         return effect;

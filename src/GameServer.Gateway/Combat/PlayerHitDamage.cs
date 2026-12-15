@@ -192,6 +192,9 @@ public static class PlayerHitDamage
                             max = Quantities.OfDouble("hit_max_bound_scaled", max, s_hitMaxBoundScaledInputs, [min, range.Max, ryslathaMax]);
                         range = new(min, max);
                     }
+                    int runicMaximum = get(Stat.MaximumPhysicalAttackDamagePlusPctFinalAzmeriMegaSkeleton);
+                    if (runicMaximum != 0)
+                        range = range with { Max = Math.Max(range.Min, range.Max * Math.Max(0, 100d + runicMaximum) / 100d) };
                 }
                 if (melee && additional.AdditionalMeleePhysicalMorePct != 0)
                     range = range.Scale(MoreFactor(additional.AdditionalMeleePhysicalMorePct));
@@ -296,7 +299,10 @@ public static class PlayerHitDamage
         int painAttune = get(Stat.KeystonePainAttunement);
         int lowLife = painAttune != 0 || hasOverrides ? get(Stat.OnLowLife) : 0;
         int rageSpell = get(Stat.RageGrantsSpellDamageInstead);
+        bool halfRage = rageSpell == 0 && get(Stat.RageGrantsSpellDamageInsteadAt50PctValue) != 0;
+        if (halfRage) rageSpell = 1;
         int rageMore = rageSpell != 0 ? get(Stat.EffectiveRageForPerRageEffects) : 0;
+        if (halfRage) rageMore /= 2;
         bool isLightning = (history & DamageTypeHistory.Lightning) != 0;
         int wrathMore = isLightning ? get(Stat.WrathAuraSpellLightningDamagePlusPctFinal) : 0;
         double code = Math.Max(0, 1 + auraMore / 100.0)

@@ -72,7 +72,8 @@ public static partial class Game
             _ => 0, key => GolemStat(nova.Stats, key) + GolemStat(relic.Own, key));
         if (duration <= 0) return;
         var centre = relic.Monster.Walk.Position(now);
-        double effect = Math.Max(0, 1 + GolemStat(relic.Own, Stat.SkillBuffEffectPlusPct) / 100d);
+        double effect = Math.Max(0, 1 + ((long)GolemStat(relic.Own, Stat.SkillBuffEffectPlusPct)
+            + GolemStat(relic.Player, Stat.HolyRelicBuffEffectPlusPct)) / 100d);
         int Rate(uint key) => ActorScale.Saturate((long)Math.Round(GolemStat(relic.Own, key) * effect));
         int playerRate = Rate(Stat.HolyRelicNovaLifeRegenerationRatePerMinute);
         int minionRate = Rate(Stat.HolyRelicNovaMinionLifeRegenerationRatePerSecond);

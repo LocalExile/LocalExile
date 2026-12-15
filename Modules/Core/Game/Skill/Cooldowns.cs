@@ -192,6 +192,7 @@ public static partial class Game
                 + own.GetValueOrDefault(Stat.SummonSkeletonsCooldownModifierMs))
             : focus ? ActorScale.Saturate(Bonus(Stat.FocusCooldownModifierMs))
             : own.GetValueOrDefault(Stat.ProjectileSpellCooldownModifierMs);
+        addedMilliseconds = ActorScale.Saturate((long)addedMilliseconds + own.GetValueOrDefault(Stat.BaseCooldownModifierMs));
         long dischargeCooldown = IsDischarge(skills.EffectId(effect))
             ? (long)playerStats.GetValueOrDefault(Stat.DischargeCooldownOverrideMs)
                 + own.GetValueOrDefault(Stat.DischargeCooldownOverrideMs) : 0;
@@ -243,7 +244,8 @@ public static partial class Game
         };
         var mapped = WithMapCooldown(player, plan with { SharedGroup = shared });
         long more = retaliation ? Bonus(Stat.SupportExpertRetaliationCooldownSpeedPlusPctFinal) : 0;
-        if (frozenLegion) more += Bonus(Stat.FrozenLegionAndGeneralsCryActiveSkillCooldownSpeedPlusPctFinalFromSkillSpecificStat);
+        if (frozenLegion || IsGeneralsCryEffect(skills.EffectId(effect)))
+            more += Bonus(Stat.FrozenLegionAndGeneralsCryActiveSkillCooldownSpeedPlusPctFinalFromSkillSpecificStat);
         int ultimatum = GolemStat(playerStats, Stat.UltimatumCooldownSpeedPlusPctFinal);
         if (more == 0 && ultimatum == 0 || mapped is not { } current) return mapped;
         double rate = current.RecoveryRate * Math.Max(0, 1 + more / 100.0) * Math.Max(0, 1 + ultimatum / 100.0);
