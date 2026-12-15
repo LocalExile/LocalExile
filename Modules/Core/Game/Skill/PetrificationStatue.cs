@@ -143,7 +143,8 @@ public static partial class Game
             inCone.Add(id);
             var state = PetrificationDebuffs.GetOrCreateValue(monster);
             var previous = state.Gazes.GetValueOrDefault(statue.OwnerId);
-            int ticks = now < previous.Until ? previous.Ticks + 1 : 1;
+            int ticks = now < previous.Until ? Math.Min(3, previous.Ticks + 1) : 1;
+            int slow = ActorScale.Saturate((long)statue.GazeSlowPct * ticks);
             AnyPetrificationStatueActive = true;
             statue.Area.Buffs.Keep(id, new(PetrificationStatueGazeBuffRow, statue.OwnerId, statue.SkillId));
 
@@ -163,7 +164,7 @@ public static partial class Game
                         statue.Area.Buffs.Clear(id, PetrificationStatuePetrifiedBuffRow, statue.OwnerId);
                 });
             }
-            state.Gazes[statue.OwnerId] = new(stepUntil, statue.GazeSlowPct, ticks);
+            state.Gazes[statue.OwnerId] = new(stepUntil, slow, ticks);
         }
 
         foreach (uint oldId in statue.Gazed)
