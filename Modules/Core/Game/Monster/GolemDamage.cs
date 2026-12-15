@@ -226,6 +226,7 @@ public static partial class Game
                 source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0), now, currentPlayer);
             if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(evasion, accuracy))) return false;
         }
+        if (projectileContact && MonsterAvoidsProjectile(m, random)) return false;
         var link = ActiveMinionLink(player, g, now);
         bool protective = link?.EffectId == "ProtectiveLink";
         bool bypassByBlock = effects[Stat.DamageFromHitsAlwaysAndOnlyBypassesEnergyShieldWhenNotBlocked] != 0;
@@ -360,8 +361,7 @@ public static partial class Game
                 linkEffect), 0, 100);
         }
         var damageToMitigate = PlayerDamageTaken.Shift(rolled, name => effects[name]);
-        damageToMitigate = PlayerDamageTaken.Avoid(damageToMitigate, name => effects[name], random, out var avoided,
-            projectile: projectileContact);
+        damageToMitigate = PlayerDamageTaken.Avoid(damageToMitigate, name => effects[name], random, out var avoided);
         var landed = PlayerDamageTaken.Landed(rolled, name => effects[name], avoided);
         foreach (var (type, range) in damageToMitigate.Components)
         {
