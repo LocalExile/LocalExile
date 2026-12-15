@@ -141,6 +141,9 @@ public static partial class Game
             if (dist > PetrificationStatueRange) continue;
             if (dist > 2 && (dx * statue.DirX + dy * statue.DirY) / dist < 0.35) continue;
 
+            var facing = monster.Walk.Facing(now);
+            if (dist > 2 && facing.X * dx + facing.Y * dy >= 0) continue;
+
             inCone.Add(id);
             var state = PetrificationDebuffs.GetOrCreateValue(monster);
             var previous = state.Gazes.GetValueOrDefault(statue.OwnerId);
