@@ -63,7 +63,7 @@ public sealed class PlayerElementalAilments
             retimed = rate != expiryRate && effects.Count > 0;
             for (int i = 0; i < effects.Count; i++)
                 if (effects[i].Holder is null)
-                    effects[i] = effects[i] with { Until = RecipientEffectTime.RetimedDeadline(effects[i].Until, now, expiryRate, rate) };
+                    effects[i] = effects[i] with { Until = RecipientEffectTime.RetimedDeadline(effects[i].Until, Math.Max(now, effects[i].From), expiryRate, rate) };
             expiryRate = rate;
         }
         if (retimed) Changed?.Invoke();
@@ -205,10 +205,16 @@ public sealed class PlayerElementalAilments
     {
         lock (effects)
         {
-            effects.RemoveAll(e => e.Until <= now);
-            bool active = effects.Any(e => Array.IndexOf(kinds, e.Kind) >= 0 && e.From <= now && now < e.Until);
+            // Advance still needs the portion before the cleanse, including shock's effect on ignite.
+            bool active = false;
+            for (int i = 0; i < effects.Count; i++)
+            {
+                var e = effects[i];
+                if (e.From > now || e.Until <= now || Array.IndexOf(kinds, e.Kind) < 0) continue;
+                effects[i] = e with { Until = now, Holder = null };
+                active = true;
+            }
             if (!active) return false;
-            effects.RemoveAll(e => Array.IndexOf(kinds, e.Kind) >= 0);
             if (seconds > 0)
                 foreach (var k in kinds)
                     protectedUntil[(int)k] = Math.Max(protectedUntil[(int)k], now + seconds);
@@ -577,17 +583,7 @@ public sealed class PlayerElementalAilments
         {
             double magnitude = until <= now || Immune(Kind.Chill, get) || IsProtected(Kind.Chill, now) ? 0
                 : Math.Min(30, Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100d)));
-            int index = effects.FindIndex(effect => effect.Kind == Kind.Chill && effect.Holder == holder);
-            bool renewing = index >= 0 && effects[index].Until > now;
-            if (magnitude >= 5 && !renewing && (!allowNew || AdmissionGate is { } gate && !gate(Kind.Chill))) return;
-            if (index >= 0)
-            {
-                var old = effects[index];
-                if (magnitude >= 5 && old.Magnitude == magnitude && old.Until == until) return;
-                effects.RemoveAt(index);
-            }
-            else if (magnitude < 5) return;
-            if (magnitude >= 5) effects.Add(new(Kind.Chill, now, until, magnitude) { Holder = holder });
+            if (!UpdateHoldLocked(Kind.Chill, holder, magnitude, until, now, allowNew)) return;
         }
         Changed?.Invoke();
     }
@@ -599,17 +595,31 @@ public sealed class PlayerElementalAilments
         {
             double magnitude = until <= now || Immune(Kind.Shock, get) || IsProtected(Kind.Shock, now) ? 0
                 : Math.Min(ShockCap(get), Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(Kind.Shock, get) / 100d)));
-            int index = effects.FindIndex(effect => effect.Kind == Kind.Shock && effect.Holder == holder);
-            if (index >= 0)
-            {
-                var old = effects[index];
-                if (magnitude >= 5 && old.Magnitude == magnitude && old.Until == until) return;
-                effects.RemoveAt(index);
-            }
-            else if (magnitude < 5) return;
-            if (magnitude >= 5) effects.Add(new(Kind.Shock, now, until, magnitude) { Holder = holder });
+            if (!UpdateHoldLocked(Kind.Shock, holder, magnitude, until, now, allowNew: true)) return;
         }
         Changed?.Invoke();
+    }
+
+    bool UpdateHoldLocked(Kind kind, uint holder, double magnitude, double until, double now, bool allowNew)
+    {
+        int index = effects.FindIndex(effect => effect.Kind == kind && effect.Holder == holder);
+        bool renewing = index >= 0 && effects[index].Until > now;
+        if (magnitude >= 5 && !renewing && (!allowNew || AdmissionGate is { } gate && !gate(kind))) return false;
+        if (index >= 0)
+        {
+            var old = effects[index];
+            if (renewing && magnitude >= 5 && old.Magnitude == magnitude)
+            {
+                if (old.Until == until) return false;
+                effects[index] = old with { Until = until };
+                return true;
+            }
+            // Keep elapsed periods for damage integration, without bridging a gap between holds.
+            effects[index] = old with { Until = Math.Min(old.Until, now), Holder = null };
+        }
+        else if (magnitude < 5) return false;
+        if (magnitude >= 5) effects.Add(new(kind, now, until, magnitude) { Holder = holder });
+        return true;
     }
 
     // Integrate strongest ignite through every start/end boundary: a weaker, longer ignite can resume.
