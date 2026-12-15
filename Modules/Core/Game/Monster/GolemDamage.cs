@@ -156,8 +156,8 @@ public static partial class Game
     }
 
     public static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source, MonsterAttack attack, double now, bool area = false,
-        bool actorSource = true) =>
-        GolemTakeHitLocked(player, g, attacker, source, attack, now, area, reflectedPhysical: false, actorSource);
+        bool actorSource = true, bool projectileContact = false) =>
+        GolemTakeHitLocked(player, g, attacker, source, attack, now, area, reflectedPhysical: false, actorSource, projectileContact);
 
     sealed class GolemBlockHistory
     {
@@ -196,7 +196,7 @@ public static partial class Game
     }
 
     static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source,
-        MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource = true)
+        MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource = true, bool projectileContact = false)
     {
         if (InGracePeriod(player) || !GolemCurrent(player, g) || g.Monster.Dead || g.Monster.Life == 0) return false;
         if (GolemIgnoresDots(g) || MinionRecentlySummonedImmune(g, now)) return false;
@@ -357,7 +357,9 @@ public static partial class Game
                     + (effects.PhysicalReduction - CrushReduction(m, now)) / 100.0);
                 value = (int)Math.Round(value * (1 - reduction));
                 if (!attack.Spell && !attack.Secondary)
-                    value = (int)Math.Clamp((long)value + effects[Stat.PhysicalAttackDamageTakenPlus], 0, int.MaxValue);
+                    value = WardBreakEffects.RangedPhysical(
+                        (int)Math.Clamp((long)value + effects[Stat.PhysicalAttackDamageTakenPlus], 0, int.MaxValue),
+                        projectileContact, key => effects[key]);
             }
             else if (type == DamageType.Chaos && effects[Stat.BaseArmourAppliesToChaosDamage] != 0)
             {
