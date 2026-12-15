@@ -19,6 +19,10 @@ public static partial class Game
             GrantNearbyChargesLocked(player, dead.Monster.Walk.Position(now), now, NearbyChargeRadius,
                 new(ChargeType.Frenzy, nearbyFrenzy, "nearby minion death"), includeOwner: true, exceptFighter: dead.Id);
         RaiseDeathRuleEvent(player, "minion", dead.Monster);
+        int nearbyRecovery = dead.Monster.Effects[Stat.UniqueNearbyAlliesRecoverPermyriadMaxLifeOnDeath];
+        if (nearbyRecovery > 0)
+            RecoverAlliesOnDeath(player, dead.Monster.Walk.Position(now), now,
+                dead.Monster.MaxLife * (double)nearbyRecovery / 10000, includeOwner: true);
         var stats = PlayerStatValues(player);
         RecoverSurvivingMinionsOnDeathLocked(player, dead.Id, stats);
 
