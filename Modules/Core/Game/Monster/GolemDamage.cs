@@ -189,7 +189,8 @@ public static partial class Game
         if (GolemBlocks.TryGetValue(golem, out var history)
             && now - (spell ? history.Attack : history.Spell) <= RecentEvents.WindowSeconds)
             chance += effects[spell ? Stat.SpellBlockPctIfBlockedAnAttackRecently : Stat.AttackBlockPctIfBlockedASpellRecently];
-        return Math.Clamp(chance, 0, maximum);
+        long effective = effects[Stat.KeystoneGlancingBlows] != 0 ? 2L * chance : chance;
+        return (int)Math.Clamp(effective, 0, maximum);
     }
 
     static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source,
@@ -260,8 +261,8 @@ public static partial class Game
             if (meleeThornsContact)
                 ApplyMeleeThornsToMonsterLocked(player, attacker, source, effects.Stats, now, byMinion: true);
             player.Minions.OutputQueue.Add(new([], null, g.Id, m, PlayerMinions.OutputKind.Life));
-            if (reflectedPhysical || unwavering || source.Effects[Stat.CannotStun] != 0
-                || effects[Stat.CannotBeStunnedByBlockedHits] != 0)
+            if (!glancing && (reflectedPhysical || unwavering || source.Effects[Stat.CannotStun] != 0
+                || effects[Stat.CannotBeStunnedByBlockedHits] != 0))
                 return false;
         }
         bool critical = false;
@@ -493,7 +494,7 @@ public static partial class Game
         // An attacker without an Actor (actorSource false, ArenaHazards.Hit) gets no 0x1af: the client would fault on it.
         if (actorSource)
             player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionHit(attacker, 0xffff, g.Id,
-                flags: MonsterHitFlags(blocked: false, critical), kind: 0x03, code: HitCode(mitigated),
+                flags: MonsterHitFlags(blocked, critical), kind: 0x03, code: HitCode(mitigated),
                 angle: HitAngle(to.X - from.X, to.Y - from.Y)), null, g.Id, m, WorldId: attacker));
         player.Minions.OutputQueue.Add(new([], "golem takes damage", g.Id, m, PlayerMinions.OutputKind.Life));
         if (meleeThornsContact)
@@ -504,7 +505,7 @@ public static partial class Game
             GolemDieLocked(player, g, now);
         }
         else if (MinionInstabilityLocked(player, g, now) || ShatteringIceGolemBurstLocked(player, g, now)) return true;
-        else if (!attack.CannotStun && !attack.Secondary && !unwavering && source.Effects[Stat.CannotStun] == 0
+        else if (!blocked && !attack.CannotStun && !attack.Secondary && !unwavering && source.Effects[Stat.CannotStun] == 0
             && (attack.AlwaysStuns || source.Effects[Stat.AlwaysStun] != 0 || !(critical && mitigated[DamageType.Cold].Min > 0))
             && HitReaction.TryFlinch(m, MinionIncomingStun(source, attack, damageForStun, mitigated,
                 blocked: false, hasEnergyShield: shieldBefore > 0 && effects[Stat.KeystoneEldritchBattery] == 0), now, random))
