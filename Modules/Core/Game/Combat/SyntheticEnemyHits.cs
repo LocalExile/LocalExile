@@ -48,7 +48,7 @@ public static partial class Game
             bool armourRelevant = nonPhysicalArmour || ArmourRelevant(DamageType.Physical, mitigated[DamageType.Physical]);
             var armour = IncomingArmourLocked(player, !blocked && armourRelevant, priorContacts, stats,
                 nonPhysicalRelevant: nonPhysicalArmour);
-            armour = armour with { EffectiveArmour = EffectiveArmourForIncomingHit(armour.EffectiveArmour, stats, ranged && !spell) };
+            armour = WithRangedHitArmour(armour, stats, ranged && !spell);
             string mitigation = MitigationLabels(player, shifted, avoided, immune, ninety, armour.EffectiveArmour, stats);
             var suppression = suppress ? Suppression(player) : default;
             bool suppressed = suppress && DamageModel.Suppresses(suppression.Chance,

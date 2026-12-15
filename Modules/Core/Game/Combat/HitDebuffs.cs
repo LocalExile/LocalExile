@@ -384,7 +384,8 @@ public static partial class Game
                 double baseSeconds = get(Stat.SupportWitheredBaseDurationMs) is > 0 and var ms ? ms / 1000.0 : seconds;
                 uint? source = who == CombatActors.Self ? player.Id : null;
                 bool applyResistances = who is CombatActors.Self or CombatActors.Totem or CombatActors.Trap or CombatActors.Mine;
-                ApplyWitherStacksLocked(m, 1, WitherDurationSeconds(baseSeconds, get), get, now, source, null, applyResistances);
+                ApplyWitherStacksLocked(m, 1, WitherDurationSeconds(baseSeconds, get), get, now, source, null, applyResistances,
+                    reflectTo: who == CombatActors.Self ? player : null);
                 return true;
             case "fire_exposure" or "cold_exposure" or "lightning_exposure":
                 int element = debuff[0] switch { 'f' => 0, 'c' => 1, _ => 2 };
@@ -939,8 +940,13 @@ public static partial class Game
             && get(Stat.ImmuneToWither) == 0 && reflectedSeconds > 0)
         {
             var debuff = new Dictionary<uint, int> { [Stat.ChaosDamageTakenPlusPct] = (int)Math.Round(pct) };
-            _ = AddPlayerDebuffStacks(reflectTo, WitheredBuffRow, reflectTo.Id, debuff, reflectedSeconds,
-                Math.Min(stacks, WitheredMaxStacks), endsOnDeath: true);
+            int count = Math.Min(stacks, WitheredMaxStacks);
+            var area = reflectTo.Area;
+            int epoch = reflectTo.ProjectileEpoch;
+            _ = AreaFrames.Start(() => CurrentGameWork && !reflectTo.Closed && !reflectTo.LeavingArea
+                && reflectTo.PlayerLife > 0 && ReferenceEquals(reflectTo.Area, area) && reflectTo.ProjectileEpoch == epoch
+                ? AddPlayerDebuffStacks(reflectTo, WitheredBuffRow, reflectTo.Id, debuff, reflectedSeconds, count, endsOnDeath: true)
+                : Task.CompletedTask);
         }
         if (timedResistances is not null && !timedResistances.Exists(static wither => wither.Percent < 0))
             TimedWitherResistances.Remove(m);

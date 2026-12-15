@@ -4869,7 +4869,7 @@ public static partial class Game
         bool armourRelevant = nonPhysicalArmour || ArmourRelevant(DamageType.Physical, mitigated[DamageType.Physical]);
         var armour = IncomingArmourLocked(player, !blocked && armourRelevant, priorContacts, stats, projectile, nonPhysicalArmour);
         if (attackHit && (a.Ranged || projectile))
-            armour = armour with { EffectiveArmour = EffectiveArmourForIncomingHit(armour.EffectiveArmour, stats, ranged: true) };
+            armour = WithRangedHitArmour(armour, stats, ranged: true);
         int rawDamage = (int)Math.Round(taken[DamageType.Physical].Min);
         int damage = 0, chaosDamage = 0, physicalDamage = 0;
         int unblockedDamage = 0, unblockedPhysical = 0;

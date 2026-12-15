@@ -74,8 +74,8 @@ public static partial class Game
         int doubleArmourChance = RecentEnemyHits.Chance(priorContacts, Get(RecentEnemyHits.PerHit),
             GenericDoubleArmourChance(player, stats, AreaTime(player)));
         bool wardSubstitutes = Get(Stat.KeystoneVoranasAdaption) != 0;
-        int ordinary = player.Pools.ArmourAt(player.Walk.Moving(AreaTime(player)));
-        int armour = HitArmour(player, stats, projectile);
+        int ordinary = OrdinaryHitArmour(player, stats, projectile);
+        int armour = wardSubstitutes ? WardDefenceRating(player) : ordinary;
         int rollBasis = wardSubstitutes && nonPhysicalRelevant ? Math.Max(armour, ordinary) : armour;
         RecentEnemyHits.Decision WithScale(int percent, bool doubled) =>
             new(ActorScale.Saturate((long)armour * percent / 100), doubleArmourChance, doubled)
@@ -104,15 +104,21 @@ public static partial class Game
         return WithScale(roll < masteryThreshold ? 150 : 100, doubled: false);
     }
 
-    static int HitArmour(Player player, IReadOnlyDictionary<uint, int> stats, bool projectile)
+    static int OrdinaryHitArmour(Player player, IReadOnlyDictionary<uint, int> stats, bool projectile)
     {
-        if (stats.GetValueOrDefault(Stat.KeystoneVoranasAdaption) != 0) return WardDefenceRating(player);
         int armour = player.Pools.ArmourAt(player.Walk.Moving(AreaTime(player)));
         return projectile
             ? PanelStats.ProjectileArmour(player.Pools with { Armour = armour },
                 stats.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPctAgainstProjectiles))
             : armour;
     }
+
+    static RecentEnemyHits.Decision WithRangedHitArmour(RecentEnemyHits.Decision armour,
+        IReadOnlyDictionary<uint, int> stats, bool ranged) =>
+        !ranged ? armour
+            : armour.NonPhysicalArmour is int nonPhysical
+                ? armour with { NonPhysicalArmour = EffectiveArmourForIncomingHit(nonPhysical, stats, ranged: true) }
+                : armour with { EffectiveArmour = EffectiveArmourForIncomingHit(armour.EffectiveArmour, stats, ranged: true) };
 
     static int WardDefenceRating(Player player) => ActorScale.Saturate(2L * player.Pools.Ward);
 
