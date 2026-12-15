@@ -46,6 +46,8 @@ public static partial class Game
         if (baseFire <= 0 || attacker(Stat.ApplyScorchInsteadOfIgnite) != 0
             || MonsterElementalAilments.CannotInflict("ignite", attacker)
             || attacker(Stat.NeverDamagingAilments) != 0) return null;
+        if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
+        if (!critical && attacker(Stat.KeystoneAilmentCrit) != 0) return null;
         int chance = ActorScale.Saturate((long)attacker(Stat.BaseChanceToIgnitePct) + attacker(Stat.ChanceToIgnitePct)
             + attacker(Stat.ChanceToFreezeShockIgnitePct) + m.Effects[Stat.ChanceToBeIgnitedPct]
             + (attacker(Stat.AlwaysIgnite) != 0 ? 100 : 0));
@@ -388,7 +390,8 @@ public static partial class Game
         if (target.Invulnerable || target.Ignites.DiedBurning) return;
         settings = IgniteAgainst(player, target, settings, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
         var e = target.Effects;
-        if (target.Ignites.KilledBy(settings, critical, AvoidIgnitePct(e, critical), CannotBeIgnited(e), player.IgniteRandom) && playerIgnite)
+        bool igniteCrit = critical && !settings.NeverFromCrit;
+        if (target.Ignites.KilledBy(settings, critical, AvoidIgnitePct(e, igniteCrit), CannotBeIgnited(e), player.IgniteRandom) && playerIgnite)
             target.MarkSource(player.Id, InflictedKeys[(int)AilmentType.Ignite], now + settings.Seconds);
     }
 
@@ -411,8 +414,9 @@ public static partial class Game
         bool maledictionIgnite = playerIgnite
             && (UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
                 || ((playerStats?.GetValueOrDefault(Stat.IgnitedEnemiesHaveMalediction) ?? 0) != 0));
+        bool igniteCrit = critical && !settings.NeverFromCrit;
         if (!target.Ignites.TryApply(settings, critical, now,
-                AvoidIgnitePct(e, critical), CannotBeIgnited(e), player.IgniteRandom,
+                AvoidIgnitePct(e, igniteCrit), CannotBeIgnited(e), player.IgniteRandom,
                 flaskIgnitedTaken, out igniteDps,
                 player, malediction: maledictionIgnite)) return null;
         player.Area.ActiveIgniteMonsters.Add(id);

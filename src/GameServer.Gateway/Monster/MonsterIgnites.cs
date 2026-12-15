@@ -382,8 +382,8 @@ public sealed class MonsterIgnites
         target.nextId = Math.Max(target.nextId, nextId);
         target.last = last;
         target.carry = carry;
-        target.accrued = accrued;
-        target.hasConcurrentIgnites = hasConcurrentIgnites;
+        target.accrued = (int)Math.Min(int.MaxValue, (long)target.accrued + accrued);
+        target.hasConcurrentIgnites |= hasConcurrentIgnites;
         target.DamageLoot = DamageLoot;
         target.DamageLootAt = DamageLootAt;
         target.DamageSpreadOwner = DamageSpreadOwner;

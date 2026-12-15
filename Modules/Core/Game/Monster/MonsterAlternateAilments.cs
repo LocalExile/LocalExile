@@ -325,15 +325,21 @@ public static partial class Game
     /// (ReminderTextElementalAilments lists them). Under the Monsters lock.
     /// </summary>
     public static void AlternateAilmentsOnPlayerLocked(Player player, SpawnedMonster m, DamagePacket taken, bool blocked,
-        double now, IReadOnlyDictionary<uint, int> stats, PlayerElementalAilments.HitSettings settings, bool critical = false)
+        double now, IReadOnlyDictionary<uint, int> stats, PlayerElementalAilments.HitSettings settings, bool critical = false) =>
+        AlternateAilmentsOnPlayerLocked(player, m, taken, blocked, now, stats, settings, critical, attack: false);
+
+    static void AlternateAilmentsOnPlayerLocked(Player player, SpawnedMonster m, DamagePacket taken, bool blocked,
+        double now, IReadOnlyDictionary<uint, int> stats, PlayerElementalAilments.HitSettings settings, bool critical, bool attack)
     {
         if (blocked || player.Immune || player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player)
             || player.Pools.LifeBasedHitThreshold == 0) return;
         int Get(uint key) => stats.GetValueOrDefault(key);
-        int critAvoid = critical ? Math.Max(0, Get(Stat.AvoidAilmentsPctFromCrit)) : 0;
         var effects = m.Effects;
         int Source(uint key) => ActorScale.Saturate((long)effects[key] + (settings.SourceStats?.Invoke(key) ?? 0));
         if (Source(Stat.CannotInflictStatusAilments) != 0) return;
+        if (Source(Stat.KeystoneElementalOverload) != 0) critical = false;
+        if (!critical && Source(Stat.KeystoneAilmentCrit) != 0) return;
+        int critAvoid = critical ? Math.Max(0, Get(Stat.AvoidAilmentsPctFromCrit)) : 0;
         bool onCrit = critical && Get(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
         bool secrets = onCrit && Source(SecretsOfSuffering) != 0;
         int any = Source(AnyAlternateChance);
@@ -343,11 +349,21 @@ public static partial class Game
             if (!a.OnPlayer) continue;
             bool sure = secrets || Source(a.Always) != 0 || onCrit && Source(a.OnCritical) != 0;
             int chance = ActorScale.Saturate((long)Source(a.Chance) + any + (a.WhenHit is uint whenHit ? Get(whenHit) : 0));
-            if ((!sure && chance <= 0) || Source(a.Never) != 0 || Source(a.VirtualNever) != 0) continue;
+            bool replacing = a.Kind == AlternateKind.Scorch && !settings.NeverIgnite
+                && Source(Stat.ApplyScorchInsteadOfIgnite) != 0;
+            if ((!sure && chance <= 0 && !replacing) || Source(a.Never) != 0 || Source(a.VirtualNever) != 0) continue;
             raw ??= Source;
-            double damage = a.TakenCan is uint can && Get(can) != 0
-                ? taken.MinTotal : AlternateInflicting(a, taken, raw, critical);
-            if (damage <= 0 || !sure && !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) continue;
+            double damage = 0;
+            if (sure || chance > 0)
+            {
+                double ordinary = a.TakenCan is uint can && Get(can) != 0
+                    ? taken.MinTotal : AlternateInflicting(a, taken, raw, critical);
+                if (ordinary > 0 && (sure || RandomRolls.Chance(chance, 100, player.IncomingHitRandom)))
+                    damage = ordinary;
+            }
+            if (replacing)
+                damage = Math.Max(damage, IgniteReplacingScorchDamage(taken, critical, attack, raw, Get, player.IncomingHitRandom));
+            if (damage <= 0) continue;
             double asThough = Math.Max(0, 1 + Source(Stat.NonDamagingAilmentsAsThoughDamagePlusPctFinal) / 100d);
             double threshold = player.Pools.LifeBasedHitThreshold
                 * (a.Threshold is uint stat ? Math.Max(0, 1 + Get(stat) / 100d) : 1);
@@ -364,7 +380,8 @@ public static partial class Game
     {
         if (!a.OnPlayer || magnitude <= 0 || AlternateImmune(a, get)
             || !MasteryMechanics.AllowsPlayerNonDamagingAilment(player, get, now)
-            || RandomRolls.Chance(get(a.Avoid) + get(a.BaseAvoid) + get(Stat.AvoidAllElementalStatusPct) + critAvoid, 100, random))
+            || RandomRolls.Chance(ActorScale.Saturate((long)get(a.Avoid) + get(a.BaseAvoid)
+                + get(Stat.AvoidAllElementalStatusPct) + critAvoid), 100, random))
             return;
         double seconds = AlternateBaseSeconds * durationFactor * LetheShadeAilmentDuration(get) * AlternateSelfDuration(get);
         if (player.RuleAilments.Add((int)a.Kind, now, seconds, magnitude) is not null)

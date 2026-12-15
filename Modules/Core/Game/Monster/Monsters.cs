@@ -5356,7 +5356,7 @@ public static partial class Game
             ApplyPlayerAilmentsLocked(player, ailmentBaseHit, takenForAilments,
                 monsterCritical, blocked, now, stats, incomingAilments, source: id);
             AlternateAilmentsOnPlayerLocked(player, m, takenForAilments,
-                blocked, now, stats, incomingAilments, critical: monsterCritical);
+                blocked, now, stats, incomingAilments, critical: monsterCritical, attack: attackHit);
         }
         if (!preventDamagingAilments)
             ApplyMonsterDamagingAilmentsLocked(player, id, m, ailmentBaseHit, blocked, now, attack: attackHit, prepared: stats,
@@ -5669,13 +5669,15 @@ public static partial class Game
     static PlayerElementalAilments.HitSettings MergeMonsterModAilments(PlayerElementalAilments.HitSettings skill, MonsterModEffects e,
         bool hostile, bool hasInnatePenalties)
     {
-        bool guaranteed = e[Stat.AlwaysCauseElementalStatusAilment] != 0;
+        bool guaranteed = e[Stat.AlwaysCauseElementalStatusAilment] != 0
+            || (skill.SourceStats?.Invoke(Stat.AlwaysCauseElementalStatusAilment) ?? 0) != 0;
         int combined = e[Stat.ChanceToFreezeShockIgnitePct];
-        int Chance(uint always, uint basis, uint chance) => guaranteed || e[always] != 0 ? 100
-            : ActorScale.Saturate((long)e[basis] + e[chance] + combined);
-        int ignite = Chance(Stat.AlwaysIgnite, Stat.BaseChanceToIgnitePct, Stat.ChanceToIgnitePct);
-        int freeze = Chance(Stat.AlwaysFreeze, Stat.BaseChanceToFreezePct, Stat.ChanceToFreezePct);
-        int shock = Chance(Stat.AlwaysShock, Stat.BaseChanceToShockPct, Stat.ChanceToShockPct);
+        int MergeChance(int skillChance, uint always, uint basis, uint chance) =>
+            guaranteed || e[always] != 0 || (skill.SourceStats?.Invoke(always) ?? 0) != 0 ? 100
+                : (int)Math.Clamp((long)skillChance + e[basis] + e[chance] + combined, int.MinValue, 100);
+        int ignite = MergeChance(skill.IgniteChance, Stat.AlwaysIgnite, Stat.BaseChanceToIgnitePct, Stat.ChanceToIgnitePct);
+        int freeze = MergeChance(skill.FreezeChance, Stat.AlwaysFreeze, Stat.BaseChanceToFreezePct, Stat.ChanceToFreezePct);
+        int shock = MergeChance(skill.ShockChance, Stat.AlwaysShock, Stat.BaseChanceToShockPct, Stat.ChanceToShockPct);
         bool all = e[Stat.AllDamageCanIgniteFreezeShock] != 0;
         bool prohibit = e[Stat.CannotInflictStatusAilments] != 0 || e[Stat.NeverIgniteChillFreezeShock] != 0;
         bool prohibitCold = prohibit || e[Stat.NeverFreezeOrChill] != 0;
@@ -5689,9 +5691,9 @@ public static partial class Game
             NeverChill = skill.NeverChill || prohibitCold || e[Stat.NeverChill] != 0,
             NeverFreeze = skill.NeverFreeze || prohibitCold || e[Stat.NeverFreeze] != 0,
             NeverShock = skill.NeverShock || prohibit || e[Stat.NeverShock] != 0,
-            IgniteChance = (int)Math.Min(100, (long)skill.IgniteChance + ignite),
-            FreezeChance = (int)Math.Min(100, (long)skill.FreezeChance + freeze),
-            ShockChance = (int)Math.Min(100, (long)skill.ShockChance + shock),
+            IgniteChance = ignite,
+            FreezeChance = freeze,
+            ShockChance = shock,
             AllDamageCanChill = skill.AllDamageCanChill || e[Stat.AllDamageCanChill] != 0,
             PhysicalDamageCanChill = skill.PhysicalDamageCanChill || e[Stat.PhysicalDamageCanChill] != 0,
             AllDamageCanIgnite = skill.AllDamageCanIgnite || all || e[Stat.AllDamageCanIgnite] != 0,

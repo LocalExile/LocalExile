@@ -326,6 +326,8 @@ public static partial class Game
         // damaging ailments, so remove only the hit multiplier before deriving ailment bases.
         var baseHit = critical ? rolled.Scale(1 / hitCriticalMultiplier) : rolled;
         if (damagingAilmentFactor != 1) baseHit = baseHit.Scale(damagingAilmentFactor);
+        if (effects[Stat.KeystoneElementalOverload] != 0) critical = false;
+        if (!critical && effects[Stat.KeystoneAilmentCrit] != 0) return;
         double physical = baseHit[DamageType.Physical].Min;
         bool elementalImmune = GolemElementalImmune(golem);
 

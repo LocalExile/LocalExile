@@ -98,7 +98,7 @@ public static partial class Game
             CriticalMin = profile.Ignite.CriticalMin * igniteMore, CriticalMax = profile.Ignite.CriticalMax * igniteMore,
         };
         if (target.Ignites.TryApply(ignite, critical, now,
-            AvoidIgnitePct(target.Effects, critical), CannotBeIgnited(target.Effects), AreaRng(player)))
+            AvoidIgnitePct(target.Effects, critical && !ignite.NeverFromCrit), CannotBeIgnited(target.Effects), AreaRng(player)))
         {
             if (controlledBlaze)
             {
@@ -130,7 +130,7 @@ public static partial class Game
             && (source[Stat.CannotPoisonPoisonedEnemies] == 0 || target.Poisons.Stacks(now) == 0)
             && (limit <= 0 || target.Poisons.Stacks(now) < limit)
             && poisonChance > 0 && RandomRolls.Chance(ActorScale.Saturate(poisonChance), 100, AreaRng(player))
-            && !CannotBePoisoned(target.Effects) && !RandomRolls.Chance(AvoidPoisonPct(target.Effects, critical), 100, AreaRng(player)))
+            && !CannotBePoisoned(target.Effects) && !RandomRolls.Chance(AvoidPoisonPct(target.Effects, poisonCrit), 100, AreaRng(player)))
         {
             double min = poisonCrit ? poison.CriticalMin : poison.Min, max = poisonCrit ? poison.CriticalMax : poison.Max;
             var random = AreaRng(player);

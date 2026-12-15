@@ -651,7 +651,7 @@ public sealed class PlayerElementalAilments
     bool UpdateHoldLocked(Kind kind, uint holder, double magnitude, double until, double now, bool allowNew)
     {
         int index = effects.FindIndex(effect => effect.Kind == kind && effect.Holder == holder);
-        bool renewing = index >= 0 && effects[index].Until > now;
+        bool renewing = index >= 0 && effects[index].From <= now && effects[index].Until > now;
         if (magnitude >= 5 && !renewing && (!allowNew || AdmissionGate is { } gate && !gate(kind))) return false;
         if (index >= 0)
         {

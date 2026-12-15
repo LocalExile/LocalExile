@@ -568,7 +568,8 @@ public sealed class IncomingDamagingAilments
         || get(Stat.VirtualImmuneToBleeding) != 0 || get(Stat.ImmuneToBleeding) != 0;
 
     static bool PreventsPoison(Func<uint, int> get) =>
-        get(Stat.CannotBePoisoned) != 0 || get(Stat.ImmuneToPoison) != 0 || get(Stat.VirtualImmuneToPoison) != 0;
+        get(Stat.CannotBePoisoned) != 0 || get(Stat.VirtualCannotBePoisoned) != 0
+        || get(Stat.ImmuneToPoison) != 0 || get(Stat.VirtualImmuneToPoison) != 0;
 
     public static double SelfDuration(Func<uint, int>? get, bool bleed)
     {
