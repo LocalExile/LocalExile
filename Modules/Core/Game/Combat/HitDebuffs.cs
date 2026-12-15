@@ -28,7 +28,7 @@ public static partial class Game
         // Every native Ruthless Support level has a positive more multiplier on its Ruthless Blow.
         if (ruthlessMore <= 1 || playerStats.GetValueOrDefault(Stat.RuthlessHitsIntimidateEnemiesFor4Seconds) == 0
             || !monster.Hostile || monster.Dead || monster.Life == 0) return;
-        ApplyIntimidateLocked(monster, now, now + HitDebuffSeconds,
+        ApplyIntimidateLocked(monster, now, now + HitDebuffSeconds / monster.RecipientDebuffRate,
             playerStats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), playerStats.GetValueOrDefault);
     }
 
