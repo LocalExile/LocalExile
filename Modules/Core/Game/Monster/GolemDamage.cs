@@ -217,7 +217,7 @@ public static partial class Game
             int evasion = (int)Math.Max(0, scaledEvasion
                 * (1 + effects[Stat.GraceAuraEvasionRatingPlusPctFinal] / 100.0));
             int accuracy = source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0);
-            if (random.Next(100) >= DamageModel.AccuracyHitChance(evasion, accuracy)) return false;
+            if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(evasion, accuracy))) return false;
         }
         var link = ActiveMinionLink(player, g, now);
         bool protective = link?.EffectId == "ProtectiveLink";
