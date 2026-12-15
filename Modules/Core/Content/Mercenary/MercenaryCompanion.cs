@@ -1003,7 +1003,9 @@ public sealed partial class MercenaryModule
                 int spellToAttackPct = Get(Stat.ActiveSkillAdditiveSpellDamageModifiersApplyToAttackDamageAtPctValue);
                 if (spellToAttackPct > 0 && spellInc != 0)
                     commonInc += (int)Math.Round(spellInc * spellToAttackPct / 100.0);
-                if (isMelee) commonInc += Get(Stat.MeleeDamagePlusPct);
+                if (isMelee)
+                    commonInc += Get(Stat.MeleeDamagePlusPct)
+                        + (companion is null || companion.Life == companion.MaxLife ? Get(Stat.MeleeDamagePlusPctWhenOnFullLife) : 0);
                 if (isBow) commonInc += Get(Stat.BowDamagePlusPct);
                 if (isWand) commonInc += Get(Stat.WandDamagePlusPct);
             }
@@ -2251,7 +2253,7 @@ public sealed partial class MercenaryModule
         var baseEntry = comp.BaseKit.FirstOrDefault(k => k.Effect == skill.Effect) ?? skill;
         comp.SupportStatsByEffect.TryGetValue(skill.Effect, out var supp);
         var offence = EvaluateCompanionOffence(player, m.Variety!, comp.Mercenary, comp.Computed, baseEntry, supp,
-            m.BuffStats, default, target, now, useOffHand, comp.StrikeElement);
+            m.BuffStats, default, target, now, useOffHand, comp.StrikeElement, comp.ShieldPool.Current > 0, m);
         var attack = offence.Attack with { SkillId = skill.Attack.SkillId };
 
         Player? guardRecipient = null;
@@ -3229,7 +3231,8 @@ public sealed partial class MercenaryModule
             ? CompanionLinkOffenceAt(player, ac, PlayerStatValues(player), now)
             : default;
         return EvaluateCompanionOffence(player, comp.Monster.Variety!, comp.Mercenary, comp.Computed,
-            baseEntry, supp, comp.Monster.BuffStats, linkOff, target, now, useOffHand, strikeElement ?? comp.StrikeElement);
+            baseEntry, supp, comp.Monster.BuffStats, linkOff, target, now, useOffHand, strikeElement ?? comp.StrikeElement,
+            comp.ShieldPool.Current > 0, comp.Monster);
     }
 
     static bool CommitCompanionSingleHitLocked(Player player, CompanionRuntime comp, uint targetId, SpawnedMonster target,
