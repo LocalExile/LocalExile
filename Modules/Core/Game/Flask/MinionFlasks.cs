@@ -99,7 +99,7 @@ public static partial class Game
                 {
                     if (Flasks.Spend(item, cost) is not { } next) return item;
                     accepted = true;
-                    return next;
+                    return DecayFlaskEnchantment(next, catalog);
                 });
                 if (!accepted || paid is null) continue;
                 spent.Add(paid);
