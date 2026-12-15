@@ -126,7 +126,9 @@ public static class AuraCatalog
     public static ushort BuffRow(string effectId, string? stance) =>
         Family(effectId) == StanceCatalog.FleshAndStone
             ? stance == "Sand" ? FleshAndStoneSandRow : FleshAndStoneBloodRow
-            : IsStance(effectId) && stance == "Sand" ? SandStanceRow : BuffRow(effectId);
+            : stance is not null && StanceCatalog.SourceFamily(effectId) == StanceCatalog.BloodAndSand
+                ? stance == "Sand" ? SandStanceRow : BloodStanceRow
+                : BuffRow(effectId);
 
     public static bool IsStance(string effectId) => Family(effectId) is "BloodAndSand" or "FleshAndStone";
     public static bool IsAspect(string id) => Family(id) is "CatAspect" or "AspectOfTheAvian"
