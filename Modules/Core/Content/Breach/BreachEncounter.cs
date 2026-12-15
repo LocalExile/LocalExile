@@ -246,6 +246,8 @@ public sealed class BreachEncounter
         /// <summary>Vruun (and his duplicate): a Breach with a boss is won in the frame he dies, whatever else still
         /// stands (3.30 capture: his bells and hand portals were alive).</summary>
         public List<uint> Bosses { get; set; } = [];
+        /// <summary>Other monsters spawned by the Breach (Vruun from a large Clasped Hand), for loot holding only.</summary>
+        public List<uint> ExtraMonsters { get; set; } = [];
         /// <summary>Whether Clawed Open's hold has been used.</summary>
         public bool HoldUsed { get; set; }
         public bool Stabilised { get; set; }
@@ -727,8 +729,16 @@ public sealed class BreachEncounter
     public void OnDrops(DropRoll drop)
     {
         if (drop.Player.Instance is not { } instance || Of(instance) is not { } encounter) return;
-        if (!encounter.AllMonsterIds.ContainsKey(drop.Monster.ObjectId)) return;
-        var atlas = AtlasOf(drop.Player, encounter);
+        var player = drop.Player;
+        Breach? breach = null;
+        foreach (var b in encounter.Breaches)
+            if (!b.Gone && b.State != Inactive && OwnsMonster(player, b, drop.Monster))
+            {
+                breach = b;
+                break;
+            }
+        if (breach is null) return;
+        var atlas = AtlasOf(player, encounter);
         if (atlas.BrequelMonsterRarityPct != 0)
             drop.Rarity *= Math.Max(0.25, 1.0 + atlas.BrequelMonsterRarityPct / 100.0);
         if (atlas.MonsterUniqueItemDropChancePct != 0)
@@ -738,8 +748,6 @@ public sealed class BreachEncounter
         // A Breach's monsters drop nothing where they die: it is kept and, once the Breach has closed (collapsed or
         // won), falls around the player (3.27 wiki: "whether it was stabilized or not,
         // loot will drop in a spiral near the character's current location").
-        uint id = drop.Monster.ObjectId;
-        if (encounter.Breaches.FirstOrDefault(b => !b.Gone && b.State != Inactive && b.Monsters.Contains(id)) is not { } breach) return;
         // Only committed drops, after map suppression, corruption and identification have run.
         drop.AddPlacing(drops =>
         {
@@ -752,6 +760,12 @@ public sealed class BreachEncounter
             drops.Clear();
         });
     }
+
+    /// <summary>Whether <paramref name="monster"/> is one of the Breach's spawned monsters or a summon descended from
+    /// one: wave members, stabilise rares, Vruun (and his duplicate) and their adds.</summary>
+    static bool OwnsMonster(Player player, Breach breach, MonsterInfo monster) =>
+        global::Game.MonsterOwnedBy(player, monster,
+            id => id == breach.Initiator || breach.Monsters.Contains(id) || breach.Bosses.Contains(id) || breach.ExtraMonsters.Contains(id));
 
     /// <summary>Drops the held loot that is due: all of it over <see cref="LootSeconds"/> from a frame after the closed
     /// line, one item at a time, walking
@@ -892,7 +906,8 @@ public sealed class BreachEncounter
                     && atlas.SpawnBossOnLargeChestPct > 0 && rng.Next(100) < atlas.SpawnBossOnLargeChestPct)
                 {
                     ownerBreach.BossSpawned = true;
-                    await BreachBosses.SpawnWildBoss(player, (chest.X, chest.Y), AreaLevel(player), atlas, rng);
+                    if (await BreachBosses.SpawnWildBoss(player, (chest.X, chest.Y), AreaLevel(player), atlas, rng) is var chestBoss and not 0)
+                        ownerBreach.ExtraMonsters.Add(chestBoss);
                 }
                 Save(instance, encounter);
             }

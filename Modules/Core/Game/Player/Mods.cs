@@ -6,7 +6,32 @@ public static partial class Game
 {
     public static MonsterInfo ModMonster(SpawnedMonster m, (int X, int Y) at) =>
         new(m.Variety?.Id ?? "", m.Variety?.Name ?? m.Label, m.Level,
-            m.Rarity, at.X, at.Y) { ObjectId = m.ObjectId };
+            m.Rarity, at.X, at.Y) { ObjectId = m.ObjectId, SummonerId = m.SummonerId };
+
+    /// <summary>The killed monster's id, then the ids of the monsters whose summoning skills brought it (up to 16
+    /// links). Stops when a parent is no longer in the area or when an id repeats.</summary>
+    public static IEnumerable<uint> MonsterOwners(Player player, MonsterInfo monster)
+    {
+        if (monster.ObjectId != 0) yield return monster.ObjectId;
+        uint? current = monster.SummonerId;
+        if (current is null) yield break;
+        var area = player.Area;
+        var seen = new HashSet<uint>();
+        for (int depth = 0; depth < 16 && current is uint id && seen.Add(id); depth++)
+        {
+            yield return id;
+            if (!area.Monsters.TryGetValue(id, out var source) && !area.DormantMonsters.TryGetValue(id, out source)) yield break;
+            current = source.SummonerId;
+        }
+    }
+
+    /// <summary>Whether <paramref name="monster"/> is one that <paramref name="owns"/> names, or a summon descended from one.</summary>
+    public static bool MonsterOwnedBy(Player player, MonsterInfo monster, Func<uint, bool> owns)
+    {
+        foreach (uint id in MonsterOwners(player, monster))
+            if (owns(id)) return true;
+        return false;
+    }
 
     // A mod's stacks (DropRoll.Stacks): each item type with its count, split at the type's stack size (supports
     // non-stackable MaxStack == 1 items such as Legion Timeless Emblems upgraded via Emblematic).
