@@ -441,8 +441,23 @@ public static partial class Game
     {
         bool Roll(uint key) => stats.GetValueOrDefault(key) is > 0 and var chance
             && RandomRolls.Chance(chance, 100, player.IncomingHitRandom);
+        var area = player.Area;
+        int epoch = player.ProjectileEpoch;
+        void QueueDebuff(ushort row, Dictionary<uint, int> debuffStats, double seconds)
+        {
+            if (player.Frames.Running)
+            {
+                _ = AreaFrames.Start(() => CurrentGameWork && !player.Closed && !player.LeavingArea
+                    && player.PlayerLife > 0 && ReferenceEquals(player.Area, area) && player.ProjectileEpoch == epoch
+                    ? AddPlayerDebuff(player, row, player.Id, debuffStats, seconds, endsOnDeath: true)
+                    : Task.CompletedTask);
+                return;
+            }
+            _ = AddPlayerDebuff(player, row, player.Id, debuffStats, seconds, endsOnDeath: true);
+        }
 
-        if (elemental > 0)
+        if (elemental > 0
+            && (types[DamageType.Fire].Min > 0 || types[DamageType.Cold].Min > 0 || types[DamageType.Lightning].Min > 0))
         {
             int random = Roll(Stat.InflictedWithRandomExposureOnTakingDamageFromElementalHitChancePct)
                 ? player.IncomingHitRandom.Next(ExposureTypes.Length) : -1;
@@ -455,13 +470,13 @@ public static partial class Game
                     1 => Stat.BaseColdDamageResistancePct,
                     _ => Stat.BaseLightningDamageResistancePct,
                 };
-                _ = AddPlayerDebuff(player, ExposureBuffRows[i], player.Id,
-                    new Dictionary<uint, int> { [resistance] = DefaultExposure }, ExposureSeconds, endsOnDeath: true);
+                QueueDebuff(ExposureBuffRows[i],
+                    new Dictionary<uint, int> { [resistance] = DefaultExposure }, ExposureSeconds);
             }
         }
         if (chaos > 0 && Roll(Stat.InflictedWithWitherFor2SecondsOnTakingChaosDamageFromHitChancePct))
-            _ = AddPlayerDebuff(player, WitheredBuffRow, player.Id,
-                new Dictionary<uint, int> { [Stat.ChaosDamageTakenPlusPct] = 6 }, 2, endsOnDeath: true);
+            QueueDebuff(WitheredBuffRow,
+                new Dictionary<uint, int> { [Stat.ChaosDamageTakenPlusPct] = 6 }, 2);
     }
 
     static int ShareHitWithMarkedTargetLocked(Player player, int damage, double now)

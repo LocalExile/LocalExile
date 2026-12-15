@@ -490,7 +490,7 @@ public static partial class Game
                     if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || enemy.Invulnerable
                         || Dist(enemy.Walk.Position(now), at) > radius) continue;
                     if (debilitate) ApplyDebilitateLocked(player, id, enemy, now, 1);
-                    double until = now + ashMs / 1000d;
+                    double until = now + ashMs / 1000d / enemy.RecipientDebuffRate;
                     if (ashMs <= 0 || enemy.CoveredInAshUntil >= until) continue;
                     enemy.CoveredInAshUntil = until;
                     enemy.PresentationChanged?.Invoke();

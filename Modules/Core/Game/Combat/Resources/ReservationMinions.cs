@@ -69,6 +69,8 @@ public static partial class Game
                 player.Reservations.Until[refresh.Id] = until;
                 if (player.Minions.All.FirstOrDefault(m => m.Id == refresh.Id && ReferenceEquals(m.Monster, refresh.Monster)) is { } minion)
                     minion.Until = until;
+                player.Minions.StatRevision++;
+                MarkPlayerStats(player, PlayerStatStep.Sources);
                 MarkPlayerStats(player, PlayerStatStep.Golems);
                 refresh.Monster.Life = refresh.Monster.MaxLife;
                 player.Minions.OutputQueue.Add(new([], "Sentinel of Purity refreshed", refresh.Id, refresh.Monster, PlayerMinions.OutputKind.Life));
@@ -122,6 +124,8 @@ public static partial class Game
                 player.Reservations.Until[id] = double.IsFinite(summonDuration) ? committed + summonDuration : double.PositiveInfinity;
                 player.Minions.Add(new(id, monster, aura.EffectId, kind)
                 { Until = player.Reservations.Until[id], OwnerAura = RollDivineSentinelAura(player, fighter) });
+                player.Minions.StatRevision++;
+                MarkPlayerStats(player, PlayerStatStep.Sources);
                 MarkPlayerStats(player, PlayerStatStep.Golems);   // the active-minion counts
                 monster.NoRewards = true; monster.Aggro = true;
                 if (pools.Fatal) GolemDieLocked(player, fighter, committed, emitLife: false);

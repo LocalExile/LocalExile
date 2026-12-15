@@ -544,6 +544,8 @@ public static partial class Game
                 m.Mods = mods;
                 player.Golems.All.Add(id, probe);
                 player.Minions.Add(new(id, m, definition.Id, definition.Kind) { Until = double.PositiveInfinity });
+                player.Minions.StatRevision++;
+                MarkPlayerStats(player, PlayerStatStep.Sources);
                 MarkPlayerStats(player, PlayerStatStep.Golems);   // the active-minion counts
                 if (claimActivation && replacement is null && gemSource?.Parent is { } marker)
                     PlayerInventories.Current(CharacterName(player))?.ClaimGemActivation(
@@ -614,6 +616,8 @@ public static partial class Game
         ReconcileLinkedMinionModifiersLocked(player, golem, now, dead: true);
         player.Golems.All.Remove(golem.Id); player.Minions.Remove(golem.Id);
         UntrackMinionRadiantFaith(player, golem);
+        player.Minions.StatRevision++;
+        MarkPlayerStats(player, PlayerStatStep.Sources);
         MarkPlayerStats(player, PlayerStatStep.Golems);   // the active-minion counts
         MinionLifeLeeches.Remove(golem);
         MinionShieldLeeches.Remove(golem);
