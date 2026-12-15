@@ -387,7 +387,7 @@ public static partial class Game
                         target.Life = lose
                             ? (uint)Math.Max(1, (long)before - Math.Min(before - 1, delta))
                             : (uint)Math.Min(target.MaxLife, (long)before + delta);
-                        if (target.Life != before) area.Life.Set(tid, AreaLife.LifePool, target.Life);
+                        if (target.Life != before) area.Life.Changed(tid, InstanceProtocol.LifeReasonHit);
                     }
                     break;
                 }

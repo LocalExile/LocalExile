@@ -513,6 +513,17 @@ public static partial class Game
     sealed record AreaStepEvent : CombatEvent;
     static readonly AreaStepEvent DummyAreaEvent = new();
 
+    // All callbacks of one stat rebuild see the same before/after pair. Use the maximum
+    // captured before the rebuild, never a maximum another callback has already scaled.
+    public static uint RebuiltMonsterMaximum(uint baseline, MonsterModEffects was, MonsterModEffects effects)
+    {
+        int before = Math.Max(1, was.MaxLife(100000)), after = effects.MaxLife(100000);
+        long flat = (long)effects[Stat.BaseMaximumLife] - was[Stat.BaseMaximumLife];
+        if (flat == 0) return (uint)Math.Clamp((long)baseline * after / before, 1, uint.MaxValue);
+        double own = baseline * 100000.0 / before;
+        return (uint)Math.Clamp(Math.Round((own + flat) * after / 100000.0), 1, uint.MaxValue);
+    }
+
     /// <summary>Puts a granted layer on a monster or minion (or takes it off: <paramref name="stats"/> null). Its maximum
     /// life follows from the frame its stats are built in, as a shrine's aura does it (MonsterAuraEffect), and flat life
     /// ("+# to maximum Life") counts here: it is added before the monster's own percent modifiers.</summary>
@@ -541,17 +552,14 @@ public static partial class Game
         }
         if (was is null) return;
         follows!.Value = true;
+        uint baseline = m.MaxLife;
         // Avoid capturing a departing/leaving Player inside monster callbacks so closed sessions and Game ALCs collect.
         Player? viewer = tell && !player.Closed && !player.LeavingArea ? player : null;
         m.AfterStatsRebuild((_, effects) =>
         {
             follows.Value = false;
-            int before = was.MaxLife(100000), after = effects.MaxLife(100000);
-            int flat = effects[Stat.BaseMaximumLife] - was[Stat.BaseMaximumLife];
-            if (before == after && flat == 0) return;
             uint oldLife = m.MaxLife;
-            double own = oldLife * 100000.0 / Math.Max(1, before);   // its life before its percent modifiers
-            uint maximum = (uint)Math.Clamp(Math.Round((own + flat) * after / 100000.0), 1, uint.MaxValue);
+            uint maximum = RebuiltMonsterMaximum(baseline, was, effects);
             if (maximum == oldLife) return;
             m.MaxLife = maximum;
             if (m.Life > 0) m.Life = (uint)Math.Clamp(Math.Ceiling(m.Life * (double)maximum / Math.Max(1, oldLife)), 1, maximum);
