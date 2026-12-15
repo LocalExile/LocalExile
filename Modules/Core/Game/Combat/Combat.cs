@@ -4897,6 +4897,13 @@ public static partial class Game
         VaalCycloneHolds(player, now) || CurrentActiveSkillImmunity(player, now) is { CannotBeKnockedBack: true }
         || PaidChannelHasSkillStat(player, Stat.SkillCannotBeKnockedBack);
 
+    static int ChannelInterruptionAvoidance(Player player, int global)
+    {
+        if (player.PaidChannel is not { } channel || !PaidChannelCurrent(player, channel)) return global;
+        var skill = SupportedSkill(player, channel.Skill);
+        return (int)Math.Clamp((long)global + skill.Stats.GetValueOrDefault(Stat.AvoidInterruptionWhileCastingPct), 0, 100);
+    }
+
     static bool InSpellCast(Player player, double now) =>
         player.PaidChannel is { } channel && CastingSpell(player, channel.Effect) && PaidChannelCurrent(player, channel)
         || SpellWindups.TryGetValue(player, out var windup)
@@ -4948,7 +4955,7 @@ public static partial class Game
         };
         double chance = PlayerHitRecovery.Chance(damage, player.Pools.LifeBasedHitThreshold, Get, hit);
         if (skillAvoidance > 0) chance *= (100 - skillAvoidance) / 100d;
-        int ignoreWhileCasting = Get(Stat.AvoidInterruptionWhileCastingPct);
+        int ignoreWhileCasting = ChannelInterruptionAvoidance(player, Get(Stat.AvoidInterruptionWhileCastingPct));
         if (chance > 0 && ignoreWhileCasting > 0 && InSpellCast(player, now))
             chance *= (100 - Math.Min(ignoreWhileCasting, 100)) / 100d;
         float seconds = PlayerHitRecovery.Duration(Get, PlayerActionFactor(player), melee, stunDurationIncrease);

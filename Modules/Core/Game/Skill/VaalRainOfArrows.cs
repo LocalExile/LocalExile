@@ -7,7 +7,6 @@ public static partial class Game
     public sealed partial class ProjectileSession
     {
         // Use the common rain's fall time and start each new sequence after a half-second.
-        const double VaalRainOfArrowsWaveSpacing = .5;
         const double VaalRainOfArrowsArrowSpacing = .04;
         const double VaalRainOfArrowsFall = .218;
         const double VaalRainOfArrowsFirstImpact = .35;
@@ -40,7 +39,7 @@ public static partial class Game
                 },
             };
             int count = Math.Clamp(use.Profile.Count, 1, 256);
-            int waves = 1 + Math.Clamp(source.Stats.GetValueOrDefault(Stat.RainOfArrowsAdditionalSequences), 0, 4);
+            int waves = RainOfArrowsWaves(Player, source.Stats);
             int variation = SkillArtVariation(Player, gem.Gem);
             string? down = Art.Animated("expanding_rain_of_arrows_arrow", variation)
                 ?? Art.Animated("expanding_rain_of_arrows_arrow", 0);
@@ -48,7 +47,7 @@ public static partial class Game
                 ?? Art.Animated("expanding_rain_of_arrows_explosion", 0);
             var (radius, spread) = RainArea(Player, VaalRainOfArrowsEffect, gem.Effect, source.Stats, caster);
             var target = Vector(aim);
-            long waveSpacing = ProjectileRuntime.Time(VaalRainOfArrowsWaveSpacing);
+            long waveSpacing = ProjectileRuntime.Time(RainOfArrowsWaveSpacing);
             long started = Runtime.Now;
             for (int wave = 0; wave < waves; wave++)
                 ScheduleContact(started + wave * waveSpacing, ActiveInArea, StartWave);

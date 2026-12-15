@@ -62,7 +62,8 @@ public static partial class Game
             SkillArea.Radius(StormBurstExplosionRadius, key => Area(key, Stat.StormBurstExplosionAreaOfEffectPlusPct), spell: true),
             Own(Stat.StormBurstNewDamagePlusPctFinalPerRemainingTeleportZap),
             area.GetValueOrDefault(Stat.StormBurstAdditionalObjectChancePct)
-                + area.GetValueOrDefault(Stat.VirtualStormBurstAdditionalObjectChancePct),
+                + area.GetValueOrDefault(Stat.VirtualStormBurstAdditionalObjectChancePct)
+                + (caster.GetValueOrDefault(Stat.StormBurst15PctChanceToCreateAdditionalOrb) > 0 ? 15 : 0),
             Own(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct));
     }
 

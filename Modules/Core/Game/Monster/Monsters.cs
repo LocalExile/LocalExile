@@ -5518,7 +5518,7 @@ public static partial class Game
         if (HasOccultistEnergyShieldStunImmunity(stats, hit.HasCurrentEnergyShield)) return null;
         double chance = PlayerHitRecovery.Chance(stunDamage, player.Pools.LifeBasedHitThreshold, Get, hit);
         if (skillAvoidance > 0) chance *= (100 - skillAvoidance) / 100d;
-        int ignoreWhileCasting = Get(Stat.AvoidInterruptionWhileCastingPct);
+        int ignoreWhileCasting = ChannelInterruptionAvoidance(player, Get(Stat.AvoidInterruptionWhileCastingPct));
         if (chance > 0 && ignoreWhileCasting > 0 && InSpellCast(player, now))
             chance *= (100 - Math.Min(ignoreWhileCasting, 100)) / 100d;
         float seconds = hit.Blocked

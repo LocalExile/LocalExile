@@ -5,6 +5,15 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    const double RainOfArrowsWaveSpacing = .5;
+
+    static int RainOfArrowsWaves(Player player, IReadOnlyDictionary<uint, int> own)
+    {
+        int waves = 1 + Math.Clamp(own.GetValueOrDefault(Stat.RainOfArrowsAdditionalSequences), 0, 4);
+        int chance = own.GetValueOrDefault(Stat.RainOfArrowsAdditionalSequenceChancePct);
+        return chance > 0 && RandomRolls.Chance(chance, 100, AreaRng(player)) ? waves + 1 : waves;
+    }
+
     const string RainOfArrowsArtillery = "RainOfArrowsAltX";
     const string RainOfArrowsSaturation = "RainOfArrowsAltY";
 
@@ -284,6 +293,7 @@ public static partial class Game
         var enemies = session.Actors(now, now).Where(a => a.Team != use.Team).Select(a => a.Position(now)).ToArray();
         var target = ProjectileSession.Vector(aim);
         var random = AreaRng(player);
+        int waves = variant || IsRainOfArrows(id) ? RainOfArrowsWaves(player, own) : 1;
         var landings = VariantOrStandardLandings();
 
         IEnumerable<(ProjectileVector At, int Step)> VariantOrStandardLandings()
@@ -362,9 +372,10 @@ public static partial class Game
             spacing = (id == RainOfArrowsArtillery ? .035 : .21) * Math.Clamp(fallTime, .5, 2);
         }
         int ordinal = 0;
-        foreach (var (at, step) in landings)
+        for (int wave = 0; wave < waves; wave++)
+        foreach (var (at, step) in wave == 0 ? landings : VariantOrStandardLandings())
         {
-            long land = now + ProjectileRuntime.Time(travel + step * spacing);
+            long land = now + ProjectileRuntime.Time(travel + wave * RainOfArrowsWaveSpacing + step * spacing);
             var queued = blast || IsRainOfArrows(id) ? session.PrepareLanding(use, at, radius, ordinal++, land) : null;
             if (variant && ServerTrace.Projectiles)
                 Console.WriteLine($"[rain-landing] {id} step={step} origin={use.Origin} at={at} due={land} start={actionStart:F6}");
