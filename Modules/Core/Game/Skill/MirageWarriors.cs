@@ -775,8 +775,9 @@ public static partial class Game
             ProjectileStrikeContact? wildStrikeContact = null;
             uint meleeExcludedId = 0;
 
-            // Resolve melee strike / area hit.
-            if (SupportedHitInputsFor(player, skillId, weapon: weapon, capturedGem: admittedGem,
+            // Projectile-only attacks deliver their damage through the projectile runtime.
+            if ((!hasProjectiles || MeleeAttack(player, gem.Effect))
+                && SupportedHitInputsFor(player, skillId, weapon: weapon, capturedGem: admittedGem,
                 area: IsSmite(gem.Effect) ? true : null) is { } capturedInputs)
             {
                 var off = w.Hand == AttackHand.Both ? OffhandWeaponFor(player) : null;
