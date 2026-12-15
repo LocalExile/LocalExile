@@ -72,7 +72,8 @@ public sealed class AreaStats(GameArea area)
     {
         area.AssertOwner();
         foreach (var (id, values) in written)
-            if (values.Count > 0) area.Delta.Add(id, InstanceEntities.StatsUpdate(id, [.. values.Select(v => (v.Key, v.Value))]), null, only: player);
+            if (values.Count > 0 && area.Delta.CanReplay(id, player))
+                area.Delta.Add(id, InstanceEntities.StatsUpdate(id, [.. values.Select(v => (v.Key, v.Value))]), null, only: player);
     }
 
     public void Publish()

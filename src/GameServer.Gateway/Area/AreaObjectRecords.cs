@@ -126,7 +126,9 @@ public sealed class AreaObjectRecords(GameArea area)
 
     internal void Written(AreaDelta.Record record)
     {
-        if (record.Only is not null || record.Except is not null || record.Kind == AreaDelta.Kind.Message || record.Bytes.Length < 12) return;
+        // An excluded sender already removed its copy. A shared removal must also retire the join replay.
+        if (record.Only is not null || record.Except is not null && record.Kind != AreaDelta.Kind.Remove
+            || record.Kind == AreaDelta.Kind.Message || record.Bytes.Length < 12) return;
         lock (objects)
         {
             uint id = record.Entity;
@@ -164,6 +166,14 @@ public sealed class AreaObjectRecords(GameArea area)
             var record = new AreaDelta.Record(entity, copy, log, order, kind);
             if (kind == AreaDelta.Kind.Create)
             {
+                // Initial area setup can send the same create directly to several peers. Each already
+                // has it, and a repeated send must not erase the component updates for future joiners.
+                if (directRecipients.TryGetValue(entity, out var sent) && objects.TryGetValue(entity, out var existing)
+                    && existing[0].Bytes.AsSpan().SequenceEqual(copy))
+                {
+                    sent.Add(recipient);
+                    return;
+                }
                 objects[entity] = [record];
                 directRecipients[entity] = [recipient];
                 ClearSnapshotsLocked(entity);
