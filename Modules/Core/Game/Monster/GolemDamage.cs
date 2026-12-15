@@ -406,6 +406,7 @@ public static partial class Game
         {
             long preBlockDamage = (long)Math.Round(mitigated.MinTotal);
             if (preBlockDamage > 0
+                && (!suppressed || effects[Stat.CannotBeStunnedBySuppressedSpellDamage] == 0)
                 && (attack.AlwaysStuns || source.Effects[Stat.AlwaysStun] != 0 || !(critical && mitigated[DamageType.Cold].Min > 0))
                 && HitReaction.TryFlinch(m, MinionIncomingStun(source, attack, preBlockDamage, mitigated,
                     blocked: true, hasEnergyShield: shieldBeforeBlock > 0 && effects[Stat.KeystoneEldritchBattery] == 0), now, random))
@@ -541,6 +542,7 @@ public static partial class Game
         else if (MinionInstabilityLocked(player, g, now) || ShatteringIceGolemBurstLocked(player, g, now)) return true;
         else if (!(blocked && effects[Stat.CannotBeStunnedByBlockedHits] != 0) && !attack.CannotStun && !attack.Secondary
             && !unwavering && source.Effects[Stat.CannotStun] == 0
+            && (!suppressed || effects[Stat.CannotBeStunnedBySuppressedSpellDamage] == 0)
             && (attack.AlwaysStuns || source.Effects[Stat.AlwaysStun] != 0
                 || !(critical && (blocked ? unblockedMitigated : mitigated)[DamageType.Cold].Min > 0))
             && HitReaction.TryFlinch(m, MinionIncomingStun(source, attack,
