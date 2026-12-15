@@ -346,9 +346,10 @@ public static partial class Game
             QueueUtilityEffect(player, at, "Metadata/Effects/Spells/infernal_blow/new_explosion_small.ao", 1.5,
                 "Minion death explosion");
             amount = (int)Math.Min(int.MaxValue, minion.Monster.MaxLife * (long)blast.LifePct / 100);
-            var packet = DamagePacket.Of(blast.Type, amount, amount);
             var ownerStats = PlayerStatValues(player);
             bool coldOnly = ownerStats.GetValueOrDefault(Stat.MinionDealNoNonColdDamage) != 0;
+            double scaled = amount * Math.Max(0, 1 + ownerStats.GetValueOrDefault(Stat.MinionDamagePlusPct) / 100d);
+            var packet = DamagePacket.Of(blast.Type, scaled, scaled);
             int cursedPenetration = ownerStats.GetValueOrDefault(Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies);
             var rng = AreaRng(player);
             foreach (var (id, m) in player.Area.Monsters.ToArray())
