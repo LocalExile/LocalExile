@@ -2299,6 +2299,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             session.GoldFontId = 0;
             run.Aureus -= converted;
             SaveRun(player, run);
+            FlushRun(player, notify: false);
             await SetObjectState(player, fontId, "activated", 1);
             Observe(FlashChestBlastArt(player, session.GoldFontPos, SanctumTables.GoldConversionSurgeArt), "FlashChestBlastArt");
             await WorldOf(player).AddGoldAsync(converted, "Sanctum Gilded Font");
@@ -2480,7 +2481,8 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         int slots = 3 + run.Relics.AdditionalMerchantChoices;
         if (run.HasEffect("AfflictionMerchantFewerChoices")) slots = Math.Max(1, (slots + 1) / 2);
         if (run.HasEffect("AfflictionMerchantOneItem")) slots = 1;
-        if (slots > 0)
+        bool includeHeal = slots >= 2;
+        if (includeHeal)
         {
             // Retail's first merchant slot is the MerchantHeal display override: Gain 50 Resolve for 200 base Aureus.
             var heal = new SanctumRun.MerchantItem
@@ -2511,12 +2513,18 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             PriceMerchantItem(run, relicOffer, 400);
         }
 
-        int boonSlots = relicOffer is not null ? slots - 2 : slots - 1;
+        int boonSlots = slots - (includeHeal ? 1 : 0) - (relicOffer is not null ? 1 : 0);
         for (int i = 0; i < boonSlots; i++)
         {
             var pool = i == 0 && rng.Next(100) < 25 ? SanctumTables.MajorBoons : SanctumTables.MinorBoons;
-            var pick = PickUnowned(run, pool, rng);
-            if (pick is null || run.CurrentMerchantStock.Any(m => m.EffectRow == pick.Row)) continue;
+            SanctumTables.PersistentEffectInfo? pick = null;
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                var candidate = PickUnowned(run, pool, rng);
+                if (candidate is null) break;
+                if (!run.CurrentMerchantStock.Any(m => m.EffectRow == candidate.Row)) { pick = candidate; break; }
+            }
+            if (pick is null) continue;
             int baseCost = pick.IsMajor ? 360 : 180;
             var boon = new SanctumRun.MerchantItem
             {
@@ -2672,6 +2680,9 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
                 RemoveRandomAffliction(run, Random.Shared);
                 break;
             case "Relic":
+                // Persist deducted Aureus and purchased stock to the Tome before granting the Relic to inventory.
+                SaveRun(player, run);
+                FlushRun(player, notify: false);
                 await GrantPurchasedRelic(player, run, item);
                 break;
             default:
@@ -2861,6 +2872,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (offer.Timing == "Now")
         {
             SaveRun(player, run);
+            FlushRun(player, notify: false);
             await SendSelectionWindow(player, session, key, SanctumWire.SelectionOffer, 0, remainingEntries, flag, bossOfferIndex);
             await MarkActivated(player, key);
             await ClaimDeferredRewards(player, run, [offer], "Offer", player.Walk.Position(AreaTime(player)));
@@ -2973,9 +2985,14 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             return;
         }
 
+        var toClaim = offers.ToList();
+        offers.Clear();
+        SaveRun(player, run);
+        FlushRun(player, notify: false);
+
         var rng = Random.Shared;
         int dropped = 0;
-        foreach (var offer in offers)
+        foreach (var offer in toClaim)
         {
             var bt = Items.Find(offer.BaseItemId);
             if (bt is not { Supported: true }) continue;
@@ -2988,10 +3005,9 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             dropped++;
         }
         if (SanctumTables.SanctumRulesRow is { } ruleRow)
-            foreach (var offer in offers)
+            foreach (var offer in toClaim)
                 if (offer.DeferredRewardRow >= 0)
                     await SanctumWire.SendRemoveDeferredReward(player, ruleRow, offer.DeferredRewardRow);
-        offers.Clear();
     }
 
     static SanctumTables.PersistentEffectInfo? PickUnowned(SanctumRun run, IReadOnlyList<SanctumTables.PersistentEffectInfo> pool, Random rng)

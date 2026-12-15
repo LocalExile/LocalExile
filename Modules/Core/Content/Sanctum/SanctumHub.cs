@@ -236,8 +236,10 @@ public sealed class SanctumHub
             return;
         }
 
-        // Never skip an already-entered uncleared room: resume it in-place and preserve pending RoomAureus.
-        if (run.CurrentStage >= 0 && !run.CurrentRoomCleared && run.CurrentNode() is { } activeNode)
+        // Never skip an already-entered uncleared room (or a cleared Floor 4 boss waiting on Beyond): resume it in-place and preserve pending RoomAureus.
+        if (run.CurrentStage >= 0 && (!run.CurrentRoomCleared
+            || (run.NextRoomChoices().Count == 0 && run.CurrentFloor + 1 >= SanctumRun.FloorCount))
+            && run.CurrentNode() is { } activeNode)
         {
             await _encounter.EnterRoom(player, run, activeNode, newInstance: false);
             return;
@@ -256,6 +258,23 @@ public sealed class SanctumHub
     /// <summary>Re-sends the hub door's open state for this player after a run/tome change.</summary>
     public Task RefreshDoor(Player player) => Of(player) is { } hub ? SyncDoor(player, hub) : Task.CompletedTask;
 
+    bool AltarWindowOpen(Player player) =>
+        SanctumTables.IsSanctumFoyerArea(player.Layout.Hash) && Of(player) is { RelicAltarId: not 0 }
+        && player.ModuleWindow == SanctumWire.RelicAltarWindow && !player.Closed && !player.LeavingArea && player.PlayerLife > 0;
+
+    static bool IsAltarRow(byte row) =>
+        row is SanctumRelics.RelicAltarInventoryId or SanctumRelics.SpecialRelicInventoryId or SanctumRelics.CurrentRunInventoryId;
+
+    /// <summary>Guards manual <c>0x0028</c> picks out of the Relic Altar rows (76, 78, 82) unless the altar window is open in the Foyer.</summary>
+    public bool RefusedAltarPick(Player player, InstanceItems.PickUpItem pick)
+    {
+        if (PlayerInventories.Row(pick.InventoryId) is not byte row || !IsAltarRow(row)) return false;
+        if (!AltarWindowOpen(player)) return true;
+        if (row == SanctumRelics.CurrentRunInventoryId)
+            _encounter.FlushRun(player, notify: false);
+        return false;
+    }
+
     /// <summary>
     /// Guards manual <c>0x002a</c> placements into the Relic Altar grid (<c>Relics1</c>), Special Relic slot
     /// (<c>SanctumSpecialRelic1</c>), and Tome slot (<c>CurrentSanctumRun1</c>) against locked cells, missing flags,
@@ -263,33 +282,52 @@ public sealed class SanctumHub
     /// </summary>
     public bool RefusedAltarPlace(Player player, InstanceItems.PlaceItem place)
     {
-        if (PlayerInventories.Row(place.InventoryId) is not byte row) return false;
-        if (row is not (SanctumRelics.RelicAltarInventoryId or SanctumRelics.SpecialRelicInventoryId or SanctumRelics.CurrentRunInventoryId))
-            return false;
-        if (!SanctumTables.IsSanctumFoyerArea(player.Layout.Hash) || Of(player) is not { RelicAltarId: not 0 }
-            || player.ModuleWindow != SanctumWire.RelicAltarWindow || player.Closed || player.LeavingArea || player.PlayerLife == 0)
-            return true;
+        if (PlayerInventories.Row(place.InventoryId) is not byte row || !IsAltarRow(row)) return false;
+        if (!AltarWindowOpen(player)) return true;
 
         var held = ItemsOf(player).Items(PlayerInventories.Cursor).FirstOrDefault();
         if (held is null) return false;
+        if (place.X > int.MaxValue || place.Y > int.MaxValue) return true;
+        if (RefusedAltarPlacement(player, row, held.Item, (int)place.X, (int)place.Y, replacedId: 0)) return true;
+        if (row == SanctumRelics.CurrentRunInventoryId && ItemsOf(player).Items(row).Count != 0)
+            _encounter.FlushRun(player, notify: false);
+        return false;
+    }
+
+    /// <summary>Guards <c>0x004a</c> item actions/swaps onto existing items in the Relic Altar rows (76, 78, 82) with the same checks as <see cref="RefusedAltarPlace"/>.</summary>
+    public bool RefusedAltarItemAction(Player player, InstanceItems.ItemAction action)
+    {
+        if (PlayerInventories.Row(action.InventoryId) is not byte row || !IsAltarRow(row)) return false;
+        if (!AltarWindowOpen(player)) return true;
+
+        var inv = ItemsOf(player);
+        var held = inv.Items(PlayerInventories.Cursor).FirstOrDefault();
+        var target = inv.Items(row).FirstOrDefault(i => i.Id == action.ItemId);
+        if (held is null || target is null) return true;
+        if (RefusedAltarPlacement(player, row, held.Item, target.X, target.Y, replacedId: target.Id)) return true;
+        if (row == SanctumRelics.CurrentRunInventoryId)
+            _encounter.FlushRun(player, notify: false);
+        return false;
+    }
+
+    bool RefusedAltarPlacement(Player player, byte row, Item item, int px, int py, uint replacedId)
+    {
         var catalog = ItemsFor(player);
-        var shape = ShapeOf(held.Item) ?? new(1, 1, "");
+        var shape = ShapeOf(item) ?? new(1, 1, "");
 
         if (row == SanctumRelics.CurrentRunInventoryId)
-            return !(SanctumTome.IsTome(held.Item) || SanctumTome.IsResearch(held.Item));
+            return !(SanctumTome.IsTome(item) || SanctumTome.IsResearch(item));
 
         if (row == SanctumRelics.SpecialRelicInventoryId)
-            return catalog.ByHash(held.Item.TypeHash)?.Class != "SanctumSpecialRelic"
+            return catalog.ByHash(item.TypeHash)?.Class != "SanctumSpecialRelic"
                 || !SanctumRelicSlots.IsSpecialRelicSlotUnlocked(player);
 
-        if (catalog.ByHash(held.Item.TypeHash)?.Class != "Relic") return true;
-        if (place.X > int.MaxValue || place.Y > int.MaxValue) return true;
-        int px = (int)place.X, py = (int)place.Y;
-        if (held.Item.Rarity == ItemRarity.Unique)
+        if (catalog.ByHash(item.TypeHash)?.Class != "Relic") return true;
+        if (item.Rarity == ItemRarity.Unique)
         {
             foreach (var existing in ItemsOf(player).Items(SanctumRelics.RelicAltarInventoryId))
             {
-                if (existing.Item.Rarity != ItemRarity.Unique) continue;
+                if (existing.Item.Rarity != ItemRarity.Unique || existing.Id == replacedId) continue;
                 var es = ShapeOf(existing.Item) ?? new(1, 1, "");
                 bool overlaps = px < existing.X + es.Width && px + shape.Width > existing.X
                     && py < existing.Y + es.Height && py + shape.Height > existing.Y;
@@ -349,6 +387,9 @@ public sealed class SanctumHub
         byte actualTo = 0;
         InventoryItem? placed = null;
         bool refusedNoRoom = false;
+
+        if (sourceSelector == SelectorRunTome)
+            _encounter.FlushRun(player, notify: false);
 
         Saves.Atomically(() =>
         {
