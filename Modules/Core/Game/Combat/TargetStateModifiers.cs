@@ -324,6 +324,8 @@ public static class TargetStateModifiers
         || get(Stat.MinimumAddedPhysicalDamageVsBleedingEnemies) != 0
         || get(Stat.MaximumAddedPhysicalDamageVsBleedingEnemies) != 0
         || get(Stat.MinimumAddedPhysicalDamageVsFrozenEnemies) != 0
+        || get(Stat.MinimumUnarmedAddedChaosDamageForEachPoisonOnTarget) != 0
+        || get(Stat.MaximumUnarmedAddedChaosDamageForEachPoisonOnTarget) != 0
         || get(Stat.MaximumAddedPhysicalDamageVsFrozenEnemies) != 0
         || get(Stat.MinimumAddedPhysicalDamageVsPoisonedEnemies) != 0
         || get(Stat.MaximumAddedPhysicalDamageVsPoisonedEnemies) != 0
@@ -516,6 +518,10 @@ public static class TargetStateModifiers
                 addedBasePhys = addedBasePhys
                     .Add(RangeOf(Sum(Stat.DoubleSlashMinimumAddedPhysicalDamageVsBleedingEnemies), Sum(Stat.DoubleSlashMaximumAddedPhysicalDamageVsBleedingEnemies)));
         }
+        if (context.Attack && !context.HasWeapon && !context.UsesShield && state.PoisonStacks > 0)
+            addedBaseChaos = addedBaseChaos.Add(RangeOf(
+                ActorScale.Saturate((long)state.PoisonStacks * Sum(Stat.MinimumUnarmedAddedChaosDamageForEachPoisonOnTarget)),
+                ActorScale.Saturate((long)state.PoisonStacks * Sum(Stat.MaximumUnarmedAddedChaosDamageForEachPoisonOnTarget))));
         if (context.Attack && state.PoisonStacks >= 5)
             addedBaseChaos = addedBaseChaos.Add(RangeOf(Local(Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons), Local(Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons)));
         if (context.Attack && state.Blinded)

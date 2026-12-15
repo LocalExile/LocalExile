@@ -1104,7 +1104,9 @@ public static partial class Game
         var added = m.Ailments.Inflict(taken, critical, AilmentThresholdOf(m), now, Attacker, name => m.Effects[name], random,
             AilmentArea(Player, Skill, spell), coldTakenFromChill: Player(Stat.KeystoneColdPurist) != 0
                 || Attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0,
-            freezeDamageMultiplier: Math.Max(0, 1 + glacialFreezeMore / 100.0), rules: MonsterHitAilmentRules(Attacker), maceChillDamage: maceChillDamage);
+            freezeDamageMultiplier: Math.Max(0, 1 + glacialFreezeMore / 100.0)
+                * (spell ? 1 : Math.Max(0, 1 + Skill(Stat.LocalHitsWithThisWeaponFreezeAsThoughDamagePlusPctFinal) / 100d)),
+            rules: MonsterHitAilmentRules(Attacker), maceChillDamage: maceChillDamage);
         if (!spell && m.Hostile && !m.Dead && m.Life > 0 && !m.Invulnerable
             && Skill(Stat.LocalChillOnHitMsIfInOffHand) is > 0 and var chillMs
             && !MonsterElementalAilments.CannotInflict("chill", Attacker)
