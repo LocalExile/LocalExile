@@ -35,7 +35,7 @@ public static class RageStats
         int swordBonus = get(Stat.MaximumRagePerEquippedOneHandedSword);
         if (swordBonus != 0 && WieldingSword(Game.ActiveMainHand(player)?.Type?.Class, Game.ActiveOffHand(player)?.Type?.Class))
             inputs = inputs with { MaximumBonus = ActorScale.Saturate(inputs.MaximumBonus + (long)swordBonus) };
-        return inputs with { NonDelayingRegenerationPerMinute = ManaRegenerationPerMinute(player, get) };
+        return inputs with { NonDelayingRegenerationPerMinute = ManaRegenerationPerMinute(player, get) + LifeRegenerationPerMinute(player, get) };
     }
 
     internal static bool WieldingSword(string? main, string? off)
@@ -56,6 +56,17 @@ public static class RageStats
         double code = Math.Max(0, gross / divisor);
         return !Quantities.HasOverrides ? code
             : Math.Max(0, Quantities.OfDouble("rage_mana_regen_scaled", code, ManaRegenInputs, [gross, divisor]));
+    }
+
+    /// <summary>Kaom's Spirit: 1 Rage per second for every X life regenerated per second. The gloves' "Life Recovery from Regeneration is not
+    /// applied" does not lower it; regeneration that is blocked or goes to Energy Shield gives none.</summary>
+    internal static double LifeRegenerationPerMinute(Player player, Func<uint, int> get)
+    {
+        int divisor = get(Stat.Regenerate1RagePerXLifeRegeneration);
+        if (divisor <= 0) return 0;
+        double life = PanelStats.LifeRegeneration(PanelStats.WhileMoving(get, player.Walk.Moving(Game.AreaTime(player))),
+            player.Pools.Life, player.Pools.EnergyShield, Game.LifeRegenerationKeystoneFactor(get)).Life;
+        return Math.Max(0, life / divisor);
     }
 
     /// <summary>
