@@ -135,7 +135,7 @@ public static partial class Game
         // A shield skill swings the shield (ShieldWeapon); a spell or a non-attack has no weapon hand.
         if (!SkillsFor(player).IsAttack(gem.Effect) || SkillsFor(player).IsSpell(gem.Effect) || ShieldWeapon(player, skillId) is not null)
             return AttackHand.Main;
-        var (mainFits, offFits) = HandsFit(player, gem.Effect, gem.Stats);
+        var (mainFits, offFits) = HandsFit(player, gem);
         int Own(string name) => Stats.Key(name) is uint key ? gem.Stats.GetValueOrDefault(key) : 0;
         // A channel's stages (Cyclone) share one use; which stage swings which hand is not traced, so a channel keeps the
         // main hand when both fit, as its interval does (SupportedChannelSeconds).
@@ -150,25 +150,40 @@ public static partial class Game
 
     /// <summary>Whether each active hand's weapon fits the skill (AttackHands.Fits). No main-hand weapon: the fists fit
     /// and the off hand does not swing. The off hand needs a weapon (not a shield or quiver) beside a main-hand weapon.</summary>
-    public static (bool Main, bool Off) HandsFit(Player player, int effect, IReadOnlyDictionary<uint, int> skillStats)
+    public static (bool Main, bool Off) HandsFit(Player player, int effect, IReadOnlyDictionary<uint, int> skillStats) =>
+        HandsFit(player, effect, skillStats, []);
+
+    static (bool Main, bool Off) HandsFit(Player player, SupportedGem gem) =>
+        HandsFit(player, gem.Effect, gem.Stats, gem.Supports);
+
+    static (bool Main, bool Off) HandsFit(Player player, int effect, IReadOnlyDictionary<uint, int> skillStats,
+        IReadOnlyList<GemSupports.Applied> supports)
     {
+        bool SupportsAllow(int row, bool all)
+        {
+            for (int i = 0; i < supports.Count; i++)
+                if (!WeaponIdentity.Allows(supports[i].Effect.Weapons, row, all)) return false;
+            return true;
+        }
         var main = ActiveMainHand(player);
         int Own(string name) => Stats.Key(name) is uint key ? skillStats.GetValueOrDefault(key) : 0;
         var allowed = SkillsFor(player).WeaponRestrictions(effect);
+        bool Fits(string itemClass, int row, bool all) =>
+            SupportsAllow(row, all) && AttackHands.Fits(itemClass, row, allowed, Own, all);
         var mods = ItemsFor(player).Mods;
         if (WeaponIn(player, main) is null || main?.Type is not { } mainType)
         {
             var soloOff = ActiveOffHand(player);
             if (soloOff?.Type is { } soloOffType && SkillsFor(player).WeaponBase(soloOffType.Row) is not null)
-                return (false, AttackHands.Fits(soloOffType.Class, soloOffType.ClassRow, allowed, Own,
+                return (false, Fits(soloOffType.Class, soloOffType.ClassRow,
                     WeaponIdentity.AllOneHandMelee(soloOff.Value.Item, mods)));
-            return (true, false);
+            return (SupportsAllow(UnarmedClassRow, false), false);
         }
         var off = OffHandForAttack(main, ActiveOffHand(player), ItemsFor(player));
-        bool mainFits = AttackHands.Fits(mainType.Class, mainType.ClassRow, allowed, Own,
+        bool mainFits = Fits(mainType.Class, mainType.ClassRow,
             WeaponIdentity.AllOneHandMelee(main.Value.Item, mods));
         bool offFits = off?.Type is { } offType && SkillsFor(player).WeaponBase(offType.Row) is not null
-            && AttackHands.Fits(offType.Class, offType.ClassRow, allowed, Own,
+            && Fits(offType.Class, offType.ClassRow,
                 WeaponIdentity.AllOneHandMelee(off.Value.Item, mods));
         return (mainFits, offFits);
     }
@@ -508,7 +523,7 @@ public static partial class Game
     public static AttackHand PanelHands(Player player, ushort skillId)
     {
         var gem = SupportedSkill(player, skillId);
-        var (mainFits, offFits) = HandsFit(player, gem.Effect, gem.Stats);
+        var (mainFits, offFits) = HandsFit(player, gem);
         if (mainFits && SkillsFor(player).EffectId(gem.Effect) == SpectralHelixEffect) return AttackHand.Main;
         int Own(string name) => Stats.Key(name) is uint key ? gem.Stats.GetValueOrDefault(key) : 0;
         return !offFits ? AttackHand.Main : !mainFits ? AttackHand.Off
