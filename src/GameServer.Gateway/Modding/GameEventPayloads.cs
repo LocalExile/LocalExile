@@ -269,6 +269,7 @@ public sealed class CompanionEquipCheck(Player player, byte equipmentRow, GameSe
 public sealed record AreaHeader(byte[]? Terrain, IReadOnlyList<byte>? AchievementSets)
 {
     public byte? Level { get; init; }
+    public IReadOnlyList<IReadOnlyDictionary<uint, int>>? GroupedStats { get; init; }
 }
 
 /// <summary>A checked device recipe before payment: content may resolve an abstract destination or refuse it.</summary>

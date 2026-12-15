@@ -9,6 +9,9 @@ namespace GameServer.Data.Terrain.Generation;
 public sealed record HeistLayout(uint Seed, byte Contract, byte Objective, IReadOnlyList<HeistWing> Wings)
 {
     public const byte Blueprint = byte.MaxValue;
+    public sealed record Rogue(byte Row, IReadOnlyDictionary<uint, int> Stats);
+    public IReadOnlyList<Rogue>? Rogues { get; init; }
+    public IReadOnlyDictionary<uint, int>? AreaStats { get; init; }
 
     public byte[] State()
     {
@@ -22,10 +25,46 @@ public sealed record HeistLayout(uint Seed, byte Contract, byte Objective, IRead
             writer.U8((byte)wing.Rooms.Count);
             foreach (var room in wing.Rooms) writer.U8((byte)(room.Row * 2 | (room.Revealed ? 1 : 0)));
         }
-        var rogues = Wings.Where(w => w.Revealed).SelectMany(w => w.Crew).Distinct().ToArray();
-        writer.U8((byte)rogues.Length);
-        foreach (byte rogue in rogues) writer.U8(rogue).U8(0);
-        return writer.U8(0).ToArray();
+        void WriteStats(IReadOnlyDictionary<uint, int>? stats)
+        {
+            writer.U8(checked((byte)(stats?.Count ?? 0)));
+            if (stats is null) return;
+            foreach (var (key, value) in stats) writer.U32(key).I32(value);
+        }
+        var crew = Wings.Where(w => w.Revealed).SelectMany(w => w.Crew).Distinct().ToArray();
+        writer.U8(checked((byte)crew.Length));
+        if (Rogues is null)
+        {
+            foreach (byte rogue in crew) writer.U8(rogue).U8(0);
+        }
+        else
+        {
+            if (Rogues.Count != crew.Length || !crew.ToHashSet().SetEquals(Rogues.Select(r => r.Row)))
+                throw new ArgumentException("Expected one stat list per distinct hired rogue.", nameof(Rogues));
+            foreach (var rogue in Rogues)
+            {
+                writer.U8(rogue.Row);
+                WriteStats(rogue.Stats);
+            }
+        }
+        WriteStats(AreaStats);
+        return writer.ToArray();
+    }
+
+    // 0x1424c0ff0 stores both the rogue and final area lists as fixed-width LE pairs.
+    static Dictionary<uint, int>? ReadStats(ReadOnlySpan<byte> data, ref int at)
+    {
+        if (at >= data.Length) return null;
+        int count = data[at++];
+        if (at + count * 8 > data.Length) return null;
+        var stats = new Dictionary<uint, int>(count);
+        for (int i = 0; i < count; i++, at += 8)
+        {
+            uint key = BinaryPrimitives.ReadUInt32LittleEndian(data[at..]);
+            if (key == 0 || key > ClientTables.Table("Stats").Count
+                || !stats.TryAdd(key, BinaryPrimitives.ReadInt32LittleEndian(data[(at + 4)..]))) return null;
+        }
+        return stats;
     }
 
     public static HeistLayout? Read(ReadOnlySpan<byte> data)
@@ -73,8 +112,19 @@ public sealed record HeistLayout(uint Seed, byte Contract, byte Objective, IRead
             }
             wings[w] = new(revealed, jobs, crew, branches);
         }
-        var signed = new HeistLayout(BinaryPrimitives.ReadUInt32LittleEndian(data), data[5], data[6], wings);
-        return data.SequenceEqual(signed.State()) ? signed : null;
+        var hired = wings.Where(w => w.Revealed).SelectMany(w => w.Crew).ToHashSet();
+        if (at >= data.Length || data[at++] != hired.Count) return null;
+        var rogues = new Rogue[hired.Count];
+        for (int i = 0; i < rogues.Length; i++)
+        {
+            if (at >= data.Length || !hired.Remove(data[at])) return null;
+            byte row = data[at++];
+            if (ReadStats(data, ref at) is not { } stats) return null;
+            rogues[i] = new(row, stats);
+        }
+        if (ReadStats(data, ref at) is not { } area || at != data.Length) return null;
+        return new HeistLayout(BinaryPrimitives.ReadUInt32LittleEndian(data), data[5], data[6], wings)
+            { Rogues = rogues, AreaStats = area };
     }
 
     public sealed record Wing(int Index, int Record, int EntryPad, int ReturnPad, int EscapePad, HeistWingRoute Route);
