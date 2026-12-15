@@ -605,6 +605,15 @@ public static partial class Game
         };
     }
 
+    static int GolemEvasion(int level, bool onLowLife, Func<uint, int> get)
+    {
+        int lowLife = onLowLife ? get(Stat.EvasionRatingPlusPctWhenOnLowLife) : 0;
+        int onslaught = get(Stat.CurrentlyHasOnslaught) != 0 ? get(Stat.EvasionRatingPlusPctWhileOnslaughtIsActive) : 0;
+        int basis = (Monsters.BaseEvasion(level) ?? 0) + get(Stat.BaseEvasionRating);
+        double scaled = Math.Round(basis * (1 + (get(Stat.EvasionRatingPlusPct) + (double)lowLife + onslaught) / 100));
+        return (int)Math.Max(0, scaled * (1 + get(Stat.GraceAuraEvasionRatingPlusPctFinal) / 100.0));
+    }
+
     static double GolemArmour(GolemState.Golem minion, double now)
     {
         var effects = minion.Monster.Effects;

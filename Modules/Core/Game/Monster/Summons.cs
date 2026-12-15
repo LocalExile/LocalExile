@@ -1062,7 +1062,7 @@ public static partial class Game
         CopySkeletonWeapon(player, fighter, variety);
         fighter.Utility = MinionOfferingStats(player, AreaTime(player));
         ApplyMinionRadiantFaith(player, fighter, AreaTime(player));
-        var mods = GolemModifiers(player, fighter, playerStats);
+        var mods = GolemModifiers(player, fighter, playerStats, spawnLevel: level);
         var pools = GolemPools.Calculate(Monsters, variety, level, fighter, playerStats, mods.Effects);
         uint transportMaximum = pools.Fatal ? 1 : pools.MaximumLife;
         uint maximumEnergyShield = NativeEnergyShield(pools.MaximumEnergyShield);

@@ -82,7 +82,7 @@ public static partial class Game
 
     public static MonsterModSet GolemModifiers(Player player, GolemState.Golem golem,
         IReadOnlyDictionary<uint, int> playerStats, double at = double.NegativeInfinity,
-        GolemOwnerResistances? ownerResistances = null)
+        GolemOwnerResistances? ownerResistances = null, int spawnLevel = 0)
     {
         var values = new Dictionary<uint, int>(golem.InheritedMods.Effects.Stats);
         foreach (var (key, value) in playerStats)
@@ -411,6 +411,10 @@ public static partial class Game
             Inherit("fire", owner.Fire); Inherit("cold", owner.Cold);
             Inherit("lightning", owner.Lightning); Inherit("chaos", owner.Chaos);
         }
+        if (values.GetValueOrDefault(Stat.MovementVelocityPlus1PctPerXEvasionRating) is > 0 and var evasionStep)
+            AddStat(Stat.BaseMovementVelocityPlusPct, Math.Min(75,
+                GolemEvasion(golem.Monster?.Level ?? spawnLevel, golem.Monster is { } body && MonsterOnLowLife(body),
+                    values.GetValueOrDefault) / evasionStep));
         if (values.GetValueOrDefault(Stat.MinionsHaveNoArmourOrEnergyShield) != 0)
             values.Remove(Stat.BasePhysicalDamageReductionRating);
         if (!golem.Definition.IsGolem)
