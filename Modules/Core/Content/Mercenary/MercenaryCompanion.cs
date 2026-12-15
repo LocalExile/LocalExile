@@ -2399,6 +2399,18 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (SkillsFor(player).EffectId(effect) == "FlameWallMercenary")
+        {
+            var own = GolemData.Skill(SkillsFor(player), effect, comp.Mercenary.Level).Stats;
+            // Create the clock before advancing it, even when the wall is the first projectile effect.
+            var session = ProjectilesFor(player);
+            using var mutation = ProjectileMutation(player);
+            if (session.Active)
+                session.ReleaseFlameWall(comp.EntityId, effect, own, m.Effects.Stats, m.Walk.Position(now), pending.Aim,
+                    more: 1, limitSource: comp.EntityId);
+            return false;
+        }
+
         // 1. Self-Buffs, Ally Target Buffs (Prismplate, Impenetrable Bastion, etc.), Warcries & Guards
         if (attack.Use is { Shape: MonsterSkillShape.Self } selfUse)
         {
