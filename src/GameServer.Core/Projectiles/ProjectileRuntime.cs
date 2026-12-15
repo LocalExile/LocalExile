@@ -653,8 +653,18 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             var contactArea = p.Phase == 0 || p.Profile.ContactAreaOnReturn ? p.Profile.ContactArea : null;
             ProjectileVector? centre = contactArea is { CentreOnContactTarget: true } ? target.Position(Now) : null;
             var contactDamage = terminal ?? (p.Profile.ContactAreaReplacesDirectContact ? contactArea : null);
+            // Contact modifiers follow the same priority as Continue. A split takes precedence over pierce and fork.
+            bool pierces = targetPierces || !p.Profile.CannotPierce
+                && (p.Pierce != 0 || p.Phase > 0 && p.Profile.PierceAllOnReturn);
+            bool forks = !pierces && !p.Profile.CannotFork && p.Fork > 0;
+            if ((pierces || forks) && (p.Profile.StopOnEnemy
+                || p.Phase == 0 && (p.Profile.OutboundHitLimit is not null || p.Legs is { TurnsOnEnemy: true })
+                || splitBonus > 0 || p.Split > 0 && !p.Profile.CannotSplit
+                    && (p.Profile.SplitWithoutTargets || Nearby(p, actors, p.Profile.SplitRange).Any())))
+                pierces = forks = false;
             var result = Damage(p, target, contactDamage?.Stage ?? "direct", multiplier: contactDamage?.Multiplier ?? 1,
-                admissionStage: "direct", isArea: contactDamage is not null, isDirectContact: true);
+                admissionStage: "direct", isArea: contactDamage is not null, isDirectContact: true,
+                pierces: pierces, forks: forks);
             if (result == ProjectileHitResult.Miss) return;
             if (contactArea is not null && (!contactArea.RequiresEnemyHit || result == ProjectileHitResult.Hit))
                 Area(p, contactArea, contactArea.ExcludeContactTarget ? target.Key : null, centre);
@@ -775,7 +785,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
 
     ProjectileHitResult Damage(ProjectileEntity p, ProjectileActor target, string stage,
         long? group = null, ProjectileHitRule? rule = null, double multiplier = 1, string? admissionStage = null,
-        bool isArea = false, int? admissionPhase = null, bool isDirectContact = false)
+        bool isArea = false, int? admissionPhase = null, bool isDirectContact = false,
+        bool pierces = false, bool forks = false)
     {
         rule ??= (admissionStage ?? stage) == "direct" ? DirectHitRule(p) : p.Profile.HitRule;
         long g = group ?? (rule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId);
@@ -790,7 +801,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                     * Math.Clamp((Now - p.CreatedAt) / (double)life, 0, 1));
             }
             result = world.Hit(new(p, target.Key, Now, stage, p.Position, multiplier * p.DamageMultiplier)
-                { IsArea = isArea, IsDirectContact = isDirectContact });
+                { IsArea = isArea, IsDirectContact = isDirectContact, PiercesTarget = pierces, ForksAtTarget = forks });
             return result != ProjectileHitResult.Miss;
         });
         if (result == ProjectileHitResult.Hit)

@@ -484,6 +484,9 @@ public sealed record ProjectileDamage(ProjectileEntity Projectile, ProjectileAct
     public bool IsArea { get; init; }
     /// <summary>The flight collided with this actor, even when splash damage replaces its direct damage.</summary>
     public bool IsDirectContact { get; init; }
+    /// <summary>Continuation selected for a successful direct hit, before spending its flight budget.</summary>
+    public bool PiercesTarget { get; init; }
+    public bool ForksAtTarget { get; init; }
 }
 
 public sealed record ProjectileEvent(ProjectileEventKind Kind, ProjectileEntity Projectile, long At,

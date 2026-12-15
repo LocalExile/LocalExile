@@ -36,7 +36,8 @@ public static class PlayerHitDamage
         if (get(Stat.PctChanceToGain25PctNonChaosDamageToAddAsChaosDamage) <= 0
             && get(Stat.PctChanceToGain50PctNonChaosDamageToAddAsChaosDamage) <= 0
             && get(Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage) <= 0
-            && get(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained) <= 0) return hit;
+            && get(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained) <= 0
+            && get(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctPerChain) <= 0) return hit;
         // Gains are linear in their percentage, so the 100% difference scales to any rolled sum of the three.
         var fullGain = conversion.Clone();
         foreach (var type in DamageTypes.ConversionOrder)
