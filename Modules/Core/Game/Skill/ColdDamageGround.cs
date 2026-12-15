@@ -106,7 +106,11 @@ public static partial class Game
                 Console.WriteLine($"[gateway] Vaal Cold Snap Frenzy Charge: enemy in its area (t={at:0.00})");
         }
 
-        sealed record GroundMovement(int Effect, double CellsPerSecond, int Limit, bool FollowsOwner = false);
+        sealed record GroundMovement(int Effect, double CellsPerSecond, int Limit, bool FollowsOwner = false)
+        {
+            // A proxy's Vaal Cold Snap area is fixed at the proxy's position but still ticks the owner's Frenzy aura.
+            public bool StaticOwnerArea { get; init; }
+        }
 
         void CreepingFrostAtEnd(ProjectileEvent value)
         {
@@ -245,16 +249,16 @@ public static partial class Game
         internal void PlaceColdSnapPlacedGround(PlacedSkills.Placed placed, uint gemHash,
             IReadOnlyDictionary<uint, int> caster, double damageMore) =>
             PlaceColdSnapGroundCore(placed.Effect, gemHash, placed.At, placed.Own, caster, damageMore,
-                mine: placed.Mine, trap: !placed.Mine, durationOverride: placed.EffectDurationSeconds);
+                mine: placed.Mine, trap: !placed.Mine, durationOverride: placed.EffectDurationSeconds, proxy: true);
 
         internal void PlaceColdSnapTotemGround((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) at, SupportedGem source, IReadOnlyDictionary<uint, int> caster, double damageMore) =>
             PlaceColdSnapGroundCore(gem.Effect, gem.Gem, at, source.Stats, caster, damageMore,
-                mine: false, trap: false, durationOverride: null, totem: true);
+                mine: false, trap: false, durationOverride: null, totem: true, proxy: true);
 
         void PlaceColdSnapGroundCore(int effectRow, uint gemHash, (int X, int Y) at,
             IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, double damageMore,
-            bool mine, bool trap, double? durationOverride, bool totem = false)
+            bool mine, bool trap, double? durationOverride, bool totem = false, bool proxy = false)
         {
             if (!Active) return;
             var area = SkillAreaStats(Player, own, effectRow, caster);
@@ -288,8 +292,8 @@ public static partial class Game
                 return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true);
             AddDamageGround(Vector(at), end, duration, DamageType.Cold, dps, Runtime.Now, visual, area,
-                vaal ? new GroundMovement(effectRow, 0, 0, FollowsOwner: true) : null, loot: KillLootSupport.Read(own),
-                startRadius: start, proxy: mine || trap || totem);
+                vaal ? new GroundMovement(effectRow, 0, 0, FollowsOwner: !proxy) { StaticOwnerArea = proxy } : null,
+                loot: KillLootSupport.Read(own), startRadius: start, proxy: mine || trap || totem || proxy);
             coldSnapGrounds.RemoveAll(snap => !LiveColdSnap(snap));
             if (DamageGroundsByArea.TryGetValue(Player.Area, out var grounds)
                 && grounds.Grounds.LastOrDefault(g => ReferenceEquals(g.Visual, visual)) is { } placed)
@@ -321,17 +325,20 @@ public static partial class Game
 
         static void MoveColdGround(GameArea area, DamageGround ground, double at, double seconds)
         {
-            if (ground.Movement is { FollowsOwner: true })
+            if (ground.Movement is { } ownerArea && (ownerArea.FollowsOwner || ownerArea.StaticOwnerArea))
             {
-                // Vaal Cold Snap's area is around the caster: move it before testing for nearby enemies.
-                var owner = Vector(ground.Source.Player.Walk.Position(at));
-                var from = ground.CurrentCentre;
-                if ((owner - from).Length >= .5)
+                if (ownerArea.FollowsOwner)
                 {
-                    ground.CurrentCentre = owner;
-                    int ox = (int)Math.Round(owner.X), oy = (int)Math.Round(owner.Y);
-                    if (ground.Visual is { } follow && (ox != (int)Math.Round(from.X) || oy != (int)Math.Round(from.Y)))
-                        ground.Source.World(follow.Id, InstanceProtocol.MoveTo(follow.Id, ox, oy, (float)seconds, InstanceProtocol.FollowTerrain));
+                    // Vaal Cold Snap's area is around the caster: move it before testing for nearby enemies.
+                    var owner = Vector(ground.Source.Player.Walk.Position(at));
+                    var from = ground.CurrentCentre;
+                    if ((owner - from).Length >= .5)
+                    {
+                        ground.CurrentCentre = owner;
+                        int ox = (int)Math.Round(owner.X), oy = (int)Math.Round(owner.Y);
+                        if (ground.Visual is { } follow && (ox != (int)Math.Round(from.X) || oy != (int)Math.Round(from.Y)))
+                            ground.Source.World(follow.Id, InstanceProtocol.MoveTo(follow.Id, ox, oy, (float)seconds, InstanceProtocol.FollowTerrain));
+                    }
                 }
                 ground.Source.ColdSnapEachSecond(area, ground, at);
                 return;

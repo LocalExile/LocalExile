@@ -359,13 +359,13 @@ public sealed class MonsterModEffects
     static readonly string[] s_monsterMovementSpeedInputs = ["base_speed", "movement_pct"];
     static readonly string[] s_monsterMaxResistanceInputs = ["all_bonus", "elemental_bonus", "is_elemental"];
     static readonly string[] s_monsterPhysicalReductionCappedInputs = ["flat_pdr"];
-    static readonly string[] s_monsterArmourFinalInputs = ["base_armour", "flat_armour", "increased_pct"];
+    static readonly string[] s_monsterArmourFinalInputs = ["base_armour", "flat_armour", "increased_pct", "final_pct"];
     static readonly string[] s_monsterMaxEnergyShieldInputs = ["base_es", "max_life", "add_pct", "increased_pct"];
-    static readonly string[] s_monsterAccuracyFinalInputs = ["base_val", "increased_pct"];
-    static readonly string[] s_monsterEvasionFinalInputs = ["base_val", "increased_pct"];
+    static readonly string[] s_monsterAccuracyFinalInputs = ["base_val", "flat_accuracy", "increased_pct"];
+    static readonly string[] s_monsterEvasionFinalInputs = ["base_val", "flat_evasion", "increased_pct", "additional_pct", "final_pct"];
     static readonly string[] s_monsterCriticalChancePermyriadInputs = ["base_permyriad", "increased_pct", "against_target_pct", "always_crit"];
     static readonly string[] s_monsterCritMultiplierOnPlayerInputs = ["self_reduction"];
-    static readonly string[] s_monsterLifeRegenPerSecondInputs = ["max_life", "pct_per_min", "rate_pct"];
+    static readonly string[] s_monsterLifeRegenPerSecondInputs = ["max_life", "pct_per_min", "rate_pct", "flat_per_min"];
     static readonly string[] s_monsterDamageTakenBaseFactorInputs = ["base_taken", "increased_pct", "spell_less", "atlas_more", "is_spell"];
     static readonly string[] s_monsterBlockChanceInputs = ["base_block", "shield_block", "max_bonus"];
     static readonly string[] s_monsterSpellBlockChanceInputs = ["base_spell_block", "max_bonus"];
@@ -414,7 +414,7 @@ public sealed class MonsterModEffects
     /// Every attack-speed mod of the pool gives cast speed alike, so a casting monster's skill uses the same time.</summary>
     public double AttackSeconds(double baseSeconds, bool spell = false)
     {
-        int totalInc = this[spell ? Stat.BaseCastSpeedPlusPct : Stat.AttackSpeedPlusPct] + this[Stat.AttackAndCastSpeedPlusPct];
+        int totalInc = spell ? CastSpeedPct : this[Stat.AttackSpeedPlusPct] + this[Stat.AttackAndCastSpeedPlusPct];
         int raritySpeed = this[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal];
         int baseTypeSpeed = this[Stat.MonsterBaseTypeAttackCastSpeedPlusPctAndDamageMinusPctFinal];
         double code = baseSeconds
@@ -442,11 +442,13 @@ public sealed class MonsterModEffects
                 [baseSeconds, totalInc, skillMorePct, raritySpeed, baseTypeSpeed]);
     }
 
+    public int CastSpeedPct => this[Stat.BaseCastSpeedPlusPct] + this[Stat.CastSpeedPlusPct] + this[Stat.AttackAndCastSpeedPlusPct];
+
     /// <summary>The cast time with monster cast-speed mods and the skill's own base_cast_speed_+% /
     /// active_skill_cast_speed_+%_final modifiers (e.g. Flame Mother -66%, Inua Totem -33%).</summary>
     public double CastSeconds(double baseSeconds, int skillIncreasedPct = 0, int skillMorePct = 0)
     {
-        int totalInc = this[Stat.BaseCastSpeedPlusPct] + this[Stat.AttackAndCastSpeedPlusPct] + skillIncreasedPct;
+        int totalInc = CastSpeedPct + skillIncreasedPct;
         int raritySpeed = this[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal];
         int baseTypeSpeed = this[Stat.MonsterBaseTypeAttackCastSpeedPlusPctAndDamageMinusPctFinal];
         double code = baseSeconds
@@ -526,11 +528,12 @@ public sealed class MonsterModEffects
     {
         int flatArmour = this[Stat.BasePhysicalDamageReductionRating];
         int incPct = this[Stat.PhysicalDamageReductionRatingPlusPct];
-        int code = (int)Math.Clamp(Math.Round(((long)Math.Max(0, baseArmour) + flatArmour) * Math.Max(0, 1 + incPct / 100.0)),
-            0, int.MaxValue);
+        int finalPct = this[Stat.DeterminationAuraArmourPlusPctFinal];
+        int code = (int)Math.Clamp(Math.Round(((long)Math.Max(0, baseArmour) + flatArmour)
+            * Math.Max(0, 1 + incPct / 100.0) * Math.Max(0, 1 + finalPct / 100.0)), 0, int.MaxValue);
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.OfDouble("monster_armour_final", code, s_monsterArmourFinalInputs,
-                [baseArmour, flatArmour, incPct]), 0, int.MaxValue);
+                [baseArmour, flatArmour, incPct, finalPct]), 0, int.MaxValue);
     }
 
     /// <summary>Maximum energy shield from base ES (MonsterTypes.EnergyShield × 40% of base life) plus
@@ -550,20 +553,28 @@ public sealed class MonsterModEffects
 
     public int Accuracy(int baseAccuracy)
     {
+        int flat = this[Stat.AccuracyRating];
         int incPct = this[Stat.AccuracyRatingPlusPct];
-        int code = (int)Math.Round(baseAccuracy * (1 + incPct / 100.0));
+        int code = (int)Math.Clamp(Math.Round(((long)Math.Max(0, baseAccuracy) + flat)
+            * Math.Max(0, 1 + incPct / 100.0)), 0, int.MaxValue);
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.OfDouble("monster_accuracy_final", code, s_monsterAccuracyFinalInputs,
-                [baseAccuracy, incPct]), int.MinValue, int.MaxValue);
+                [baseAccuracy, flat, incPct]), int.MinValue, int.MaxValue);
     }
 
-    public int Evasion(int baseEvasion)
+    public int Evasion(int baseEvasion) => Evasion(baseEvasion, 0);
+
+    public int Evasion(int baseEvasion, int additionalIncreasedPct)
     {
+        int flat = this[Stat.BaseEvasionRating];
         int incPct = this[Stat.EvasionRatingPlusPct];
-        int code = (int)Math.Round(baseEvasion * (1 + incPct / 100.0));
+        int finalPct = this[Stat.GraceAuraEvasionRatingPlusPctFinal];
+        int code = (int)Math.Clamp(Math.Round(((long)baseEvasion + flat)
+            * Math.Max(0, 1 + ((long)incPct + additionalIncreasedPct) / 100.0)
+            * Math.Max(0, 1 + finalPct / 100.0)), 0, int.MaxValue);
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.OfDouble("monster_evasion_final", code, s_monsterEvasionFinalInputs,
-                [baseEvasion, incPct]), int.MinValue, int.MaxValue);
+                [baseEvasion, flat, incPct, additionalIncreasedPct, finalPct]), int.MinValue, int.MaxValue);
     }
 
     /// <summary>The chance its hit is a critical strike, permyriad: always_crit, else none (no base chance supplied).</summary>
@@ -596,17 +607,20 @@ public sealed class MonsterModEffects
                 [selfCriticalReduction]), 0, int.MaxValue);
     }
 
-    /// <summary>Life regenerated per second: life_regeneration_rate_per_minute_% of the maximum, scaled by
-    /// life_regeneration_rate_+% (e.g. Occultist Void Beacon's -100%).</summary>
+    /// <summary>Flat and percentage life regeneration per second, scaled by the regeneration rate modifier.</summary>
     public double LifeRegenPerSecond(uint maxLife) =>
-        LifeRegenPerSecond(maxLife, this[Stat.LifeRegenerationRatePerMinutePct], this[Stat.LifeRegenerationRatePlusPct]);
+        LifeRegenPerSecond(maxLife, this[Stat.LifeRegenerationRatePerMinutePct], this[Stat.LifeRegenerationRatePlusPct],
+            this[Stat.BaseLifeRegenerationRatePerMinute]);
 
-    public static double LifeRegenPerSecond(uint maxLife, long pctPerMin, long ratePct)
+    public static double LifeRegenPerSecond(uint maxLife, long pctPerMin, long ratePct) =>
+        LifeRegenPerSecond(maxLife, pctPerMin, ratePct, 0);
+
+    public static double LifeRegenPerSecond(uint maxLife, long pctPerMin, long ratePct, long flatPerMin)
     {
-        double code = maxLife / 6000d * pctPerMin * Math.Max(0, 1 + ratePct / 100.0);
+        double code = (flatPerMin / 60d + maxLife * pctPerMin / 6000d) * Math.Max(0, 1 + ratePct / 100.0);
         return !Quantities.HasOverrides ? code
             : Quantities.OfDouble("monster_life_regen_per_second", code, s_monsterLifeRegenPerSecondInputs,
-                [maxLife, pctPerMin, ratePct]);
+                [maxLife, pctPerMin, ratePct, flatPerMin]);
     }
 
     /// <summary>The factor on damage the monster takes: base_damage_taken_+% with <paramref name="increasedPct"/> (its

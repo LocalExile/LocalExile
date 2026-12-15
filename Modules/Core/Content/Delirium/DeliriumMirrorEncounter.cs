@@ -79,6 +79,7 @@ public sealed class DeliriumMirrorEncounter
     readonly ConditionalWeakTable<InstanceState, MirrorState> _states = new();
     readonly JsonSerializerOptions _json = new() { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() };
     IModuleContext _context = null!;
+    readonly HashSet<string> _deliriousMercenaryVarieties = new(StringComparer.Ordinal);
 
     public enum MirrorStage { None = 0, Ready = 1, Active = 2, Ended = 3 }
 
@@ -251,7 +252,21 @@ public sealed class DeliriumMirrorEncounter
         }
     }
 
-    public void Attach(IModuleContext context) => _context = context;
+    public void Attach(IModuleContext context)
+    {
+        _context = context;
+        _deliriousMercenaryVarieties.Clear();
+        if (!ClientTables.Has("MonsterDeathAchievements") || !ClientTables.Has("MonsterVarieties")) return;
+        var varieties = ClientTables.Table("MonsterVarieties");
+        foreach (var achievement in ClientTables.Table("MonsterDeathAchievements"))
+        {
+            if (achievement.Text("Id") != "KillAnyMercenaryWhileDelirious") continue;
+            foreach (int row in achievement.Ints("MonsterVarietiesKeys"))
+                if (varieties.Row(row)?.Text("Id") is { Length: > 0 } id)
+                    _deliriousMercenaryVarieties.Add(id);
+            break;
+        }
+    }
 
     readonly ConditionalWeakTable<SpawnedMonster, object> _spawnedByMirror = new();
     static readonly object MirrorSpawn = new();
@@ -1173,6 +1188,21 @@ public sealed class DeliriumMirrorEncounter
         lock (state)
         {
             if (state.Stage != MirrorStage.Active) return;
+            if (_deliriousMercenaryVarieties.Contains(kill.VarietyId) && state.IsCellInFog(kill.At.X, kill.At.Y))
+            {
+                var instance = kill.Player.Instance;
+                var recipients = Clients(kill.Player).Where(player =>
+                {
+                    var position = player.Walk.Position(AreaTime(player));
+                    return player.PlayerLife > 0 && state.IsCellInFog(position.X, position.Y);
+                }).ToArray();
+                kill.Later(async () =>
+                {
+                    foreach (var player in recipients)
+                        if (Current(player) && ReferenceEquals(player.Instance, instance))
+                            await global::Game.AwardAchievementItem(player, "DeepwaterCrossContamination1_1");
+                });
+            }
             string? boss = state.Bosses.GetValueOrDefault(kill.Monster.ObjectId);
             if (boss is null && state.SpawnedBosses.Contains(kill.VarietyId) && Array.IndexOf(BossVarieties, kill.VarietyId) >= 0)
                 boss = kill.VarietyId;
