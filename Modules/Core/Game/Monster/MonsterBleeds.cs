@@ -216,6 +216,13 @@ public static partial class Game
                     + (skillStats?.GetValueOrDefault(Stat.AttacksChanceToBleed25PctVsCursedEnemies) ?? 0));
         }
         if (attackHit) extraChance += ignitedBleedChance;
+        if (attackHit && playerOwned)
+        {
+            const uint key = Stat.AttacksChanceToBleedOnHitPctVsTauntedEnemies;
+            long taunted = (long)(playerStats ?? StatSourceValues(player)).GetValueOrDefault(key)
+                + (skillStats?.GetValueOrDefault(key) ?? 0);
+            if (taunted != 0 && TauntedForHit(player, target, now)) extraChance += taunted;
+        }
         int chance = ActorScale.Saturate((long)(critical ? settings.CriticalChance : settings.Chance)
             + extraChance + target.Effects[Stat.ReceiveBleedingChancePctWhenHitByAttack]);
         if (!RandomRolls.Chance(chance, 100, player.IgniteRandom)) return null;

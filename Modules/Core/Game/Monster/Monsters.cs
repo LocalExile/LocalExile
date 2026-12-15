@@ -4831,6 +4831,11 @@ public static partial class Game
         internal SpawnedMonster? GlaceNovaSource { get; init; }
     }
 
+    static bool TauntedForHit(Player player, SpawnedMonster target, double now) =>
+        target.TauntedUntil > now || target.DecoyTaunt is { } decoy && decoy.Until > now
+        || ActiveMinionTaunter(player, target.ObjectId, target, now) is not null
+        || ActiveCompanionTaunter(player, target, now) is not null;
+
     // The player's chance to block a monster's hit (0 when blocking is disabled). Shared by monster hits and map Thorns.
     internal static int PlayerBlockChanceAgainst(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> stats,
         MapMods? map, double now, bool spell, bool projectile, bool attackHit)
@@ -4840,8 +4845,16 @@ public static partial class Game
         if (projectile)
             blockChance = stats.GetValueOrDefault(spell ? Stat.SpellProjectileBlockPct : Stat.ProjectileAttackBlockPct, blockChance);
         if (attackHit && !spell) blockChance = RecentFireBlock(player, stats, blockChance, now);
-        if (attackHit && StatOf(Stat.BlockChancePctVsCursedEnemies) is not 0 and var cursedBlock && m.Curses.HasActive(now))
-            blockChance = (int)Math.Clamp((long)blockChance + cursedBlock, 0, Math.Max(0, player.Pools.BlockChanceMax));
+        if (attackHit && !spell)
+        {
+            long bonus = 0;
+            if (StatOf(Stat.BlockChancePctVsCursedEnemies) is not 0 and var cursedBlock && m.Curses.HasActive(now))
+                bonus += cursedBlock;
+            if (StatOf(Stat.BlockChancePctVsTauntedEnemies) is not 0 and var tauntedBlock && TauntedForHit(player, m, now))
+                bonus += tauntedBlock;
+            if (bonus != 0)
+                blockChance = (int)Math.Clamp(blockChance + bonus, 0, Math.Max(0, player.Pools.BlockChanceMax));
+        }
         if (StatOf(Stat.NeverBlock) != 0 || StatOf(spell ? Stat.CannotBlockSpells : Stat.CannotBlockAttacks) != 0
             || map is not null && (map.Get(Stat.MapPlayerCannotBlock) != 0
             || map.Get(spell ? Stat.MapPlayerCannotBlockSpells : Stat.MapPlayerCannotBlockAttacks) != 0))
