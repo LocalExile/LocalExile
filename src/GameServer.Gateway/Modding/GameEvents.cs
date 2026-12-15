@@ -1236,11 +1236,15 @@ public static class GameEvents
 
     public static bool ConsumeLethalTrinket(Player player, SpawnedMonster monster)
     {
-        foreach (var (owner, run) in LethalTrinket.Subscribers(player))
+        var subscribers = LethalTrinket.Snapshot;
+        if (subscribers.IsEmpty) return false;
+        var league = Program.LeagueFor(player);
+        for (int i = 0; i < subscribers.Length; i++)
         {
-            bool lethal = false;
-            GameEventOwners.Guard(owner, nameof(LethalTrinket), () => lethal = run(player, monster));
-            if (lethal) return true;
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league, player)) continue;
+            try { if (subscriber.Run(player, monster)) return true; }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(LethalTrinket), ex); }
         }
         return false;
     }

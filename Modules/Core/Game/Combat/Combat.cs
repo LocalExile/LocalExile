@@ -4633,7 +4633,7 @@ public static partial class Game
         if (!dot) RecordMonsterPreHitEsLocked(m, shieldBefore, hitNow);
         uint before = m.Life;
         if (!dot && hitContact && playerSource && !reflected && (ownHit ?? (allyAt is null)) && !m.Invulnerable
-            && GameEvents.ConsumeLethalTrinket(player, m))
+            && LabyrinthDay.HasAnyTrinket(player.Character.Name) && GameEvents.ConsumeLethalTrinket(player, m))
             lifeDamage = Math.Max(lifeDamage, (int)Math.Min(before, int.MaxValue));
         var hitStats = cullPlayer ?? playerStats;
         if (!dot && allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, hitStats);

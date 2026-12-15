@@ -92,6 +92,7 @@ public static class LabyrinthDay
         public readonly HashSet<int> Izaro = [];
         public readonly HashSet<uint> Darkshrines = [];
         public readonly HashSet<int> Trinkets = [];
+        public volatile bool HasTrinkets;
         // What his trials' mechanics left on him for the later ones (LabyrinthSecretEffects Ids: a statue still on, a
         // gargoyle alive), with the trial that left it.
         public readonly Dictionary<string, int> Carried = new(StringComparer.Ordinal);
@@ -146,10 +147,18 @@ public static class LabyrinthDay
         return -1;
     }
 
+    public static bool HasAnyTrinket(string? character) =>
+        !Runs.IsEmpty && character is not null && Runs.TryGetValue(character, out var run) && run.HasTrinkets;
+
     public static bool ChangeTrinket(string? character, int row, bool grant)
     {
         if (row < 0 || character is null || !Runs.TryGetValue(character, out var run)) return false;
-        lock (run) return grant ? run.Trinkets.Add(row) : run.Trinkets.Remove(row);
+        lock (run)
+        {
+            bool changed = grant ? run.Trinkets.Add(row) : run.Trinkets.Remove(row);
+            run.HasTrinkets = run.Trinkets.Count > 0;
+            return changed;
+        }
     }
 
     static int IndexOf(Day day, int row) => day.Layout.Nodes.ToList().FindIndex(n => n.Row == row);
