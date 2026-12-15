@@ -724,7 +724,7 @@ public static partial class Game
         }
         if (quoteOnly) return true;
         if (es > player.EnergyShield.Current
-            || rage > 0 && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, Read)).Current < rage)
+            || rage > 0 && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, Read)).Spendable < rage)
             return false;
         bool Has(uint name) => Read(name) != 0;
         if (Own(Stat.SpendEnergyShieldForCostsBeforeMana) != 0
@@ -802,7 +802,7 @@ public static partial class Game
         {
             rageAt = ProjectileWorldTime(player);
             rageInputs = RageStats.Inputs(player, playerStats.GetValueOrDefault);
-            if (player.Rage.Read(rageAt, rageInputs).Current < rage)
+            if (player.Rage.Read(rageAt, rageInputs).Spendable < rage)
             {
                 cost = 0;
                 return false;
