@@ -264,7 +264,7 @@ public sealed partial class ProjectileRuntime
             }
             else
             {
-                pendingAreas.Add(areaId, context);
+                pendingAreas.Add(areaId, (context, null));
                 Schedule(at, () =>
                 {
                     // A discarded area must not resolve: Discard already took it out of
@@ -287,11 +287,12 @@ public sealed partial class ProjectileRuntime
     {
         long groupId = ++sequence;
         var clock = new ProjectileAreaTimer(recipe.Delay, recipe.Interval, centres.Count);
-        pendingAreas.Add(groupId, context);
+        pendingAreas.Add(groupId, (context, null));
+        int prepared = -1;
         long last = Now;
         void Update()
         {
-            if (!pendingAreas.ContainsKey(groupId)) return;
+            if (!pendingAreas.TryGetValue(groupId, out var pending)) return;
             int? index = clock.Update(Now - last);
             last = Now;
             if (clock.Retired)
@@ -302,7 +303,21 @@ public sealed partial class ProjectileRuntime
             if (index is int k)
             {
                 var (centre, id, axisRotation) = centres[k];
+                using var preview = pending.Preview;
+                if (preview != null)
+                {
+                    pendingAreas[groupId] = (context, null);
+                    preview.Begin();
+                }
                 ResolveArea(context, recipe, centre, victim, id, axisRotation: axisRotation);
+            }
+            // Only preview the next delayed centre. A contact can discard this group while resolving.
+            if (clock.Emitted < centres.Count && prepared != clock.Emitted && pendingAreas.ContainsKey(groupId))
+            {
+                prepared = clock.Emitted;
+                var preview = world.PreviewArea(context, recipe, centres[prepared].Centre,
+                    recipe.ExcludeContactTarget ? victim : null);
+                if (preview != null) pendingAreas[groupId] = (context, preview);
             }
             Schedule((Now / TickQuanta + 1) * TickQuanta, Update);
         }

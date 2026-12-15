@@ -502,6 +502,13 @@ public interface IOrderedProjectileWorld : IProjectileWorld
         actors.AddRange(ActorsNear(centre, radius, at));
 }
 
+/// <summary>Presentation held until the next timed impact. Begin runs directly before admission.
+/// Dispose retires the outstanding preview after impact or on cancellation, even if Begin never ran.</summary>
+public interface IProjectileAreaPreview : IDisposable
+{
+    void Begin();
+}
+
 /// <summary>All methods run synchronously under the host's combat lock. Hit commits gameplay before returning.
 /// Publish records presentation intents; it must not perform network IO or delay simulation.</summary>
 public interface IProjectileWorld
@@ -516,6 +523,8 @@ public interface IProjectileWorld
     /// <summary>The terrain contact of one flight segment of <paramref name="projectile"/>. A host that models flight
     /// height (a shot aimed at higher ground) overrides it; area placement and target selection keep the plain trace.</summary>
     TerrainContact? TraceFlight(ProjectileEntity projectile, ProjectileVector from, ProjectileVector to) => TraceTerrain(from, to);
+    IProjectileAreaPreview? PreviewArea(ProjectileEntity flight, ProjectileAreaRecipe recipe,
+        ProjectileVector centre, ProjectileActorKey? excluded) => null;
     ProjectileHitResult Hit(ProjectileDamage damage);
     void Publish(ProjectileEvent value);
 }

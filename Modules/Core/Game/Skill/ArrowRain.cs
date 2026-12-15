@@ -260,11 +260,12 @@ public static partial class Game
             int radiusBase = ActionClasses.OfEffect(gem.Effect)?.BaseRadius ?? 24;
             var hit = new ProjectileAreaRecipe(id, radiusBase * scale / 100);
             foreach (var (cell, index) in BlastRainCells(player, aim, count, scale / 100d, sequence, player.Id))
-                session.Runtime.Schedule(now + ProjectileRuntime.Time(first + index * interval), () =>
-                {
-                    if (session.Active && player.PlayerLife > 0)
-                        session.RainImpact(use, ProjectileSession.Vector(cell), hit);
-                });
+            {
+                var at = ProjectileSession.Vector(cell);
+                long due = now + ProjectileRuntime.Time(first + index * interval);
+                var queued = session.PrepareLanding(use, at, hit.Radius, index, due);
+                session.Runtime.Schedule(due, () => session.Land(use, at, hit, queued));
+            }
             return;
         }
         bool variant = IsRainOfArrowsVariant(id);
@@ -359,9 +360,11 @@ public static partial class Game
             travel = Math.Max(0, .5 * Math.Min(2.4, fallTime) - (releasedAt - (actionStart ?? releasedAt)));
             spacing = (id == RainOfArrowsArtillery ? .035 : .21) * Math.Clamp(fallTime, .5, 2);
         }
+        int ordinal = 0;
         foreach (var (at, step) in landings)
         {
             long land = now + ProjectileRuntime.Time(travel + step * spacing);
+            var queued = blast || IsRainOfArrows(id) ? session.PrepareLanding(use, at, radius, ordinal++, land) : null;
             if (variant && ServerTrace.Projectiles)
                 Console.WriteLine($"[rain-landing] {id} step={step} origin={use.Origin} at={at} due={land} start={actionStart:F6}");
             session.Runtime.Schedule(Math.Max(session.Runtime.Now, land - ProjectileRuntime.Time(fall)), () =>
@@ -370,8 +373,8 @@ public static partial class Game
             });
             session.Runtime.Schedule(land, () =>
             {
+                session.Land(use, at, new(id, radius), queued);
                 if (!session.Active || player.PlayerLife == 0) return;
-                session.RainImpact(use, at, new(id, radius));
                 if (!toxic) session.RainArt(at, impact, 1, radius);
                 else if (duration > 0)
                 {

@@ -75,7 +75,7 @@ public static partial class Game
         }
         // The life update follows its hit message in the attacker's turn (HitOrder); one with no hit message stays.
         (uint Key, ushort Hit, ushort Life) order = default;
-        if (shot.HitPacket)
+        if (shot.HitPacket && !session.ConfirmLanding(contact, out byte landingIndex))
         {
             // S→C 0x1af before the life update, as the melee default attack sends it: an immediate package (kind 3) for the
             // shot's action with blood/weapon impact (0x0001 when physical damage is dealt, 0x0200/0x0100 main/off hand),
@@ -85,16 +85,14 @@ public static partial class Game
             var direction = contact.Projectile.Direction;
             var hitPacket = contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit;
             byte code = HitCode(hitPacket, damage, target.MaxLife, critical || hit.Life == 0);
-            bool hasPhysical = hitPacket[DamageType.Physical].Max > 0;
-            ushort handFlag = shot.Spell ? (ushort)0 : shot.OffHandWeapon ? (ushort)0x0100 : (ushort)0x0200;
-            ushort flags = (ushort)(0x4000 | HitTypeFlag(code) | (hasPhysical ? 0x0001 : 0) | handFlag | (critical ? 0x0020 : 0));
-            byte kind = 0x03, angle = HitAngle((int)Math.Round(direction.X * 1000), (int)Math.Round(direction.Y * 1000));
+            ushort flags = ProjectileHitFlags(shot, hitPacket, code, critical);
+            byte kind = 0x03, angle = ProjectileAngle(direction);
             ConsumeNativeKnockbackLocked(target, ref flags, ref kind, ref angle, out ushort u3c, out ushort u3e);
             // The emitter is the attacker: the player, or his totem. Only the player's own hit goes into his turn of the frame
             // (HitOrder); a totem's stays at the frame's start, as monsters' and minions' hits do.
             uint attacker = contact.Projectile.Use.Emitter.Id;
             if (attacker == player.Id) order = HitOrder(player, player.Id);
-            byte derived = shot.ActionSequence is not null && !shot.Spell ? (byte)2 : (byte)0;
+            byte derived = landingIndex != 0 ? landingIndex : shot.ActionSequence is not null && !shot.Spell ? (byte)2 : (byte)0;
             session.World(attacker, InstanceProtocol.ActionHit(attacker, shot.ActionSequence ?? 0xffff, id, skillIndex: derived,
                 flags: flags, kind: kind, code: code, angle: angle, u3c: u3c, u3e: u3e,
                 orderKey: order.Key, checkpoint: order.Hit));
