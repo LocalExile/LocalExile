@@ -173,8 +173,8 @@ public static partial class Game
             offInputs = offInputs is null ? null : offInputs with { Raw = offInputs.Raw.Add(DamageType.Chaos, new(added, added)) };
         }
         int totalExertWarcries = !state.Attack ? 0 : (state.CryExerted == true ? 1 : 0) + state.OtherWarcries + (state.RallyingDamage.HasValue ? 1 : 0);
-        long exertedIncreased = !state.Attack ? 0 : ExertedAttackIncreasedDamage(playerStats, skillStats,
-            totalExertWarcries, state.SeismicExerted, state.AncestralTargets > 0);
+        long exertedIncreased = (!state.Attack ? 0 : ExertedAttackIncreasedDamage(playerStats, skillStats,
+            totalExertWarcries, state.SeismicExerted, state.AncestralTargets > 0)) + overlay.ExtraDamageIncreased;
         long additionalIncreased = PlayerHitDamage.VsBlindedDamageStat is var blindKey
             ? (long)playerStats.GetValueOrDefault(blindKey) + state.AdmittedGem.Stats.GetValueOrDefault(blindKey) : 0;
 
@@ -292,7 +292,7 @@ public static partial class Game
         var mods = HitResistMods(playerStats, skillStats, local);
         int sweepMultiplier = (overlay.RetainedAttack?.CriticalMultiplier ?? overlay.SuspendedSpell?.CriticalMultiplier
                 ?? SupportedCriticalMultiplier(player, skillId, sourceWeapon))
-            + state.FlurryBonus.CriticalMultiplier;
+            + state.FlurryBonus.CriticalMultiplier + overlay.ExtraCriticalMultiplier;
         if (state.FinalSpellRepeat)
             sweepMultiplier = CriticalStrikePolicy.FinalRepeatMultiplier(sweepMultiplier, playerStats, skillStats);
         AttackAccuracyProfile accuracy = default;
@@ -329,12 +329,15 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> ailmentSkillStats;
         if (overlay.RemoveStunAndKnockback)
         {
-            ailmentSkillStats = new Dictionary<uint, int>(skillStats)
+            var adjusted = new Dictionary<uint, int>(skillStats)
             {
                 [global::Stat.BaseGlobalChanceToKnockbackPct] = -playerStats.GetValueOrDefault(global::Stat.BaseGlobalChanceToKnockbackPct),
             };
+            if (overlay.ExtraUnnerveOnHit)
+                adjusted[global::Stat.ChanceToUnnerveOnHitPct] = 100;
+            ailmentSkillStats = adjusted;
         }
-        else if (exertKnockback != 0 || overlay.ExtraKnockbackDistancePct != 0
+        else if (exertKnockback != 0 || overlay.ExtraKnockbackDistancePct != 0 || overlay.ExtraUnnerveOnHit
             || (overlay.OffHandWeapon && skillStats.GetValueOrDefault(global::Stat.GlobalKnockback) != 0))
         {
             var adjusted = new Dictionary<uint, int>(skillStats);
@@ -343,6 +346,8 @@ public static partial class Game
                     + adjusted.GetValueOrDefault(global::Stat.BaseGlobalChanceToKnockbackPct));
             if (overlay.ExtraKnockbackDistancePct != 0)
                 adjusted[global::Stat.KnockbackDistancePlusPct] = adjusted.GetValueOrDefault(global::Stat.KnockbackDistancePlusPct) + overlay.ExtraKnockbackDistancePct;
+            if (overlay.ExtraUnnerveOnHit)
+                adjusted[global::Stat.ChanceToUnnerveOnHitPct] = 100;
             if (overlay.OffHandWeapon && adjusted.GetValueOrDefault(global::Stat.GlobalKnockback) != 0
                 && adjusted.GetValueOrDefault(global::Stat.BaseGlobalChanceToKnockbackPct) < 100)
                 adjusted[global::Stat.BaseGlobalChanceToKnockbackPct] = 100;
@@ -1138,7 +1143,7 @@ public static partial class Game
                     IntimidateOnRuthlessHitLocked(m, state.Ruthless.HitMore, playerStats, at);
                 if (IsDualStrike(state.EffectId) && playerStats.GetValueOrDefault(global::Stat.DualStrikeIntimidateOnHitWhileWieldingAxe) != 0
                     && WeaponProfileFor(player).Axe)
-                    ApplyPlayerIntimidateLocked(player, m, at, at + HitDebuffSeconds, 0);
+                    ApplyPlayerIntimidateLocked(player, m, at, at + HitDebuffSeconds / m.RecipientDebuffRate, 0);
                 if (state.Sunder is not null && !sunderShockwave) state.Sunder.RecordEmitter(id, m.Walk.Position(at));
                 var fortificationDamage = RawFortificationDamage(rolled, critical, multiplier);
                 if (snap.IsStrikeSkill) BeheadOnStrikeLocked(player, m, skillStats, applied.Value.Life == 0, snap.WeaponAttack && state.Weapon.Melee);

@@ -695,6 +695,7 @@ public static partial class Game
         if (life > 0 && Read(Stat.SkillLifeCostPlusPctFinalWhileOnLowLife) is var lowLifeCost and not 0
             && CriticalOnLowLife(player, playerStats))
             life = LowLifeSkillCost(life, lowLifeCost);
+        if (life > 0) life = ManaRecoveryRules.AdjustTotalLifeCost(life, Read, channelled);
         if (cost > 0 && NoManaCostFor(player, Read(Stat.NoManaCost))) cost = 0;
         es = (uint)Math.Max(0, Read(Stat.EsCost));
         int rageEfficiency = skills.IsAttack(effect) ? Read(Stat.BaseAttackSkillCostEfficiencyPlusPct) : 0;
@@ -827,6 +828,7 @@ public static partial class Game
             lifeCost = (uint)life;
             player.RecentEvents.RecordAmount(StatConditions.SpentLife, ProjectileWorldTime(player), lifeCost);
         }
+        if (lifeCost > 0) LifeSpentForArcaneSurge(player, lifeCost, playerStats, AreaTime(player));
         ManaSpentLocked(player, cost, playerStats);
         return true;
     }
@@ -905,6 +907,8 @@ public static partial class Game
         long speed = 0;
         foreach (var (type, stat) in SkillTypeSpeeds)
             if (Get(stat) is long value and not 0 && skills.HasType(effect, type)) speed += value;
+        if (Get(Stat.AttackAndCastSpeedPlusPctWithShieldSkills) is long shield and not 0 && skills.RequiresShield(effect))
+            speed += shield;
         if (Get(Stat.AttackAndCastSpeedPlusPctWithChannellingSkills) is long channel and not 0 && skills.IsChannelled(effect))
             speed += channel;
         if (Get(Stat.AttackAndCastSpeedPlusPctWithElementalSkills) is long elemental and not 0
@@ -1002,6 +1006,7 @@ public static partial class Game
         {
             int effect = sources.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct);
             Add(Stat.RighteousFireSpellDamagePlusPctFinal, ScaleReceivedBuff(rf!.SpellDamageMore, effect));
+            Add(Stat.SpellDamagePlusPct, ScaleReceivedBuff(rf.SpellDamageIncreased, effect));
             Add(Stat.RighteousFireCastSpeedPlusPctFinal, ScaleReceivedBuff(rf.CastSpeedMore, effect));
         }
         if (alwaysIgnite) projected[Stat.AlwaysIgnite] = 1;
@@ -1087,12 +1092,15 @@ public static partial class Game
         {
             int more = Stat.RighteousFireSpellDamagePlusPctFinal is var key
                 ? supported.Stats.GetValueOrDefault(key) : 0;
+            int spellIncreased = supported.Stats.GetValueOrDefault(Stat.RighteousFireSpellDamagePlusPct);
             int castSpeed = supported.Stats.GetValueOrDefault(Stat.RighteousFireCastSpeedPlusPctFinal);
             int radius = RighteousFireRadius(player, supported.Stats);
             SetRighteousFireSupportProfileLocked(player, rf, supported.Stats);
-            bool changed = rf.SpellDamageMore != more || rf.CastSpeedMore != castSpeed || rf.Radius != radius;
+            bool changed = rf.SpellDamageMore != more || rf.SpellDamageIncreased != spellIncreased
+                || rf.CastSpeedMore != castSpeed || rf.Radius != radius;
             if (!changed) return;
             rf.SpellDamageMore = more;
+            rf.SpellDamageIncreased = spellIncreased;
             rf.CastSpeedMore = castSpeed;
             if (rf.Radius != radius)
             {
@@ -1232,6 +1240,7 @@ public static partial class Game
                     RingArt = ringAo,
                     SpellDamageMore = Stat.RighteousFireSpellDamagePlusPctFinal is var key
                         ? supported.Stats.GetValueOrDefault(key) : 0,
+                    SpellDamageIncreased = supported.Stats.GetValueOrDefault(Stat.RighteousFireSpellDamagePlusPct),
                     CastSpeedMore = supported.Stats.GetValueOrDefault(Stat.RighteousFireCastSpeedPlusPctFinal),
                     AuraVisual = auraVisual,
                     EnergyShieldBurnPctPerMinute = Get(Stat.BaseNonlethalFireDamagePctOfMaximumEnergyShieldTakenPerMinute, scalesWithMana ? 0 : 4200),
@@ -2208,7 +2217,7 @@ public static partial class Game
                         bladefallPayment = Lifetap.PayOngoingLife(lifeAfter, blades.CostPerMinute * bladefallSeconds / 60,
                             ref blades.LifeCostCarry, out blades.OutOfLife);
                         player.PlayerLife = lifeAfter -= bladefallPayment;
-                        RecordBladefallLifeSpent(player, blades, bladefallPayment, now);
+                        RecordBladefallLifeSpent(player, blades, bladefallPayment, now, recoveryStats);
                     }
                     // Blood Rage and other life degeneration that unspent excess recovery above already covers at the
                     // active ceiling: cancel the whole-point loss instead of wasting the recovery and then subtracting
@@ -2464,8 +2473,8 @@ public static partial class Game
             && StatSourceValues(player).GetValueOrDefault(Stat.ArcaneSurgeDuringManaFlaskEffect) != 0;
         if (changed || arcaneSurgeEnded) RecomputePoolsAndSpeed(player);
         bool endedLifeFlask = ended.Any(e => e.LifePerSecond > 0 && e.BuffRow != 0) && !player.FlaskEffects.AnyLife;
-        bool carrierChanged = ended.Count > 0 && (!player.FlaskEffects.Any || endedLifeFlask)
-            && EffectRules.HasCarrierRules(player, ItemCarrier);
+        bool carrierChanged = ended.Count > 0 && ((!player.FlaskEffects.Any || endedLifeFlask)
+            && EffectRules.HasCarrierRules(player, ItemCarrier) || EffectRules.HasDuringFlaskWornRules(player));
         if (carrierChanged) MarkPlayerStats(player, PlayerStatStep.Sources);
         bool conditionalChanged = !changed && (!player.FlaskEffects.Any || endedLifeFlask) && ended.Count > 0 && EnsureConditionalItemPools(player);
         if (changed) Console.WriteLine($"[gateway] {player.Connection.Remote} recovery flask during effect ends ({why})");

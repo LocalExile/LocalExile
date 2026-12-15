@@ -20,6 +20,7 @@ public readonly record struct BlindHitInput(long GlobalChance, long AttackChance
             Saturate(Sum(player, own, Stat.BlindEffectPlusPct)),
             Game.HitDebuffSeconds * Math.Max(0, 1 + durationPct / 100.0))
         {
+            SpellChance = Sum(player, own, Stat.SpellsChanceToBlindOnHitPct),
             GlobalVsBleedingChance = Sum(player, own, Stat.GlobalChanceToBlindOnHitPctVsBleedingEnemies),
             AttackVsBleedingChance = Sum(player, own, Stat.AttackChanceToBlindOnHitPctVsBleedingEnemies),
         }.WithWeapon(weaponLocal);
@@ -33,12 +34,13 @@ public readonly record struct BlindHitInput(long GlobalChance, long AttackChance
 
     public static BlindHitInput CaptureSecondary(IReadOnlyDictionary<uint, int> player,
         IReadOnlyDictionary<uint, int>? skill = null) =>
-        Capture(player, skill) with { AttackChance = 0, AttackVsBleedingChance = 0 };
+        Capture(player, skill) with { AttackChance = 0, SpellChance = 0, AttackVsBleedingChance = 0 };
 
     public static BlindHitInput Capture(Func<uint, int> get) => new(
         get(Stat.GlobalChanceToBlindOnHitPct), get(Stat.AttacksChanceToBlindOnHitPct),
         get(Stat.PctChanceToBlindOnCriticalStrike), get(Stat.BlindEffectPlusPct), Game.BlindSeconds(get))
         {
+            SpellChance = get(Stat.SpellsChanceToBlindOnHitPct),
             GlobalVsBleedingChance = get(Stat.GlobalChanceToBlindOnHitPctVsBleedingEnemies),
             AttackVsBleedingChance = get(Stat.AttackChanceToBlindOnHitPctVsBleedingEnemies),
         };
@@ -47,15 +49,17 @@ public readonly record struct BlindHitInput(long GlobalChance, long AttackChance
         get(Stat.PctChanceToBlindOnCriticalStrike), Saturate(get(Stat.BlindEffectPlusPct)),
         Game.BlindSeconds(name => Saturate(get(name))))
         {
+            SpellChance = get(Stat.SpellsChanceToBlindOnHitPct),
             GlobalVsBleedingChance = get(Stat.GlobalChanceToBlindOnHitPctVsBleedingEnemies),
             AttackVsBleedingChance = get(Stat.AttackChanceToBlindOnHitPctVsBleedingEnemies),
         };
+    public long SpellChance { get; init; }
     public long GlobalVsBleedingChance { get; init; }
     public long AttackVsBleedingChance { get; init; }
     public int Chance(bool spell, bool critical) => Chance(spell, critical, bleeding: false);
 
     public int Chance(bool spell, bool critical, bool bleeding) => (int)Math.Clamp(GlobalChance
-        + (spell ? 0 : AttackChance) + (critical ? CriticalChance : 0)
+        + (spell ? SpellChance : AttackChance) + (critical ? CriticalChance : 0)
         + (bleeding ? GlobalVsBleedingChance + (spell ? 0 : AttackVsBleedingChance) : 0), 0, 100);
 }
 
@@ -315,7 +319,7 @@ public static partial class Game
             || !RandomRolls.Chance(chance, 100, random ?? AreaRng(player))) return false;
         var state = ResourceEffectsOf(player);
         if (!(ResourceEffectsCurrent(player, state) && state.TargetBlind(id, target)
-            .Inflict(at, seconds, effect, target.Mods.Effects[Stat.CannotBeBlinded] != 0, ownerStats is not null))) return false;
+            .Inflict(at, seconds / target.RecipientDebuffRate, effect, target.Mods.Effects[Stat.CannotBeBlinded] != 0, ownerStats is not null))) return false;
         // The Dark Seer: "Enemies Blinded by you have Malediction", continuously while this player's Blind lasts.
         if (ownerStats is not null)
             SyncBlindMaledictionLocked(player, id, target, at,

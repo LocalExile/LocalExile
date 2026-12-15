@@ -93,10 +93,12 @@ not claimed by `ItemEffectRules.ClaimedRuleIds` so both paths never double-fire 
   `always`, `passive`, and `monster`. `fx_reads_as`, `effect_skills`, and `effect_buffs` configure monster stat
   projections and item-triggered skills/buffs without code edits.
 - **Data-only mod overlays (`ModFxData`):** Mods can ship `fx_rules.json` or `fx_rules/*.json` with `rules`,
-  `disable_rules`, `reads_as`, `effect_skills`, `effect_buffs`, `fx_quantities`, `fx_skill_stats`, and `modifiers`
-  (`fx_modifiers` rows including `counts_as`, `conditions`, `per`, `enemies_area`, and `players_area`). Overlays are
-  scoped per league through `ModHost` (`GameEventOwners.Own`) with rollback on failure and cache invalidation on
-  hot-reload or unload.
+  `disable_rules`, `reads_as`, `effect_skills`, `effect_buffs`, `fx_quantities`, `fx_aliases`, `fx_item_local`,
+  `fx_aura_effects`, `fx_per_attribute`, `fx_skill_stats`, and `modifiers` (`fx_modifiers` rows including `counts_as`,
+  `conditions`, `per`, `enemies_area`, and `players_area`). Supporting table and modifier sections commit atomically
+  through `GameData.AddFxTableOverlay` / `GameData.AddFxModifiers` (with full rollback on error), are scoped per league
+  via `ModHost` (`GameEventOwners.Own`), and invalidate consumer `RuleTable<LeagueRuntime, T>` / `AuraCatalog` /
+  `ChargeEffects` caches cleanly on unload or hot-reload.
 - **Bundle rule projection (`Bundles.ResolveBundleRules`):** Stat/unique/mod bundles project matching enabled
   `fx_rules` (`stat`, `unique`, or `mod` sources) onto monster/minion recipients (`Grants` / `MonsterRules`) and
   `enemies_area` map grants (`RegisterAreaMapMods`) when `IncludeRules` is true (default, opt-out via
@@ -161,9 +163,12 @@ World updates `2026_12_09_212811_fx_modifier_tables.sql` and pending `01_fx_tabl
 - `fx_item_local`: 17 slot-gated (`any`, `left_ring`, `right_ring`) local-to-global item stat projections (`Game.ApplyItemLocalRows` via `ItemModStats.LocalReadOnly`, deduplicated against `ItemStatAliases.RingSlotStats` and reflecting Kalandra's Touch).
 - `fx_skill_stats`: 288 client-verified skill-specific character-to-skill stat mappings (`Game.ApplySkillSpecificStats` applied during skill snapshot assembly in `GemSupports.Rules` and `PassiveGrantedSkills.Rules`, matching active/Vaal/Transfigured skill variants and supporting per-league `"fx_skill_stats"` JSON overlays in `ModFxData` via `GameData.AddFxSkillStats`).
 - `fx_aura_effects`: per-aura effect link (`Smite`) in `AuraCatalog`, where non-Aura skills keep generic `auraEffectPct` zeroed before adding per-aura effect.
-- `fx_rules`: 182 active built effect rules (`109` baseline + `73` net-new audited non-overlapping area, buff, charge, curse, debuff, flask, ground, item, minion, monster, nearby, and recovery rules).
+- `fx_rules`: audited active built effect rules across area, buff, charge, curse, debuff, flask, ground, item, minion, monster, nearby, recovery, and skill triggers, with `03_fx_rules_complete.sql` adding `blasphemers_grasp_cleanse_ailment_flask` (`all_equipped_elder` condition + `random_ailment` remove action via `RecoveryAdmission.AllEquippedItemsAreElder` / `RemoveRandomAilmentLocked`) and `cast_on_gain_skill:BlindingAura` (`source_is`), and aligning standing `BuffTemplates.AuraRadius` values, Domain 29 `kind = 'monster'` consecration rules (`MonsterRules` / `MonsterAuras.SpawnMonsterConsecratedGroundLocked`), `consecrated_ground_when_hit_3s` 8s duration, `MonsterHitResistance` multiplicative `*_damage_resistance_+%` scaling (Eye of Malice), and `StatConditions.TauntedEnemy` recent tracking (`EnemyDebuffs.Rules` + `ConditionalItemPools`).
 
 Mods can register league-scoped runtime overlays via `StatConditions.AddOverlay(owner, rows)`,
 `ChargeEffects.AddOverlay(owner, rows)`, `GameData.AddFxModifiers(owner, rows)`, `GameData.AddFxTableOverlay(owner, ...)`,
-and `GameData.AddFxSkillStats(owner, rows)`, scoped by owner rank and league (`GameEventOwners.Own`) and released
-cleanly on unload, hot-reload, or `GameData.Close()` with zero allocation on the default unoverlaid fast path.
+`GameData.AddFxAliases(owner, rows)`, `GameData.AddFxPerAttribute(owner, rows)`, `GameData.AddFxItemLocal(owner, rows)`,
+`GameData.AddFxAuraEffects(owner, rows)`, `GameData.AddFxSkillStats(owner, rows)`,
+`EffectRules.RegisterSourceProvider(owner, provider)`, and `EffectRules.RegisterPostTrigger(owner, handler)`, scoped by
+owner rank and league (`GameEventOwners.Own`) and released cleanly on unload, hot-reload, or `GameData.Close()` with
+zero allocation on the default unoverlaid fast path.

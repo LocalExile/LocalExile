@@ -284,10 +284,24 @@ public static partial class Game
         int tyrant = 0;
         if (type != DamageType.Physical && m.HasSourceValues)
             foreach (var (_, value) in m.SourceValues(TyrantCrownResistance)) tyrant = Math.Min(tyrant, value);
-        return resistance with { Value = resistance.Value + m.Effects.Resistance(type) + MonsterExposure(m, type, now) + tyrant
-                + ScorchedResistance(m, type, now)
-                + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
-                + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now) + ActiveWitherResistances(m, now)),
+        int total = ActorScale.Saturate((long)resistance.Value + m.Effects.Resistance(type) + MonsterExposure(m, type, now) + tyrant
+            + ScorchedResistance(m, type, now)
+            + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
+            + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now) + ActiveWitherResistances(m, now)));
+        int resistancePct = type switch
+        {
+            DamageType.Fire => m.Effects[Stat.FireDamageResistancePlusPct] + m.Effects[Stat.ElementalDamageResistancePlusPct]
+                + m.Effects[Stat.AllDamageResistancePlusPct],
+            DamageType.Cold => m.Effects[Stat.ColdDamageResistancePlusPct] + m.Effects[Stat.ElementalDamageResistancePlusPct]
+                + m.Effects[Stat.AllDamageResistancePlusPct],
+            DamageType.Lightning => m.Effects[Stat.LightningDamageResistancePlusPct] + m.Effects[Stat.ElementalDamageResistancePlusPct]
+                + m.Effects[Stat.AllDamageResistancePlusPct],
+            DamageType.Chaos => m.Effects[Stat.AllDamageResistancePlusPct],
+            _ => 0,
+        };
+        if (resistancePct != 0)
+            total = (int)Math.Clamp((decimal)total * Math.Max(0L, 100L + resistancePct) / 100m, int.MinValue, int.MaxValue);
+        return resistance with { Value = total,
             Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) + (type == DamageType.Cold
                 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0 ? pen.ColdVsChilled : 0) };
     }

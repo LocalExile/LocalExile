@@ -72,12 +72,14 @@ public static partial class Game
         for (int i = 0; i < MinionSocketConversions.Length; i++)
             if (stats.ContainsKey(MinionSocketConversions[i].Source)) { anyMinion = true; break; }
         bool anyDoomsowerFire = stats.ContainsKey(Stat.AttackSkillsPctPhysicalAsExtraFireDamagePerSocketedRedGem);
-        bool hasGreenCdr = stats.GetValueOrDefault(Stat.CooldownSpeedPlusPctPerGreenSkillGem) != 0;
+        int perRed = stats.GetValueOrDefault(Stat.SkillEffectDurationPlusPctPerRedSkillGem);
+        int perBlue = stats.GetValueOrDefault(Stat.NonDamagingAilmentEffectPlusPctPerBlueSkillGem);
+        bool countSkills = perRed != 0 || perBlue != 0 || stats.GetValueOrDefault(Stat.CooldownSpeedPlusPctPerGreenSkillGem) != 0;
         var index = SocketGemLocalIndexFor(catalog.Mods);
         bool extraModsAny = GameEvents.ItemExtraMods.Any;
-        if (!anyMinion && !anyDoomsowerFire && !hasGreenCdr && !extraModsAny && index.ModHashes.Length == 0) return;
+        if (!anyMinion && !anyDoomsowerFire && !countSkills && !extraModsAny && index.ModHashes.Length == 0) return;
 
-        int totalGreenSkillGems = 0;
+        int totalRedSkillGems = 0, totalGreenSkillGems = 0, totalBlueSkillGems = 0;
         for (int a = 0; a < active.Count; a++)
         {
             var item = active[a];
@@ -86,7 +88,7 @@ public static partial class Game
                 || (index.ModHashes.Length > 0
                     && (index.HasNonUnique || item.Rarity == ItemRarity.Unique)
                     && ItemHasAnyModHash(item, index.ModHashes));
-            if (!mayHaveLocals && !anyMinion && !anyDoomsowerFire && !hasGreenCdr) continue;
+            if (!mayHaveLocals && !anyMinion && !anyDoomsowerFire && !countSkills) continue;
 
             int redGems = 0, greenGems = 0, blueGems = 0, totalGems = 0;
             for (int s = 0; s < item.Sockets.Count; s++)
@@ -95,13 +97,21 @@ public static partial class Game
                 if (socket.Colour == SocketColour.Abyss || socket.Gem is not { } gem
                     || catalog.ByHash(gem.TypeHash) is not { } type || catalog.Gem(type) is not { } gemInfo) continue;
                 totalGems++;
-                if (gemInfo.Colour == (int)SocketColour.Red) redGems++;
+                if (gemInfo.Colour == (int)SocketColour.Red)
+                {
+                    redGems++;
+                    if (!gemInfo.IsSupport) totalRedSkillGems++;
+                }
                 else if (gemInfo.Colour == (int)SocketColour.Green)
                 {
                     greenGems++;
                     if (!gemInfo.IsSupport) totalGreenSkillGems++;
                 }
-                else if (gemInfo.Colour == (int)SocketColour.Blue) blueGems++;
+                else if (gemInfo.Colour == (int)SocketColour.Blue)
+                {
+                    blueGems++;
+                    if (!gemInfo.IsSupport) totalBlueSkillGems++;
+                }
             }
 
             if (totalGems > 0 && mayHaveLocals)
@@ -142,6 +152,12 @@ public static partial class Game
             }
         }
         ApplyGreenSkillGemCooldownSpeed(stats, totalGreenSkillGems);
+        if (perRed != 0 && totalRedSkillGems > 0)
+            stats[Stat.SkillEffectDurationPlusPct] = ActorScale.Saturate(
+                stats.GetValueOrDefault(Stat.SkillEffectDurationPlusPct) + (long)perRed * totalRedSkillGems);
+        if (perBlue != 0 && totalBlueSkillGems > 0)
+            stats[Stat.NonDamagingAilmentEffectPlusPct] = ActorScale.Saturate(
+                stats.GetValueOrDefault(Stat.NonDamagingAilmentEffectPlusPct) + (long)perBlue * totalBlueSkillGems);
     }
 
     static int CountRawSocketColour(Item item, SocketColour colour)

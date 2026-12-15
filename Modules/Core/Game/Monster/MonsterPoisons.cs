@@ -25,13 +25,21 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? local = null, bool projectileAttack = false,
         bool applyTriggeredSpellPoison = false, Player? player = null, bool melee = false, string? weaponClass = null)
     {
-        int daggerChance = hand is "main_hand" or "off_hand" ? get(Stat.ChanceToPoisonOnCriticalStrikeWithDaggerPct) : 0;
-        if (daggerChance != 0)
+        long criticalChance = 0;
+        if (hand is "main_hand" or "off_hand")
         {
-            if (weaponClass is null && player is not null)
-                weaponClass = HandWeapon(player, hand == "off_hand" ? AttackHand.Off : AttackHand.Main).ItemClass;
-            if (WeaponTypeDamage.FamilyOf(weaponClass) != "dagger" && !WeaponIdentity.AllOneHandMelee(local))
-                daggerChance = 0;
+            long dagger = get(Stat.ChanceToPoisonOnCriticalStrikeWithDaggerPct)
+                + (get(Stat.PoisonOnCriticalStrikeWithDagger) != 0 ? 100L : 0);
+            long bow = get(Stat.ChanceToPoisonOnCriticalStrikeWithBowPct)
+                + (get(Stat.PoisonOnCriticalStrikeWithBow) != 0 ? 100L : 0);
+            if (dagger != 0 || bow != 0)
+            {
+                if (weaponClass is null && player is not null)
+                    weaponClass = HandWeapon(player, hand == "off_hand" ? AttackHand.Off : AttackHand.Main).ItemClass;
+                if (weaponClass == "Bow") criticalChance = bow;
+                else if (WeaponTypeDamage.FamilyOf(weaponClass) == "dagger" || WeaponIdentity.AllOneHandMelee(local))
+                    criticalChance = dagger;
+            }
         }
         var settings = MonsterPoisons.Settings.From(rows, hand, get, local, projectileAttack,
             UnappliedAilmentDurationPct(player, StatConditions.PoisonedEnemy, get));
@@ -56,7 +64,7 @@ public static partial class Game
                 ? local?.GetValueOrDefault(Stat.LocalChanceForPoisonDamagePlus100PctFinalInflictedWithThisWeapon) ?? 0 : 0,
             WeaponChance = hand is "main_hand" or "off_hand" && local?.GetValueOrDefault(Stat.LocalPoisonOnHit) is not (null or 0)
                 ? ActorScale.Saturate(100L + settings.WeaponChance) : settings.WeaponChance,
-            WeaponCriticalChance = ActorScale.Saturate((long)settings.WeaponCriticalChance + daggerChance),
+            WeaponCriticalChance = ActorScale.Saturate(settings.WeaponCriticalChance + criticalChance),
             Chance = alwaysPoisons ? 100 : settings.Chance,
             TriggeredSpellPoisonsOnHit = alwaysPoisons,
             AllDamageWithTriggeredSpell = applyTriggeredSpellPoison && get(Stat.TriggeredSpellsAllDamageCanPoison) != 0,
@@ -137,7 +145,8 @@ public static partial class Game
     static bool TryPoisonOnHitLocked(Player player, SpawnedMonster target, DamagePacket mitigated,
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         MonsterPoisons.Settings settings, double now, Random random, SkillPoisonStats poisonSkill,
-        out double perSecond, out double seconds, bool playerOwned, bool? cursedBeforeHit, int elementalSkillChance, bool ownHit)
+        out double perSecond, out double seconds, bool playerOwned, bool? cursedBeforeHit, int elementalSkillChance, bool ownHit,
+        bool? wasNotChilledBefore = null)
     {
         perSecond = seconds = 0;
         if (settings.NeverFromCrit) critical = false;
@@ -226,8 +235,9 @@ public static partial class Game
         if (playerOwned)
         {
             PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
+            bool notChilledBefore = wasNotChilledBefore ?? PreHitNotChilledLocked(target, now);
             InflictedLocked(player, target, AilmentType.Poison, now + seconds / target.RecipientDebuffRate,
-                countAsInflicted: true, playerStats: playerStats);
+                countAsInflicted: true, playerStats: playerStats, wasNotChilledBefore: notChilledBefore);
             if (target.Hostile)
             {
                 player.RecentEvents.Record(StatConditions.PoisonedEnemy, now);
