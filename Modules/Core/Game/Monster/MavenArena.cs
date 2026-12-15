@@ -75,7 +75,7 @@ sealed class MavenArena
     internal int Round { get; private set; }
     internal bool Memory { get; private set; }
     internal bool Exposed { get; private set; }
-    bool emerged, finished;
+    bool emerged, finished, transitioning;
 
     // Only one member of the pair attacks at a time. Remember the accepted order, never the previous
     // connection or its target id. The fight already owns the pending contacts and projectiles.
@@ -211,55 +211,75 @@ sealed class MavenArena
 
     internal async Task Step(Player player, double now)
     {
-        if (finished || brain is null || body is null) return;
+        if (finished || transitioning || brain is null || body is null) return;
         uint id = brain.ObjectId;
         if (brain.Dead || brain.Life == 0)
         {
+            transitioning = true;
             finished = true;
             Persist(player.Instance);
-            await ClearRing(player, allArenaAdds: true);
-            await Platforms(player, false, false);
+            try
+            {
+                await ClearRing(player, allArenaAdds: true);
+                await Platforms(player, false, false);
+            }
+            finally { transitioning = false; }
             return;
         }
         if (!emerged)
         {
             if (brain.Asleep || !player.AiEnabled || CampaignBossHelpers.NearestLivingTarget(player, Centre, now) is null) return;
+            transitioning = true;
             emerged = true;
             Persist(player.Instance);
-            await SetMonsterStateAsync(player, id, brain, "emerged", 1);
-            await Platforms(player, true, false);
+            try
+            {
+                await SetMonsterStateAsync(player, id, brain, "emerged", 1);
+                await Platforms(player, true, false);
+            }
+            finally { transitioning = false; }
         }
         if (Exposed || (!body.Dead && body.Life > 0)) return;
 
+        transitioning = true;
         Exposed = true;
         Persist(player.Instance);
-        brain.LifePhases?.Finish();
-        var to = CampaignBossHelpers.WalkableNear(player, (Centre.X + 1, Centre.Y + 1));
-        brain.Walk.Teleport(to.X, to.Y, now);
-        await SendWorldRecord(player, id, InstanceProtocol.Teleport(id, to.X, to.Y,
-            worldZ: InstanceProtocol.FollowTerrainZ), null);
-        await SetMonsterStateAsync(player, id, brain, [("shield", 2), ("bodyfx", 0)]);
-        await Platforms(player, false, true);
-        brain.EntranceGrace = false;
-        brain.Aggro = true;
-        await ClearRing(player);
-        await SpawnRing(player, brain, MavenNucleus.Phase2Cores, Centre, MavenNucleus.Phase2Radius);
+        try
+        {
+            brain.LifePhases?.Finish();
+            var to = CampaignBossHelpers.WalkableNear(player, (Centre.X + 1, Centre.Y + 1));
+            brain.Walk.Teleport(to.X, to.Y, now);
+            await SendWorldRecord(player, id, InstanceProtocol.Teleport(id, to.X, to.Y,
+                worldZ: InstanceProtocol.FollowTerrainZ), null);
+            await SetMonsterStateAsync(player, id, brain, [("shield", 2), ("bodyfx", 0)]);
+            await Platforms(player, false, true);
+            brain.EntranceGrace = false;
+            brain.Aggro = true;
+            await ClearRing(player);
+            await SpawnRing(player, brain, MavenNucleus.Phase2Cores, Centre, MavenNucleus.Phase2Radius);
+        }
+        finally { transitioning = false; }
     }
 
     internal async Task Recreate(Player player, SpawnedMonster nucleus)
     {
-        if (!Exposed || nucleus != brain) return;
+        if (!Exposed || transitioning || nucleus != brain) return;
+        transitioning = true;
         Exposed = false;
         nucleus.EntranceGrace = true;
         nucleus.ActionGeneration++;
         Round++;
         CancelMonsterAction(player.Area, nucleus);
-        await SetMonsterStateAsync(player, nucleus.ObjectId, nucleus,
-            [("life_threshold", Round), ("bodyfx", 1), ("shield", 0)]);
-        await Platforms(player, true, false);
-        await ClearRing(player);
-        await SpawnBody(player, nucleus.Level);
-        Persist(player.Instance);
+        try
+        {
+            await SetMonsterStateAsync(player, nucleus.ObjectId, nucleus,
+                [("life_threshold", Round), ("bodyfx", 1), ("shield", 0)]);
+            await Platforms(player, true, false);
+            await ClearRing(player);
+            await SpawnBody(player, nucleus.Level);
+            Persist(player.Instance);
+        }
+        finally { transitioning = false; }
     }
 
     internal async Task FinishMemory(Player player, SpawnedMonster maven)

@@ -1121,7 +1121,7 @@ internal sealed class AtlasEncounters : IEncounter
     public async Task Step(Player runner, double now)
     {
         if (!runner.Connection.PlayerSent || runner.Closed || runner.LeavingArea) return;
-        if (MavenArena.Of(runner) is { } arena) await arena.Step(runner, now);
+        if (Game.IsMonsterRunner(runner) && MavenArena.Of(runner) is { } arena) await arena.Step(runner, now);
         // AtlasBossController is exactly IsBoss && !Sirus.IsActor; the old second branch added every other
         // IsBoss except the seated Sirus in his home arena. One IsBoss check is equivalent and skips the
         // per-monster RuleTable lookup. The list and viewers are allocated only when a boss is found.

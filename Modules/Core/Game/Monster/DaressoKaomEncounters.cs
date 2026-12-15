@@ -97,7 +97,7 @@ public static class DaressoKaomEncounters
             {
                 Part3 => null,
                 Part2 => life <= boss.MaxLife ? Part3 : null,
-                _ => life <= 2UL * boss.MaxLife ? Part2 : null,
+                _ => life <= boss.MaxLife ? Part3 : life <= 2UL * boss.MaxLife ? Part2 : null,
             };
             if (model is null) continue;
             origins[id] = origin with { Object = origin.Object with { AnimatedObject = model } };

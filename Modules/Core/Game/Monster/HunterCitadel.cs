@@ -103,8 +103,8 @@ static class HunterCitadel
 
         public void Leave(Player player)
         {
-            if (exposure.Remove(player.Id)) player.Area.Buffs.Clear(player.Id, Acid, boss.ObjectId);
-            if (player.DoorBarriers.TryGetValue(blocker, out var cells) && ReferenceEquals(cells, barrier))
+            if (exposure.Remove(player.Id) && boss is not null) player.Area.Buffs.Clear(player.Id, Acid, boss.ObjectId);
+            if (blocker != 0 && player.DoorBarriers.TryGetValue(blocker, out var cells) && ReferenceEquals(cells, barrier))
             {
                 ArenaBarriers.TakeBack(player, blocker);
                 player.DoorBarriers.Remove(blocker);
@@ -115,12 +115,14 @@ static class HunterCitadel
         void Drain(GameArea area)
         {
             filled = false;
-            foreach (uint id in exposure.Keys) area.Buffs.Clear(id, Acid, boss.ObjectId);
+            if (boss is not null)
+                foreach (uint id in exposure.Keys) area.Buffs.Clear(id, Acid, boss.ObjectId);
             exposure.Clear();
         }
 
         public void Retire(InstanceWorld world)
         {
+            if (phase == Phase.Complete) return;
             Drain(world.Area);
             if (blocker != 0) ArenaBarriers.Retire([blocker]);
             ArenaHazards.RetireObjects(world.Area, [.. new[] { blocker, pit, table }.Where(id => id != 0)]);
@@ -129,6 +131,8 @@ static class HunterCitadel
                 CampaignBossHelpers.RetireMonsters(world.Area, world, [human.ObjectId]);
             if (boss is not null && boss.ScriptHeld)
                 CampaignBossHelpers.RetireMonsters(world.Area, world, [boss.ObjectId]);
+            human = null!;
+            boss = null!;
             extras.Clear();
             vipers.Clear();
             acidCells.Clear();
@@ -366,6 +370,11 @@ static class HunterCitadel
                 player.Instance.World.MonsterOrigins[human.ObjectId] = origin with { Object = origin.Object with { Life = 0 } };
             await SendWorldRecord(player, human.ObjectId, InstanceProtocol.LifeUpdate(human.ObjectId, 0), null);
             await CampaignBossHelpers.RetireMonsters(player, extras);
+            extras.Clear();
+            vipers.Clear();
+            acidCells.Clear();
+            blocker = 0;
+            Runs.Remove(player.Instance);
         }
     }
 }
