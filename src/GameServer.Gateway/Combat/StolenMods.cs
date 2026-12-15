@@ -30,15 +30,15 @@ public sealed class StolenMods
     public void Steal(MonsterModSet mods, ModCatalog catalog, double now, double seconds) =>
         Add(EligibleAffixes(mods, catalog), catalog, now + seconds, belt: true);
 
-    public void StealRandom(MonsterModSet mods, ModCatalog catalog, int count, double now, Random random) =>
-        StealRandom(mods, catalog, count, now, random, 20);
-
-    public void StealRandom(MonsterModSet mods, ModCatalog catalog, int count, double now, Random random, double seconds)
+    /// <summary>Steals the randomly selected affixes and returns them for effects that have no direct stats.</summary>
+    public IReadOnlyList<ItemMod> StealRandom(MonsterModSet mods, ModCatalog catalog, int count, double now, Random random, double seconds = 20)
     {
-        if (count <= 0) return;
+        if (count <= 0) return [];
         var eligible = EligibleAffixes(mods, catalog).ToArray();
         random.Shuffle(eligible);
-        Add(eligible.Take(count), catalog, now + seconds, belt: false);
+        var selected = eligible[..Math.Min(count, eligible.Length)];
+        Add(selected, catalog, now + seconds, belt: false);
+        return selected;
     }
 
     /// <summary>The distinct explicit modifiers that a source can steal.</summary>

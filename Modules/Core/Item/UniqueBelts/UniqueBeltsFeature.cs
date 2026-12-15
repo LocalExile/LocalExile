@@ -166,7 +166,7 @@ static class UniqueBeltsFeature
             if (RandomRolls.Chance(stats.GetValueOrDefault(Stat.GainMagicMonsterModsOnKillPctChance), 100, AreaRng(player)))
             {
                 Magic.GetValue(player, _ => new()).Mods.Steal(m.Mods, catalog, now);
-                RecordStolenSpecials(player, m.Mods, catalog, now, StolenMods.Seconds);
+                RecordStolenSpecials(player, StolenMods.EligibleAffixes(m.Mods, catalog), catalog, now, StolenMods.Seconds);
             }
             return;
         }
@@ -174,7 +174,7 @@ static class UniqueBeltsFeature
         if (stats.GetValueOrDefault(StolenMods.SourceStat) > 0)
         {
             player.StolenMods.Steal(m.Mods, catalog, now);
-            RecordStolenSpecials(player, m.Mods, catalog, now, StolenMods.Seconds);
+            RecordStolenSpecials(player, StolenMods.EligibleAffixes(m.Mods, catalog), catalog, now, StolenMods.Seconds);
         }
         // A map's "Players gain the Modifiers of Rare Monsters they kill for 20 seconds" (Valdo Maps' MapSupporter mod).
         else if (MapModsOf(player) is { } map && map.Get(Stat.MapPlayersGainRareMonsterModsOnKillPctChance) is int mapChance and > 0
@@ -183,21 +183,27 @@ static class UniqueBeltsFeature
             int ms = map.Get(Stat.MapPlayersGainRareMonsterModsOnKillMs);
             double seconds = ms > 0 ? ms / 1000.0 : 20;
             player.StolenMods.Steal(m.Mods, catalog, now, seconds);
-            RecordStolenSpecials(player, m.Mods, catalog, now, seconds);
+            RecordStolenSpecials(player, StolenMods.EligibleAffixes(m.Mods, catalog), catalog, now, seconds);
         }
         int randomCount = stats.GetValueOrDefault(StolenMods.RandomSourceStat);
         if (RandomRolls.Chance(stats.GetValueOrDefault(Stat.Gain1RareMonsterModsOnKillFor20SecondsPct), 100, random))
             randomCount = ActorScale.Saturate((long)randomCount + 1);
-        player.StolenMods.StealRandom(m.Mods, catalog, randomCount, now, random);
+        StealRandomSpecials(randomCount, seconds: 20);
         if (RandomRolls.Chance(stats.GetValueOrDefault(Stat.Gain1RareMonsterModOnKillFor10SecondsPctChance), 100, random))
-            player.StolenMods.StealRandom(m.Mods, catalog, 1, now, random, seconds: 10);
+            StealRandomSpecials(1, seconds: 10);
+
+        void StealRandomSpecials(int count, double seconds)
+        {
+            var selected = player.StolenMods.StealRandom(m.Mods, catalog, count, now, random, seconds);
+            RecordStolenSpecials(player, selected, catalog, now, seconds);
+        }
     }
 
-    static void RecordStolenSpecials(Player player, MonsterModSet mods, ModCatalog catalog, double now, double seconds)
+    static void RecordStolenSpecials(Player player, IEnumerable<ItemMod> affixes, ModCatalog catalog, double now, double seconds)
     {
         double until = now + seconds;
         StolenSpecialState? state = null;
-        foreach (var affix in StolenMods.EligibleAffixes(mods, catalog))
+        foreach (var affix in affixes)
         {
             if (catalog.ByHash(affix.Hash) is not { } row) continue;
             switch (row.Id)
