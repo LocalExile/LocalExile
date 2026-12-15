@@ -6,8 +6,8 @@ using GameServer.Core.Protocol.Instance;
 /// Forbidden Flesh (<c>PuzzlePieceGreatTangleUnique__1</c>, <c>…_part_2</c>): the stat is the PassiveSkillGraphId of the
 /// ascendancy notable the pair allocates ("Allocates {0} if you have the matching modifier on …", passive_hash), and the
 /// client derives "Requires Class" from that notable. The Mods row's value (1) names no node, so a new jewel rolls one
-/// (poewiki, 3.29): any notable of the class's ascendancies, the Scion's from the Ascendant (its "Path of the …" notables
-/// and the ascendancy-named options); not Reliquarian or Luminary, not starting nodes, not the unused ones, not Tawhoa,
+/// (3.29): any eligible notable of the class's ascendancies, the Scion's from the Ascendant's ascendancy-named options.
+/// Excludes Reliquarian, Luminary, alternate class starts, unused notables, Tawhoa,
 /// Forest's Strength (removed in 3.25), and not the hidden notables only the Uber Exarch and Uber Eater drop
 /// (AscendancySpecialEldritch*, Harness the Void).
 /// </summary>
@@ -79,7 +79,8 @@ public static class ForbiddenJewels
             if (row.IntOrNull("AscendancyKey") is not int ascendancy || !classOf.TryGetValue(ascendancy, out var cls)) continue;
             string id = row.Text("Id") ?? "", name = row.Text("Name") ?? "";
             if (row.Bool("IsAscendancyStartingNode") || Excluded.Contains(id) || name.Length == 0 || name.StartsWith('[')
-                || id.StartsWith("AscendancyCustom", StringComparison.Ordinal)) continue;
+                || id.StartsWith("AscendancyCustom", StringComparison.Ordinal)
+                || row.Ints("Stats").Contains((int)Stat.DisplayCanTakeCharacterStartPoint - 1)) continue;
             if (row.IntOrNull("PassiveSkillGraphId") is not (int graph and > 0)) continue;
             bool inActiveTree = activeGraph0.Count == 0 || activeGraph0.Contains(graph);
             bool isUber = id == "AscendancyTrickster14"

@@ -213,7 +213,7 @@ public static partial class Game
     // while the normal player tick reconciles deadlines. This also handles an equipment edit before publication.
     static void EnsureReservationInputs(Player player)
     {
-        if (player.Auras.Count == 0) return;
+        if (player.Auras.Count == 0 && !HasCraftedAspectReservations(player)) return;
         var cache = ReservationInputCaches.GetOrCreateValue(player);
         if (cache.Building) return;
         var current = CaptureReservationInputs(player);
@@ -232,7 +232,8 @@ public static partial class Game
         cache.Building = true;
         try
         {
-            var raw = player.Auras.Count > 0 ? CharacterStatSources(player).Stats : new Dictionary<uint, int>();
+            var raw = player.Auras.Count > 0 || HasCraftedAspectReservations(player)
+                ? CharacterStatSources(player).Stats : new Dictionary<uint, int>();
             bool changed = CatAspectReconcileLocked(player, AreaTime(player), raw);
             changed |= IntimidatingCryPoolsChangedLocked(player);
             changed |= AvianReconcileLocked(player, AreaTime(player), raw);
@@ -241,6 +242,7 @@ public static partial class Game
             changed |= player.Reservations.CrabPoolsDirty;
             changed |= MadnessReconcileLocked(player, AreaTime(player));
             changed |= SuspendRestrictedOwnAuras(player, raw);
+            changed |= RepriceCraftedAspectReservations(player, raw);
             changed |= RepriceOwnAuras(player, out bool poolsRebuilt);
             if (changed)
             {

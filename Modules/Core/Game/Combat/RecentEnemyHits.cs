@@ -66,43 +66,59 @@ public static partial class Game
     }
 
     public static RecentEnemyHits.Decision IncomingArmourLocked(Player player, bool relevant, int priorContacts,
-        IReadOnlyDictionary<uint, int> stats, bool projectile = false)
+        IReadOnlyDictionary<uint, int> stats, bool projectile = false, bool nonPhysicalRelevant = false)
     {
         // The caller captures membership before ALL stat readers, which may prune a later clock boundary.
         EnsureConditionalItemPools(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
         int doubleArmourChance = RecentEnemyHits.Chance(priorContacts, Get(RecentEnemyHits.PerHit),
             GenericDoubleArmourChance(player, stats, AreaTime(player)));
-        int armour = HitArmour(player, stats, projectile);
-        if (!relevant || armour <= 0 || doubleArmourChance == 100)
-            return RecentEnemyHits.Resolve(armour, doubleArmourChance, relevant, player.IncomingHitRandom);
+        bool wardSubstitutes = Get(Stat.KeystoneVoranasAdaption) != 0;
+        int ordinary = OrdinaryHitArmour(player, stats, projectile);
+        int armour = wardSubstitutes ? WardDefenceRating(player) : ordinary;
+        int rollBasis = wardSubstitutes && nonPhysicalRelevant ? Math.Max(armour, ordinary) : armour;
+        RecentEnemyHits.Decision WithScale(int percent, bool doubled) =>
+            new(ActorScale.Saturate((long)armour * percent / 100), doubleArmourChance, doubled)
+            {
+                NonPhysicalArmour = wardSubstitutes ? ActorScale.Saturate((long)ordinary * percent / 100) : null,
+            };
+        RecentEnemyHits.Decision Standard()
+        {
+            bool doubled = RecentEnemyHits.Resolve(rollBasis, doubleArmourChance, relevant, player.IncomingHitRandom).Doubled;
+            return WithScale(doubled ? 200 : 100, doubled);
+        }
+
+        if (!relevant || rollBasis <= 0 || doubleArmourChance == 100) return Standard();
         int perMissingShield = Get(Stat.ChanceToDefendWith150PctArmourPctPer5PctMissingEnergyShield);
         uint maximumShield = player.EnergyShield.Maximum;
-        if (perMissingShield <= 0 || maximumShield == 0)
-            return RecentEnemyHits.Resolve(armour, doubleArmourChance, relevant, player.IncomingHitRandom);
+        if (perMissingShield <= 0 || maximumShield == 0) return Standard();
         long missing = maximumShield - Math.Min(maximumShield, player.EnergyShield.Current);
         int masteryChance = (int)Math.Min(100L, 20 * missing / maximumShield * perMissingShield);
-        if (masteryChance == 0)
-            return RecentEnemyHits.Resolve(armour, doubleArmourChance, relevant, player.IncomingHitRandom);
+        if (masteryChance == 0) return Standard();
 
         // One draw accounts for both chances. Double armour wins if both would succeed.
         int doubleThreshold = doubleArmourChance * 100;
         int masteryThreshold = doubleThreshold + (100 - doubleArmourChance) * masteryChance;
         int roll = player.IncomingHitRandom.Next(10_000);
-        if (roll < doubleThreshold) return new(ActorScale.Saturate(2L * armour), doubleArmourChance, true);
-        if (roll < masteryThreshold) armour = ActorScale.Saturate(3L * armour / 2);
-        return new(armour, doubleArmourChance, false);
+        if (roll < doubleThreshold) return WithScale(200, doubled: true);
+        return WithScale(roll < masteryThreshold ? 150 : 100, doubled: false);
     }
 
-    static int HitArmour(Player player, IReadOnlyDictionary<uint, int> stats, bool projectile)
+    static int OrdinaryHitArmour(Player player, IReadOnlyDictionary<uint, int> stats, bool projectile)
     {
-        if (stats.GetValueOrDefault(Stat.KeystoneVoranasAdaption) != 0) return WardDefenceRating(player);
         int armour = player.Pools.ArmourAt(player.Walk.Moving(AreaTime(player)));
         return projectile
             ? PanelStats.ProjectileArmour(player.Pools with { Armour = armour },
                 stats.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPctAgainstProjectiles))
             : armour;
     }
+
+    static RecentEnemyHits.Decision WithRangedHitArmour(RecentEnemyHits.Decision armour,
+        IReadOnlyDictionary<uint, int> stats, bool ranged) =>
+        !ranged ? armour
+            : armour.NonPhysicalArmour is int nonPhysical
+                ? armour with { NonPhysicalArmour = EffectiveArmourForIncomingHit(nonPhysical, stats, ranged: true) }
+                : armour with { EffectiveArmour = EffectiveArmourForIncomingHit(armour.EffectiveArmour, stats, ranged: true) };
 
     static int WardDefenceRating(Player player) => ActorScale.Saturate(2L * player.Pools.Ward);
 

@@ -531,13 +531,14 @@ public static partial class Game
             player.IncomingAilments.RemoveOrProtectPoison(ailmentNow, 0);
             player.ElementalAilments.RemoveOrProtectIgnite(ailmentNow, 0);
         }
+        double releasedAt = AreaTime(player);
         if (Get(CorpseExplosionStat) is int percent and > 0)
             await ExplodeCorpses(player, at, radius, epoch, percent, stats, own);
         bool current;
         current = player.ProjectileActive(epoch) && player.PlayerLife > 0;
         if (current && Get(OpenChestsStat) != 0) await OpenChestsInRadius(player, at, radius);
         if (current && Get(CorpseLootStat) is int lootChance and > 0)
-            await DropCorpseLoot(player, at, radius, epoch, lootChance);
+            await DropCorpseLoot(player, at, radius, epoch, lootChance, releasedAt);
     }
 
     static void GrantWarcryArcaneSurgeLocked(Player player, (int X, int Y) at, int radius, double now, string effectId,
@@ -565,26 +566,46 @@ public static partial class Game
                 GrantAllyArcaneSurgeLocked(player, ally, id, now, castSpeed, manaRegen);
     }
 
-    // Howl of the Wolf: each corpse within the warcry's radius drops its loot again with that chance. The corpse stays
-    // usable (its explosion, consumption or removal is another effect's).
+    // Howl of the Wolf: each corpse within the warcry's radius drops its loot again with that chance, after the
+    // client's wave reaches it (distance / radius x 0.22 s, the warcry scan at 0x141abfea0), like the explosion.
+    // The corpse stays usable (its explosion, consumption or removal is another effect's). The flag is set when the
+    // wave reaches the corpse: a corpse consumed on the way drops nothing, and of overlapping cries only the first
+    // to arrive rolls.
     static async Task DropCorpseLoot(Player player,
-        (int X, int Y) at, int radius, int epoch, int chance)
+        (int X, int Y) at, int radius, int epoch, int chance, double releasedAt)
     {
-        List<(SpawnedMonster Monster, (int X, int Y) At)> corpses;
-        if (player.Closed || player.LeavingArea || !player.ProjectileActive(epoch) || player.PlayerLife == 0) return;
-        double now = ProjectileWorldTime(player);
-        corpses = [];
-        foreach (var m in player.Area.Monsters.Values)
+        var area = player.Area;
+        var corpses = new List<(uint Id, SpawnedMonster Monster, (int X, int Y) Centre, double Delay)>();
+        using (ProjectileMutation(player))
         {
-            if (!IsCorpse(m) || m.CorpseLooted || m.NoRewards || Dist(m.Walk.Position(now), at) > radius) continue;
-            // One reroll per corpse: a later warcry sees the flag, so the same corpses cannot be farmed.
-            m.CorpseLooted = true;
-            corpses.Add((m, m.Walk.Position(now)));
+            if (player.Closed || player.LeavingArea || !player.ProjectileActive(epoch) || player.PlayerLife == 0) return;
+            double now = ProjectileWorldTime(player);
+            foreach (var (id, m) in area.Monsters)
+            {
+                if (!IsCorpse(m) || m.CorpseLooted || m.NoRewards) continue;
+                var centre = m.Walk.Position(now);
+                if (Dist(centre, at) <= radius)
+                    corpses.Add((id, m, centre, WarcryWaveDelay(at, centre, radius)));
+            }
         }
         Console.WriteLine($"[gateway] warcry corpse loot: {corpses.Count} new corpse(s) within {radius} cells, {Math.Min(100, chance)}% each");
-        foreach (var (monster, corpseAt) in corpses)
-            if (AreaRng(player).Next(100) < Math.Min(100, chance))
+        foreach (var (id, monster, corpseAt, delay) in corpses.OrderBy(c => c.Delay))
+        {
+            double wait = releasedAt + delay - AreaTime(player);
+            if (wait > 0) await AreaDelay(player, wait);
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.ProjectileActive(epoch)
+                || player.PlayerLife == 0 || !ReferenceEquals(player.Area, area)) return;
+            bool claimed;
+            using (ProjectileMutation(player))
+            {
+                claimed = ReferenceEquals(area.Monsters.GetValueOrDefault(id), monster)
+                    && IsCorpse(monster) && !monster.CorpseLooted;
+                // One reroll per corpse, at the wave's arrival: a later warcry sees the flag, so the same corpses cannot be farmed.
+                if (claimed) monster.CorpseLooted = true;
+            }
+            if (claimed && AreaRng(player).Next(100) < Math.Min(100, chance))
                 await DropLoot(player, monster, corpseAt);
+        }
     }
 
     // A corpse the engine has: a hostile monster killed in this area visit whose Life type allows corpse use, not yet consumed.
