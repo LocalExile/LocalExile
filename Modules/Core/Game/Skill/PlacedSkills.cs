@@ -9,6 +9,10 @@ using GameServer.Core;
 public static partial class Game
 {
     sealed record SpectralTrapHand(AttackHand Hand);
+    sealed record LightningTrapPayload(GrantedSkill Proxy, MasterDistillerCast? Distiller);
+    sealed record PlacedTrapBirth(uint Id, (int X, int Y) From, (int X, int Y) At, double Land, byte[] Create);
+    // Skitterbot rearming replaces the placement record but retains this immutable skill snapshot.
+    static readonly RuleTable<IReadOnlyDictionary<uint, int>, LightningTrapPayload> MinedLightningTraps = new();
     sealed record MineFlight((int X, int Y) From, double ThrownAt);
     const string TriggeredTrapEvent = StatConditions.TriggeredTrap;
     static readonly RuleTable<PlacedSkills.Placed, SpectralTrapHand> SpectralTrapHands = new();
@@ -755,6 +759,16 @@ public static partial class Game
                     var proxy = SkillsFor(player).FindByRow(0x4000, gem.Effect, gem.Level, [.. payload.Select(p => (p.Key, p.Value))]);
                     if (proxy is null) return null;
                     proxy = proxy with { Parent = (player.Id, admission.Skill) };
+                    var distiller = CastingMasterDistiller(player, admission.Skill);
+                    LightningTrapPayload? nestedTrap = null;
+                    if (admission is { Mine: true, Trap: true } && LightningTrapEffect(effectId))
+                    {
+                        nestedTrap = new(proxy, distiller);
+                        // The mine's proxy throws the trap. The trap keeps the unwrapped projectile proxy.
+                        payload[Stat.BaseSkillIsTrapped] = 1;
+                        payload[Stat.SkillIsTrapped] = 1;
+                        proxy = proxy with { Stats = [.. payload.Select(p => (p.Key, p.Value))] };
+                    }
                     string path = admission.Mine ? MineObjectPath(gem.Effect, Get) : PlacedObjectPath(false, Get);
                     double now = AreaTime(player);
                     double flight = PlacedFlightSeconds(admission.Mine, Get);
@@ -816,7 +830,8 @@ public static partial class Game
                         };
                         if (admission.Mine) MineFlights.Add(placement, new(from, now));
                         player.Placed.All.Add(id, placement);
-                        if (CastingMasterDistiller(player, admission.Skill) is { } distiller) PlacedDistillers.Add(placement, distiller);
+                        if (distiller is not null) PlacedDistillers.Add(placement, distiller);
+                        if (nestedTrap is not null) MinedLightningTraps.Add(placement.Own, nestedTrap);
                         if (bladeTrap is not null) BladeTrapSpins.Add(placement, bladeTrap);
                         if (explosiveTrap is not null) ExplosiveTrapBursts.Add(placement, explosiveTrap);
                         if (iceTrap is not null) IceTrapLayouts.Add(placement, iceTrap);
@@ -1286,9 +1301,75 @@ public static partial class Game
         return true;
     }
 
-    static void PlacedDamageLocked(Player player, PlacedSkills.Placed original, double now,
-        KeyValuePair<uint, SpawnedMonster> triggeringEnemy, WorldRecordBuilder bytes, ref double warpDelay)
+    static void ReleaseMinedLightningTrapLocked(Player player, PlacedSkills.Placed mine, LightningTrapPayload trap,
+        double now, WorldRecordBuilder bytes, ref List<PlacedTrapBirth>? births)
     {
+        if (!GemSourceLifetimeCurrentLocked(player, mine.Skill, mine.Effect, mine.Source)) return;
+        var gem = SupportedSkill(player, mine.Skill) with { Stats = mine.Own };
+        var caster = CharacterPlayerStats(player);
+        int Get(uint key) => GolemStat(mine.Own, key) + GolemStat(caster, key);
+        var random = AreaRng(player);
+        int limit = PlacedSkillLimit(player, gem, mine: false);
+        int count = PlacedSkillCount(player, gem, mine: false) + AdditionalPlacedCopies(Get, false, random);
+        count = Math.Min(count, limit);
+        if (count <= 0) return;
+
+        bool locus = Get(Stat.SupportLocusMineMinesAlwaysTargetYourLocation) != 0;
+        var target = locus ? default : PlacedSpellTarget(player, mine.At, PlacedMineTargetRange, now);
+        var aim = locus ? player.Walk.Position(now) : target.Value?.Walk.Position(now) ?? mine.At;
+        if (ClampPlacedThrowAim(player.Layout, mine.At, aim) is not { } clamped) return;
+        bytes.World(mine.Id, InstanceProtocol.ActionStarted(mine.Id, mine.At.X, mine.At.Y,
+            clamped.X, clamped.Y, 0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: target.Key));
+
+        births ??= [];
+        int excess = player.Placed.All.Values.Count(p => !p.Mine) + count - limit;
+        while (excess-- > 0 && player.Placed.All.Values.Where(p => !p.Mine).MinBy(p => (p.Armed, p.Id)) is { } oldest)
+        {
+            // Several mines can detonate in a tick. A replaced trap whose birth is pending has no native object yet.
+            if (births.RemoveAll(birth => birth.Id == oldest.Id) > 0) player.Placed.All.Remove(oldest.Id);
+            else RemovePlacedLocked(player, oldest, bytes);
+        }
+
+        double flight = PlacedFlightSeconds(mine: false, Get);
+        double land = now + flight;
+        double until = land + PlacedDurationSeconds(mine: false, Get);
+        var stats = PlacedObjectStats(mine: false, flight);
+        AddPlacedInvulnerableStats(caster, false, stats);
+        uint type = InstanceEntities.ObjectTypeHash(PlacedObjectPath(mine: false, Get));
+        int circle = Get(Stat.ThrowTrapsInCircleRadius);
+        int multiFlags = Get(Stat.MultiTrapAndMineSupportFlags);
+        for (int i = 0; i < count; i++)
+        {
+            var point = PlacedThrowPoint(mine.At, clamped, i, count, circle, multiFlags, locusArc: false, random);
+            if (!player.Layout.WalkableFor(point.X, point.Y, 0)) point = clamped;
+            uint id = player.TakeObjectId();
+            var placement = new PlacedSkills.Placed(id, mine.Skill, mine.Effect, point, false, land, until,
+                mine.Damage, mine.Own, 0, 0, false, 0)
+            {
+                LandAt = land, Landed = false, TriggerRadius = TrapTriggerRadius(Get),
+                Offense = mine.Offense, Source = mine.Source, EffectDurationSeconds = mine.EffectDurationSeconds,
+                EnemiesCanTrigger = Get(Stat.TrapsCannotBeTriggeredByEnemies) == 0,
+                TrapRepeatChance = Get(Stat.TrapPctChanceToTriggerTwice),
+            };
+            player.Placed.All.Add(id, placement);
+            if (trap.Distiller is { } distiller) PlacedDistillers.Add(placement, distiller);
+            births.Add(new(id, mine.At, point, land, InstanceEntities.CreateObject(id, type,
+                new TrapMineObject(mine.At.X, mine.At.Y, false, [trap.Proxy], stats).Blob())));
+        }
+        player.RecentEvents.Record(StatConditions.PlacedTrapOrMine, now);
+        player.Placed.Dirty = true;
+        player.Minions.StatRevision++;
+    }
+
+    static void PlacedDamageLocked(Player player, PlacedSkills.Placed original, double now,
+        KeyValuePair<uint, SpawnedMonster> triggeringEnemy, WorldRecordBuilder bytes, ref double warpDelay,
+        ref List<PlacedTrapBirth>? nestedBirths)
+    {
+        if (original.Mine && MinedLightningTraps.TryGetValue(original.Own, out var trap))
+        {
+            ReleaseMinedLightningTrapLocked(player, original, trap, now, bytes, ref nestedBirths);
+            return;
+        }
         bool vaalSkeletons = SkillsFor(player).EffectId(original.Effect) == "VaalSummonSkeletons";
         bool vaal = SkillsFor(player).IsVaal(original.Effect);
         if (vaal && original.VaalPayloadUsed) return;
@@ -1950,11 +2031,21 @@ public static partial class Game
             var shot = aim;
             AttackHand? trapHand = SpectralTrapHands.TryGetValue(original, out var choice) ? choice.Hand : null;
             ushort sequence = (ushort)placed.Id;
-            bool RuntimeCurrent() => session.Active && ReferenceEquals(lifetime, CombatLifetime);
+            bool nestedTrap = !placed.Mine && MinedLightningTraps.TryGetValue(original.Own, out _);
+            bool RuntimeCurrent() => session.Active && ReferenceEquals(lifetime, CombatLifetime)
+                && (!nestedTrap || placed.Source is { } source && player.GemSourceLifetimes.IsCurrent(source));
             ProjectileUse Capture()
             {
-                using var distillerScope = PlacedDistillers.TryGetValue(placed, out var distiller) ? new MasterDistillerScope(distiller) : null;
-                var captured = inventionArea == 0 ? null : AreaGem(SupportedSkill(player, placed.Skill));
+                var distillerOwner = nestedTrap ? original : placed;
+                using var distillerScope = PlacedDistillers.TryGetValue(distillerOwner, out var distiller) ? new MasterDistillerScope(distiller) : null;
+                SupportedGem? captured = null;
+                if (nestedTrap)
+                {
+                    var current = SupportedSkill(player, placed.Skill);
+                    // The projectile uses the trap's damage class while retaining the linked support's stats.
+                    captured = current with { Stats = placed.Own, Supports = [.. current.Supports.Where(s => !s.Effect.Added.Contains(35))] };
+                }
+                else if (inventionArea != 0) captured = AreaGem(SupportedSkill(player, placed.Skill));
                 var use = CaptureGemProjectile(player, session, placed.Skill, payload, shot, critical, trapHand, sequence,
                     from: at, capturedSkill: captured, placedMine: placed.Mine);
                 // A spent placement is retired before its projectile returns. Keep its fixed point as the anchor.
@@ -2414,6 +2505,8 @@ public static partial class Game
     static async Task PlacedSkillsTick(Player player, double now)
     {
         if (player.Placed.All.Count == 0 && player.Placed.Grounds.Count == 0 && player.Placed.Leaving.Count == 0) return;
+        var area = player.Area;
+        List<PlacedTrapBirth>? nestedBirths = null;
         await SendWorldBatch(player, [], admission =>
         {
             using (ProjectileMutation(player))
@@ -2536,7 +2629,7 @@ public static partial class Game
                     if (placed.Mine && effect == SmokeMineEffect)
                         TriggerSmokeMine(player, PrepareInventionRelease(releasePlaced, now, bytes, out _, out _), now, bytes);
                     else if (conversion) TriggerConversionTrap(player, placed, trigger, now, bytes);
-                    else PlacedDamageLocked(player, releasePlaced, now, trigger, bytes, ref warpDelay);
+                    else PlacedDamageLocked(player, releasePlaced, now, trigger, bytes, ref warpDelay, ref nestedBirths);
                     PlacedChargesLocked(player, releasePlaced, enemyForCharges);
                     OnPlacedTriggerArcaneSurgeLocked(player, placed.Mine, placed.Mine ? enemyForCharges : triggeredByEnemy, now, ownerStats ?? PlayerStatValues(player));
                     // A repeated mine release keeps the original chain position and does not roll again.
@@ -2547,7 +2640,7 @@ public static partial class Game
                         player.RecentEvents.RecordAmount(StatConditions.DetonatedMine, now);
                         if (effect == SmokeMineEffect)
                             TriggerSmokeMine(player, PrepareInventionRelease(releasePlaced, now, bytes, out _, out _), now, bytes);
-                        else PlacedDamageLocked(player, releasePlaced, now, trigger, bytes, ref warpDelay);
+                        else PlacedDamageLocked(player, releasePlaced, now, trigger, bytes, ref warpDelay, ref nestedBirths);
                         PlacedChargesLocked(player, releasePlaced, enemyForCharges);
                     }
                     if (ownerStats is not null)
@@ -2611,6 +2704,39 @@ public static partial class Game
                 return bytes.Count > 0 ? bytes.Build() : null;
             }
         });
+        if (nestedBirths is not { Count: > 0 } births) return;
+
+        // Publish child births separately from mine activation and any old trap removals.
+        bool Current(PlacedTrapBirth birth) => CurrentGameWork && !player.Closed && !player.LeavingArea
+            && ReferenceEquals(area, player.Area) && player.Placed.All.ContainsKey(birth.Id);
+        await SendWorldBatch(player, [], admission =>
+        {
+            var bytes = new WorldRecordBuilder(player, admission);
+            var added = new List<MinionOwnershipChange>(births.Count);
+            foreach (var birth in births)
+            {
+                if (!Current(birth)) continue;
+                added.Add(new(birth.Id, player.Placed.All[birth.Id].Skill, TrapMinionType));
+                bytes.Create(birth.Id, birth.Create);
+                bytes.Presentation(birth.Id, InstanceProtocol.EnterWakeZone(birth.Id));
+                if (!player.Connection.LockstepClient)
+                    foreach (var record in PlacedThrowRecords(player, birth.Id, birth.From, birth.At,
+                        Math.Max(0, birth.Land - AreaTime(player)))) bytes.Presentation(birth.Id, record);
+            }
+            if (added.Count == 0) return null;
+            bool detonation = CanDetonateMines(player);
+            bytes.World(player.Id, InstanceEntities.PlayerMinionsChange(player.Id, [.. added], detonation));
+            RecordDetonationPublished(player, detonation);
+            return bytes.Build();
+        });
+        if (player.Connection.LockstepClient)
+            foreach (var birth in births)
+            {
+                if (!Current(birth)) continue;
+                await SendWorldRecords(player, birth.Id, () => Current(birth)
+                    ? [.. PlacedThrowRecords(player, birth.Id, birth.From, birth.At, Math.Max(0, birth.Land - AreaTime(player)))]
+                    : null, "throw mine's trap after birth");
+            }
     }
 
     internal static void EndAreaPlacedSkills(Player player)
