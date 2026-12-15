@@ -460,7 +460,13 @@ public static partial class Game
             maxBlock = protMax;
         }
         if (!attack.Spell && m.Effects[Stat.CannotBlockAttacks] != 0) block = 0;
-        if (!attack.Secondary && random.Next(100) < Math.Clamp(block, 0, maxBlock))
+        long blockLuck = (long)m.Effects[Stat.BaseBlockLuck]
+            + m.Effects[attack.Spell ? Stat.SpellBlockLuck : Stat.AttackBlockLuck]
+            + m.Effects[attack.Spell ? Stat.BaseSpellBlockLuck : Stat.BaseAttackBlockLuck];
+        bool blocked = !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
+            && DamageModel.Blocks(chance, blockLuck == 0 ? random.Next(100) : random.NextDouble() * 100,
+                blockLuck > 0, blockLuck < 0);
+        if (blocked)
         {
             if (m.Life < m.MaxLife && m.Effects[Stat.CannotRecoverLife] == 0)
             {
