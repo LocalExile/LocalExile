@@ -296,37 +296,13 @@ public static partial class Game
         return false;
     }
 
-    static bool EvalMonsterCountCheck(SpawnedMonster m, string spec, int own, double now)
+    static bool EvalMonsterCountCheck(SpawnedMonster m, FxRules.MonsterCheck check, int own, double now)
     {
-        int sep1 = spec.IndexOf('|');
-        if (sep1 <= 0) return false;
-        int sep2 = spec.IndexOf('|', sep1 + 1);
-        if (sep2 <= sep1) return false;
-        string name = spec[..sep1];
-        string lowJson = spec[(sep1 + 1)..sep2];
-        string highJson = spec[(sep2 + 1)..];
-        double val;
-        if (name.StartsWith("counter:", StringComparison.Ordinal))
-            val = RuleCounterValue(m, name[8..], now);
-        else if (name.StartsWith("stat:", StringComparison.Ordinal))
-            val = Program.Stats.Key(name[5..]) is uint key ? m.Effects[key] : 0;
-        else
-            return false;
-        double EvalBound(string json, double fallback)
-        {
-            if (string.IsNullOrEmpty(json)) return fallback;
-            var node = System.Text.Json.Nodes.JsonNode.Parse(json);
-            return FxRules.MonsterNumber.Zero is var _ && node is System.Text.Json.Nodes.JsonValue jv ? jv.GetValue<double>()
-                : node is System.Text.Json.Nodes.JsonObject obj
-                    ? obj["fixed"] is { } f ? f.GetValue<double>()
-                    : obj["from"]?.GetValue<string>() == "roll" ? own * (obj["scale"]?.GetValue<double>() ?? 1)
-                    : obj["stat"]?.GetValue<string>() is { } st && Program.Stats.Key(st) is uint k
-                        ? m.Effects[k] * (obj["scale"]?.GetValue<double>() ?? 1)
-                        : fallback
-                : fallback;
-        }
-        double low = EvalBound(lowJson, double.NegativeInfinity);
-        double high = EvalBound(highJson, double.PositiveInfinity);
+        double val = check.CountCounter is { } counterName
+            ? RuleCounterValue(m, counterName, now)
+            : check.CountStatKey != 0 ? m.Effects[check.CountStatKey] : 0;
+        double low = check.CountMin is { } min ? min.Eval(own, key => m.Effects[key]) : double.NegativeInfinity;
+        double high = check.CountMax is { } max ? max.Eval(own, key => m.Effects[key]) : double.PositiveInfinity;
         return val >= low && val <= high;
     }
 
@@ -359,11 +335,11 @@ public static partial class Game
                     "self_chilled" => m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
                     "self_frozen" => m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0,
                     "self_shocked" => m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0,
-                    "self_ignited" => m.Ignites.Burning,
-                    "self_bleeding" => m.Bleeds.Burning,
+                    "self_ignited" => m.Ignites.IgnitedAt(now),
+                    "self_bleeding" => m.Bleeds.IgnitedAt(now),
                     "self_poisoned" => m.Poisons.Stacks(now) > 0,
                     "self_cursed" => m.HasCurses && m.Curses.HasActive(now),
-                    var f when f.StartsWith("count:", StringComparison.Ordinal) => EvalMonsterCountCheck(m, f[6..], own, now),
+                    "count" => EvalMonsterCountCheck(m, check, own, now),
                     _ => false,
                 };
                 if (holds == check.Negate) all = false;

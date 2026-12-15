@@ -734,7 +734,11 @@ public static partial class Game
         double radius, double seconds, double now)
     {
         if (radius <= 0 || seconds <= 0 || !double.IsFinite(now)) return;
-        Player[] players = viewerHint is not null ? [.. RuleAreaPlayers(viewerHint)] : [];
+        Player? viewer = viewerHint;
+        if (viewer is null)
+            foreach (var (liveArea, view) in AreaFrames.LiveAreas())
+                if (ReferenceEquals(liveArea, area)) { viewer = view; break; }
+        Player[] players = viewer is not null ? [.. RuleAreaPlayers(viewer)] : [];
         MonsterConsecratedGrounds.GetValue(area, static _ => [])
             .Add(CreateMonsterConsecrationLocked(area, players, at, now, radius, seconds));
     }

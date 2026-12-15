@@ -561,7 +561,40 @@ public static partial class EffectRules
     /// <summary>Zero-allocation fast-path check indicating whether any mod/module subscribed via <see cref="RegisterTrigger"/>.</summary>
     internal static bool HasTriggerListeners => !_triggerListeners.IsEmpty;
 
-    static bool HasTriggerListenerFor(Player? player, string triggerName)
+    [ThreadStatic] static int _dispatchDepth;
+    [ThreadStatic] static int _dispatchCalls;
+    const int MaxDispatchDepth = 16;
+    const int MaxDispatchCalls = 128;
+
+    static bool TryEnterDispatch()
+    {
+        if (_dispatchDepth == 0) _dispatchCalls = 0;
+        if (_dispatchDepth >= MaxDispatchDepth || _dispatchCalls >= MaxDispatchCalls) return false;
+        _dispatchDepth++;
+        _dispatchCalls++;
+        return true;
+    }
+
+    static void ExitDispatch()
+    {
+        if (--_dispatchDepth <= 0)
+        {
+            _dispatchDepth = 0;
+            _dispatchCalls = 0;
+        }
+    }
+
+    static bool IsBuiltinTriggerName(string name)
+    {
+        if (name.Equals("critical", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("active", StringComparison.OrdinalIgnoreCase))
+            return true;
+        foreach (string w in WhatNames)
+            if (w.Equals(name, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    internal static bool HasTriggerListenerFor(Player? player, string triggerName)
     {
         var listeners = _triggerListeners;
         if (listeners.IsEmpty) return false;
@@ -569,6 +602,20 @@ public static partial class EffectRules
         foreach (var listener in listeners)
         {
             if (!listener.Name.Equals(triggerName, StringComparison.OrdinalIgnoreCase)) continue;
+            if (league is null || GameEventOwners.AppliesTo(listener.Owner, listener.Rank, league, player, null)) return true;
+        }
+        return false;
+    }
+
+    static bool HasCustomTriggerListenerFor(Player? player)
+    {
+        var listeners = _triggerListeners;
+        if (listeners.IsEmpty) return false;
+        var league = player is null ? null : Program.LeagueFor(player);
+        foreach (var listener in listeners)
+        {
+            if (!listener.Name.Equals("custom", StringComparison.OrdinalIgnoreCase) && IsBuiltinTriggerName(listener.Name))
+                continue;
             if (league is null || GameEventOwners.AppliesTo(listener.Owner, listener.Rank, league, player, null)) return true;
         }
         return false;
@@ -603,7 +650,8 @@ public static partial class EffectRules
         ArgumentException.ThrowIfNullOrWhiteSpace(owner);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         string trimmed = name.Trim();
-        bool builtin = Array.IndexOf(WhatNames, trimmed) >= 0 || trimmed == "critical";
+        bool builtin = IsBuiltinTriggerName(trimmed);
+        string listenerName = builtin ? trimmed.ToLowerInvariant() : trimmed;
         int rank = ModHost.RankOf(owner) ?? GameEventOwners.ModuleRank;
         var disposables = new List<IDisposable>(2);
         // Built-in triggers still attach an empty scoped overlay so registration and disposal bump table revisions.
@@ -614,7 +662,7 @@ public static partial class EffectRules
         if (onTrigger is not null)
         {
             long id = Interlocked.Increment(ref _nextTriggerListenerId);
-            var listener = new TriggerListener(owner, rank, trimmed, onTrigger, id);
+            var listener = new TriggerListener(owner, rank, listenerName, onTrigger, id);
             ImmutableInterlocked.Update(ref _triggerListeners, s =>
             {
                 int at = s.Length;
@@ -871,11 +919,12 @@ public static partial class EffectRules
     public static void FireCustomTrigger(Player player, string eventName, CombatEvent? source = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
+        int depth = source is not null ? Math.Max(source.Depth + 1, _dispatchDepth) : _dispatchDepth;
         Run(player, new CustomRuleEvent(eventName)
         {
             Monster = source?.Monster,
             Who = source?.Who ?? CombatActors.Self,
-            Depth = source?.Depth ?? 0,
+            Depth = depth,
             TargetItem = source?.TargetItem,
             TargetItemId = source?.TargetItemId ?? 0,
         });
@@ -1496,26 +1545,81 @@ public static partial class EffectRules
             ? (Volatile.Read(ref live.ByWhat)[(int)What.Interval], Volatile.Read(ref live.Table), Volatile.Read(ref live.ConfigureVersion))
             : ([], null, 0);
 
+    internal static bool IsIntervalSnapshotCurrent(Player player, Table? table, int version) =>
+        table is not null && IsCurrent(player, table)
+        && Lives.TryGetValue(player, out var live) && !live.Empty
+        && ReferenceEquals(Volatile.Read(ref live.Table), table)
+        && Volatile.Read(ref live.ConfigureVersion) == version;
+
     internal static void RunIntervalRule(Player player, object liveRuleObj, IntervalEvent e, double now)
     {
-        if (!Enabled || liveRuleObj is not LiveRule rule || !Lives.TryGetValue(player, out var live) || live.Empty) return;
-        ExecuteMatchedRule(player, live, rule, e, (int)What.Interval, now);
+        if (!Enabled || liveRuleObj is not LiveRule rule
+            || !Lives.TryGetValue(player, out var live) || live.Empty) return;
+        if (!TryEnterDispatch()) return;
+        try { ExecuteMatchedRule(player, live, rule, e, (int)What.Interval, now); }
+        finally { ExitDispatch(); }
     }
 
     internal static void NotifyTrigger(Player player, string triggerName, CombatEvent e)
     {
-        if (HasTriggerListeners) NotifyTriggerListeners(player, triggerName, e);
+        if (!HasTriggerListeners || !TryEnterDispatch()) return;
+        try { NotifyTriggerListeners(player, triggerName, e); }
+        finally { ExitDispatch(); }
     }
 
     sealed class AreaEnterCooldownMap
     {
         public int TableRevision;
         public Player? LastPlayer;
+        public double LastTouched;
         public readonly Dictionary<(string RuleKey, object? SourceKey), (int Held, double NextAt)> Entries = [];
     }
 
     static readonly RuleTable<Character, AreaEnterCooldownMap> AreaEnterCharCooldowns = new();
+    static readonly ConcurrentDictionary<string, AreaEnterCooldownMap> AreaEnterCharCooldownsById = new(StringComparer.Ordinal);
     static double WallSeconds => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+
+    static string? AreaEnterCharIdentity(Character ch)
+    {
+        if (ch.Id is { } guid && guid != Guid.Empty) return $"id:{guid:N}";
+        if (!string.IsNullOrWhiteSpace(ch.Name)) return $"name:{ch.Account ?? ""}|{ch.League ?? ""}|{ch.Name}";
+        return null;
+    }
+
+    static bool TryGetAreaEnterCooldownMap(Character ch, out AreaEnterCooldownMap map)
+    {
+        if (AreaEnterCharIdentity(ch) is { } id)
+            return AreaEnterCharCooldownsById.TryGetValue(id, out map!);
+        return AreaEnterCharCooldowns.TryGetValue(ch, out map!);
+    }
+
+    static AreaEnterCooldownMap GetOrCreateAreaEnterCooldownMap(Character ch, double wallNow)
+    {
+        if (AreaEnterCharIdentity(ch) is { } id)
+        {
+            if (AreaEnterCharCooldownsById.Count > 512)
+                foreach (var kv in AreaEnterCharCooldownsById)
+                    if (wallNow - kv.Value.LastTouched > 600)
+                        AreaEnterCharCooldownsById.TryRemove(kv.Key, out _);
+            return AreaEnterCharCooldownsById.GetOrAdd(id, static _ => new AreaEnterCooldownMap());
+        }
+        return AreaEnterCharCooldowns.GetOrCreateValue(ch);
+    }
+
+    internal static void ClearTransientState()
+    {
+        AreaEnterCharCooldownsById.Clear();
+        AreaEnterCharCooldowns.Clear();
+    }
+
+    static (string RuleKey, object? SourceKey) AreaEnterEntryKey(LiveRule rule)
+    {
+        object? sourceKey = rule.Source is null ? null
+            : rule.Source.ItemId != 0 ? rule.Source.ItemId
+            : rule.Source.Name is { Length: > 0 } name ? (rule.Source.Carrier, name)
+            : rule.Source.Key;
+        return (rule.Rule.Id ?? rule.Rule.Stat, sourceKey);
+    }
 
     static bool HasAreaEnterCharUse(Player player, Live live, LiveRule rule)
     {
@@ -1523,13 +1627,13 @@ public static partial class EffectRules
         var key = (rule.Rule, rule.Source?.Key);
         lock (live)
             if (live.Cooldowns?.ContainsKey(key) == true) return true;
-        if (!AreaEnterCharCooldowns.TryGetValue(ch, out var map)) return true;
+        if (!TryGetAreaEnterCooldownMap(ch, out var map)) return true;
         int rev = Revision;
         lock (map)
         {
             if (map.TableRevision != rev) { map.Entries.Clear(); map.TableRevision = rev; return true; }
             if (ReferenceEquals(map.LastPlayer, player)) return true;
-            var charKey = (rule.Rule.Id ?? rule.Rule.Stat, rule.Source?.Key);
+            var charKey = AreaEnterEntryKey(rule);
             if (!map.Entries.TryGetValue(charKey, out var state)) return true;
             double wallNow = WallSeconds;
             int uses = Math.Max(1, rule.Uses);
@@ -1543,13 +1647,13 @@ public static partial class EffectRules
     static void RecordAreaEnterCharUse(Player player, LiveRule rule)
     {
         if (rule.Cooldown <= 0 || player.Character is not { } ch) return;
-        var map = AreaEnterCharCooldowns.GetOrCreateValue(ch);
+        double wallNow = WallSeconds;
+        var map = GetOrCreateAreaEnterCooldownMap(ch, wallNow);
         int rev = Revision;
         lock (map)
         {
             if (map.TableRevision != rev) { map.Entries.Clear(); map.TableRevision = rev; }
-            double wallNow = WallSeconds;
-            var charKey = (rule.Rule.Id ?? rule.Rule.Stat, rule.Source?.Key);
+            var charKey = AreaEnterEntryKey(rule);
             int uses = Math.Max(1, rule.Uses);
             var (held, nextAt) = map.Entries.TryGetValue(charKey, out var state) ? state : (uses, 0d);
             held = Math.Min(held, uses);
@@ -1557,13 +1661,17 @@ public static partial class EffectRules
             if (held == uses) nextAt = wallNow + rule.Cooldown;
             map.Entries[charKey] = (Math.Max(0, held - 1), nextAt);
             map.LastPlayer = player;
+            map.LastTouched = wallNow;
         }
     }
 
     /// <summary>Whether the actor has a live rule for this event: what a per-hit caller asks before it builds one.</summary>
     public static bool Listens(Player player, What what) =>
         Enabled && ((EnsureConfigured(player) is { } live && Volatile.Read(ref live.ByWhat)[(int)what].Length > 0)
-            || (HasTriggerListeners && HasTriggerListenerFor(player, WhatNames[(int)what])));
+            || (HasTriggerListeners && (what == What.Custom
+                ? HasCustomTriggerListenerFor(player)
+                : HasTriggerListenerFor(player, WhatNames[(int)what])
+                    || (what == What.Hit && HasTriggerListenerFor(player, "critical")))));
 
     sealed record WornCheckEvent : CombatEvent;
     static readonly WornCheckEvent WornCheck = new();
@@ -1611,21 +1719,31 @@ public static partial class EffectRules
 
     static void Run(Player player, CombatEvent e, int what)
     {
-        if (HasTriggerListeners)
+        if (!TryEnterDispatch()) return;
+        try
         {
-            string triggerName = e is CustomRuleEvent customEv ? customEv.Name : WhatNames[what];
-            NotifyTriggerListeners(player, triggerName, e);
+            if (HasTriggerListeners)
+            {
+                string triggerName = e is CustomRuleEvent customEv ? customEv.Name : WhatNames[what];
+                NotifyTriggerListeners(player, triggerName, e);
+                if (what == (int)What.Hit && e is HitLanded { Critical: true })
+                    NotifyTriggerListeners(player, "critical", e);
+            }
+            if (EnsureConfigured(player) is not { } live) return;
+            var rules = Volatile.Read(ref live.ByWhat)[what];
+            if (rules.Length == 0) return;
+            double now = Game.AreaTime(player);
+            foreach (var rule in rules)
+            {
+                if (e is ChargeEvent.FlaskUse used && rule.Source is { ItemId: not 0 } carrier && carrier.ItemId != used.ItemId) continue;
+                if (e is CustomRuleEvent custom && rule.Rule.EventName is { } wanted && !wanted.Equals(custom.Name, StringComparison.OrdinalIgnoreCase)) continue;
+                if (e is DeathRuleEvent death && rule.Rule.DeathWhose is { } whose && !whose.Equals(death.Whose, StringComparison.OrdinalIgnoreCase)) continue;
+                ExecuteMatchedRule(player, live, rule, e, what, now);
+            }
         }
-        if (EnsureConfigured(player) is not { } live) return;
-        var rules = Volatile.Read(ref live.ByWhat)[what];
-        if (rules.Length == 0) return;
-        double now = Game.AreaTime(player);
-        foreach (var rule in rules)
+        finally
         {
-            if (e is ChargeEvent.FlaskUse used && rule.Source is { ItemId: not 0 } carrier && carrier.ItemId != used.ItemId) continue;
-            if (e is CustomRuleEvent custom && rule.Rule.EventName is { } wanted && !wanted.Equals(custom.Name, StringComparison.OrdinalIgnoreCase)) continue;
-            if (e is DeathRuleEvent death && rule.Rule.DeathWhose is { } whose && !whose.Equals(death.Whose, StringComparison.OrdinalIgnoreCase)) continue;
-            ExecuteMatchedRule(player, live, rule, e, what, now);
+            ExitDispatch();
         }
     }
 

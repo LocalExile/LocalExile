@@ -287,9 +287,9 @@ public static partial class Game
     internal static bool AllEquippedItemsAreElder(Player player)
     {
         bool any = false;
-        foreach (var (_, entry) in ItemsOf(player).EquipmentSnapshot())
+        foreach (var (_, entry) in EquipmentForStats(player))
         {
-            if (IsInactive(player, entry.Id)) continue;
+            if (entry.Item.MercenaryLocked || IsInactive(player, entry.Id)) continue;
             any = true;
             if ((entry.Item.Influences & ItemInfluence.Elder) == 0) return false;
         }

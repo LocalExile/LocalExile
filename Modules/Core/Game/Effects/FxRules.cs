@@ -172,11 +172,25 @@ public static class FxRules
         return result;
     }
 
+    static bool TryObject(string text, out JsonObject? obj)
+    {
+        try
+        {
+            obj = JsonNode.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text) as JsonObject;
+            return obj is not null;
+        }
+        catch (JsonException)
+        {
+            obj = null;
+            return false;
+        }
+    }
+
     internal static bool IsCountedChargeRow(GameDataStore.FxRuleRow row)
     {
         if (row.When.Count != 1 || row.When[0].Trigger != "interval") return false;
         if (row.Do.Count != 1 || row.Do[0].Action != "charge") return false;
-        return Object(row.Do[0].Args).ContainsKey("maximum");
+        return TryObject(row.Do[0].Args, out var args) && args!.ContainsKey("maximum");
     }
 
     internal static bool IsLegacyPeriodicChargeRow(GameDataStore.FxRuleRow row)
@@ -184,13 +198,14 @@ public static class FxRules
         if (row.When.Count != 1 || row.When[0].Trigger != "interval") return false;
         if (row.Sources.Count != 1 || row.Sources[0].Kind != "stat") return false;
         if (row.Do.Count != 1 || row.Do[0].Action != "charge" || row.Do[0].Target != "self") return false;
-        if (Object(row.Do[0].Args).ContainsKey("maximum")) return false;
+        if (!TryObject(row.Do[0].Args, out var doArgs) || doArgs!.ContainsKey("maximum")) return false;
         if (!string.IsNullOrWhiteSpace(row.Do[0].Timers) && row.Do[0].Timers.Trim() != "[]") return false;
         if (row.If.Select(r => r.Group).Distinct().Count() > 1) return false;
         foreach (var (_, name, negate, text) in row.If)
         {
-            var asked = Object(text);
-            string? word = asked["is"]?.GetValue<string>() ?? asked["event"]?.GetValue<string>();
+            if (!TryObject(text, out var asked)) return false;
+            string? word = asked!["is"] is JsonValue isVal && isVal.TryGetValue<string>(out var s1) ? s1
+                : asked["event"] is JsonValue evVal && evVal.TryGetValue<string>(out var s2) ? s2 : null;
             bool supported = (name, word, negate) switch
             {
                 ("recently", "been_hit", _) => true,
@@ -394,7 +409,8 @@ public static class FxRules
         public static readonly MonsterNumber One = new(1, false, 0, 1, 0, null, null);
     }
 
-    public sealed record MonsterCheck(string Fact, bool Negate, int Group = 0);
+    public sealed record MonsterCheck(string Fact, bool Negate, int Group = 0,
+        string? CountCounter = null, uint CountStatKey = 0, MonsterNumber? CountMin = null, MonsterNumber? CountMax = null);
 
     public sealed record MonsterAction(
         string Action,
@@ -551,12 +567,16 @@ public static class FxRules
                             counterName = "counter:" + counterName;
                         if (counterName.StartsWith("enemy_counter:", StringComparison.Ordinal))
                             counterName = "counter:" + counterName["enemy_counter:".Length..];
-                        if (!counterName.StartsWith("counter:", StringComparison.Ordinal))
+                        string? countCounter = null;
+                        uint countStatKey = 0;
+                        if (counterName.StartsWith("counter:", StringComparison.Ordinal))
+                            countCounter = counterName[8..];
+                        else
                         {
                             string statKeyName = counterName.StartsWith("stat:", StringComparison.Ordinal) ? counterName[5..] : counterName;
-                            if (Program.Stats.Key(statKeyName) is null)
+                            if (Program.Stats.Key(statKeyName) is not uint statKey)
                                 throw new FormatException($"monster \"count\" does not know \"{counterName}\"");
-                            counterName = "stat:" + statKeyName;
+                            countStatKey = statKey;
                         }
                         if (copy.ContainsKey("eq") && (copy.ContainsKey("min") || copy.ContainsKey("max") || copy.ContainsKey("at_least") || copy.ContainsKey("at_most")))
                             throw new FormatException("\"count\" cannot combine \"eq\" with min/max bounds");
@@ -574,8 +594,10 @@ public static class FxRules
                         }
                         if (lowNode is null && highNode is null)
                             throw new FormatException("\"count\" needs \"min\", \"max\", \"eq\", \"at_least\", or \"at_most\"");
-                        string spec = $"{counterName}|{(lowNode is not null ? lowNode.ToJsonString() : "")}|{(highNode is not null ? highNode.ToJsonString() : "")}";
-                        checks.Add(new("count:" + spec, neg, grp));
+                        MonsterNumber? lowBound = lowNode is not null ? ParseNum(lowNode, MonsterNumber.Zero) : null;
+                        MonsterNumber? highBound = highNode is not null ? ParseNum(highNode, MonsterNumber.Zero) : null;
+                        checks.Add(new("count", neg, grp, CountCounter: countCounter, CountStatKey: countStatKey,
+                            CountMin: lowBound, CountMax: highBound));
                         break;
                     }
                     default: throw new FormatException($"monster rule condition \"{cond}\" is not supported yet");

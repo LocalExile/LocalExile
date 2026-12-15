@@ -236,12 +236,13 @@ public static partial class Game
         player.Area.ActiveBleedMonsters.Add(id);
         if (playerOwned)
         {
-            bool notChilledBefore = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) <= 0;
+            bool notChilledBefore = PreHitNotChilledLocked(target, now);
             InflictedLocked(player, target, AilmentType.Bleed, now + settings.Seconds / target.Bleeds.ExpiryRate,
                 countAsInflicted: true, playerStats: playerStats, wasNotChilledBefore: notChilledBefore);
             if (target.Hostile)
                 player.RecentEvents.Record(StatConditions.BledEnemy, now);
-            if (player.Pools.ChillsUnchilledEnemiesOnBleed && notChilledBefore)
+            if (player.Pools.ChillsUnchilledEnemiesOnBleed
+                && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) == 0)
             {
                 var stats = CharacterPlayerStats(player);
                 if (!MonsterElementalAilments.CannotInflict("chill", stats.GetValueOrDefault))

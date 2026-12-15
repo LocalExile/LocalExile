@@ -270,6 +270,25 @@ public static partial class Game
     static readonly string[] InflictNames = ["ignite", "chill", "freeze", "shock", "bleed", "poison"];
     static readonly RuleTable<SpawnedMonster, Dictionary<uint, double[]>> InflictRaised = new();
 
+    sealed class PreHitChillState
+    {
+        public double At = double.NaN;
+        public bool NotChilledBefore;
+    }
+    static readonly RuleTable<SpawnedMonster, PreHitChillState> PreHitChillStates = new();
+
+    static void RecordPreHitChillLocked(SpawnedMonster m, double now, bool notChilledBefore)
+    {
+        var state = PreHitChillStates.GetOrCreateValue(m);
+        state.At = now;
+        state.NotChilledBefore = notChilledBefore;
+    }
+
+    internal static bool PreHitNotChilledLocked(SpawnedMonster m, double now) =>
+        PreHitChillStates.TryGetValue(m, out var state) && state.At == now
+            ? state.NotChilledBefore
+            : m.Ailments.Magnitude(Kind.Chill, now) <= 0;
+
     static int PoisonedChaosResistancePct(SpawnedMonster target, double now)
     {
         if (!target.HasSourceValues || target.Poisons.Stacks(now) == 0) return 0;
@@ -838,10 +857,12 @@ public static partial class Game
         long lightningVsChilled = Effect(Stat.LightningAilmentEffectPlusPctAgainstChilledEnemies);
         int stormrider = owned && m.Hostile && player.PlayerLife > 0
             ? playerStats.GetValueOrDefault(Stat.ChanceToGrantPowerChargeOnShockingChilledEnemyPct) : 0;
-        bool needPreChill = blindChilled > 0 || lightningVsChilled != 0 || stormrider > 0
-            || HitListened(player) || (EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.Inflict))
+        bool needInflictPreChill = (EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.Inflict))
             || GameEvents.Combat.Any;
+        bool needPreChill = blindChilled > 0 || lightningVsChilled != 0 || stormrider > 0
+            || HitListened(player) || needInflictPreChill;
         bool chilledBeforeHit = needPreChill && m.Ailments.Magnitude(Kind.Chill, now) > 0;
+        if (needInflictPreChill) RecordPreHitChillLocked(m, now, !chilledBeforeHit);
         if (!chilledBeforeHit) lightningVsChilled = 0;
         long coldVsShocked = Effect(Stat.ColdAilmentEffectPlusPctAgainstShockedEnemies);
         if (coldVsShocked != 0 && m.Ailments.Magnitude(Kind.Shock, now) <= 0) coldVsShocked = 0;
@@ -1371,7 +1392,7 @@ public static partial class Game
         }
         if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, effectivePoison, now, random,
                 poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned, cursedBeforeHit: preCursed,
-                elementalSkillChance: elementalSkillPoison, ownHit: owned))
+                elementalSkillChance: elementalSkillPoison, ownHit: owned, wasNotChilledBefore: needPreChill ? !chilledBeforeHit : null))
         {
             if (player.Reservations.Secondary && playerAilmentOwned && sourceEffect >= 0
                 && SkillsFor(player).EffectId(sourceEffect) == "HeraldOfThunder")

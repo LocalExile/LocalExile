@@ -104,7 +104,8 @@ public static partial class Game
     {
         if (!EffectRules.Enabled || player.Closed || player.LeavingArea) return Task.CompletedTask;
         if (!EffectRules.HasAnyIntervalRulesFor(player)) return Task.CompletedTask;
-        if (!EffectRules.HasLiveRules(player, EffectRules.What.Interval) && !EffectRules.HasTriggerListeners)
+        bool hasIntervalListener = EffectRules.HasTriggerListeners && EffectRules.HasTriggerListenerFor(player, "interval");
+        if (!EffectRules.HasLiveRules(player, EffectRules.What.Interval) && !hasIntervalListener)
             return Task.CompletedTask;
         using (ProjectileMutation(player, advance: false))
             StepIntervalRulesLocked(player, dt);
@@ -119,7 +120,7 @@ public static partial class Game
         double now = nowOverride ?? AreaTime(player);
         var (rules, table, version) = EffectRules.LiveIntervalSnapshot(player);
         bool paused = player.PlayerLife == 0 || player.Paused || InTown(player);
-        if (EffectRules.HasTriggerListeners && !paused)
+        if (EffectRules.HasTriggerListeners && !paused && EffectRules.HasTriggerListenerFor(player, "interval"))
             EffectRules.NotifyTrigger(player, "interval", new IntervalEvent(dt) { Who = CombatActors.Self });
         if (rules.Length == 0)
         {
@@ -163,9 +164,18 @@ public static partial class Game
             int guard = 0;
             while (acc >= period && guard++ < 64)
             {
-                if (player.Closed || player.LeavingArea || player.PlayerLife == 0) { acc = 0; break; }
+                if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Paused || InTown(player))
+                {
+                    acc = 0;
+                    break;
+                }
                 acc -= period;
                 EffectRules.RunIntervalRule(player, rule, rule.CachedIntervalEvent!, now);
+                if (!EffectRules.IsIntervalSnapshotCurrent(player, table, version))
+                {
+                    state.Reset = true;
+                    return;
+                }
             }
             state.Elapsed[i] = acc >= period ? 0 : acc;
         }
@@ -185,7 +195,11 @@ public static partial class Game
 
     sealed class IntervalRuleCleanup : IDisposable
     {
-        public void Dispose() => IntervalRuleStates.Clear();
+        public void Dispose()
+        {
+            IntervalRuleStates.Clear();
+            EffectRules.ClearTransientState();
+        }
     }
 
     /// <summary>Raises <see cref="AreaMadeEvent"/> for effect rules when an area is freshly generated.</summary>
@@ -252,8 +266,21 @@ public static partial class Game
 
     static readonly FrozenSet<string> KnownFlaskClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "LifeFlask", "ManaFlask", "HybridFlask", "UtilityFlask", "CriticalUtilityFlask",
+        "LifeFlask", "ManaFlask", "HybridFlask", "UtilityFlask", "UtilityFlaskCritical",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    static bool IsUtilityFlaskDisabledFast(Player player)
+    {
+        if (CurrentFrameStatSources(player) is { } current)
+            return current.GetValueOrDefault(Stat.DisableUtilityFlasks) > 0;
+        if (HasTreeOrEventStat(player, Stat.DisableUtilityFlasks)) return true;
+        var mods = ItemsFor(player).Mods;
+        foreach (var (_, worn) in EquipmentForStats(player))
+            if (!IsInactive(player, worn.Id)
+                && PlainItemSum(worn.Item, mods).GetValueOrDefault(Stat.DisableUtilityFlasks) > 0)
+                return true;
+        return false;
+    }
 
     /// <summary>Validates a <c>during_flask</c> spec (<c>this_one</c>, <c>any</c>, <c>utility</c>, <c>life</c>,
     /// <c>mana</c>, <c>hybrid</c>, or a known flask base name/Id).</summary>
@@ -287,11 +314,14 @@ public static partial class Game
     public static bool PlayerDuringFlask(Player player, string which, EffectRules.Source? source)
     {
         double now = AreaTime(player);
-        bool utilityDisabled = CurrentFrameStatSources(player)?.GetValueOrDefault(Stat.DisableUtilityFlasks) > 0;
+        bool utilityDisabled = IsUtilityFlaskDisabledFast(player);
         if (which == "this_one")
         {
             if (source is not { ItemId: not 0 } || (source.Slot != 0 && PlayerInventories.IsMercenaryRow(source.Slot))
                 || (source.Thing is Item srcItem && srcItem.MercenaryLocked))
+                return false;
+            if (utilityDisabled && source.Thing is Item uItem
+                && ItemsFor(player).ByHash(uItem.TypeHash)?.Class is "UtilityFlask" or "UtilityFlaskCritical")
                 return false;
             bool utilityOn = !utilityDisabled && (player.UtilityFlaskEffects.Of(source.ItemId) is not null
                 || player.MagebloodBuffs.ContainsKey(source.ItemId));
@@ -301,14 +331,15 @@ public static partial class Game
         foreach (var flask in ItemsOf(player).Items(PlayerInventories.Flask))
         {
             if (flask.Item.MercenaryLocked) continue;
+            var bt = catalog.ByHash(flask.Item.TypeHash);
+            string? cls = bt?.Class;
+            if (utilityDisabled && cls is "UtilityFlask" or "UtilityFlaskCritical") continue;
             bool utilityActive = !utilityDisabled && (player.UtilityFlaskEffects.Of(flask.Id) is not null
                 || player.MagebloodBuffs.ContainsKey(flask.Id));
             bool recoveryActive = player.FlaskEffects.IsActive(flask.Id, now);
             if (!utilityActive && !recoveryActive) continue;
             if (which == "any") return true;
-            var bt = catalog.ByHash(flask.Item.TypeHash);
-            string? cls = bt?.Class;
-            if (which == "utility" && (utilityActive || cls is "UtilityFlask" or "CriticalUtilityFlask")) return true;
+            if (which == "utility" && (utilityActive || (!utilityDisabled && cls is "UtilityFlask" or "UtilityFlaskCritical"))) return true;
             if (cls is null) continue;
             if (which == "life" && cls.Equals("LifeFlask", StringComparison.OrdinalIgnoreCase)) return true;
             if (which == "mana" && cls.Equals("ManaFlask", StringComparison.OrdinalIgnoreCase)) return true;
@@ -822,9 +853,9 @@ public static partial class Game
         ["wielding_mace_sceptre_staff"] = null,
         ["unhinged"] = "_while_unhinged",
         ["not_unhinged"] = "_while_not_unhinged",
-        ["unencumbered"] = "_while_unencumbered",
-        ["tincture_active"] = "_while_tincture_active",
-        ["at_max_rage"] = "_while_at_max_rage",
+        ["unencumbered"] = null,
+        ["tincture_active"] = null,
+        ["at_max_rage"] = null,
         ["in_blood_stance"] = null,
         ["in_sand_stance"] = null,
         ["changed_stance_recently"] = "_if_changed_stance_recently",
@@ -947,6 +978,21 @@ public static partial class Game
             {
                 var w = WeaponProfileFor(player);
                 return w.Mace || w.Staff;
+            }
+            case "unencumbered": return IsUnencumberedSlots(player);
+            case "tincture_active": return alive && player.TinctureEffects.AnyEffective;
+            case "at_max_rage":
+            {
+                if (!alive || player.RageRetired) return false;
+                var src = CurrentFrameStatSources(player) ?? player.StatSourcesCache?.Sources
+                    ?? (StatGraph.InRule ? null : PlayerStatValues(player));
+                int GetRageStat(uint k) => src?.GetValueOrDefault(k) ?? 0;
+                var inputs = RageStats.Inputs(GetRageStat);
+                int swordBonus = GetRageStat(Stat.MaximumRagePerEquippedOneHandedSword);
+                if (swordBonus != 0 && RageStats.WieldingSword(ActiveMainHand(player)?.Type?.Class, ActiveOffHand(player)?.Type?.Class))
+                    inputs = inputs with { MaximumBonus = ActorScale.Saturate(inputs.MaximumBonus + (long)swordBonus) };
+                var value = player.Rage.Read(ProjectileWorldTime(player), inputs);
+                return inputs.Maximum > 0 && value.Effective >= inputs.Maximum;
             }
             case "in_blood_stance": return StanceCatalog.Selected(player.Auras.Values) == StanceCatalog.BloodSelection;
             case "in_sand_stance": return StanceCatalog.Selected(player.Auras.Values) == StanceCatalog.SandSelection;
