@@ -34,6 +34,7 @@ public static partial class Game
         public required double PetrifySeconds;
         public required double EndsAt;
         public required ulong Generation;
+        public SingleUseCooldownState? Cooldown;
         public readonly HashSet<uint> Gazed = [];
     }
 
@@ -96,7 +97,7 @@ public static partial class Game
         (double X, double Y) direction, int gazeSlowPct, double petrifySeconds, double duration, double now)
     {
         if (ActivePetrificationStatues.TryGetValue(player, out var prev))
-            ClearPetrificationStatueGazeLocked(prev);
+            EndPetrificationStatue(player, prev, now);
 
         ulong gen = (prev?.Generation ?? 0) + 1;
         var statue = new ActivePetrificationStatue
@@ -112,6 +113,11 @@ public static partial class Game
             EndsAt = now + duration,
             Generation = gen,
         };
+        if (SingleUseState(player, SupportedSkill(player, skillId).Effect, skillId) is { FullyRecovered: false } cooldown)
+        {
+            statue.Cooldown = cooldown;
+            cooldown.Hold(cooldown.TotalBaseMilliseconds);
+        }
         ActivePetrificationStatues.AddOrUpdate(player, statue);
         PulsePetrificationStatue(player, statue, now);
         SchedulePetrificationStatueTick(player, statue);
@@ -212,8 +218,15 @@ public static partial class Game
     internal static void ClearPetrificationStatue(Player player)
     {
         if (!ActivePetrificationStatues.TryGetValue(player, out var statue)) return;
+        EndPetrificationStatue(player, statue, statue.Area.Time);
+    }
+
+    static void EndPetrificationStatue(Player player, ActivePetrificationStatue statue, double now)
+    {
         ActivePetrificationStatues.Remove(player);
         ClearPetrificationStatueGazeLocked(statue);
+        if (statue.Cooldown is { Held: true } cooldown)
+            cooldown.Resume(Math.Min(now, statue.EndsAt), cooldown.TotalBaseMilliseconds);
     }
 
     internal static void ClearAllPetrificationStatues()
@@ -224,7 +237,7 @@ public static partial class Game
 
     static void SchedulePetrificationStatueTick(Player player, ActivePetrificationStatue statue)
     {
-        AfterSeconds(player, 0.5, () =>
+        AfterSeconds(player, Math.Min(0.5, Math.Max(0, statue.EndsAt - statue.Area.Time)), () =>
         {
             if (!ActivePetrificationStatues.TryGetValue(player, out var current) || !ReferenceEquals(current, statue))
                 return;
@@ -232,8 +245,7 @@ public static partial class Game
             if (!CurrentGameWork || now >= statue.EndsAt || player.Closed || player.LeavingArea
                 || player.PlayerLife == 0 || !ReferenceEquals(player.Area, statue.Area))
             {
-                ActivePetrificationStatues.Remove(player);
-                ClearPetrificationStatueGazeLocked(statue);
+                EndPetrificationStatue(player, statue, now);
                 return;
             }
             PulsePetrificationStatue(player, statue, now);
