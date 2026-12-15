@@ -1550,7 +1550,8 @@ public static partial class Game
         double castAt = AreaTime(player);
         int castAction = 0;
         (int X, int Y) aim = default, stand = default, landing = default;
-        bool moves = gem.Name is not null && !shieldCharge && LandsAtAim(player, gem.Effect);
+        bool moves = gem.Name is not null && !shieldCharge && LandsAtAim(player, gem.Effect)
+            && PlayerCastsTravelSkill(SupportedSkill(player, use.SkillId));
         if (gem.Name is not null && IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect)))
         {
             (int X, int Y) dashAim;
@@ -2306,7 +2307,7 @@ public static partial class Game
             return;
         }
         // This instant request moves the player. A trap, mine or totem owns its own cast instead.
-        if (!PlayerCastsFrostblink(SupportedSkill(player, skillId))) return;
+        if (!PlayerCastsTravelSkill(SupportedSkill(player, skillId))) return;
         var own = SkillsFor(player).EffectStats(gem.Effect, gem.Level, gem.Quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
         int epoch;
         (int X, int Y) from, to;
@@ -2408,7 +2409,7 @@ public static partial class Game
         }
     }
 
-    static bool PlayerCastsFrostblink(SupportedGem gem) =>
+    static bool PlayerCastsTravelSkill(SupportedGem gem) =>
         gem.Stats.GetValueOrDefault(Stat.IsTotem) == 0
         && !gem.Supports.Any(s => s.Effect.Added.Any(type => type is 25 or 32 or 35));
 
