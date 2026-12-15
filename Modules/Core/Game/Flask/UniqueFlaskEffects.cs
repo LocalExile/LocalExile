@@ -358,40 +358,42 @@ public static partial class Game
             }
             return;
         }
-        // Credit Vaal-soul flasks ending on this tick over [VaalSoulThrough, effect.Ends] before EndDue removes them.
-        double endedRate = 0, endedStart = double.PositiveInfinity, endedEnd = 0;
-        double activeRate = 0, activeStart = double.PositiveInfinity, activeEnd = 0;
+        // Settle before EndDue removes expired uses. The strongest rate can change at each start and end.
+        List<(double Start, double End, int Rate)>? intervals = null;
+        bool running = false;
+        double first = now;
         foreach (var effect in player.UtilityFlaskEffects.All())
         {
-            if (gone(effect) || effect.LocalStats is not { } local) continue;
+            if (effect.Started > now || gone(effect) || effect.LocalStats is not { } local) continue;
             int perMin = local.GetValueOrDefault(Stat.LocalFlaskVaalSoulsGainedPerMinuteDuringEffect);
-            if (perMin <= 0) continue;
-            if (effect.Ends <= now)
-            {
-                endedRate = Math.Max(endedRate, perMin);
-                endedStart = Math.Min(endedStart, effect.Started);
-                endedEnd = Math.Max(endedEnd, effect.Ends);
-            }
-            else
-            {
-                activeRate = Math.Max(activeRate, perMin);
-                activeStart = Math.Min(activeStart, effect.Started);
-                activeEnd = Math.Max(activeEnd, effect.Ends);
-            }
+            if (perMin <= 0 || effect.Ends <= effect.Started) continue;
+            first = Math.Min(first, effect.Started);
+            running |= effect.Ends > now;
+            (intervals ??= []).Add((effect.Started, effect.Ends, perMin));
         }
-        if (endedRate > 0)
+        if (intervals is not null)
         {
             var res = UniqueFlaskResourcesFor(player);
-            double combinedRate = activeRate > 0 ? Math.Max(endedRate, activeRate) : endedRate;
-            double combinedStart = activeRate > 0 ? Math.Min(endedStart, activeStart) : endedStart;
-            AccrueVaalSoulIntervalLocked(player, res, now, combinedRate, combinedStart, endedEnd);
+            double from = Math.Max(first, res.VaalSoulThrough);
+            while (from < now)
+            {
+                double next = now;
+                int rate = 0;
+                foreach (var use in intervals)
+                {
+                    if (use.End <= from) continue;
+                    if (use.Start > from) next = Math.Min(next, use.Start);
+                    else
+                    {
+                        rate = Math.Max(rate, use.Rate);
+                        next = Math.Min(next, use.End);
+                    }
+                }
+                if (rate > 0) AccrueVaalSoulIntervalLocked(player, res, now, rate, from, next);
+                from = next;
+            }
         }
-        if (activeRate > 0)
-        {
-            var res = UniqueFlaskResourcesFor(player);
-            AccrueVaalSoulIntervalLocked(player, res, now, activeRate, activeStart, activeEnd);
-        }
-        else if (FlaskUniqueResources.TryGetValue(player, out var doneRes))
+        if (!running && FlaskUniqueResources.TryGetValue(player, out var doneRes))
         {
             doneRes.VaalSoulCarry = 0;
             doneRes.VaalSoulThrough = double.NegativeInfinity;
