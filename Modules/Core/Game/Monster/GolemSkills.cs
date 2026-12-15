@@ -775,6 +775,8 @@ public static partial class Game
             var conversion = new DamageConversion();
             if (randomAddedElement is { } convertedElement)
                 conversion.AddGlobal(DamageType.Physical, convertedElement, mods[Stat.BaseConvertPctPhysicalDamageToRandomElement]);
+            if (!spell && golem.Definition.Kind == "Clone" && golem.Weapon is { } cloneWeapon)
+                SupportedAttackDamage.WithWeaponGains(conversion, cloneWeapon);
             foreach (var type in DamageTypes.ConversionOrder.Where(t => t != DamageType.Physical))
             {
                 string slug = type.ToString().ToLowerInvariant();
