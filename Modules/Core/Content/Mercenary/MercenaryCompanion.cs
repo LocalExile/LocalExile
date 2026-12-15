@@ -3316,6 +3316,7 @@ public sealed partial class MercenaryModule
         if (flightVisual is not null)
             presentation = (presentation ?? new ProjectilePresentation()) with { FlightVisual = flightVisual };
 
+        bool creepingFrost = catalog.EffectId(effect) == "CreepingFrostTrapMercenary" && skillStats is not null;
         var offense = new ObjectProjectileOffense($"mercenary 0x{comp.EntityId:x} {scaledProj.Metadata}", (s, contact) =>
         {
             if (comp.Closed || !CurrentGameWork || m.Dead || player.Closed || player.LeavingArea)
@@ -3334,7 +3335,7 @@ public sealed partial class MercenaryModule
                 sequence: sequence);
             if (hit)
             {
-                if (attack.Ground is { } ground)
+                if (!creepingFrost && attack.Ground is { } ground)
                 {
                     var unscaledGround = useOverrideBase ? attack : UnscaledBaseAttack(comp, effect, attack);
                     AddCompanionGroundLocked(comp, effect, unscaledGround, victim.Walk.Position(hitAt), ground.Radius, ground.Seconds, hitAt);
@@ -3342,7 +3343,16 @@ public sealed partial class MercenaryModule
                 s.Enqueue(() => PublishMinionOutcomes(player));
             }
             return hit ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
-        }) { Quiet = true, Presentation = presentation };
+        })
+        {
+            Quiet = true,
+            Presentation = presentation,
+            OnEnd = creepingFrost ? value =>
+            {
+                if (!comp.Closed && !m.Dead)
+                    session.CreepingGroundAtEnd(value, effect, skillStats!, m.Effects.Stats);
+            } : null,
+        };
 
         session.Schedule(ProjectileRuntime.Time(now),
             () => !comp.Closed && CurrentGameWork && !player.Closed && !player.LeavingArea && !m.Dead,
