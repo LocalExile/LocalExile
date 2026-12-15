@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -378,10 +379,9 @@ public static class BlightTowers
     sealed record TowerSkillDamage(double Min, double Max, double OverTime)
     {
         public bool Hits => Max > 0;
-        public double Average => (Min + Max) / 2;
     }
 
-    static readonly ConcurrentDictionary<(SkillCatalog Skills, string Tower, int Level), TowerSkillDamage?>
+    static readonly ConditionalWeakTable<SkillCatalog, ConcurrentDictionary<(string Tower, int Level), TowerSkillDamage?>>
         SkillDamages = new();
 
     /// <summary>A damage tower's skill damage at the area level, scaled as a monster skill's is
@@ -389,8 +389,8 @@ public static class BlightTowers
     /// Null when the skill data is missing.</summary>
     static TowerSkillDamage? SkillDamage(SkillCatalog skills, string towerId, int level) =>
         DamageSkills.TryGetValue(towerId, out var skillId)
-            ? SkillDamages.GetOrAdd((skills, towerId, Math.Clamp(level, 1, 100)),
-                key => ComputeSkillDamage(key.Skills, skillId, key.Level))
+            ? SkillDamages.GetOrCreateValue(skills).GetOrAdd((towerId, Math.Clamp(level, 1, 100)),
+                key => ComputeSkillDamage(skills, skillId, key.Level))
             : null;
 
     static TowerSkillDamage? ComputeSkillDamage(SkillCatalog skills, string skillId, int level)
@@ -734,11 +734,16 @@ public static class BlightTowers
             // Damage towers (all 17 variants): a hit in their skill's range, or its damage over time until the next
             // pulse.
             double baseDmg;
+            bool isHit;
             if (SkillDamage(SkillsFor(player), tower.Id, d.Level) is { } skill)
-                baseDmg = skill.Hits ? skill.Min + AreaRng(player).NextDouble() * (skill.Max - skill.Min)
+            {
+                isHit = skill.Hits;
+                baseDmg = isHit ? skill.Min + AreaRng(player).NextDouble() * (skill.Max - skill.Min)
                     : skill.OverTime * interval;
+            }
             else
             {
+                isHit = true;
                 var variety = varietyOf(spot.Row);
                 int attack = variety is not null && Monsters.BaseDamage(variety, d.Level) is { } dmg
                     ? (dmg.Min + dmg.Max) / 2 : 0;
@@ -746,9 +751,11 @@ public static class BlightTowers
                 baseDmg = attack * TowerSkillEffectiveness(tower.Id);
             }
             double incPct = EmpoweringDamagePct(empower, ringStats) + TowerDamageBonusPct(tower.Id, ringStats) + perTypeIncPct;
-            double scaled = baseDmg * Math.Max(0.1, 1.0 + incPct / 100.0)
-                * mapTowerMore * atlasTowerMore * sturdyTakeMore;
-            int doubleDmgChance = empower > 0 ? ringStats.GetValueOrDefault(Stat.BlightEmpoweringTowerGrantPctChanceToDealDoubleDamage) : 0;
+            double damageScale = Math.Max(0.1, 1.0 + incPct / 100.0) * mapTowerMore * atlasTowerMore * sturdyTakeMore;
+            double scaled = baseDmg * damageScale;
+            // Double damage applies to hits only, never damage over time (Chilling Beams, Meteor Burning Ground).
+            int doubleDmgChance = isHit && empower > 0
+                ? ringStats.GetValueOrDefault(Stat.BlightEmpoweringTowerGrantPctChanceToDealDoubleDamage) : 0;
             if (doubleDmgChance > 0 && AreaRng(player).Next(100) < doubleDmgChance) scaled *= 2.0;
             int scaledDmg = Math.Max(1, (int)Math.Round(scaled));
 
@@ -772,8 +779,8 @@ public static class BlightTowers
                 StartLightningStorm(d, spot, aim, effectiveRadius, scaledDmg, empower, bypasses, ringStats, now);
                 continue;
             }
-            await FireDamageTower(player, d, spot, tower, inRange, living, scaledDmg, empower, bypasses, ringStats, now,
-                effectiveRadius);
+            await FireDamageTower(player, d, spot, tower, inRange, living, scaledDmg, damageScale, empower, bypasses,
+                ringStats, now, effectiveRadius);
         }
     }
 
@@ -808,8 +815,8 @@ public static class BlightTowers
     static async Task FireDamageTower(Player player, Defence d, Spot spot, BlightTables.Tower tower,
         List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos, double Dist, bool Immune)> inRange,
         List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> allLiving,
-        int damage, int empower, bool bypasses, IReadOnlyDictionary<uint, int> ringStats, double now,
-        double effectiveRadius)
+        int damage, double damageScale, int empower, bool bypasses, IReadOnlyDictionary<uint, int> ringStats,
+        double now, double effectiveRadius)
     {
         var rng = AreaRng(player);
         int EffectiveHit(int raw, bool immune) => immune ? Math.Max(1, raw / 100) : raw; // Exact -99% less vs matching lane.
@@ -832,7 +839,7 @@ public static class BlightTowers
                 {
                     var t = inRange[i];
                     await HitBlightMonster(player, d, t.Id, t.M, EffectiveHit(damage, t.Immune), DamageType.Cold, now, tower.Name,
-                        onContact: t.Immune ? null : _ =>
+                        countsAsHit: false, onContact: t.Immune ? null : _ =>
                         {
                             if (chillPct > 0)
                                 t.M.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, chillDur, now,
@@ -1022,10 +1029,10 @@ public static class BlightTowers
                     }
                     if (burningMs > 0)
                     {
-                        // The Meteor skill's own burning damage, scaled as its hit was.
+                        // The Meteor skill's own burning damage, scaled without hit-only roll variance or double damage.
                         var meteor = SkillDamage(SkillsFor(player), tower.Id, d.Level);
-                        int dps = meteor is { OverTime: > 0, Hits: true }
-                            ? Math.Max(1, (int)Math.Round(meteor.OverTime * damage / meteor.Average))
+                        int dps = meteor is { OverTime: > 0 }
+                            ? Math.Max(1, (int)Math.Round(meteor.OverTime * damageScale))
                             : Math.Max(1, damage / 3);
                         lock (d)
                             d.BurningGrounds.Add(new(impact.Pos.X, impact.Pos.Y, now + burningMs / 1000.0, dps, now + 0.5));
