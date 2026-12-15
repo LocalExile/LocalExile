@@ -876,14 +876,23 @@ public sealed class MonsterElementalAilments
         ActorScale.Saturate((long)target(specific) + target(Stat.SelfElementalStatusDurationMinusPct)
             - target(Stat.BaseAllAilmentDurationOnSelfPlusPct));
 
-    Effect? Apply(Effect effect, Func<uint, int> attacker, Func<uint, int> target, HitRules rules = default)
+    // Bane and Contagion own this chill's duration. Both effects still follow the recipient's expiry rate.
+    public Effect? ChillFromDebuff(double seconds, double now, Func<uint, int> attacker, Func<uint, int> target) =>
+        CannotInflict("chill", attacker) ? null : Apply(
+            new(Kind.Chill, now, now + seconds, BaseWithoutDamage(Kind.Chill, attacker, target))
+            {
+                ColdTaken = attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0,
+            }, attacker, target, scaleDuration: false);
+
+    Effect? Apply(Effect effect, Func<uint, int> attacker, Func<uint, int> target, HitRules rules = default,
+        bool scaleDuration = true)
     {
         if (Grace) return null;
         var (kind, now) = (effect.Kind, effect.From);
         if (Prevented(kind, now)) return null;
         double seconds = effect.Until - now;
         int buildup = kind == Kind.Freeze && now < freezeBuildupUntil ? freezeBuildupStacks : 0;
-        if (!effect.FixedGroundExpiry && !double.IsPositiveInfinity(seconds))
+        if (scaleDuration && !effect.FixedGroundExpiry && !double.IsPositiveInfinity(seconds))
         {
             double baseSec = seconds;
             int attInc = attacker(Stats[(int)kind].Duration.Value);

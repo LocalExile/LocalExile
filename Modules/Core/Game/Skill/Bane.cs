@@ -83,6 +83,7 @@ public static partial class Game
         int addedEffect = Get(Stat.DarkRitualLinkedCurseEffectPlusPct) + Support(Stat.CurseEffectPlusPct);
         double curseMultiplier = Math.Max(0, 1 + Support(Stat.SupportBaneCurseEffectPlusPctFinal) / 100d);
         var loot = KillLootSupport.Read(gem.Stats);
+        var chillStats = Get(Stat.EnemiesChilledByBaneAndContagion) != 0 ? MergeSkillStats(playerStats, gem.Stats) : null;
         foreach (var monster in player.Area.Monsters.Values)
         {
             if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.OwnerId is not null
@@ -102,7 +103,7 @@ public static partial class Game
             if (damage > 0 && duration > 0)
                 ApplyRecipientChaosDebuff(monster, monster.Bane ??= new(), now,
                     new(damage, duration, radius, SpreadMore: 0, SkillId: skill, Caster: player)
-                    { Loot = loot });
+                    { Loot = loot, ChillStats = chillStats });
         }
     }
 
