@@ -31,7 +31,8 @@ public static partial class Game
         public double LastEnduranceTickAt = double.NegativeInfinity;
         public double LastDaemonPulseAt = double.NegativeInfinity;
         public double LastMapChargeTickAt = double.NegativeInfinity;
-        public bool HasChargedMod, HasEnragingMod, ModFlagsChecked;
+        public bool HasChargedMod, HasEnragingMod;
+        public IReadOnlyList<ItemMod>? CheckedMods;
         public int AppliedEndurance, AppliedFrenzy, AppliedPower;
         public readonly Dictionary<uint, int> StatBuffer = new(6);
     }
@@ -53,10 +54,11 @@ public static partial class Game
 
     static void EnsureChargeModFlags(SpawnedMonster m, MonsterChargeState state)
     {
-        if (state.ModFlagsChecked) return;
-        state.ModFlagsChecked = true;
-        ushort charged = _chargedModHash, enraging = _enragingModHash;
         var list = m.Mods.Mods;
+        if (ReferenceEquals(state.CheckedMods, list)) return;
+        state.CheckedMods = list;
+        state.HasChargedMod = state.HasEnragingMod = false;
+        ushort charged = _chargedModHash, enraging = _enragingModHash;
         for (int i = 0; i < list.Count; i++)
         {
             ushort h = list[i].Hash;
@@ -268,12 +270,15 @@ public static partial class Game
         if (victim is null)
         {
             var charges = ChargesOf(player);
+            double at = Math.Max(now, ResourceEffectsTime(player));
             foreach (var type in Charges.Types)
-                if (!charges.Converted(type) && charges.Spend(type))
+                if (!charges.Converted(type) && charges.Spend(type, 1, at) > 0)
                     GrantMonsterChargeLocked(player.Area, attacker, monster, type, now);
             return;
         }
-        if (victim.ChargesFollowOwner || victim.CombatCharges is not { } local) return;
+        if (victim.ChargesFollowOwner) return;
+        ExpireMinionChargesLocked(player, victim, now);
+        if (victim.CombatCharges is not { } local) return;
         int Get(uint key) => victim.Monster.Effects[key];
         foreach (var type in Charges.Types)
         {
@@ -292,6 +297,8 @@ public static partial class Game
     {
         if (chance <= 0 || player.PlayerLife == 0 || !monster.Hostile || monster.Dead || monster.Life == 0
             || monster.Invulnerable || !MonsterCharges.TryGetValue(monster, out var source)) return;
+        ReconcileMonsterCharges(monster, source, now);
+        SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now);
         bool endurance = source.Endurance > 0 && source.EnduranceUntil > now;
         bool frenzy = source.Frenzy > 0 && source.FrenzyUntil > now;
         bool power = source.Power > 0 && source.PowerUntil > now;
@@ -316,6 +323,8 @@ public static partial class Game
     {
         if (chance <= 0 || player.PlayerLife == 0 || !monster.Hostile || monster.Dead || monster.Life == 0
             || monster.Invulnerable || !MonsterCharges.TryGetValue(monster, out var source)) return;
+        ReconcileMonsterCharges(monster, source, now);
+        SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now);
         bool endurance = source.Endurance > 0 && source.EnduranceUntil > now;
         bool frenzy = source.Frenzy > 0 && source.FrenzyUntil > now;
         bool power = source.Power > 0 && source.PowerUntil > now;
@@ -406,7 +415,8 @@ public static partial class Game
                 }
             }
 
-            if (hasMapChargeGen)
+            if (!hasMapChargeGen) state.LastMapChargeTickAt = double.NegativeInfinity;
+            else
             {
                 if (double.IsNegativeInfinity(state.LastMapChargeTickAt))
                     state.LastMapChargeTickAt = now;
