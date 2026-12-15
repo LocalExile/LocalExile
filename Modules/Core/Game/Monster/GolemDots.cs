@@ -420,7 +420,9 @@ public static partial class Game
             double poisonCrit = Math.Max(1.0, 1.3 + effects[Stat.CriticalAilmentDotMultiplierPlus] / 100.0);
             var settings = new MonsterPoisons.Settings(poisonChance, poisonDamage, poisonDamage,
                 poisonDamage * poisonCrit, poisonDamage * poisonCrit, poisonSeconds);
-            bool immune = CannotBePoisoned(victim) || victim[Stat.Of("base_cannot_be_poisoned")] != 0;
+            bool immune = CannotBePoisoned(victim)
+                || victim[Stat.CannotBePoisonedWhileBleeding] != 0 && target.Bleeds.BurningAt(now)
+                || victim[Stat.Of("base_cannot_be_poisoned")] != 0;
             if (target.Poisons.TryApply(settings, critical, now,
                     AvoidPoisonPct(victim), immune, random))
             {
