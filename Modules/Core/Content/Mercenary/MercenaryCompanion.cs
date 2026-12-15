@@ -3328,7 +3328,13 @@ public sealed partial class MercenaryModule
             m.Mods = savedMods with { Effects = new MonsterModEffects(merged) };
         }
 
-        bool hit;
+        const uint rareHitCharge = Stat.ChanceToGainPowerChargeOnRareOrUniqueEnemyHitPct;
+        int powerChargeOnRareHit = m.Effects[rareHitCharge];
+        if (offence.Attack.Effect is int attackEffect
+            && GolemData.TrySkill(SkillsFor(player), attackEffect, comp.Mercenary.Level, out var nativeSkill))
+            powerChargeOnRareHit = ActorScale.Saturate((long)powerChargeOnRareHit + nativeSkill.Item2.GetValueOrDefault(rareHitCharge));
+
+        bool hit, attackDamageDealt = false;
         byte code = 0;
         try
         {
@@ -3355,6 +3361,7 @@ public sealed partial class MercenaryModule
                     }
                     LeechCompanionAttackLife(comp, target, mitigated, damage, now);
                 },
+                powerChargeOnRareHit: powerChargeOnRareHit,
                 onKill: () =>
                 {
                     if (m.Effects[Stat.AddFrenzyChargeOnKillPctChance] is > 0 and var frenzyChance

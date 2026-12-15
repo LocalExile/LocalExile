@@ -88,6 +88,9 @@ public static partial class Game
         if (damage > 0 && !attack.Spell && !attack.Secondary)
         {
             onAttackHit?.Invoke(mitigated, damage);
+            if (powerChargeOnRareHit > 0 && hit.Life > 0 && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
+                && RandomRolls.Chance(powerChargeOnRareHit, 100, random))
+                GrantMonsterChargeLocked(player.Area, sourceId, source, ChargeType.Power, now, count: 1, allowFriendly: true);
         }
         if (damage > 0 && player.Companion is { } companion && companion.EntityId == sourceId)
             CompanionMapThornsOnHitLocked(player, companion, targetId, target, rolled, critical, now);
