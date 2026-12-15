@@ -520,9 +520,12 @@ public static partial class Game
                 double now = cooldownAt ?? AreaTime(player);
                 state = CooldownStateLocked(player, key, cooldown, now);
                 if (key == GuardCooldownKey && !state.Ready) return false;
+                // Howlcrack: "Non-Instant Warcries ignore their Cooldown when Used"; a triggered warcry keeps its cooldown.
+                bool ignoresCooldown = !triggered && SkillsFor(player).IsWarcry(effect) && !SkillsFor(player).IsInstant(effect)
+                    && PlayerStatValues(player).GetValueOrDefault(Stat.NonInstantWarcriesHaveNoCooldown) != 0;
                 int triggerKey = CanonicalTriggerCooldownKey(player, effect,
                     skillId is ushort requestedForLevel ? SupportedSkill(player, requestedForLevel).Level : 1);
-                if (now < LinkedTriggersOf(player).ReadyAt.DirectGetValueOrDefault(triggerKey) - 1e-9)
+                if (!ignoresCooldown && now < LinkedTriggersOf(player).ReadyAt.DirectGetValueOrDefault(triggerKey) - 1e-9)
                 {
                     if (triggered || CooldownBypassCharge(player, effect, skillId) is not { } triggerBypass
                         || !ChargesOf(player).CanSpend(triggerBypass)) return false;
@@ -533,7 +536,12 @@ public static partial class Game
                 state.Capacity(cooldown.Uses);
                 if (reserve && IsFrozenLegionEffect(effectId))
                     frozenLegionUses = Math.Max(0, state.Uses - state.SpentUses);
-                if (bypass is null && reserve && state.Ready && (!triggered || !SkillsFor(player).IsGuard(effect))
+                if (ignoresCooldown)
+                {
+                    cooldownReset = reserve;
+                    resetBaseMilliseconds = reserve ? cooldown.BaseMilliseconds : 0;
+                }
+                else if (bypass is null && reserve && state.Ready && (!triggered || !SkillsFor(player).IsGuard(effect))
                     && CooldownResetTriggered(player, effect, skillId, AreaRng(player), out retainRetaliationUse))
                 {
                     cooldownReset = true;
