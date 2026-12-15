@@ -591,10 +591,13 @@ public sealed class ExpeditionEncounter : IDisposable
                 leaderMi = lv.ComponentsOrBase.ToList().IndexOf("MinimapIcon");
             if (player.Area.Monsters.Remove(leader, out var body)) { body.Dead = true; body.Life = 0; body.ActionGeneration++; }
             player.Instance.World.MonsterOrigins.TryRemove(leader, out _);
-            if (leaderMi >= 0)
-                await SendWorldRecord(player, leader, InstanceEntities.HideMinimapIcon(leader, (byte)leaderMi),
-                    $"0x02bc hide Expedition leader 0x{leader:x} minimap icon");
-            await SendWorldRemoval(player, leader, $"Expedition leader 0x{leader:x} removed: {why}");
+            if (!player.Closed && !player.Connection.WorldOutput.Closed)
+            {
+                if (leaderMi >= 0)
+                    await SendWorldRecord(player, leader, InstanceEntities.HideMinimapIcon(leader, (byte)leaderMi),
+                        $"0x02bc hide Expedition leader 0x{leader:x} minimap icon");
+                await SendWorldRemoval(player, leader, $"Expedition leader 0x{leader:x} removed: {why}");
+            }
             state.LeaderId = 0;
             state.LeaderNpc = null;
             log($"{player.Layout.Id}: expedition leader 0x{leader:x} goes: {why}");
