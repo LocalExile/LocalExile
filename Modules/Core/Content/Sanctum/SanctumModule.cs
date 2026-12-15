@@ -55,8 +55,10 @@ public sealed class SanctumModule : IModule
             return null;
         });
 
-        // C→S 0x0106: Ctrl+click Forbidden Tome / Relics into and out of the Relic Altar in the Foyer.
+        // C→S 0x0106: Ctrl+click Forbidden Tome / Relics between player inventory and Relic Altar / Relic Locker.
         GameEvents.Packet(SanctumWire.RelicAltarQuickMoveId).Add(id, _hub.OnRelicAltarMove);
+        // Guard manual 0x002a drag-drop into Relic Altar grid (RelicInventoryLayout flags), Special Relic slot (flag 1030), and Tome slot.
+        GameEvents.InventoryPlace.Add(id, (player, place) => Task.FromResult(_hub.RefusedAltarPlace(player, place)));
 
         // Native C->S 0x02ca ruleset actions (SanctumMapWindow room choice, StartFloor, Leave/Abandon, ExitAfterDefeat).
         if (SanctumTables.SanctumRulesRow is { } rRun)

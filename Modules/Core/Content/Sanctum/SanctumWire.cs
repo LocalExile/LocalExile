@@ -160,14 +160,24 @@ public static class SanctumWire
         return Send(player, InstanceRulesets.Data(row, [9]), "0x02c9 Sanctum mode 9 (room cleared)");
     }
 
+    /// <summary>Mode 10 (<c>ClientSanctum::vt[10]</c>): triggers the native 0-Resolve Sanctum Defeat overlay.</summary>
+    public static Task SendDefeat(Player player)
+    {
+        if (SanctumTables.SanctumRulesRow is not { } row) return Task.CompletedTask;
+        return Send(player, InstanceRulesets.Data(row, [10]), "0x02c9 Sanctum mode 10 (defeat / 0 Resolve)");
+    }
+
     /// <summary>
     /// Mode 12 (handler <c>0x14175a360</c>): u8 reason → ruleset <c>+0x290</c>, u8 where → <c>+0x294</c>, sets
     /// <c>+0x298</c> = 1 and a 2 s timer. The "Sanctum Run Failed" death panel (<c>0x14063ee10</c>) prints its
     /// "In Room {N} of …" line only while <c>+0x298</c> is set: floor = <c>+0x294 &gt;&gt; 3</c>
     /// (SanctumFloors.Summary), room = <c>(+0x294 &amp; 7) + 1</c>. Retail sends reason <c>0</c> on 0-Resolve defeat
-    /// (<c>0c 00 0f</c>); mode 10 is not sent alongside it.
+    /// and does not emit mode 10 alongside it.
     /// </summary>
-    public static Task SendRunEndedSummary(Player player, SanctumRun run, byte reason = 0)
+    public static Task SendRunEndedSummary(Player player, SanctumRun run) =>
+        SendRunEndedSummary(player, run, reason: 0);
+
+    public static Task SendRunEndedSummary(Player player, SanctumRun run, byte reason)
     {
         if (SanctumTables.SanctumRulesRow is not { } row) return Task.CompletedTask;
         int floor = Math.Clamp(run.CurrentFloor, 0, SanctumRun.FloorCount - 1);
@@ -189,17 +199,19 @@ public static class SanctumWire
         IReadOnlyList<int> DeferredRewardRows,
         IReadOnlyList<int> EffectRows,
         IReadOnlyList<int>? SecondEffectRows = null,
-        int DisplayOverride = -1,
-        int PricePct = 0,
-        int ResolveHeal = 0,
-        int InspirationHeal = 0,
-        IReadOnlyList<SelectionRecord>? Records = null);
+        int DisplayOverride = -1)
+    {
+        public int PricePct { get; init; }
+        public int ResolveHeal { get; init; }
+        public int InspirationHeal { get; init; }
+        public IReadOnlyList<SelectionRecord>? Records { get; init; }
+    }
 
     /// <summary>
     /// Mode 13 (handler <c>0x14175a360</c> → reader <c>0x141fcffd0</c>): opens the HUD's Sanctum vendor frame
     /// (HUD +0x948, <c>Open</c> <c>0x140648540</c>) on the choices it carries. Wire:
     /// <c>u32 key (non-zero), u8 flag, u8 kind (0 Merchant, 1 Pact, 2 Offer), u32 picks (0 none, else n + 1), u8 count,
-    /// count × entry</c>. The flag is <c>1</c> on Boss Room Treasure offers (capture keys 0x1a/0x17). Entry
+    /// count × entry</c>. The flag is <c>1</c> on Boss Room Treasure offers. Entry
     /// (<c>0x141fcf500</c>): u32 price (+0), u32 price % (+8), two u32, u32 Resolve heal (+16), u32 Inspiration heal
     /// (+20), u32, u8[4], u8[4], u8 n + n × SanctumDeferredRewards row, u8 n + n × SanctumPersistentEffects row (the
     /// shown Boon), u8 n + n × effect row, u8 n + n × Mod record (Mods.dat HASH16 + compact stat values), u8
@@ -207,8 +219,11 @@ public static class SanctumWire
     /// With picks = 1 the frame closes after a confirm. The confirm (Merchant Purchase / Offer Confirm / Pact Accept)
     /// sends C→S 0x2ca <c>02, u32 key, u8 slot index</c>.
     /// </summary>
+    public static Task SendSelection(Player player, uint key, byte kind, int? picks, IReadOnlyList<SelectionEntry> entries) =>
+        SendSelection(player, key, kind, picks, entries, flag: 0);
+
     public static Task SendSelection(Player player, uint key, byte kind, int? picks, IReadOnlyList<SelectionEntry> entries,
-        byte flag = 0)
+        byte flag)
     {
         if (SanctumTables.SanctumRulesRow is not { } row || key == 0) return Task.CompletedTask;
         var w = new BlobWriter().U8(13).U32(key).U8(flag).U8(kind)

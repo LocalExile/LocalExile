@@ -18,6 +18,11 @@ public sealed class SanctumRun
     public const int HardCapInspiration = 1000;
     public const double AegisRechargeSeconds = 4.0;
     public const string SaveKey = "sanctum_run_v1";
+    /// <summary>v1 saves stored an already-banked room subtotal in <see cref="RoomAureus"/>; v2 tracks pending room Aureus separately.</summary>
+    public const int CurrentSchemaVersion = 2;
+
+    /// <summary>Serialized schema version; defaults to 1 so legacy JSON missing this field is migrated on load.</summary>
+    public int SchemaVersion { get; set; } = 1;
 
     public bool Active { get; set; }
     public bool Completed { get; set; }
@@ -77,6 +82,8 @@ public sealed class SanctumRun
     public List<MerchantItem> CurrentMerchantStock { get; set; } = [];
     public List<PactChoice> CurrentPactChoices { get; set; } = [];
     public List<DeferredOffer> CurrentDeferralChoices { get; set; } = [];
+    /// <summary>Per-pedestal Boss Room Treasure offers (flag = 1), persisted across reloads.</summary>
+    public List<BossOfferPedestal> CurrentBossOffers { get; set; } = [];
 
     [JsonIgnore]
     public bool IsOriginalScriptureRun =>
@@ -367,6 +374,7 @@ public sealed class SanctumRun
 
         var run = new SanctumRun
         {
+            SchemaVersion = CurrentSchemaVersion,
             Active = true,
             Completed = false,
             Failed = false,
@@ -567,7 +575,17 @@ public sealed class SanctumRun
     public static SanctumRun? Deserialize(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
-        try { return JsonSerializer.Deserialize<SanctumRun>(json); }
+        try
+        {
+            var run = JsonSerializer.Deserialize<SanctumRun>(json);
+            if (run is not null && run.SchemaVersion < CurrentSchemaVersion)
+            {
+                // Legacy v1 runs already added room drops into Aureus; clear RoomAureus so room clear does not double-credit them.
+                run.RoomAureus = 0;
+                run.SchemaVersion = CurrentSchemaVersion;
+            }
+            return run;
+        }
         catch { return null; }
     }
 
@@ -608,9 +626,21 @@ public sealed class SanctumRun
         public int AfflictionRow { get; set; } = -1;
     }
 
+    public sealed class BossOfferPedestal
+    {
+        public List<DeferredOffer> Choices { get; set; } = [];
+        public bool Claimed { get; set; }
+    }
+
+    public sealed class MerchantRelicMod
+    {
+        public ushort Hash { get; set; }
+        public List<int> Values { get; set; } = [];
+    }
+
     public sealed class MerchantItem
     {
-        public string Kind { get; set; } = "Boon"; // "Boon", "Resolve", "Inspiration", "RemoveAffliction"
+        public string Kind { get; set; } = "Boon"; // "Boon", "Resolve", "Inspiration", "RemoveAffliction", "Relic"
         public int EffectRow { get; set; } = -1;
         public string Label { get; set; } = "";
         public int CostAureus { get; set; }
@@ -622,6 +652,10 @@ public sealed class SanctumRun
         public int HealAmount { get; set; }
         /// <summary>SanctumSelectionDisplayOverride row, -1 for none.</summary>
         public int DisplayOverride { get; set; } = -1;
+        /// <summary>BaseItemTypes Id for a Merchant Relic offer (empty for non-relic choices).</summary>
+        public string RelicBaseId { get; set; } = "";
+        /// <summary>Rolled explicit mods shown as mode 13 Mod records and granted on purchase.</summary>
+        public List<MerchantRelicMod> RelicMods { get; set; } = [];
         public bool Purchased { get; set; }
     }
 
