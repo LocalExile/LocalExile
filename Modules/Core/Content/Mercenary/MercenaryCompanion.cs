@@ -1086,6 +1086,8 @@ public sealed partial class MercenaryModule
                     case DamageType.Fire:
                         typeInc += Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
                             + (isAttack ? Get(Stat.WeaponElementalDamagePlusPct) : 0);
+                        if (target is not null && Get(Stat.FireDamagePlusPctToBlindedEnemies) is int blindFire and not 0
+                            && Blinded(player, target.ObjectId, now)) typeInc += blindFire;
                         typeMore = MulMore(typeMore, Get(Stat.SupportGemElementalDamagePlusPctFinal));
                         typeMore = MulMore(typeMore, Get(Stat.ActiveSkillElementalDamagePlusPctFinal));
                         typeMore = MulMore(typeMore, Get(Stat.ActiveSkillFireDamagePlusPctFinal));
