@@ -155,7 +155,7 @@ public static class AilmentPanelStats
             ? DamageTypes.ConversionOrder
             : ElementalIgniteSources[(MonsterIgnites.ColdIgniteAllowed(get) ? 1 : 0)
                 | (MonsterIgnites.LightningIgniteAllowed(get) ? 2 : 0)];
-        if (get(Stat.UniqueFireDamageShocks) != 0) ignite = [.. ignite.Where(type => type != DamageType.Fire)];
+        if (!MonsterIgnites.FireIgniteAllowed(get)) ignite = [.. ignite.Where(type => type != DamageType.Fire)];
         if (get(Stat.BasePhysicalDamageCanIgnite) != 0 && Array.IndexOf(ignite, DamageType.Physical) < 0)
             ignite = [.. ignite, DamageType.Physical];
         if ((get(Stat.ChaosDamageCanIgniteChillAndShock) != 0 || get(Stat.BaseChaosDamageCanIgnite) != 0)

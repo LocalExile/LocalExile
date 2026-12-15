@@ -131,7 +131,8 @@ public sealed class MonsterIgnites
                 NeverFromCrit: get(Stat.KeystoneElementalOverload) != 0,
                 OnlyFromCrit: get(Stat.KeystoneAilmentCrit) != 0)
             {
-                FireCannotIgnite = get(Stat.UniqueFireDamageShocks) != 0,
+                FireCannotIgnite = !FireIgniteAllowed(get),
+                DoubleDamageChance = Math.Clamp(get(Stat.IgniteDamagePlus100PctFinalChance), 0, 100),
                 ColdCanIgnite = ColdIgniteAllowed(get),
                 LightningCanIgnite = LightningIgniteAllowed(get),
                 PhysicalCanIgnite = get(Stat.BasePhysicalDamageCanIgnite) != 0,
@@ -140,6 +141,10 @@ public sealed class MonsterIgnites
             };
         }
     }
+
+    public static bool FireIgniteAllowed(Func<uint, int> get) =>
+        get(Stat.UniqueFireDamageShocks) == 0 && get(Stat.FireDamageCannotIgnite) == 0
+        && get(Stat.VirtualFireDamageCannotIgnite) == 0;
 
     public static bool ColdIgniteAllowed(Func<uint, int> get) =>
         get(Stat.ColdDamageCanIgnite) != 0 || get(Stat.VirtualColdDamageCanIgnite) != 0
@@ -485,6 +490,8 @@ public sealed class MonsterIgnites
         if (!Ignites(settings, critical, avoid, immune, random)) return false;
         var (min, max) = critical ? (settings.CriticalMin, settings.CriticalMax) : (settings.Min, settings.Max);
         perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();
+        if (settings.DoubleDamageChance > 0 && RandomRolls.Chance(settings.DoubleDamageChance, 100, random))
+            perSecond *= 2;
         return Add(now, perSecond, settings.Seconds, settings.Aggravated, settings.Spread, damageTakenPct,
             settings.Stacks, settings.Loot, settings.Spread > 0 ? spreadOwner : null, malediction);
     }
