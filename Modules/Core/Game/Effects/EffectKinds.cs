@@ -150,7 +150,7 @@ public static partial class Game
         });
 
         // A hex on enemy / enemies_near / enemies_area, as a cast of it at gem "level" would put it.
-        EffectRules.Register(new("curse", ["level", "refresh_after", "radius", "count"], ["curse", "ignore", "to", "of"], fire =>
+        EffectRules.Register(new("curse", ["level", "effect", "refresh_after", "radius", "count"], ["curse", "ignore", "to", "of"], fire =>
         {
             bool unlimited = EffectLimits.Ignores(fire, EffectLimits.CurseLimit);
             var hit = fire.Event as HitLanded;
@@ -161,17 +161,14 @@ public static partial class Game
             if (enemies.Count == 0) return;
             var stats = hit?.PlayerStats ?? taken?.PlayerStats ?? StatSourceValues(fire.Conn);
             int level = (int)Math.Round(fire.Number("level"));
+            int addedEffect = (int)Math.Round(fire.Number("effect"));
             double refresh = fire.Number("refresh_after");
             string? curseName = fire.Word("curse");
             var rng = AreaRng(fire.Conn);
             foreach (var enemy in enemies)
             {
                 string hex = HexNamed(curseName, rng);
-                if (taken is ChargeEvent.Block && hex == "Flammability"
-                    && fire.Stat == Stat.CurseOnBlockPctChanceFlammabilityWithPlus20PctEffect)
-                    ApplyItemCurseLocked(fire.Conn, enemy.Monster, hex, level, now, stats, unlimited, addedEffect: 20);
-                else
-                    CurseOnHitLocked(fire.Conn, enemy.Monster, hex, level, stats, now, refresh, unlimited);
+                CurseOnHitLocked(fire.Conn, enemy.Monster, hex, level, stats, now, refresh, unlimited, addedEffect);
             }
         }, (parameter, word) => parameter switch
         {
@@ -180,7 +177,7 @@ public static partial class Game
             _ => true,
         })
         {
-            Defaults = new Dictionary<string, double> { ["level"] = 1, ["refresh_after"] = 1, ["radius"] = 0, ["count"] = 0 },
+            Defaults = new Dictionary<string, double> { ["level"] = 1, ["effect"] = 0, ["refresh_after"] = 1, ["radius"] = 0, ["count"] = 0 },
             NameDefaults = new Dictionary<string, string> { ["ignore"] = "", ["to"] = "enemy", ["of"] = "self" },
         });
 

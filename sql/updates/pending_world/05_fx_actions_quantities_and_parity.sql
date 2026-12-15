@@ -16,3 +16,8 @@ INSERT OR IGNORE INTO fx_quantities (id, unit, formula, takes, built, origin, no
     ('wave13_ultimatum_round_radius', 'units', 'code', 'code; base_radius, per_round_pct, round_index', 1, 'UltimatumModule.cs', 'Ultimatum arena radius scaling per round.', 'clamp(trunc(base_radius + per_round_pct * round_index * base_radius / 100), 20, 150)'),
     ('wave13_ultimatum_ruin_damage', 'damage', 'code', 'code; damage, more_pct', 1, 'UltimatumHazards.cs', 'Ultimatum monster and hazard damage multiplier from Atlas scaling.', 'max(0, damage) * max(0, 100 + more_pct) / 100'),
     ('wave13_vaal_souls_per_sec', 'souls/s', 'code', 'code; per_minute', 1, 'VaalSouls.cs', 'Passive Vaal souls gained per second from per-minute stat.', 'max(0, per_minute) / 60');
+
+-- #2086 parity: preserve +20% curse effect on curse_flammability_on_block via data-driven curse "effect" arg.
+UPDATE fx_rule_do
+   SET args = '{"curse":"Flammability","effect":20}'
+ WHERE rule = 'curse_flammability_on_block' AND ord = 0;

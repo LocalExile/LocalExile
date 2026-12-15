@@ -1098,6 +1098,7 @@ public static class FxRules
                     ApplyEnemyTarget();
                     effect["kind"] = "curse";
                     effect["curse"] = with["curse"]?.DeepClone() ?? throw new FormatException("the action \"curse\" needs \"curse\"");
+                    if (with.ContainsKey("effect")) effect["effect"] = Value(with["effect"]) ?? throw new FormatException("the action \"curse\" has an empty \"effect\"");
                     if (with.ContainsKey("refresh_after")) effect["refresh_after"] = with["refresh_after"]!.DeepClone();
                     // "ignore": the limits this curse does not count against (EffectLimits), such as "curse_limit".
                     if (with.ContainsKey("ignore")) effect["ignore"] = with["ignore"]!.DeepClone();

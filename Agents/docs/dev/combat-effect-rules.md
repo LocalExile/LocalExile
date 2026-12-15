@@ -98,13 +98,14 @@ not claimed by `ItemEffectRules.ClaimedRuleIds` so both paths never double-fire 
   Supporting table sections commit atomically through `GameData.AddFxTableOverlay` (with full rollback on error),
   are scoped per league via `ModHost`, and invalidate consumer `RuleTable<LeagueRuntime, T>` / `AuraCatalog` caches
   cleanly on unload or reload.
-- **Effect actions & item/area targets (`Actions`, `Targets`, `Grants`):** Beyond charge/buff/curse/recovery actions,
-  the engine executes `summon` (`which`, `count`, `limit`, `seconds`, walkable placement via `player.Minions` +
-  `OutputQueue`), `projectile` (`aim`/`fan`/`nova`, `pattern`/`speed`/`range`, hits through `DamageAttackerLocked`,
-  tracked by live counter `rule_projectiles`), `item` (`item_self`/`item_target` socket/quality/corrupt/rarity/mod
-  changes through `ItemsOf(player)` while shielding mercenary and protected rows), and `area` (`add_stat`,
-  `change_drops`, `add_patches`, `add_packs`), plus `stats`/`quantity` and `grant` targeting `item_self`,
-  `item_target`, and `area` (cleaned up on retire, leave, and unload).
+- **Effect actions & item/area targets (`Actions`, `Targets`, `Grants`):** Beyond charge/buff/recovery actions and
+  data-driven `curse` actions (supporting optional `"effect"` bonus, used by `curse_flammability_on_block` in
+  `05_fx_actions_quantities_and_parity.sql`), the engine executes `summon` (`which`, `count`, `limit`, `seconds`,
+  walkable placement via `player.Minions` + `OutputQueue`), `projectile` (`aim`/`fan`/`nova`, `pattern`/`speed`/`range`,
+  hits through `DamageAttackerLocked`, tracked by live counter `rule_projectiles`), `item` (`item_self`/`item_target`
+  socket/quality/corrupt/rarity/mod changes through `ItemsOf(player)` while shielding mercenary and protected rows), and
+  `area` (`add_stat`, `change_drops`, `add_patches`, `add_packs`), plus `stats`/`quantity` and `grant` targeting
+  `item_self`, `item_target`, and `area` (cleaned up on retire, leave, and unload).
 - **Bundle rule projection (`Bundles.ResolveBundleRules`):** Stat/unique/mod bundles project matching enabled
   `fx_rules` (`stat`, `unique`, or `mod` sources) onto monster/minion recipients (`Grants` / `MonsterRules`) and
   `enemies_area` map grants (`RegisterAreaMapMods`) when `IncludeRules` is true (default, opt-out via
