@@ -50,25 +50,28 @@ static class HeistJobs
         Orders.Clear();
     }
 
-    internal static double Seconds(int job, int timeMs, bool lockdown, Func<uint, int> get)
+    internal static int NominalMs(int job, int timeMs, bool lockdown, Func<uint, int> get, bool securityDoor)
+    {
+        if (!lockdown) return timeMs;
+        var skill = ClientTables.Table("HeistJobs")[job];
+        if (skill.IntOrNull("Alert_StatsKey") is not int stat || get((uint)stat + 1) > 0) return timeMs;
+        // Only outgoing Lockpicking doors have a measured 2.5x multiplier.
+        // Retain the job table estimate for other timed tasks.
+        double factor = securityDoor && job == 0 ? 2.5 : 1 + skill.Real("__col4");
+        return (int)Math.Round(timeMs * factor);
+    }
+
+    internal static double Seconds(int job, int timeMs, bool lockdown, Func<uint, int> get, bool securityDoor = false)
     {
         // Both the contract and equipment descriptions say job speed. They
         // modify the rate, including a negative roll on a slower contract.
         int speed = get(Stat.HeistContractObjectiveCompletionTimePlusPct) + get(Speed[job]);
-        double seconds = timeMs / 1000d * 100 / Math.Max(10, 100 + speed);
-        if (lockdown)
-        {
-            // Only the five timed jobs have an of Aplomb stat. The 0.25
-            // coefficient in their job rows is our estimate of the penalty.
-            var skill = ClientTables.Table("HeistJobs")[job];
-            if (skill.IntOrNull("Alert_StatsKey") is int stat && get((uint)stat + 1) <= 0)
-                seconds *= 1 + skill.Real("__col4");
-        }
+        double seconds = NominalMs(job, timeMs, lockdown, get, securityDoor) / 1000d * 100 / Math.Max(10, 100 + speed);
         return Math.Clamp(seconds, 0.1, 30);
     }
 
     public static async Task Begin(Player p, HeistContractPlan plan, int job, uint target, int x, int y, int timeMs,
-        bool lockdown, Func<Player, Task> complete, byte? specialist = null)
+        bool lockdown, Func<Player, Task> complete, byte? specialist = null, bool securityDoor = false)
     {
         int slot = specialist is byte npc ? plan.Wing.Crew.ToList().IndexOf(npc) : HeistCrew.Slot(plan, job);
         if (slot < 0 || (uint)job >= Speed.Length) return;
@@ -77,7 +80,7 @@ static class HeistJobs
         uint id = HeistWingGuards.CompanionId(p, plan, hired);
         if (id == 0 || !p.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead) return;
         var orders = Orders.GetOrCreateValue(instance);
-        double seconds = Seconds(job, timeMs, lockdown, key => HeistCrew.Bonus(p, plan, key, hired));
+        double seconds = Seconds(job, timeMs, lockdown, key => HeistCrew.Bonus(p, plan, key, hired), securityDoor);
         int tier = HeistTables.TryFindRogueJobSlot(hired, (byte)job, out _, out byte level) ? level : plan.Wing.Jobs[slot].Level;
         int bonus = HeistCrew.Bonus(p, plan, Stat.HeistJobLevelPlus, hired)
             + HeistCrew.Bonus(p, plan, HeistProgress.JobLevelStatFor((byte)job), hired);

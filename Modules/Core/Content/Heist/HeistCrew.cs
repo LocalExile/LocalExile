@@ -165,11 +165,14 @@ static class HeistCrew
     internal static float Countdown(Func<uint, int> get)
     {
         if (get(Stat.HeistLockdownIsInstant) != 0) return 0;
+        // Calibrated with a single Karst hire (no timer perk). HeistConstants
+        // supplies XP and pricing, but has no base countdown field.
+        const float baseSeconds = 25;
         // Both flat stats use milliseconds. The equipment variants additionally
         // halve their stored value (milliseconds_to_seconds_halved).
         float flat = get(Stat.HeistContractLockdownTimerPlus) / 1000f + get(Stat.HeistContractLockdownTimerPlusHalved) / 2000f;
         float pct = get(Stat.HeistContractLockdownTimerPlusPct) + get(Stat.HeistContractLockdownTimerPlusPctHalved) / 2f;
-        return Math.Clamp((HeistMissionController.DefaultLockdownSeconds + flat) * (100 + pct) / 100f, 0, 300);
+        return Math.Clamp((baseSeconds + flat) * (100 + pct) / 100f, 0, 300);
     }
 
     public static float ChestAlert(Player p, HeistContractPlan plan, bool minor, int job)
@@ -183,7 +186,10 @@ static class HeistCrew
         }
         if (avoid > 0 && AreaRng(p).Next(100) < avoid) return 0;
         float karst = Math.Max(0, 100 + Get(Stat.HeistNpcKarstAlertLevelFromChestsPlusPctFinal)) / 100f;
-        return Alert(p, plan, (minor ? 0.08f : 0.35f) * karst, Get(Stat.HeistContractAlertLevelFromChestsPlusPct));
+        // Estimated costs in thousandths of a bar. Karst's level-five perk
+        // yields 98 for a path chest and 118 for a reward room after rounding.
+        float cost = (minor ? 164 : 197) * karst;
+        return MathF.Round(Alert(p, plan, cost, Get(Stat.HeistContractAlertLevelFromChestsPlusPct))) / 1000f;
     }
 
     public static float Alert(Player p, HeistContractPlan plan, float amount, int extraPct = 0)
