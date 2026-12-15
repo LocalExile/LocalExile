@@ -133,7 +133,7 @@ public static class LabyrinthDay
 
     public static int TrinketFor(string area, uint seed)
     {
-        if (NodeFor(area, seed) is not { Difficulty: 1 or 2 } node) return -1;
+        if (NodeFor(area, seed) is not { } node) return -1;
         var day = For(node.Seed, node.Difficulty);
         int index = IndexOf(day, node.Row);
         if (index < 0) return -1;

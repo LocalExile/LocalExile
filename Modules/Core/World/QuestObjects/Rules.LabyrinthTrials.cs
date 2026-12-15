@@ -1769,7 +1769,8 @@ static partial class QuestobjectsRules
     {
         if (LabyrinthDay.NodeFor(player.Layout.Id, player.Seed) is not { } node) return;
         var choices = DarkshrineEffects.Take(node.Difficulty > 1 ? 6 : 5)
-            .Where(e => e.StatId == DarkshrineEffects[0].StatId || !DarkshrineActive(player, e.StatId)).ToArray();
+            .Where(e => !DarkshrineActive(player, e.StatId)).ToArray();
+        if (choices.Length == 0) return;
         var effect = choices[new Random(unchecked((int)node.Seed ^ x * 397 ^ y)).Next(choices.Length)];
         var peers = IzaroClients(player).ToArray();
         foreach (var peer in peers) LabyrinthDay.GainDarkshrine(peer.Character.Name, effect.StatId);
@@ -1792,6 +1793,7 @@ static partial class QuestobjectsRules
                 {
                     sources[Stat.ActionSpeedMinusPct] = sources.GetValueOrDefault(Stat.ActionSpeedMinusPct) - 50;
                     sources[Stat.BaseProjectileSpeedPlusPct] = sources.GetValueOrDefault(Stat.BaseProjectileSpeedPlusPct) + 80;
+                    sources[Stat.HasShrineEffect] = 1;
                 }
                 else sources[stat] = stat == Stat.LabyrinthDarkshrinePlayersDamageTakenFromLabyrinthTrapsPlusPct ? -50 : 1;
             }
@@ -1859,23 +1861,31 @@ static partial class QuestobjectsRules
                 await AreaDelay(player, .1);
                 if (player.Closed || player.LeavingArea || player.Instance != instance) return;
                 double now = AreaTime(player);
-                if (now > cart.LastUpdate && !cart.Walk.Complete)
+                ((int X, int Y) Target, bool Moving, bool RollingBack) move;
+                double commandSeconds;
+                bool complete;
+                lock (cart)
                 {
-                    var escorts = instance.PlayersExcept(player.Id).Append(player)
-                        .Where(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && !p.Paused && p.Instance == instance)
-                        .Select(p => p.Walk.Position(now)).ToArray();
-                    cart.Update(Math.Min(.25, now - cart.LastUpdate), escorts);
-                    cart.LastUpdate = now;
+                    if (now > cart.LastUpdate && !cart.Walk.Complete)
+                    {
+                        var escorts = instance.PlayersExcept(player.Id).Append(player)
+                            .Where(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && !p.Paused && p.Instance == instance)
+                            .Select(p => p.Walk.Position(now)).ToArray();
+                        cart.Update(Math.Min(.25, now - cart.LastUpdate), escorts);
+                        cart.LastUpdate = now;
+                    }
+                    move = (cart.CommandTarget, cart.Moving, cart.RollingBack);
+                    commandSeconds = cart.CommandSeconds;
+                    complete = cart.Walk.Complete;
                 }
-                var move = (cart.CommandTarget, cart.Moving, cart.RollingBack);
                 if (shown != move)
                 {
                     shown = move;
-                    var target = cart.CommandTarget;
+                    var target = move.Target;
                     await global::Game.SendWorldRecord(player, id, InstanceProtocol.MoveTo(id, target.X, target.Y,
-                        (float)Math.Max(.05, cart.CommandSeconds), InstanceProtocol.FollowTerrain), null);
+                        (float)Math.Max(.05, commandSeconds), InstanceProtocol.FollowTerrain), null);
                 }
-                if (!cart.Walk.Complete) continue;
+                if (!complete) continue;
                 if (NearestTrialObject(player, LabyrinthTrials.Door, end, closed: true) is { } door
                     && Math.Pow(door.Object.X - end.X, 2) + Math.Pow(door.Object.Y - end.Y, 2) <= 24 * 24
                     && instance.Transition(cart.Start.Type, cart.Start.X, cart.Start.Y))
@@ -1939,9 +1949,14 @@ static partial class QuestobjectsRules
                     var points = route.TowardNearerEnd((r.X, r.Y)).Rails.Reverse().ToList();
                     if (points[0] != (r.X, r.Y)) points.Insert(0, (r.X, r.Y));
                     var carts = KeyCarts.GetValue(player.Instance, _ => new());
-                    if (!carts.TryGetValue((r.X, r.Y), out var cart))
-                        carts[(r.X, r.Y)] = cart = new(new(r.Type, r.Model, r.X, r.Y, r.Angle, null, 0), new RailEscort(points, BeaconSpeed), AreaTime(player));
-                    var pos = cart.Walk.Position;
+                    BeaconCart cart;
+                    lock (carts)
+                    {
+                        if (!carts.TryGetValue((r.X, r.Y), out cart!))
+                            carts[(r.X, r.Y)] = cart = new(new(r.Type, r.Model, r.X, r.Y, r.Angle, null, 0), new RailEscort(points, BeaconSpeed), AreaTime(player));
+                    }
+                    (double X, double Y) pos;
+                    lock (cart) pos = cart.Walk.Position;
                     await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
                         new EffectObject((int)Math.Round(pos.X), (int)Math.Round(pos.Y), LabyrinthTrials.KeyDeliveryModel).Blob()), null, wake: true, awaitBirth: false);
                     _ = RunKeyDelivery(player, id, cart, points[^1]);

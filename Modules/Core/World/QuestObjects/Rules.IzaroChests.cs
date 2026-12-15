@@ -178,13 +178,15 @@ static partial class QuestobjectsRules
             // The key is spent and the chest marked opened before anything is sent, so a disconnect cannot leave it
             // reserved with the key gone.
             byte[]? keyUsed = null;
+            int trinketRow = -1;
             uint oldId = 0;
             try
             {
                 if (trinket)
                 {
-                    if (!LabyrinthDay.ChangeTrinket(player.Character.Name, LabyrinthDay.TrinketFor(player.Layout.Id, player.Seed), true)) return true;
-                    keyUsed = [];
+                    trinketRow = LabyrinthDay.TrinketFor(player.Layout.Id, player.Seed);
+                    if (LabyrinthDay.ChangeTrinket(player.Character.Name, trinketRow, true))
+                        keyUsed = [];
                 }
                 else if (!silver) keyUsed = TakeLabyrinthKey(player, TreasureKeyType);
             }
@@ -204,9 +206,13 @@ static partial class QuestobjectsRules
             }
             if (!silver && keyUsed is null)
             {
-                await PlayerOf(player).Tell("Izaro's Treasure needs a Treasure Key.");
+                await PlayerOf(player).Tell(trinket
+                    ? "You cannot claim another Labyrinth trinket from this reliquary."
+                    : "Izaro's Treasure needs a Treasure Key.");
                 return true;
             }
+            if (trinket)
+                await PlayerOf(player).Tell($"Obtained {TrinketDisplayName(trinketRow)}.");
             try { if (keyUsed is { Length: > 0 }) await Send(player, keyUsed, "0x00bf Treasure Key used on Izaro's Treasure"); }
             catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
             if (LiveAreaPlayer(player, instance) is not { } carrier) return true;
@@ -238,6 +244,18 @@ static partial class QuestobjectsRules
                     [found.Id], taken.Left is { } left ? [left] : []);
             }
         return null;
+    }
+
+    static string TrinketDisplayName(int row)
+    {
+        if (row >= 0 && ClientTables.Has("LabyrinthTrinkets") && ClientTables.Has("BaseItemTypes"))
+        {
+            var trinkets = ClientTables.Table("LabyrinthTrinkets");
+            if (row < trinkets.Count && trinkets[row].IntOrNull("BaseItemTypesKey") is int baseRow
+                && ClientTables.Table("BaseItemTypes").Row(baseRow)?.Text("Name") is { Length: > 0 } name)
+                return name;
+        }
+        return "Labyrinth Trinket";
     }
 
     static readonly string[] LabUniques = ["Death's Door", "The Scales of Justice", "Steelworm", "Unyielding Flame", "Winds of Change", "Xirgil's Crank"];
