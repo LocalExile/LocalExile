@@ -629,57 +629,28 @@ public static partial class Game
             && annihilationElement is null && totalFirePercent <= 0)
             return false;
         var conversion = DamageStats.Conversion(playerStats, Stats, attack: null);
-        // The modifiers can trigger on the same kill; scale each base component as secondary area damage and preserve
-        // every converted/resulting damage type through monster mitigation.
-        var totalPacket = DamagePacket.Empty;
-        if (percent > 0)
-            totalPacket = totalPacket.Add(SecondaryKillExplosionPacket(corpse.MaxLife, DamageType.Physical, percent, playerStats, conversion));
-        if (chaosPercent > 0)
-            totalPacket = totalPacket.Add(SecondaryKillExplosionPacket(corpse.MaxLife, DamageType.Chaos, chaosPercent, playerStats, conversion));
-        if (inpulsaPercent > 0)
-            totalPacket = totalPacket.Add(SecondaryKillExplosionPacket(corpse.MaxLife, DamageType.Lightning, inpulsaPercent, playerStats, conversion));
-        if (element is { } oriathElement)
-            totalPacket = totalPacket.Add(SecondaryKillExplosionPacket(corpse.MaxLife, oriathElement, 10, playerStats, conversion));
-        if (annihilationElement is { } annElement)
-            totalPacket = totalPacket.Add(SecondaryKillExplosionPacket(corpse.MaxLife, annElement, 10, playerStats, conversion));
-        if (totalFirePercent > 0)
-            totalPacket = totalPacket.Add(SecondaryKillExplosionPacket(corpse.MaxLife, DamageType.Fire, totalFirePercent, playerStats, conversion));
-        bool hinekoraOnly = hinekoraProc && percent <= 0 && chaosPercent <= 0 && inpulsaPercent <= 0
-            && element is null && annihilationElement is null && totalFirePercent == hinekoraPercent;
-        // Past the other explosions' radius only Hinekora's own damage lands.
-        var hinekoraPacket = !hinekoraProc ? DamagePacket.Empty
-            : hinekoraOnly ? totalPacket
-            : SecondaryKillExplosionPacket(corpse.MaxLife, DamageType.Fire, hinekoraPercent, playerStats, conversion);
+        // Resolve mitigation and on-hit effects independently, even when conversion yields the same type.
+        var explosions = new List<(DamagePacket Hit, DamagePacket Basis, double Radius)>(7);
+        void AddExplosion(DamageType kind, long pct, double reach = KillExplosionRadius)
+        {
+            if (pct <= 0) return;
+            double raw = corpse.MaxLife * (double)pct / 100;
+            explosions.Add((SecondaryKillExplosionPacket(corpse.MaxLife, kind, pct, playerStats, conversion),
+                DamagePacket.Of(kind, raw, raw), reach));
+        }
+        AddExplosion(DamageType.Physical, percent);
+        AddExplosion(DamageType.Chaos, chaosPercent);
+        AddExplosion(DamageType.Lightning, inpulsaPercent);
+        if (element is { } oriathElement) AddExplosion(oriathElement, 10);
+        if (annihilationElement is { } annElement) AddExplosion(annElement, 10);
+        AddExplosion(DamageType.Fire, totalFirePercent - (hinekoraProc ? hinekoraPercent : 0));
+        if (hinekoraProc) AddExplosion(DamageType.Fire, hinekoraPercent, HinekoraExplosionRadius);
         var hitRolls = CorpseExplosionRolls(playerStats);
         double damageFactor = hitRolls.DamageFactor;
         var cull = Cull.Of(playerStats, null, critical: false, spell: false, weaponHit: false);
         var leech = SecondaryHitLeechSources(playerStats);
         var blind = BlindHitInput.CaptureSecondary(playerStats);
         bool canPoison = CanPoisonWithSecondaryExplosion(Get);
-        var poisonBasis = DamagePacket.Empty;
-        var hinekoraPoisonBasis = DamagePacket.Empty;
-        MonsterPoisons.Settings? poison = null, hinekoraPoison = null;
-        void AddPoisonBase(DamageType type, long pct)
-        {
-            double amount = corpse.MaxLife * (double)pct / 100;
-            if (amount > 0) poisonBasis = poisonBasis.Add(type, new(amount, amount));
-        }
-        if (canPoison)
-        {
-            AddPoisonBase(DamageType.Physical, percent);
-            AddPoisonBase(DamageType.Chaos, chaosPercent);
-            AddPoisonBase(DamageType.Lightning, inpulsaPercent);
-            if (element is { } poisonElement) AddPoisonBase(poisonElement, 10);
-            if (annihilationElement is { } poisonAnnihilation) AddPoisonBase(poisonAnnihilation, 10);
-            AddPoisonBase(DamageType.Fire, totalFirePercent);
-            if (hinekoraProc)
-            {
-                double hinekoraAmount = corpse.MaxLife * (double)hinekoraPercent / 100;
-                hinekoraPoisonBasis = hinekoraOnly ? poisonBasis
-                    : hinekoraAmount > 0 ? DamagePacket.Of(DamageType.Fire, hinekoraAmount, hinekoraAmount)
-                    : DamagePacket.Empty;
-            }
-        }
         var penetration = Penetration.Of(playerStats, Stats, attack: false);
         int cannotPenetrate = Get(Stat.CannotPenetrateOrIgnoreElementalResistances);
         bool lowestResist = Get(Stat.ElementalDamageResistedByLowestElementalResistance) != 0;
@@ -704,48 +675,49 @@ public static partial class Game
             if (!m.Hostile || m.Dead || m.Life == 0 || ReferenceEquals(m, corpse)) continue;
             double distance = Dist(m.Walk.Position(now), at);
             if (distance > radius) continue;
-            bool onlyHinekora = distance > KillExplosionRadius;
-            var packet = onlyHinekora ? hinekoraPacket : totalPacket;
-            var added = PoachersAddedPhysical(m, now);
-            DamagePacket contact;
-            if (added.IsZero) contact = hitRolls.WithPerHitChances(packet, rng);
-            else
+            foreach (var (packet, basis, reach) in explosions)
             {
-                var addedPacket = PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Physical, added), Get,
-                    conversion, spell: false, area: true, secondary: true);
-                contact = packet.PendingChaosGain.IsZero && addedPacket.PendingChaosGain.IsZero && hitRolls.MoreAreaDamageChance <= 0
-                    ? packet.Add(addedPacket.Roll(rng))
-                    : hitRolls.RollWithExtraRolls(packet.Add(addedPacket), rng, 0);
-            }
-            if (damageFactor != 1) contact = contact.Scale(damageFactor);
-            contact = hitRolls.Against(m, now).ApplyDamageMultiplier(contact, rng);
-            var mitigated = MitigateMonsterHit(m, contact, now, PenetrationAgainst(player, id, now, penetration),
-                cannotPenetrate, lowestResist);
-            int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
-            int damage = MonsterTakesMitigated(m, mitigated, false, now, additionalElementalTakenPct: witheredElemental);
-            var taken = new HitTakenRules(0, witheredElemental, false);
-            int bypass = MonsterHitChaosDamage(m, mitigated, false, now, damage, taken);
-            void LeechFromExplosion() => LeechOnHitTargetLocked(player, m,
-                MonsterTakenComponents(m, mitigated, spell: false, now, taken), damage, leech!, id);
-            if (ApplyTypedMonsterHitLocked(player, m, damage, bypass, allyAt: at, playerStats: playerStats, cull: cull,
-                onAccepted: leech is null ? null : LeechFromExplosion) is not { } hit) continue;
-            if (damage > 0)
-            {
-                GainConvergenceOnHitLocked(player, m, now, playerStats);
-                if (hit.Life > 0)
+                if (distance > reach) continue;
+                var added = PoachersAddedPhysical(m, now);
+                DamagePacket contact;
+                if (added.IsZero) contact = hitRolls.WithPerHitChances(packet, rng);
+                else
                 {
-                    if (canPoison)
-                    {
-                        var basis = onlyHinekora ? hinekoraPoisonBasis : poisonBasis;
-                        var poisonOnTarget = !added.IsZero ? SecondaryExplosionPoison(player, basis.Add(DamageType.Physical, added), conversion, Get)
-                            : onlyHinekora ? hinekoraPoison ??= SecondaryExplosionPoison(player, basis, conversion, Get)
-                            : poison ??= SecondaryExplosionPoison(player, basis, conversion, Get);
-                        ApplySecondaryExplosionPoison(player, id, m, mitigated, critical: false, playerStats, poisonOnTarget, now, rng);
-                    }
-                    InflictMonsterBlind(player, id, m, now, blind, spell: false, critical: false, rng);
+                    var addedPacket = PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Physical, added), Get,
+                        conversion, spell: false, area: true, secondary: true);
+                    contact = packet.PendingChaosGain.IsZero && addedPacket.PendingChaosGain.IsZero && hitRolls.MoreAreaDamageChance <= 0
+                        ? packet.Add(addedPacket.Roll(rng))
+                        : hitRolls.RollWithExtraRolls(packet.Add(addedPacket), rng, 0);
                 }
+                if (damageFactor != 1) contact = contact.Scale(damageFactor);
+                contact = hitRolls.Against(m, now).ApplyDamageMultiplier(contact, rng);
+                var mitigated = MitigateMonsterHit(m, contact, now, PenetrationAgainst(player, id, now, penetration),
+                    cannotPenetrate, lowestResist);
+                int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
+                int damage = MonsterTakesMitigated(m, mitigated, false, now, additionalElementalTakenPct: witheredElemental);
+                var taken = new HitTakenRules(0, witheredElemental, false);
+                int bypass = MonsterHitChaosDamage(m, mitigated, false, now, damage, taken);
+                void LeechFromExplosion() => LeechOnHitTargetLocked(player, m,
+                    MonsterTakenComponents(m, mitigated, spell: false, now, taken), damage, leech!, id);
+                if (ApplyTypedMonsterHitLocked(player, m, damage, bypass, allyAt: at, playerStats: playerStats, cull: cull,
+                    onAccepted: leech is null ? null : LeechFromExplosion) is not { } hit) continue;
+                if (damage > 0)
+                {
+                    GainConvergenceOnHitLocked(player, m, now, playerStats);
+                    if (hit.Life > 0)
+                    {
+                        if (canPoison)
+                        {
+                            var poisonOnTarget = SecondaryExplosionPoison(player,
+                                added.IsZero ? basis : basis.Add(DamageType.Physical, added), conversion, Get);
+                            ApplySecondaryExplosionPoison(player, id, m, mitigated, critical: false, playerStats, poisonOnTarget, now, rng);
+                        }
+                        InflictMonsterBlind(player, id, m, now, blind, spell: false, critical: false, rng);
+                    }
+                }
+                hits.Add((id, m, hit));
+                if (hit.Life == 0 || hit.StageStarts) break;
             }
-            hits.Add((id, m, hit));
         }
         // A corpse that explodes shows the explosion whether or not anyone stood in it: the art is the corpse's
         // consumption, and skipping the empty ones left about 85 % of a pack's explosions invisible (live
