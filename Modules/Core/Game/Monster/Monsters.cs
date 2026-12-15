@@ -5598,11 +5598,17 @@ public static partial class Game
         int freeze = guaranteed || e[Stat.AlwaysFreeze] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToFreezePct]);
         int shock = guaranteed || e[Stat.AlwaysShock] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToShockPct]);
         bool all = e[Stat.AllDamageCanIgniteFreezeShock] != 0;
+        bool prohibit = e[Stat.CannotInflictStatusAilments] != 0 || e[Stat.NeverIgniteChillFreezeShock] != 0;
+        bool prohibitCold = prohibit || e[Stat.NeverFreezeOrChill] != 0;
         int monsterIgniteFinal = ActorScale.Saturate((long)(skill.MonsterIgniteDamageFinalPct ?? 0)
             + e[Stat.MonsterIgniteDamagePlusPctFinal]
             + (hostile && !hasInnatePenalties ? MonsterModEffects.InnateIgniteDamageFinalPct : 0));
         return skill with
         {
+            NeverIgnite = skill.NeverIgnite || prohibit || e[Stat.NeverIgnite] != 0,
+            NeverChill = skill.NeverChill || prohibitCold || e[Stat.NeverChill] != 0,
+            NeverFreeze = skill.NeverFreeze || prohibitCold || e[Stat.NeverFreeze] != 0,
+            NeverShock = skill.NeverShock || prohibit || e[Stat.NeverShock] != 0,
             IgniteChance = (int)Math.Min(100, (long)skill.IgniteChance + ignite),
             FreezeChance = (int)Math.Min(100, (long)skill.FreezeChance + freeze),
             ShockChance = (int)Math.Min(100, (long)skill.ShockChance + shock),
@@ -5615,6 +5621,9 @@ public static partial class Game
             MonsterIgniteDamageFinalPct = monsterIgniteFinal,
             IgniteDurationPlusPct = ActorScale.Saturate((long)skill.IgniteDurationPlusPct + e[Stat.IgniteDurationPlusPct]),
             FreezeDurationPlusPct = ActorScale.Saturate((long)skill.FreezeDurationPlusPct + e[Stat.FreezeDurationPlusPct]),
+            ChillEffectPlusPct = ActorScale.Saturate((long)skill.ChillEffectPlusPct + e[Stat.ChillEffectPlusPct]),
+            ChillDurationPlusPct = ActorScale.Saturate((long)skill.ChillDurationPlusPct + e[Stat.ChillDurationPlusPct]),
+            ShockDurationPlusPct = ActorScale.Saturate((long)skill.ShockDurationPlusPct + e[Stat.ShockDurationPlusPct]),
             ShockEffectPlusPct = ActorScale.Saturate((long)skill.ShockEffectPlusPct + e[Stat.ShockEffectPlusPct]),
         };
     }
