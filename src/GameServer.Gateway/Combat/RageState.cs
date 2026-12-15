@@ -164,17 +164,18 @@ public sealed class RageState
     public void Regenerate(double amount, double now, Inputs inputs)
     {
         int before = current;
+        bool spent = false;
         now = Advance(now, inputs);
-        if (amount > 0 && !inputs.CannotGain)
+        if (double.IsFinite(amount) && amount > 0 && !inputs.CannotGain)
         {
             double gain = nonDelayingRegenProgress + amount;
             double whole = Math.Floor(gain + 1e-9);
             int added = (int)Math.Min(whole, Math.Max(0, inputs.Maximum - current));
             current += added;
             nonDelayingRegenProgress = current >= inputs.Maximum ? 0 : gain - whole;
-            if (added > 0) SpendAtMaximum(now, inputs);
+            if (added > 0) spent = SpendAtMaximum(now, inputs);
         }
-        if (current != before) Changed?.Invoke();
+        if (current != before || spent) Changed?.Invoke();
     }
 
     public bool Hit(double now, Inputs inputs, bool attack, bool melee, bool critical, int maximumChanceRoll,

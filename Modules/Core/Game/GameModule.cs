@@ -677,7 +677,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
     public bool IgnoreItemImplicits(Item item, ModCatalog mods) =>
         Rules.IgnoresOwnImplicits(item);
     public ItemModStats.DerivedValue[]? ItemDerivedValues(Item item, ModCatalog mods) =>
-        SocketedEyeJewelValues.AddTo(QualityReplacement.For(item, mods), item, mods);
+        QualityReplacement.For(item, mods);
     static readonly uint CaptainCutlassType = InstanceEntities.ObjectTypeHash("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSwordD1");
 
     public string? ItemAffixTag(Item item, ModCatalog mods)

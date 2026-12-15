@@ -87,32 +87,6 @@ public static partial class Game
         }
     }
 
-    // On-hit modifiers that need an Abyss Jewel of one kind in the item's own socket: Tombfist (a Murderous Eye Jewel lets attacks
-    // intimidate, a Searching Eye Jewel lets them maim, 4 seconds each) and Command of the Pit (a Hypnotic Eye Jewel: Arcane Surge on
-    // hit with spells).
-    static void ApplySocketedEyeJewelHitModifiers(IEnumerable<Item> active, ItemCatalog catalog, Dictionary<uint, int> sources)
-    {
-        foreach (var item in active)
-        {
-            foreach (string eye in item.Sockets
-                .Select(socket => socket is { Colour: SocketColour.Abyss, Gem: { } jewel } ? catalog.ByHash(jewel.TypeHash)?.Id : null)
-                .OfType<string>().Distinct())
-            {
-                var (modifier, effect, value) = eye switch
-                {
-                    "Metadata/Items/Jewels/JewelAbyssMelee" =>
-                        (Stat.LocalAttacksIntimidateOnHitFor4SecondsWithMeleeAbyssJewelSocketed, Stat.AttacksIntimidateOnHitPct, 100),
-                    "Metadata/Items/Jewels/JewelAbyssRanged" =>
-                        (Stat.LocalAttacksMaimOnHitFor4SecondsWithRangedAbyssJewelSocketed, Stat.LocalMaimOnHit, 1),
-                    "Metadata/Items/Jewels/JewelAbyssCaster" =>
-                        (Stat.LocalSpellsGainArcaneSurgeOnHitWithCasterAbyssJewelSocketed, Stat.GainArcaneSurgeOnHitPctChance, 100),
-                    _ => default,
-                };
-                if (value != 0 && ItemModStats.LocalValue(item, catalog.Mods, modifier) != 0) GolemAdd(sources, effect, value);
-            }
-        }
-    }
-
     static void OnUniqueHitSkillUseLocked(Player player, uint manaCost, IReadOnlyDictionary<uint, int> stats, double now)
     {
         if (stats.GetValueOrDefault(Stat.GainSacrificialZealOnSkillUsePctCostAsDamagePerMinute) is not (> 0 and var zealPct)) return;

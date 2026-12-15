@@ -827,7 +827,7 @@ public static partial class Game
                             VaalTemptationPerMinute = vaalUse?.PlacedCopies is not null ? vaalUse.TemptationPerMinute : 0,
                             EnemiesCanTrigger = enemiesCanTrigger,
                             TrapRepeatChance = admission.Mine ? 0 : Get(Stat.TrapPctChanceToTriggerTwice),
-                            ExtraUses = admission.Mine ? Get(Stat.MineExtraUses) : 0,
+                            ExtraUses = admission.Mine ? Math.Max(0, Get(Stat.MineExtraUses)) : 0,
                             EffectDurationSeconds = GolemStat(payload, Stat.SkillEffectDuration) / 1000d,
                         };
                         if (admission.Mine) MineFlights.Add(placement, new(from, now));
@@ -2692,6 +2692,8 @@ public static partial class Game
                             DetonateAt = double.PositiveInfinity,
                             Landed = false,
                         });
+                        if (!placed.Landed && MineFlights.TryGetValue(placed, out var flight))
+                            MineFlights.AddOrUpdate(rearming, flight);
                         player.Placed.All[placed.Id] = rearming;
                         KeepEnemyMineAura(player, rearming, pyroclast: false);
                     }

@@ -157,7 +157,8 @@ public static partial class Game
     static void RageFromLifeRegenerationLocked(Player player, Func<uint, int> get, double life)
     {
         int divisor = get(Stat.Regenerate1RagePerXLifeRegeneration);
-        if (divisor <= 0 || life <= 0 || player.RageRetired || player.PlayerLife == 0
+        if (divisor <= 0 || !double.IsFinite(life) || life <= 0 || player.RageRetired || player.Closed
+            || player.LeavingArea || player.Paused || player.PlayerLife == 0 || InTown(player)
             || PanelStats.LifeRegenerationBlocked(get) || PanelStats.ZealotsOath(get)) return;
         player.Rage.Regenerate(life / divisor, ProjectileWorldTime(player), RageStats.Inputs(player, get));
     }
