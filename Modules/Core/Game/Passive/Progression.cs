@@ -793,6 +793,9 @@ public static partial class Game
         var suppressedNotables = new HashSet<ushort>();
         var suppressedAllocatedNotables = new HashSet<ushort>();
         var suppressedSmalls = new HashSet<ushort>();
+        // Every overlapping attribute transformation reads the passive before any radius jewel changed it.
+        var sourceStats = radiusJewels.Any(jewel => jewel.Conversion.Moves.Any(move => move.Attribute))
+            ? new Dictionary<ushort, IReadOnlyList<(uint Key, int Value)>>(nodeStats) : null;
         foreach (var (socket, conversion) in radiusJewels)
         {
             if (!allocated.Contains(socket)) continue;
@@ -867,7 +870,7 @@ public static partial class Game
                         }
                         continue;
                     }
-                    nodeStats[node] = RadiusJewelCatalogue.Convert(stats, conversion);
+                    nodeStats[node] = RadiusJewelCatalogue.Convert(stats, conversion, sourceStats?.GetValueOrDefault(node));
                     if (separate.Count != 0)
                         independentAdditions[node] = RadiusJewelCatalogue.Convert(separate, conversion);
                 }
