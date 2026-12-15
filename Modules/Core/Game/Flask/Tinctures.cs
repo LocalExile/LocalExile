@@ -668,9 +668,14 @@ public static partial class Game
             int refreshChance = Get("refresh_ignite_duration_on_tinctured_weapon_hit_%_chance");
             if (refreshChance > 0 && target.Ignites.IgnitedAt(now) && RandomRolls.Chance(refreshChance, 100, random))
                 RefreshMonsterIgnitesLocked(target, now);
-            int ashSeconds = Get("tinctured_weapon_cover_in_ash_on_hit_for_X_seconds_vs_full_life_enemies");
-            if (ashSeconds > 0 && targetLifeBefore == target.MaxLife)
-                target.CoveredInAshUntil = Math.Max(target.CoveredInAshUntil, now + ashSeconds / target.RecipientDebuffRate);
+            if (targetLifeBefore == target.MaxLife && !target.Invulnerable)
+            {
+                int ash = playerStats.GetValueOrDefault(Stat.TincturedWeaponCoverInAshOnHitForXSecondsVsFullLifeEnemies);
+                int frost = playerStats.GetValueOrDefault(Stat.TincturedWeaponCoverInFrostOnHitForXSecondsVsFullLifeEnemies);
+                if (ash > 0) target.CoveredInAshUntil = Math.Max(target.CoveredInAshUntil, now + ash / target.RecipientDebuffRate);
+                if (frost > 0) target.CoveredInFrostUntil = Math.Max(target.CoveredInFrostUntil, now + frost / target.RecipientDebuffRate);
+                if (ash > 0 || frost > 0) target.PresentationChanged?.Invoke();
+            }
             int vines = Get("chance_to_apply_grasping_vines_on_tinctured_weapon_hit_%");
             if (vines > 0 && !target.Invulnerable && RandomRolls.Chance(vines, 100, random))
                 AddMonsterGraspingVineLocked(target, now);

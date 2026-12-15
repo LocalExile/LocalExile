@@ -319,7 +319,7 @@ public static partial class Game
             || !RandomRolls.Chance(chance, 100, random ?? AreaRng(player))) return false;
         var state = ResourceEffectsOf(player);
         if (!(ResourceEffectsCurrent(player, state) && state.TargetBlind(id, target)
-            .Inflict(at, seconds, effect, target.Mods.Effects[Stat.CannotBeBlinded] != 0, ownerStats is not null))) return false;
+            .Inflict(at, seconds / target.RecipientDebuffRate, effect, target.Mods.Effects[Stat.CannotBeBlinded] != 0, ownerStats is not null))) return false;
         // The Dark Seer: "Enemies Blinded by you have Malediction", continuously while this player's Blind lasts.
         if (ownerStats is not null)
             SyncBlindMaledictionLocked(player, id, target, at,

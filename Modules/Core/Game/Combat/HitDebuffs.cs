@@ -470,6 +470,12 @@ public static partial class Game
         for (int i = 0; i < graspingVines; i++)
             AddMonsterGraspingVineLocked(m, now);
         CoverInAshOnHitLocked(m, get(Stat.CoverInAshOnHitPct), now, random);
+        if (!m.Invulnerable && (get(Stat.CoverInFrostOnHit) != 0
+            || RandomRolls.Chance(get(Stat.CoverInFrostOnHitPct), 100, random)))
+        {
+            m.CoveredInFrostUntil = Math.Max(m.CoveredInFrostUntil, now + HitDebuffSeconds / m.RecipientDebuffRate);
+            m.PresentationChanged?.Invoke();
+        }
     }
 
     static int BurningAshChance(Player player, IReadOnlyDictionary<uint, int> stats, double now)
@@ -512,6 +518,15 @@ public static partial class Game
         void Retime(RuleTable<SpawnedMonster, TimedEnemyModifier> table)
         {
             if (table.TryGetValue(m, out var modifiers)) modifiers.Retime(now, oldRate, rate);
+        }
+        foreach (var blind in TimedBlindsFromArea(player, m)) blind.Retime(now, oldRate, rate);
+        if (m.RampageBlindUntil > now)
+        {
+            m.RampageBlindUntil = End(m.RampageBlindUntil);
+            foreach (var owner in AreaPlayers(player))
+                if (ReferenceEquals(owner.Area, player.Area) && owner.StandingRampageWorld is { } world
+                    && world.Blinds.TryGetValue(id, out var blind))
+                    world.Blinds[id] = (End(blind.Until), blind.Buff);
         }
         Retime(IntimidateStunDurations);
         Retime(IntimidateAttackTaken);
