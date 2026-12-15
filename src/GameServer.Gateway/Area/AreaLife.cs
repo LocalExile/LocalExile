@@ -78,7 +78,7 @@ public sealed class AreaLife(GameArea area)
                     value = value with { Force = true };
                 }
                 // On overflow retain the first transitions (especially damage) and the authoritative endpoint.
-                if (p.Count == MaxSteps) { steps[p.Last] = value; return; }
+                if (p.Count == MaxSteps) { steps[p.Last] = value with { Force = last.Force || value.Force }; return; }
                 steps[p.Last] = last with { Next = steps.Count };
             }
             p.Last = steps.Count;
@@ -88,7 +88,7 @@ public sealed class AreaLife(GameArea area)
     }
 
     internal void Changed(uint id, SpawnedMonster monster, byte reason = InstanceProtocol.LifeReasonHit) =>
-        Queue(id, LifePool, new(monster.Life, 0, (ushort)(monster.LifeReservedPct * 100), reason, new(id), false), monster: monster);
+        Queue(id, LifePool, new(monster.Life, 0, (ushort)(Math.Clamp(monster.LifeReservedPct, 0, 100) * 100), reason, new(id), false), monster: monster);
 
     public void Changed(uint monster, byte reason)
     {
