@@ -106,6 +106,9 @@ public static partial class Game
         int Get(uint key) => GolemStat(ability.Stats, key);
         int basis = 60 + Get(Stat.ActiveSkillBaseRadiusPlus);
         int radius = Math.Max(0, basis + basis * Get(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100);
+        if (ability.Effect == 5906)
+            radius = (int)Math.Round(radius * SkillArea.RadiusMultiplier(
+                GolemStat(fighter.Own, Stat.SupportConcentratedEffectSkillAreaOfEffectPlusPctFinal)));
         var aura = family is not null ? NativeSpectreAura(player, ability, family, radius)
             : NativeMinionAura("LightningGolemWrath", 676, radius,
                 [(Stat.AttackMinimumAddedLightningDamage, Get(Stat.AttackMinimumAddedLightningDamage)),
