@@ -8,7 +8,14 @@ namespace GameServer.Core.Protocol.Instance;
 public enum SocketColour : byte { Red = 1, Green = 2, Blue = 3, White = 4, Abyss = 5, Delve = 6 }
 
 /// <summary>A socket of an item, with the gem in it (if any).</summary>
-public sealed record ItemSocket(SocketColour Colour, Item? Gem = null);
+public sealed record ItemSocket(SocketColour Colour, Item? Gem = null)
+{
+    // Gateway owns the save format. Keep it through record copies without exposing it to the wire writer.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public object? UnavailableGem { get; init; }
+    public bool HasUnavailableGem => UnavailableGem is not null;
+    public bool HasAnyGem => Gem is not null || HasUnavailableGem;
+}
 
 /// <summary>An item's rarity: bits 0-2 of the ObjectMagicProperties flags (0x142208700 → +0x7c).</summary>
 public enum ItemRarity : byte { Normal = 0, Magic = 1, Rare = 2, Unique = 3 }

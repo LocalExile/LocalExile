@@ -159,6 +159,7 @@ public static partial class Game
         return null;
     }
     static bool SameTriggerSource(SupportedGem a, SupportedGem b) => a.Effect == b.Effect && a.Level == b.Level
+        && a.ModGrant?.Binding == b.ModGrant?.Binding && a.ModGrant?.Registration == b.ModGrant?.Registration
         && a.WornGrant == b.WornGrant && a.Quality == b.Quality && a.Host == b.Host && a.Group == b.Group && (a.SourceGem is null ? b.SourceGem is null
             : b.SourceGem is not null && ReferenceEquals(PlayerInventories.GemIdentity(a.SourceGem), PlayerInventories.GemIdentity(b.SourceGem)))
         && a.Supports.Select(s => s.Gem).SequenceEqual(b.Supports.Select(s => s.Gem));

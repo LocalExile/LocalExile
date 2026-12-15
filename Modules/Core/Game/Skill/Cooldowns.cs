@@ -193,15 +193,17 @@ public static partial class Game
             : focus ? ActorScale.Saturate(Bonus(Stat.FocusCooldownModifierMs))
             : own.GetValueOrDefault(Stat.ProjectileSpellCooldownModifierMs);
         addedMilliseconds = ActorScale.Saturate((long)addedMilliseconds + own.GetValueOrDefault(Stat.BaseCooldownModifierMs));
-        long dischargeCooldown = IsDischarge(skills.EffectId(effect))
+        int? baseOverride = supported.ModGrant?.CooldownMs;
+        int baseCooldown = baseOverride ?? skills.CooldownMs(effect, supported.Level);
+        long dischargeCooldown = baseOverride is null && IsDischarge(skills.EffectId(effect))
             ? (long)playerStats.GetValueOrDefault(Stat.DischargeCooldownOverrideMs)
                 + own.GetValueOrDefault(Stat.DischargeCooldownOverrideMs) : 0;
-        if (dischargeCooldown > 0 && skills.CooldownMs(effect, supported.Level) <= 0)
+        if (dischargeCooldown > 0 && baseCooldown <= 0)
             addedMilliseconds = ActorScale.Saturate(dischargeCooldown);
         if ((GloveCurseTrigger(supported) ?? FindSpellslingerSupport(supported) ?? FocusTriggerSupport(supported)) is { } trigger)
         {
             int triggerCooldown = skills.CooldownMs(trigger.Gem.Effect, trigger.Gem.Level);
-            int nativeCooldown = skills.CooldownMs(effect, supported.Level);
+            int nativeCooldown = baseCooldown;
             addedMilliseconds = Math.Max(addedMilliseconds, triggerCooldown - nativeCooldown);
         }
         int minimumUses = 0;
@@ -209,13 +211,14 @@ public static partial class Game
                 ?? PoetsPenSupport(supported) ?? AsenathSupport(supported) ?? MaloneySupport(supported)) is { } wornTrigger)
         {
             int triggerCooldown = skills.CooldownMs(wornTrigger.Gem.Effect, wornTrigger.Gem.Level);
-            addedMilliseconds = Math.Max(addedMilliseconds, triggerCooldown - skills.CooldownMs(effect, supported.Level));
+            addedMilliseconds = Math.Max(addedMilliseconds, triggerCooldown - baseCooldown);
             minimumUses = skills.CooldownUses(wornTrigger.Gem.Effect, wornTrigger.Gem.Level);
         }
         addedMilliseconds = ActorScale.Saturate((long)addedMilliseconds
-            + SkillCooldownMinusPctDeltaMs(skills.CooldownMs(effect, supported.Level) + addedMilliseconds, playerStats, own));
+            + SkillCooldownMinusPctDeltaMs(baseCooldown + addedMilliseconds, playerStats, own));
         if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds,
-                minimumUses, managesActivePause: focus || skills.EffectId(effect) == PetrificationStatueEffect) is not { } plan)
+                minimumUses, managesActivePause: focus || skills.EffectId(effect) == PetrificationStatueEffect,
+                baseOverrideMs: baseOverride) is not { } plan)
             return null;
         if (skills.IsTravel(effect) && Bonus(Stat.TravelSkillCooldownSpeedPlusPctFinalFromFireRune) is < 0 and var travelPenalty)
         {

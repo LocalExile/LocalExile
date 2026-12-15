@@ -47,7 +47,7 @@ public static partial class Game
         var equipment = ItemsOf(player).EquipmentSnapshot();
         var requirements = CurrentGemRequirements(player, equipment);
         var source = PlayerSkillSourcesAt(CharacterName(player), equipment, requirements.Inactive, LeagueFor(player),
-                GrantedSkillsOf(player), WornGrantedSkillsOf(player, equipment))
+                GrantedSkillsOf(player), WornGrantedSkillsOf(player, equipment), ModGrantsFor(player))
             .FirstOrDefault(s => s.Id == skillId && s.Effect == effect && s.Active);
         if (source is null || !StanceCatalog.IsSource(SkillsFor(player).EffectId(effect))) return null;
         var supported = SupportedSkillAt(player, skillId, requirements);

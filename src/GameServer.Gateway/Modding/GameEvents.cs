@@ -1082,6 +1082,59 @@ public static class GameEvents
     public static readonly GameEvent<Action<KillContext>> Kill = new();
     /// <summary>Optional league systems' skills and transient skill-bar bindings.</summary>
     public static readonly GameEvent<Func<Player, IReadOnlyList<GrantedSkill>>> GrantedSkills = new();
+
+    /// <summary>Executable sources by stable owner-local key. The subscription owns the lifetime, including on reload.</summary>
+    public static readonly GameEvent<Func<Player, IReadOnlyList<ModSkillGrant>>> SkillGrants = new();
+
+    public static IDisposable RegisterSkillGrants(string owner, Func<Player, IReadOnlyList<ModSkillGrant>> provider)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        return GameEventOwners.Own(owner, SkillGrants.Add(owner, provider));
+    }
+
+    internal static bool LiveGrant(long registration) => registration == 0 || (registration > 0
+        ? SkillGrants.Snapshot.Any(s => s.Id == registration)
+        : GrantedSkills.Snapshot.Any(s => s.Id == -registration));
+
+    public static IReadOnlyList<ModSkillGrant> ResolveSkillGrants(Player player, SkillCatalog skills) =>
+        ResolveSkillGrants(player, skills, out _);
+
+    public static IReadOnlyList<ModSkillGrant> ResolveSkillGrants(Player player, SkillCatalog skills,
+        out IReadOnlyList<GrantedSkill> legacy)
+    {
+        legacy = [];
+        if (!SkillGrants.Any && !GrantedSkills.Any) return [];
+        var grants = new List<ModSkillGrant>();
+        var records = new List<GrantedSkill>();
+        legacy = records;
+        var league = Program.LeagueFor(player);
+        foreach (var sub in SkillGrants.Snapshot)
+            if (sub.AppliesTo(league, player))
+                GameEventOwners.Guard(sub.Owner, nameof(SkillGrants), () =>
+                {
+                    var batch = sub.Run(player).Select(grant =>
+                        grant with { Owner = sub.Owner, Registration = sub.Id }).ToList();
+                    grants.AddRange(batch);
+                });
+        foreach (var sub in GrantedSkills.Snapshot)
+            if (sub.AppliesTo(league, player))
+                GameEventOwners.Guard(sub.Owner, nameof(GrantedSkills), () =>
+                {
+                    var batch = new List<ModSkillGrant>();
+                    var wires = sub.Run(player).ToList();
+                    foreach (var wire in wires)
+                    {
+                        if (skills.EffectsPerLevel((int)wire.EffectsPerLevelRow) is not { } row
+                            || skills.EffectId(row.Effect) is not { } effect) continue;
+                        batch.Add(new(sub.Owner, $"wire/{wire.Id}", effect, row.Level, OverrideSkillId: wire.Id,
+                            CooldownMs: wire.CooldownMs > 0 ? (int)wire.CooldownMs : null)
+                        { Legacy = wire, Registration = -sub.Id });
+                    }
+                    grants.AddRange(batch);
+                    records.AddRange(wires);
+                });
+        return grants;
+    }
     public static readonly GameEvent<Action<Player, ushort[]>> SkillBarBuilding = new();
     /// <summary>Equipment granted by a league system that waives its requirements.</summary>
     public static readonly GameEvent<Func<Player, IReadOnlyCollection<uint>>> RequirementExemptions = new();

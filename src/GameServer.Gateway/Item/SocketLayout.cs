@@ -57,11 +57,11 @@ public static class SocketLayout
         if (capacity == 0) { error = $"{type.Name} can't have sockets"; return null; }
         if (capacityOverride > 0) capacity = Math.Min(capacityOverride, MaximumSockets);
         if (colours.Count > capacity) { error = $"{type.Name} has room for at most {capacity} sockets"; return null; }
-        if (item.Sockets.Skip(colours.Count).Any(s => s.Gem is not null)) { error = "take out the gems of the sockets that would go first"; return null; }
+        if (item.Sockets.Skip(colours.Count).Any(s => s.HasAnyGem)) { error = "take out the gems of the sockets that would go first"; return null; }
         error = null;
         return item with
         {
-            Sockets = [.. colours.Select((c, i) => new ItemSocket(c, i < item.Sockets.Count ? item.Sockets[i].Gem : null))],
+            Sockets = [.. colours.Select((c, i) => i < item.Sockets.Count ? item.Sockets[i] with { Colour = c } : new ItemSocket(c))],
             Links = [.. links],
         };
     }

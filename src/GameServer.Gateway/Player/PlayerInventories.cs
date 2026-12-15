@@ -215,6 +215,11 @@ public sealed partial class PlayerInventories
                 _unsaved = false;   // this copy has it (a rollback drops the whole object)
                 saved = _items.Where(kv => kv.Value.Count > 0).ToDictionary(kv => kv.Key,
                     kv => kv.Value.Select(i => new CharacterSaves.SavedPlacement(i.Id, i.X, i.Y, CharacterSaves.ToSaved(i.Item, _mods))).ToList());
+                foreach (var (row, placement) in _unavailableGems)
+                {
+                    if (!saved.TryGetValue(row, out var held)) saved[row] = held = [];
+                    held.Add(CharacterSaves.PendingGem(placement));
+                }
                 weapon = _startWeapon is null ? null : CharacterSaves.ToSaved(_startWeapon, _mods);
                 weaponSet = WeaponSet;
             }
@@ -694,6 +699,8 @@ public sealed partial class PlayerInventories
         if (held.Item.Stolen || item.Item.Stolen) { why = "contraband cannot be modified"; return false; }
         if (item.Item.MercenaryLocked) { why = "locked mercenary gear cannot be modified"; return false; }
         if (socket < 0 || socket >= item.Item.Sockets.Count) { why = "no such socket"; return false; }
+        if (item.Item.Sockets[socket].HasUnavailableGem)
+        { why = "this socket holds a gem from unavailable content"; return false; }
         var sockets = item.Item.Sockets.ToList();
         var colour = sockets[socket].Colour;
         if (colour == SocketColour.Abyss)
@@ -707,7 +714,7 @@ public sealed partial class PlayerInventories
             for (int i = 0; i < sockets.Count; i++)
                 if (i != socket && sockets[i].Gem?.TypeHash == held.Item.TypeHash)
                 { why = "cannot socket identical Fossils into the same Resonator"; return false; }
-            if (held.Item.StackSize > 1 && sockets[socket].Gem is not null)
+            if (held.Item.StackSize > 1 && sockets[socket].HasAnyGem)
             { why = "cannot swap a stack of Fossils into an occupied socket"; return false; }
         }
         else if (heldClass is not ("Active Skill Gem" or "Support Skill Gem"))
@@ -1629,7 +1636,7 @@ public sealed partial class PlayerInventories
     }
 
     /// <summary>Whether an item currently holds any socketed gem, jewel, or Delve fossil (making it unstackable).</summary>
-    internal static bool HasSocketedGem(Item item) => item.Sockets.Any(s => s.Gem is not null);
+    internal static bool HasSocketedGem(Item item) => item.Sockets.Any(s => s.HasAnyGem);
 
     /// <summary>Whether two stacks' notes are compatible for merging: either side may be unmarked, or both carry the same note.</summary>
     internal static bool CanMergeNotes(string? targetNote, string? incomingNote) =>
@@ -1991,18 +1998,35 @@ public sealed partial class PlayerInventories
             return inv;
         });
 
+    readonly List<(byte Row, CharacterSaves.SavedPlacement Placement)> _unavailableGems = [];
+
     /// <summary>The character's saved items (ids and cells kept), or null without a save.</summary>
     static PlayerInventories? FromSave(string character, ItemCatalog catalog)
     {
         if (CharacterSaves.Load(character) is not { } save) return null;
         var inv = new PlayerInventories { WeaponSet = save.ModuleData?.GetValueOrDefault(WeaponSetSaveKey) == "1" ? (byte)1 : (byte)0 };
+        var returning = new List<CharacterSaves.SavedPlacement>();
         foreach (var (row, items) in save.Inventories)
             foreach (var p in items)
             {
-                inv.ItemsIn(row).Add(new InventoryItem(p.Id, p.X, p.Y, CharacterSaves.FromSaved(p.Item, catalog)));
+                if (CharacterSaves.UnavailableGem(p.Item, catalog))
+                {
+                    inv._unavailableGems.Add((row, p));
+                    Console.WriteLine($"[saves] {character}: preserving unavailable gem 0x{p.Item.Type:x8}");
+                }
+                else if (p.Item.ContentData?.GetValueOrDefault(CharacterSaves.SavedGemMarker) == "pending") returning.Add(p);
+                else inv.ItemsIn(row).Add(new InventoryItem(p.Id, p.X, p.Y, CharacterSaves.FromSaved(p.Item, catalog)));
                 // Stash ids (AccountStash.FirstItemId up) are the account's; the character's own stay below them.
                 if (p.Id < AccountStash.FirstItemId) inv._nextItemId = Math.Max(inv._nextItemId, p.Id + 1);
             }
+        foreach (var placement in returning)
+        {
+            var bag = inv.ItemsIn(MainInventory);
+            if (FreeCellIn(MainInventory, bag, 1, 1, item => catalog.ByHash(item.TypeHash) is { } type
+                    ? new Shape(type.Width, type.Height, type.Class) : null) is { } cell)
+                bag.Add(new InventoryItem(placement.Id, cell.X, cell.Y, CharacterSaves.FromSaved(placement.Item, catalog)));
+            else inv._unavailableGems.Add((MainInventory, placement));
+        }
         inv.RefreshGemHosts();
         if (save.StartWeapon is { } weapon) inv._startWeapon = CharacterSaves.FromSaved(weapon, catalog);
         return inv;
@@ -2035,7 +2059,7 @@ public sealed partial class PlayerInventories
         lock (_lock)
         {
             if (IsMercenaryRow(row) || _offered.ContainsKey(itemId) || ItemsIn(row).FirstOrDefault(i => i.Id == itemId) is not { } it
-                || it.Item.Stolen || it.Item.MercenaryLocked || it.Item.SkinTransferSource is not null || it.Item.Sockets.Any(s => s.Gem is not null)) return null;
+                || it.Item.Stolen || it.Item.MercenaryLocked || it.Item.SkinTransferSource is not null || it.Item.Sockets.Any(s => s.HasAnyGem)) return null;
             if (row == Cursor)
             {
                 var shape = shapeOf(it.Item) ?? new(1, 1, "");

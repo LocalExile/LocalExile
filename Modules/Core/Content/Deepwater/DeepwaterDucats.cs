@@ -288,7 +288,7 @@ public static class DeepwaterDucats
     static Item? ApplyKatakohi(ItemCatalog catalog, Item target, ItemCatalog.BaseType targetType, Random random)
     {
         if (targetType.Class != "Gloves" || target.Rarity == ItemRarity.Unique) return null;
-        if (target.Sockets.Any(s => s.Gem is not null)) return null;
+        if (target.Sockets.Any(s => s.HasAnyGem)) return null;
         var pools = PoolsOf(catalog.Mods);
 
         var tags = targetType.Tags;

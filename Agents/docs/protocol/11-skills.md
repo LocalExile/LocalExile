@@ -1230,9 +1230,9 @@ small calculators in `0x141b..`–`0x141d..`.
 Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `GemSkills`, `CastOn`, `LaunchProjectile`
 (Gateway).
 
-- **Skill ids.** Gem skills take the ids after the default attack's that no ActionType `HASH16 & 0x3fff` uses
-  (`SkillCatalog.SkillIds`): 0x0106, 0x010a and 0x0114 are basic actions in 3.29.3c, so plain counting from 0x0103 would
-  have replaced one. Fireball is 0x0103.
+- **Skill ids.** Socketed, passive, worn and mod skills share `0x0103` through `0x3fff` after the default attack.
+  `SkillCatalog.IsGemSkill` excludes fixed IDs and every ActionType `HASH16 & 0x3fff`, including 0x0106, 0x010a
+  and 0x0114 in 3.29.3c. An ID in this range only admits a cast if it belongs to an active source on the player.
 - **Stats** (`SkillCatalog.EffectStats`): the effect's GrantedEffectStatSets row (ImplicitStats = 1, ConstantStats with
   ConstantStatsValues), its GESSPL row at the gem level (FloatStats with BaseResolvedValues, AdditionalStats with
   AdditionalStatsValues), the cast and the cost. Fireball level 1: `spell_minimum/maximum_base_fire_damage` 9–14,

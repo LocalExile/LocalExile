@@ -330,7 +330,7 @@ public sealed partial class BetrayalEncounter
     {
         reflected = null;
         if (item.MercenaryLocked || item.Foreseeing || item.SkinTransferSource != null || item.StackSize != 1
-            || !item.Identified || item.Sockets.Any(s => s.Gem != null)
+            || !item.Identified || item.Sockets.Any(s => s.HasAnyGem)
             || RefusedByState(player, orb, item) != null || GameEvents.FirstCurrencyRefusal(player, item, orb.TypeHash) != null)
             return null;
         string? currency = ItemsFor(player).ByHash(orb.TypeHash)?.Id;
@@ -369,7 +369,7 @@ public sealed partial class BetrayalEncounter
                 ushort error = RefusedByState(player, orb.Item, slot.Item) ?? (slot.Item switch
                 {
                     { Identified: false } => 1212, // ItemErrorTargetNotIdentified
-                    _ when slot.Item.Sockets.Any(s => s.Gem != null) => 1230, // ItemErrorSocketsNotEmpty
+                    _ when slot.Item.Sockets.Any(s => s.HasAnyGem) => 1230, // ItemErrorSocketsNotEmpty
                     _ when ItemsFor(player).ByHash(orb.Item.TypeHash)?.Id == CurrencyEffects.FracturingOrb
                         && (slot.Item.FracturedCount > 0 || slot.Item.Influences != ItemInfluence.None) => 4565,
                     _ => 5262, // ItemErrorCraftingGenericFailure

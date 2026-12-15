@@ -9,8 +9,11 @@ public static partial class Game
             ? hand : ArrowsForSkill(effect) ? WeaponTypeStats.Bow : WeaponTypeStats.EmptyHand);
 
     public static void ApplyProjectilePanelStats(int effect, Dictionary<uint, int> stats, int mainHandType)
+        => ApplyProjectilePanelStats(null, effect, stats, mainHandType);
+
+    static void ApplyProjectilePanelStats(Player? player, int effect, Dictionary<uint, int> stats, int mainHandType)
     {
-        if (ResolveProjectilePanelParameters(effect) is not { } parameters) return;
+        if (ResolveProjectilePanelParameters(player, effect) is not { } parameters) return;
         int Get(uint key) => key == Stat.MainHandWeaponType ? mainHandType : stats.GetValueOrDefault(key);
         ProjectileProfile profile;
         bool arrows = FiresArrows(effect, mainHandType, Get(Stat.SkillCanFireArrows));

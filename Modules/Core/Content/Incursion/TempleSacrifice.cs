@@ -69,7 +69,7 @@ static class TempleSacrifice
 
     static bool Equipment(Item item, ItemCatalog.BaseType type) =>
         item.Rarity == ItemRarity.Unique && !item.MercenaryLocked && item.SkinTransferSource is null
-        && !item.Mirrored && !item.Vestigial && item.Sockets.All(s => s.Gem is null)
+        && !item.Mirrored && !item.Vestigial && item.Sockets.All(s => !s.HasAnyGem)
         && (type.Tags.Contains("weapon") || type.Tags.Contains("armour") || type.Class is "Ring" or "Belt" or "Amulet"
             or "Quiver" or "Jewel" or "AbyssJewel" || item.Components.Contains("Flask"));
 

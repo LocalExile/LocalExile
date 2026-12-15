@@ -46,7 +46,8 @@ public static partial class Game
         SummonData.Find(SkillsFor(player).EffectId(effect)) is { Family: not "Clone", Id: not "AnimateWeaponAltX" } summon ? summon : null;
     static bool SameLinkedSkillSource(SupportedGem a, SupportedGem b) => a.Host == b.Host && a.Group == b.Group
         && a.Effect == b.Effect && a.Quality == b.Quality
-        && (a.WornGrant is { } worn ? b.WornGrant == worn && b.RequirementsMet
+        && (a.ModGrant is { } mod ? b.ModGrant?.Registration == mod.Registration && b.ModGrant.Binding == mod.Binding && b.RequirementsMet
+            : a.WornGrant is { } worn ? b.WornGrant == worn && b.RequirementsMet
             : a.SourceGem is not null && b.SourceGem is not null
                 && ReferenceEquals(PlayerInventories.GemIdentity(a.SourceGem), PlayerInventories.GemIdentity(b.SourceGem)))
         && a.Supports.Select(s => (s.Gem.Effect, s.Gem.Socket, s.Gem.Quality))
@@ -694,6 +695,14 @@ public static partial class Game
                 channel.UpdateHitFactor(SupportedSkill(player, totem.SkillId));
             }
             var lifetime = CombatLifetime;
+            if (SkillExecutionRegistry.Find(player, effect) is { Id: var registration })
+            {
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                var use = new SkillExecution(player, totem.SkillId, SupportedSkill(player, totem.SkillId), totem.At,
+                    aim, target.Id, sequence, SkillDelivery.Totem, totem.Id);
+                session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () => RunModSkill(use, registration));
+                continue;
+            }
             if (zone)
             {
                 bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);

@@ -830,7 +830,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         Rules.EndAreaSporeguard(player);
         Rules.EndAreaVoltaxicBurst(player);
         Rules.ClearGrantedSkillAuras(player);
-        Rules.ClearTimedBuffsOnDeath(player);
+        Rules.ClearTimedBuffs(player, death: false);
         Rules.ForgetGrants(player);
         // The instance keeps its monsters as they are now, for the next connection (#12); the player's minions go with him.
         Rules.KeepInstanceMonsters(player);

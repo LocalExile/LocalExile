@@ -29,6 +29,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> Stats, Item? SourceGem = null, bool RequirementsMet = true, bool Granted = false,
         WornGrantedSkills.Grant? WornGrant = null, uint Host = 0, int Group = -1)
     {
+        public ModSkillGrant? ModGrant { get; init; }
         internal IReadOnlyList<GemSupports.Applied> LivingLightningSupports { get; init; } = [];
         internal GameServer.Core.World.DamageType? WildStrikeFollowupElement { get; init; }
         internal GameServer.Core.World.DamageType? PrismaticBurstElement { get; init; }
@@ -37,7 +38,10 @@ public static partial class Game
 
     public sealed record PlayerSkillSource(ushort Id, int Effect, string Name, int Level, int Quality, uint Gem,
         GemSkillIds.Gem Identity, Item? SourceGem, WornGrantedSkills.Grant? WornGrant,
-        PassiveGrantedSkills.Grant? PassiveGrant, bool Active);
+        PassiveGrantedSkills.Grant? PassiveGrant, bool Active)
+    {
+        public ModSkillGrant? ModGrant { get; init; }
+    }
 
     /// <summary>
     /// Source-identity owner for item grants in this connection's data mode. Later trigger, minion, aspect and
@@ -64,7 +68,7 @@ public static partial class Game
         var worn = AllWornGrantedSkillsOf(player, equipment);
         var focus = worn.FirstOrDefault(g => g.EffectId == FocusEffect && !IsInactive(player, g.Host));
         return [.. worn.Where(g => (g.EffectId != FocusEffect || g == focus) && !g.Support
-            && (g.ManuallyCast || HasInbuiltTriggerType(g.Effect) || EffectRules.Enabled && RuleTriggeredGrant(player, g)
+            && (g.ManuallyCast || SkillExecutionRegistry.Has(player, g.EffectId) || HasInbuiltTriggerType(g.Effect) || EffectRules.Enabled && RuleTriggeredGrant(player, g)
                 || g.EffectId is JunBloodRageEffect or JorrhastAnimateWeaponEffect
                     or RainOfArrowsTriggeredEffect or ToxicRainTriggeredEffect
                     or VoidShotEffect or TentacleSmashEffect or GlimpseOfEternityEffect or ElementalWardingEffect or FieryImpactEffect
@@ -106,7 +110,7 @@ public static partial class Game
                 || g.EffectId == QueensDemandEffect || IsJudgementPayload(g.EffectId)
                 || SummonData.Find(g.EffectId) is { Family: "DoedresEffigy" or ItemHarbingerFamily }
                 || AuraCatalog.Supported(g.EffectId)
-                || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))))];
+                || SkillExecutionRegistry.Has(player, g.EffectId) || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))))];
     }
 
     public static bool IsDashEffect(string? effectId) => effectId is "Dash" or "DashHardMode" or "DashArborix" or "DashArborixHardMode" or "DashRoyale";
@@ -120,7 +124,7 @@ public static partial class Game
 
     static SupportedGem BaseSupportedSkill(Player player, ushort skillId)
     {
-        var scope = BuildScopeOf(player);
+        var scope = CurrentGrantScope(player);
         // Outside the skill build, the skills it left (ActiveSkills) while current: a use reads its skill's state.
         if (scope is not { Building: true } && CurrentActiveSkills(player) is { } current)
         {
@@ -142,6 +146,13 @@ public static partial class Game
     static SupportedGem ResolveSupportedSkill(Player player, ushort skillId, GemRequirementSnapshot? requirements,
         SkillBuildScope? build)
     {
+        var result = ResolveSourceSkill(player, skillId, requirements, build);
+        return SkillExecutionRegistry.Modify(player, skillId, result);
+    }
+
+    static SupportedGem ResolveSourceSkill(Player player, ushort skillId, GemRequirementSnapshot? requirements,
+        SkillBuildScope? build)
+    {
         using var leagueScope = new GameEvents.ItemLeagueScope(player);
         using var rawSources = new GemSourceScope(player);
         rawSources.Enter();
@@ -154,6 +165,7 @@ public static partial class Game
         var inactive = snapshot.Inactive;
         var source = snapshot.Sources.FirstOrDefault(s => s.Id == skillId);
         if (source is null) return new(-1, 1, 0, [], new Dictionary<uint, int>());
+        if (source.ModGrant is { } mod) return ModSupportedSkill(player, source, mod, equipment, inactive, requirements);
         if (source.PassiveGrant is { } passive) return GrantedSupportedSkill(player, passive, source.Id, equipment, inactive);
         if (source.WornGrant is { } itemGrant)
             return WornSupportedSkill(player, itemGrant, equipment, requirements);
@@ -310,7 +322,7 @@ public static partial class Game
             && previous.UnavailableEffects.SequenceEqual(rules.UnavailableGemEffects)
             && granted.SequenceEqual(previous.Granted) && worn.SequenceEqual(previous.Worn)) return previous;
         var places = GemRequirementSnapshot.PlacesIn(equipment);
-        var sources = SkillSourcesFromPlaces(name, places, inactive, league, granted, worn);
+        var sources = SkillSourcesFromPlaces(name, places, inactive, league, granted, worn, ModGrantsFor(player));
         var snapshot = new SkillSourceSnapshot(equipment, build is null || inactive is null ? inactive : new HashSet<uint>(inactive),
             league, granted, worn, places, sources);
         if (build is not null)
@@ -329,9 +341,16 @@ public static partial class Game
         IReadOnlyList<PassiveGrantedSkills.Grant> granted, IReadOnlyList<WornGrantedSkills.Grant> worn) =>
         SkillSourcesFromPlaces(character, GemRequirementSnapshot.PlacesIn(equipment), inactive, league, granted, worn);
 
+    public static IReadOnlyList<PlayerSkillSource> PlayerSkillSourcesAt(string? character,
+        IReadOnlyList<(byte Row, InventoryItem Item)> equipment, IReadOnlySet<uint>? inactive, LeagueRuntime league,
+        IReadOnlyList<PassiveGrantedSkills.Grant> granted, IReadOnlyList<WornGrantedSkills.Grant> worn,
+        IReadOnlyList<ModSkillGrant> mods) =>
+        SkillSourcesFromPlaces(character, GemRequirementSnapshot.PlacesIn(equipment), inactive, league, granted, worn, mods);
+
     static IReadOnlyList<PlayerSkillSource> SkillSourcesFromPlaces(string? character,
         IReadOnlyList<(byte Row, uint ItemId, int Socket, Item Gem)> places, IReadOnlySet<uint>? inactive, LeagueRuntime league,
-        IReadOnlyList<PassiveGrantedSkills.Grant> granted, IReadOnlyList<WornGrantedSkills.Grant> worn)
+        IReadOnlyList<PassiveGrantedSkills.Grant> granted, IReadOnlyList<WornGrantedSkills.Grant> worn,
+        IReadOnlyList<ModSkillGrant>? mods = null)
     {
         string name = string.IsNullOrEmpty(character) ? "Exile" : character;
         var catalog = league.HardMode ? HardModeItems : Items;
@@ -348,7 +367,34 @@ public static partial class Game
         identities.AddRange(gems.Select(g => new GemSkillIds.Gem(g.Place.ItemId, g.Place.Socket, g.Effect)));
         identities.AddRange(worn.Select(g => new GemSkillIds.Gem(g.Host, g.Socket, g.Effect, GemSkillIds.SourceKind.WornGrant)));
         identities.AddRange(granted.Select(g => new GemSkillIds.Gem(g.Host, 0, g.Effect, GemSkillIds.SourceKind.PassiveGrant)));
-        var ids = GemSkillIdsOf.GetOrAdd(name, _ => new GemSkillIds()).Assign(identities, GemSkillIdPool);
+        int firstMod = identities.Count;
+        List<ModSkillGrant>? accepted = null;
+        Dictionary<GemSkillIds.Gem, ushort>? overrides = null;
+        if (mods is { Count: > 0 })
+        {
+            accepted = [];
+            overrides = [];
+            var seen = new HashSet<(string, string)>();
+            foreach (var grant in mods.OrderByDescending(m => m.Legacy is not null))
+            {
+                if (string.IsNullOrWhiteSpace(grant.SourceKey) || string.IsNullOrWhiteSpace(grant.EffectId)
+                    || grant.Level < 1 || grant.Quality < 0 || grant.ManaCostOverride < 0 || grant.CooldownMs < 0
+                    || !league.Rules.AllowsGemEffect(grant.EffectId)) continue;
+                int effect = skills.EffectRow(grant.EffectId);
+                if (effect < 0 || skills.IsSupportEffect(effect) || skills.FindByRow(0, effect, grant.Level) is null
+                    || !seen.Add((grant.Owner, grant.SourceKey))) continue;
+                var key = new GemSkillIds.Gem(0, 0, effect, GemSkillIds.SourceKind.ModGrant)
+                    { GrantKey = grant.Binding, GrantRegistration = grant.Registration };
+                if (grant.OverrideSkillId is ushort id)
+                {
+                    if (!skills.IsGemSkill(id) || overrides.ContainsValue(id)) continue;
+                    overrides.Add(key, id);
+                }
+                identities.Add(key);
+                accepted.Add(grant);
+            }
+        }
+        var ids = GemSkillIdsOf.GetOrAdd(name, _ => new GemSkillIds()).Assign(identities, GemSkillIdPool, overrides);
         var result = new List<PlayerSkillSource>(identities.Count);
         for (int i = 0; i < identities.Count; i++)
         {
@@ -365,6 +411,12 @@ public static partial class Game
                 var g = worn[i - gems.Count];
                 result.Add(new(id, g.Effect, g.EffectId, g.Level, 0, 0, identities[i], null, g, null,
                     inactive?.Contains(g.Host) != true));
+            }
+            else if (i >= firstMod)
+            {
+                var mod = accepted![i - firstMod];
+                result.Add(new(id, identities[i].Effect, mod.EffectId, mod.Level, mod.Quality, 0, identities[i],
+                    null, null, null, true) { ModGrant = mod });
             }
             else
             {
@@ -937,7 +989,7 @@ public static partial class Game
     {
         var gem = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
-        return skills.IsMelee(gem.Effect) ? AttackRepeatCount(skills, gem, CharacterPlayerStats(player)) : 0;
+        return skills.IsMelee(gem.Effect) ? AttackRepeatCount(skills, gem, CharacterPlayerStats(player), player) : 0;
     }
 
     // Fatal Flourish ("Non-Travel Attack Skills Repeat an additional Time") repeats a ranged attack too: the bow base
@@ -951,18 +1003,18 @@ public static partial class Game
         if (playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount) <= 0 && SelfAttackRepeats(playerStats) == 0) return 0;
         var gem = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
-        return skills.IsMelee(gem.Effect) ? 0 : AttackRepeatCount(skills, gem, playerStats);
+        return skills.IsMelee(gem.Effect) ? 0 : AttackRepeatCount(skills, gem, playerStats, player);
     }
 
     /// <summary>The repeat count shared by the paid attack and its published skill record.</summary>
     public static int AttackRepeats(Player player, ushort skillId) =>
-        AttackRepeatCount(SkillsFor(player), SupportedSkill(player, skillId), CharacterPlayerStats(player));
+        AttackRepeatCount(SkillsFor(player), SupportedSkill(player, skillId), CharacterPlayerStats(player), player);
 
     static int SelfAttackRepeats(IReadOnlyDictionary<uint, int> stats) =>
         stats.GetValueOrDefault(Stat.DisableAttackRepeats) != 0 || stats.GetValueOrDefault(Stat.DisableSkillRepeats) != 0
             ? 0 : Math.Clamp(stats.GetValueOrDefault(Stat.AttacksYouUseYourselfRepeatCount), 0, 4);
 
-    static int AttackRepeatCount(SkillCatalog skills, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats)
+    static int AttackRepeatCount(SkillCatalog skills, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats, Player? player = null)
     {
         int Combined(uint key) => gem.Stats.GetValueOrDefault(key) + playerStats.GetValueOrDefault(key);
         int repeats = Math.Max(0, playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount));
@@ -980,7 +1032,7 @@ public static partial class Game
             return Math.Clamp(gem.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount) + repeats, 0, 4);
         }
         if (!skills.IsVaal(gem.Effect)) repeats += self;
-        if (repeats == 0 || !UsesProjectileRuntime(gem.Effect)
+        if (repeats == 0 || !UsesProjectileRuntime(player, gem.Effect)
             || IsBarrageGem(effect) || ArrowRain(effect) || effect == VaalVenomGyreEffect || gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0
             || PlacedKind(gem) is not { Trap: false, Mine: false }) return 0;
         // shortcut: a release spends a concoction's flask charges and a steel skill's shards (CaptureGemProjectile), so
@@ -1237,9 +1289,9 @@ public static partial class Game
     public static double SupportedOffHandAttackSeconds(Player player, ushort skillId, SkillCatalog.Unarmed offHand) =>
         SupportedAttackSecondsFor(player, skillId, offHand);
 
-    static int BarrageTimingProjectileCount(int effect, Func<uint, int> get)
+    static int BarrageTimingProjectileCount(Player player, int effect, Func<uint, int> get)
     {
-        if (ResolveProjectilePanelParameters(effect) is not { } parameters) return 0;
+        if (ResolveProjectilePanelParameters(player, effect) is not { } parameters) return 0;
         var projectiles = parameters.Resolve(get, 1,
             FiresArrows(effect, get(Stat.MainHandWeaponType), get(Stat.SkillCanFireArrows)));
         return get(Stat.ProjectilesRain) != 0 && projectiles.EndEmission is { } rain ? rain.Child.Count : projectiles.Count;
@@ -1376,7 +1428,7 @@ public static partial class Game
         int barrageTime = Get(Stat.SupportBarrageAttackTimePlusPctPerProjectileFired);
         if (barrageTime > 0)
             // The native final-speed consumer divides by 1 + the per-projectile time penalty before rounding.
-            more /= 1 + (double)barrageTime * BarrageTimingProjectileCount(gem.Effect, Get) / 100;
+            more /= 1 + (double)barrageTime * BarrageTimingProjectileCount(player, gem.Effect, Get) / 100;
         // Rage Support: "19% increased Attack Speed with at least 10 Rage" (the rage stat set carries current_rage).
         if (Get(Stat.CurrentRage) >= 10 && Get(Stat.AttackSpeedPlusPctWithAtLeast10Rage) is int rageSpeed and > 0
             && Stat.MainHandAttackSpeedPlusPct is var rageBucket)
@@ -1563,7 +1615,7 @@ public static partial class Game
     internal static SupportedHitInputs? SupportedHitInputsFor(Player player, ushort skillId, bool? area,
         SkillCatalog.Unarmed? weapon, IReadOnlyDictionary<ChargeType, int>? charges, SupportedGem? capturedGem,
         bool projectile, int addedChaos, bool totem, uint? projectileTotemLife,
-        GameServer.Core.World.DamagePacket? baseExtra = null, bool meleeSplash = false)
+        GameServer.Core.World.DamagePacket? baseExtra = null, bool meleeSplash = false, SkillDelivery delivery = SkillDelivery.Direct)
     {
         var gem = capturedGem ?? SupportedSkill(player, skillId);
         bool wildStrike = IsWildStrike(gem.Effect);
@@ -1571,6 +1623,8 @@ public static partial class Game
         if (strikeFollowup) projectile = gem.WildStrikeFollowupElement == GameServer.Core.World.DamageType.Cold;
         if (wildStrike && !strikeFollowup) area ??= false;
         var caster = FinalPlayerStats(player).ToDictionary(v => v.Item1, v => v.Item2);
+        if (delivery is SkillDelivery.Totem or SkillDelivery.Trap or SkillDelivery.Mine)
+            caster = TotemCasterStats(caster);
         var skills = SkillsFor(player);
         bool iceShot = GatewayProjectileSkillProfiles.IsIceShot(skills.EffectId(gem.Effect));
         int manaPool = ManaCostPool(player, gem);
@@ -1651,7 +1705,12 @@ public static partial class Game
             ApplyElementalHitDamageStats(stats);
         if (totem && Stat.DamagePlusPct is var damage)
             stats[damage] = stats.GetValueOrDefault(damage) + GolemStat(stats, Stat.TotemDamagePlusPct);
-        var placed = PlacedKind(gem);
+        var placed = delivery switch
+        {
+            SkillDelivery.Trap => (Trap: true, Mine: false),
+            SkillDelivery.Mine => (Trap: false, Mine: true),
+            _ => PlacedKind(gem),
+        };
         if (placed is { Trap: true } or { Mine: true })
         {
             uint placedDamage = placed.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct;
@@ -1677,6 +1736,7 @@ public static partial class Game
             foreach (int addedType in support.Effect.Added)
                 if (addedType != 7 || area is true)
                     types.Add(addedType);
+        if (delivery == SkillDelivery.Trigger) types.Add(36);
         // Trigger supports add Triggered to the spell and disallow direct casts. Placed skills use their own execution.
         bool applyTriggeredSpellPoison = !attack && !totem && placed is (false, false)
             && (Get(Stat.TriggeredSpellsPoisonOnHit) != 0 || Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0)

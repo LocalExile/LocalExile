@@ -22,6 +22,9 @@ public static partial class Game
     sealed class TimedBuff
     {
         public BuffSpec Spec = null!;
+        public Buff? Managed;
+        public string? Owner, BuffId;
+        public bool CancelOnDeath = true;
         public double Effect = 1;
         public double Until = double.NegativeInfinity, SentUntil = double.NegativeInfinity;
         public bool Applied => double.IsFinite(SentUntil);
@@ -138,15 +141,15 @@ public static partial class Game
         double now = AreaTime(player);
         bool alive = player.PlayerLife > 0;
         List<(string Id, ushort Row, bool Started, double Remaining)>? updates = null;
-        List<(string Id, ushort Row)>? ended = null;
+        List<(string Id, ushort Row, ushort Tag)>? ended = null;
         lock (set)
         {
             if (set.ById.Count == 0) return Task.CompletedTask;
             foreach (var (id, buff) in set.ById)
             {
-                if (!alive || now >= buff.Until)
+                if (!alive && buff.CancelOnDeath || now >= buff.Until)
                 {
-                    (ended ??= []).Add((id, buff.Spec.Row));
+                    (ended ??= []).Add((id, buff.Spec.Row, buff.Managed?.Tag ?? 0));
                     continue;
                 }
                 if (buff.Applied && buff.Until - buff.SentUntil < TimedBuffRepresentSeconds) continue;
@@ -155,14 +158,14 @@ public static partial class Game
                 (updates ??= []).Add((id, buff.Spec.Row, started, buff.Until - now));
             }
             if (ended is not null)
-                foreach (var (id, _) in ended)
+                foreach (var (id, _, _) in ended)
                     set.ById.Remove(id);
         }
         if (ended is not null)
         {
-            foreach (var (id, row) in ended)
+            foreach (var (id, row, tag) in ended)
             {
-                if (row != NoBuffRow) player.Area.Buffs.Clear(player.Id, row, player.Id);
+                if (row != NoBuffRow) player.Area.Buffs.Clear(player.Id, row, player.Id, tag: tag);
                 Console.WriteLine($"[gateway] buff {id} ended (timed buff)");
             }
             MarkPlayerStats(player, PlayerStatStep.Sources);
@@ -249,23 +252,27 @@ public static partial class Game
         {
             if (!set.ById.Remove(buffId, out removed)) return false;
         }
-        if (removed.Spec.Row != NoBuffRow) player.Area.Buffs.Clear(player.Id, removed.Spec.Row, player.Id);
+        if (removed.Spec.Row != NoBuffRow) player.Area.Buffs.Clear(player.Id, removed.Spec.Row, player.Id, tag: removed.Managed?.Tag ?? 0);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         return true;
     }
 
     /// <summary>Clears all active timed buffs when a player dies or leaves an area.</summary>
-    internal static void ClearTimedBuffsOnDeath(Player player)
+    internal static void ClearTimedBuffsOnDeath(Player player) => ClearTimedBuffs(player, death: true);
+
+    internal static void ClearTimedBuffs(Player player, bool death)
     {
         if (!TimedBuffs.TryGetValue(player, out var set)) return;
-        ushort[] rows;
+        TimedBuff[] ended;
         lock (set)
         {
             if (set.ById.Count == 0) return;
-            rows = [.. set.ById.Values.Select(b => b.Spec.Row).Where(r => r != NoBuffRow)];
-            set.ById.Clear();
+            ended = [.. set.ById.Values.Where(b => !death || b.CancelOnDeath)];
+            foreach (var buff in ended) set.ById.Remove(buff.Spec.Id);
         }
-        foreach (ushort row in rows) player.Area.Buffs.Clear(player.Id, row, player.Id);
+        foreach (var buff in ended)
+            if (buff.Spec.Row != NoBuffRow && !player.Closed && !player.LeavingArea)
+                player.Area.Buffs.Clear(player.Id, buff.Spec.Row, player.Id, tag: buff.Managed?.Tag ?? 0);
         MarkPlayerStats(player, PlayerStatStep.Sources);
     }
 
@@ -275,21 +282,7 @@ public static partial class Game
     {
         public void Dispose()
         {
-            foreach (var (player, set) in TimedBuffs)
-            {
-                ushort[] rows;
-                lock (set)
-                {
-                    if (set.ById.Count == 0) continue;
-                    rows = [.. set.ById.Values.Select(b => b.Spec.Row).Where(r => r != NoBuffRow)];
-                    set.ById.Clear();
-                }
-                if (!player.Closed && !player.LeavingArea)
-                {
-                    foreach (ushort row in rows) player.Area.Buffs.Clear(player.Id, row, player.Id);
-                    MarkPlayerStats(player, PlayerStatStep.Sources);
-                }
-            }
+            foreach (var (player, _) in TimedBuffs) ClearTimedBuffs(player, death: false);
             foreach (var (player, standing) in StandingStats)
             {
                 lock (standing) standing.All = [];

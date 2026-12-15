@@ -330,19 +330,15 @@ public static partial class Game
                 // A gem skill cast at the ground (Fireball) stops the player where it stands; anything else (Move) walks there.
                 var skills = SkillsFor(player);
                 string? actionName = skills.ActionName(use.SkillId);
+                bool cast = skills.IsGemSkill(use.SkillId);
+                var gem = cast ? GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId) : default;
+                if (cast && gem.Name is null) continue;
                 if (actionName == "Move" && !player.Connection.LockstepClient && StaleBlinkMove(player, use, readAt))
                     continue;
                 if (InTown(player) && actionName != "Move") continue;
                 if (actionName != "Move")
                     await EndGracePeriod(player, action: true);
                 Mark("grace");
-                bool cast = skills.IsGemSkill(use.SkillId);
-                var gem = cast ? GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId) : default;
-                if (cast && gem.Name is null)
-                {
-                    Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4}: unknown dynamic skill id (action not started)");
-                    continue;
-                }
                 Mark("gem");
                 if (cast && gem.Name is not null && !ProjectilePathAvailable(player, use.SkillId, gem.Effect)) continue;
                 Mark("path");
@@ -629,7 +625,7 @@ public static partial class Game
                     }
                 }
                 Mark("begin");
-                bool projectileRuntime = cast && gem.Name is not null && (UsesProjectileRuntime(gem.Effect) || leapSkill || chargeBonus != 0);
+                bool projectileRuntime = cast && gem.Name is not null && (UsesProjectileRuntime(player, gem.Effect) || leapSkill || chargeBonus != 0);
                 // Clamp predictive ground-attack swingAt to AreaTime so wall-clock ClockAt ahead of lagged area frames
                 // never schedules hits or NextAttackAt into the future (stalling follow-up attacks).
                 double? swingAt = attack || player.Connection.LockstepClient
@@ -784,7 +780,7 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0190 instant skill 0x{skill:x4} at ({x}, {y})");
                 if (SkillsFor(player).ActionName(skill) == BuiltInDetonateMinesEffect)
                     _ = UseDefaultMineDetonation(player, ((int)x, (int)y));
-                else if (SkillsFor(player).IsGemSkill(skill)) _ = UseInstantSkillAtLocation(player, skill, (x, y));
+                else if (IsExecutableSkillId(player, skill)) _ = UseInstantSkillAtLocation(player, skill, (x, y));
             }
             else if (id == InstanceProtocol.UseInstantSkillId)
             {
@@ -795,7 +791,7 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0191 instant skill 0x{skill:x4} on 0x{target:x} at ({spot.X}, {spot.Y})");
                 if (SkillsFor(player).ActionName(skill) == BuiltInDetonateMinesEffect)
                     _ = UseDefaultMineDetonation(player, spot);
-                else if (SkillsFor(player).IsGemSkill(skill)) _ = UseInstantSkill(player, skill, target, spot);
+                else if (IsExecutableSkillId(player, skill)) _ = UseInstantSkill(player, skill, target, spot);
             }
             else if (id == InstanceTransfer.UseSkillOnObjectId)
             {

@@ -28,8 +28,9 @@ public sealed class QuestRewardCatalog
         public bool Reclaimable { get; init; }
     }
     readonly Dictionary<int, Offer> offers = [];
-    public Offer? Find(int row) => offers.GetValueOrDefault(row);
-    public IReadOnlyCollection<Offer> Offers => offers.Values;
+    readonly HashSet<int> excluded = [];
+    public Offer? Find(int row) => offers.TryGetValue(row, out var offer) ? GemSources.WithRewards(offer, excluded) : null;
+    public IReadOnlyCollection<Offer> Offers => [.. offers.Values.Select(offer => GemSources.WithRewards(offer, excluded))];
     public IReadOnlyList<Choice> Choices(int row, int classRow) =>
         Find(row) is { } offer ? [.. offer.Choices.Where(c => c.Classes.Count == 0 || c.Classes.Contains(classRow))] : [];
 
@@ -42,6 +43,7 @@ public sealed class QuestRewardCatalog
         if (!supportGems)
             supportRows = ClientTables.Table("SkillGems").Where(r => r.Bool("IsSupport"))
                 .Select(r => r.Int("BaseItemTypesKey")).ToHashSet();
+        result.excluded.UnionWith(supportRows);
         // Pinned 3.29 QuestRewards column16: 0 shared, 1 regular-only, 2 HardMode-only.
         // This selects the Uncarved Gemstone/gear alternatives rather than normal supports or movement gems.
         var byOffer = choices.Where(r => (!r.Has("__col16")

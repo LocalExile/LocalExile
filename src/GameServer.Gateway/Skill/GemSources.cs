@@ -19,7 +19,7 @@ public static class GemSources
     static long _revision;
 
     /// <summary>Advances whenever a runtime gem drop-pool overlay is added or removed.</summary>
-    public static long Revision => Volatile.Read(ref _revision);
+    public static long Revision => Volatile.Read(ref _revision) + rewards.Revision;
 
     public static readonly HashSet<string> ExceptionalSupports = new(StringComparer.Ordinal)
     {
@@ -58,6 +58,24 @@ public static class GemSources
             if (ImmutableInterlocked.Update(ref _overlays, list => list.RemoveAll(e => e.Id == id)))
                 Interlocked.Increment(ref _revision);
         }));
+    }
+
+    static readonly GameEvent<Func<int, QuestRewardCatalog.Choice?>> rewards = new();
+
+    public static IDisposable RegisterReward(string owner, int offerRow, QuestRewardCatalog.Choice choice)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        ArgumentOutOfRangeException.ThrowIfNegative(offerRow);
+        var snapshot = choice with { Classes = choice.Classes.ToImmutableArray() };
+        return GameEventOwners.Own(owner, rewards.Add(owner, row => row == offerRow ? snapshot : null));
+    }
+
+    internal static QuestRewardCatalog.Offer WithRewards(QuestRewardCatalog.Offer offer, IReadOnlySet<int> excluded)
+    {
+        if (!rewards.Any) return offer;
+        var extra = rewards.All.Select(read => read(offer.Row)).OfType<QuestRewardCatalog.Choice>()
+            .Where(c => !excluded.Contains(c.ItemRow));
+        return offer with { Choices = [.. offer.Choices.Concat(extra).DistinctBy(c => c.Id)] };
     }
 
     public static bool IsExceptionalSupport(ItemCatalog.BaseType type)

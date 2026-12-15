@@ -309,7 +309,7 @@ public static partial class Game
                                             Payload = MirageShot((ProjectileOffense)use.Payload!) };
                                     });
                             }
-                            else if (ResolveProjectileDefinition(gem.Effect) is not null)
+                            else if (ResolveProjectileDefinition(Player, gem.Effect) is not null)
                             {
                                 var use = CaptureGemProjectile(this.Player, this, current.Skill, gem, aim, crit,
                                     from: detachedFrom, fromMirage: true);

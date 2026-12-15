@@ -9,6 +9,10 @@ Nothing yet.
 
 ## Partly working
 
+- Merged gems and mod grants share skill IDs, bar bindings and native cast admission. The default Gateway suite
+  covers ground, monster and placeable casts, channels, owner unload and missing-gem recovery.
+  Live client verification remains open.
+
 - Effective gem levels cap at 40, costs match 3.29.3c client order, and Blink/canonical cooldowns share 33 ms ticks.
 - Socketed gem kills (the player's own, and minion and brand kills) emit incremental `0x00c3` XP when exact client
   math matches, falling back to `0x00bf` otherwise.

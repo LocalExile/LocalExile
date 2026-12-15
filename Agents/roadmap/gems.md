@@ -8,6 +8,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ### Gems: how they work
 
+Verify a merged dual-skill gem and a mod grant in the client across weapon swaps and reloads.
+Check primary projectile visibility in both network modes and restore a missing gem after a save.
+
 Nessa's local full-colour assortment, Awakened and Exceptional splits, alternative-variant pagination and separate
 progression-filtered Skills tab are implemented; see the gem-vendor entry in [status/gems.md](../status/gems.md).
 White Skills combines both white kinds. Verify the updated multi-page shop in the real client after Gateway restart.

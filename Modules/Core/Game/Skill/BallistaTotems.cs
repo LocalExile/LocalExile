@@ -10,7 +10,7 @@ public static partial class Game
         if (skills.IsTravel(effect) && !IsCloneArrowEffectId(id)) return false;
         if (Supports.Of(effect)?.Types.Contains(47) == true && !IsChannelledScourgeArrow(effect)) return false;
         return IsCloneArrowEffectId(id) || BallistaRain(player, effect)
-            || UsesProjectileRuntime(effect) && ResolveProjectileDefinition(effect) is not null;
+            || UsesProjectileRuntime(player, effect) && ResolveProjectileDefinition(player, effect) is not null;
     }
 
     static bool BallistaRain(Player player, int effect) =>

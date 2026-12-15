@@ -115,14 +115,17 @@ public static partial class Game
         return Math.Max(0, (overrideUnits != 0 ? overrideUnits : 30.0) / WorldUnits.PerCell);
     }
 
-    public static bool UsesProjectileRuntime(int effect) => Skills.IsProjectile(effect)
-        || ProjectileDefinition(Skills.EffectId(effect) ?? "") is not null;
+    public static bool UsesProjectileRuntime(int effect) => UsesProjectileRuntime(null, effect);
+
+    static bool UsesProjectileRuntime(Player? player, int effect) => Skills.IsProjectile(effect)
+        || ProjectileDefinition(player, Skills.EffectId(effect) ?? "") is not null;
 
     // Presentation only: these skills emit their own primary projectiles locally in 3.29.3c (verified live for
     // Burning Arrow, Caustic Arrow and Ice Shot). Keep their simulation geometry separate from ClientPredicted,
     // which also selects native range/contact/volley specialization.
     public static bool ClientDrawsPrimaryProjectile(bool predicted, string? effect) =>
-        predicted || ActionDrawsPrimaryProjectile(effect, playerAction: true);
+        SkillExecutionRegistry.Projectile(effect)?.ClientDrawsPrimaryProjectile
+            ?? (predicted || ActionDrawsPrimaryProjectile(effect, playerAction: true));
 
     internal const string VaalSplitArrowEffect = "VaalSplitArrow";
 
@@ -140,11 +143,12 @@ public static partial class Game
     public static bool ProjectilePathAvailable(Player player, ushort skillId, int effect)
     {
         if (!TotemPathAvailable(player, skillId, effect)) return false;
+        if (SkillExecutionRegistry.Find(player, SkillsFor(player).EffectId(effect)) is not null) return true;
         if (CremationEffect(SkillsFor(player).EffectId(effect))) return true;
-        if (!UsesProjectileRuntime(effect)) return true;
+        if (!UsesProjectileRuntime(player, effect)) return true;
         try
         {
-            var definition = ResolveProjectileDefinition(effect)
+            var definition = ResolveProjectileDefinition(player, effect)
                 ?? throw new InvalidOperationException("no available projectile recipe/metadata");
             var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
             if (gem.Name is null || !SkillHitPlan.ForSkill(SkillsFor(player), effect, gem.Level, gem.Quality).CanHit)
@@ -189,7 +193,7 @@ public static partial class Game
         // On a lockstep client every action the server starts is one the client runs: a Move started before the release
         // (the early cancel it allows, LockstepPlayerFree) ended the client's attack there, so it ends this release too.
         bool cancelOnNewAction = !attack || player.Connection.LockstepClient || barrageCount > 1
-            || ResolveProjectileDefinition(gem.Effect)?.CancelWindupOnNewAction == true;
+            || ResolveProjectileDefinition(player, gem.Effect)?.CancelWindupOnNewAction == true;
         int? cast = attack ? 0 : CastMs(player, gem.Effect, skillId);
         if (cast is null) return Task.CompletedTask;
         // From the swing's start when it began before now (a lockstep walk-up's goal frame, CastGemSkill's swingAt).
@@ -446,7 +450,7 @@ public static partial class Game
     static int BarrageSupportCount(Player player, ushort skill, int effect)
     {
         var own = SupportedSkill(player, skill).Stats;
-        if (own.GetValueOrDefault(Stat.ProjectilesBarrage) == 0 || ResolveProjectileDefinition(effect) is not { } definition)
+        if (own.GetValueOrDefault(Stat.ProjectilesBarrage) == 0 || ResolveProjectileDefinition(player, effect) is not { } definition)
             return 0;
         var stats = MergeSkillStats(CharacterPlayerStats(player), own);
         var profile = definition.Parameters.Resolve(stats.GetValueOrDefault, 1,
@@ -682,7 +686,8 @@ public static partial class Game
         };
         int Player(uint k) => playerStats.GetValueOrDefault(k);
         int Own(uint k) => own.GetValueOrDefault(k);
-        var definition = ResolveProjectileDefinition(gem.Effect)
+        var customDefinition = SkillExecutionRegistry.Projectile(effect, player);
+        var definition = customDefinition ?? StockProjectileDefinition(gem.Effect)
             ?? (ArrowRain(effect) || effect == VaalRainOfArrowsEffect ? GroundArrow : null)
             ?? throw new InvalidOperationException("No projectile definition at release.");
         string metadata = definition.Metadata;
@@ -833,6 +838,8 @@ public static partial class Game
             hitInputs is null ? DamagePacket.Empty : SupportedHitFrom(hitInputs, suppress: false, additionalIncreased: exertedIncreased),
             spell, rating, chance, criticalMultiplier, gem.Name)
         {
+            ClientDrawsPrimaryProjectile = definition.ClientDrawsPrimaryProjectile,
+            ObjectTypeHash = definition.ObjectTypeHash,
             DistanceCritical = distanceCritical,
             WeaponAttack = weaponAttack,
             CloseArrowHitMorePct = projectileAttack && firesArrows
@@ -1041,6 +1048,7 @@ public static partial class Game
         }
         uint emitter = totem?.Id ?? player.Id;
         int epoch = player.ProjectileEpoch;
+        if (customDefinition is not null) profile = profile with { Id = definition.Metadata };
         var use = new ProjectileUse(profile, new(emitter, epoch), new(emitter, epoch), 1, origin, target)
         {
             Payload = shot, ReturnAnchor = new(emitter, epoch), Sequence = sequence, RepeatsLeft = repeatsLeft,

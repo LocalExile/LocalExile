@@ -47,7 +47,7 @@ public static partial class Game
         {
             var playerStats = FinalPlayerStatsFrom(player, new(character)).ToList();
             var skills = new List<GrantedSkill>([.. PlayerDefaultSkills(player, playerStats, character),
-                .. GemSkills(player, playerStats, character, panelSources!), .. GameEvents.ExtraSkills(player)]);
+                .. GemSkills(player, playerStats, character, panelSources!), .. build.LegacySkills.Where(s => s.Id > 0x3fff)]);
             skills.AddRange(SentinelSourceSkills(player, skills).ToArray());
             player.PlayerSkillsCache = skills;
             player.PlayerSkillsAt = now;
@@ -75,6 +75,9 @@ public static partial class Game
         /// <summary>The PlayerSkills build itself (not a message's scope): it works every skill out anew.</summary>
         public bool Building;
         internal SkillSourceSnapshot? SkillSources;
+        internal IReadOnlyList<ModSkillGrant>? ModGrants;
+        internal IReadOnlyList<GrantedSkill> LegacySkills = [];
+        internal long HooksRevision = GameHooks.SkillHooksRevision;
         internal Dictionary<uint, int>? GemSources;
         internal long GemSourcesAt;
         /// <summary>The build's gem skills (GemSkillEffects), kept with the skills (ActiveSkills).</summary>
@@ -516,6 +519,11 @@ public static partial class Game
         foreach (var (id, effect, name, _, quality, gem) in gems)
         {
             var supported = SupportedSkill(player, id);
+            if (supported.ModGrant?.Legacy is { } legacy)
+            {
+                yield return legacy;
+                continue;
+            }
             int level = supported.Level;
             UnleashSeals(player, id, supported, ProjectileWorldTime(player));
             var skills = SkillsFor(player);
@@ -714,7 +722,7 @@ public static partial class Game
             // read this final count.
             if (SkillsFor(player).IsAttack(effect) && Stat.AttackRepeatCount is var attackRepeatKey)
                 stats[attackRepeatKey] = id == SkillCatalog.FirstSkillId && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) is not null
-                    ? SelfAttackRepeats(characterInputs) : AttackRepeatCount(skills, supported, characterInputs);
+                    ? SelfAttackRepeats(characterInputs) : AttackRepeatCount(skills, supported, characterInputs, player);
             if (IsBladeFlurry(player, effect))
                 stats[Stat.VirtualMaxChargedAttackStages] = BladeFlurryMaxStages(own, characterInputs);
             // Cyclone's client effect reads the final radius, not the increased-area input. Match AreaSkillHit.
@@ -1003,7 +1011,7 @@ public static partial class Game
             // runtime radius calculations so an already-derived selected AoE alias cannot count its base twice.
             int RawPanel(uint key) => panelSources.Raw.GetValueOrDefault(key);
             int OwnPanel(uint key) => own.GetValueOrDefault(key);
-            bool projectileAttack = SkillsFor(player).IsAttack(effect) && ResolveProjectilePanelParameters(effect) is not null;
+            bool projectileAttack = SkillsFor(player).IsAttack(effect) && ResolveProjectilePanelParameters(player, effect) is not null;
             bool cyclone = SkillArea.IsCyclone(SkillsFor(player).EffectId(effect));
             foreach (var (stat, value) in PanelStats.Selected(RawPanel, OwnPanel, panelSources.PlayerLevel,
                 panelSources.MainHand.GetValueOrDefault, panelSources.OffHand.GetValueOrDefault,
@@ -1018,7 +1026,7 @@ public static partial class Game
                 stats[Stat.ProjectileSpeedPlusPct] = OrbitingBallLightningSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
             else if (GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(skills.EffectId(effect)))
                 stats[Stat.ProjectileSpeedPlusPct] = SpectralThrowSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
-            ApplyProjectilePanelStats(effect, stats, playerStats.GetValueOrDefault(Stat.MainHandWeaponType));
+            ApplyProjectilePanelStats(player, effect, stats, playerStats.GetValueOrDefault(Stat.MainHandWeaponType));
             // These native actions read the derived fall speed directly from the network skill record.
             var summon = SummonData.Find(effectId);
             bool directBlastRain = DirectBlastRain(player, effectId, supported);
@@ -1232,6 +1240,7 @@ public static partial class Game
                 if (ServerTrace.Skills)
                     Console.WriteLine($"[gateway] gem skill 0x{skill.Id:x4} {name} level {level} quality {quality} (effect {effect}): GEPL {skill.EffectsPerLevelRow}, " +
                         $"GESSPL {skill.StatSetsPerLevelRow}, " + string.Join(", ", own.Select(kv => $"{Stats.Name(kv.Key)} {kv.Value}")));
+                if (supported.ModGrant?.CooldownMs is int ms) skill = skill with { CooldownMs = (uint)ms };
                 yield return skill with { Supports = [.. supported.Supports.Select(s => SkillsFor(player).FindByRow(0, s.Effect.Row, s.Gem.Level))
                     .OfType<GrantedSkill>().Select(s => new GrantedSupport(s.EffectsPerLevelRow, s.StatSetsPerLevelRow)
                     { ExtraStatSets = [.. s.ExtraStatSets.Select(e => e.Row)] })] };
@@ -1251,14 +1260,14 @@ public static partial class Game
         return Saves.Atomically(() =>
         {
             string? entry;
-            if (SkillsFor(player).IsGemSkill(skillId))
+            if (IsExecutableSkillId(player, skillId))
             {
                 var selected = PlayerSkillSourcesNow(player).FirstOrDefault(source => source.Id == skillId && source.Active);
                 if (selected is null || SkillsFor(player).EffectId(selected.Effect) is not { } effect) return null;
                 // The built-in Detonate Mines has its own D button and never takes a bar slot (live 3.30): nothing
                 // is saved, and the bar sent back takes it off the slot the client put it in.
                 if (effect == BuiltInDetonateMinesEffect) return "";
-                entry = effect;
+                entry = selected.ModGrant?.Binding ?? effect;
                 if (selected.SourceGem is { } gem)
                 {
                     if (ItemsOf(player).EnsureSkillBarGemId(selected.Identity.Host, selected.Identity.Socket, gem) is not Guid id)
@@ -1388,6 +1397,9 @@ public static partial class Game
             .Where(e => e.Effect is not null).GroupBy(e => e.Effect!).ToDictionary(g => g.Key, g => g.First().Id);
         if (saved is { Count: > 0 })
         {
+            if (saved.Values.Any(entry => entry.StartsWith("Mod/", StringComparison.Ordinal)))
+                foreach (var source in PlayerSkillSourcesNow(player))
+                    if (source.Active && source.ModGrant is { } grant) byEffect[grant.Binding] = source.Id;
             if (saved.Values.Any(entry => SkillBarLayout.BoundGemEffect(entry) is not null))
                 foreach (var source in PlayerSkillSourcesNow(player))
                     if (source.Active && source.SourceGem?.SkillBarGemId is Guid gem && SkillsFor(player).EffectId(source.Effect) is { } effect)
@@ -1428,7 +1440,7 @@ public static partial class Game
         byte weaponSet = ItemsOf(player).WeaponSet;
         var save = CharacterSaves.Load(CharacterName(player));
         var saved = CharacterSaves.SkillBarForSet(save, weaponSet);
-        if (saved.Count == 0 && GameEvents.ExtraSkills(player).Count == 0) return null;
+        if (saved.Count == 0 && !GameEvents.SkillGrants.Any && GameEvents.ExtraSkills(player).Count == 0) return null;
         var ids = SkillBarIds(player, saved);
         LastSentSkillBar.AddOrUpdate(player, new LastSkillBar(ids, weaponSet));
         var (savedAttackInPlace, savedMask52) = CharacterSaves.SkillBarOptions(save, weaponSet);
@@ -1460,7 +1472,10 @@ public static partial class Game
             var bar = CharacterSaves.SkillBarForSet(current, weaponSet);
             var unassigned = SkillBarLayout.Unassigned(current, weaponSet);
             string attack = SkillEffectId(player, SkillCatalog.FirstSkillId)!;
-            var gems = GemSkillEffects(player).Select(g => SkillsFor(player).EffectId(g.Effect)).OfType<string>()
+            var sources = PlayerSkillSourcesNow(player).Where(s => s.Active
+                && (s.ModGrant?.Legacy is null || SkillsFor(player).IsGemSkill(s.Id))
+                && s.ModGrant?.SkillFlags.HasFlag(ModSkillFlags.HiddenFromBar) != true).ToList();
+            var gems = sources.Select(s => s.ModGrant?.Binding ?? SkillsFor(player).EffectId(s.Effect)).OfType<string>()
                 .Where(effect => effect != BuiltInDetonateMinesEffect).ToList();
             // Seed Weapon Set 2 once from Set 1's shared actions and still-available skills when Set 2 has never been saved.
             List<(int Slot, string Entry)> seeded = [];
@@ -1513,6 +1528,10 @@ public static partial class Game
                     foreach (int slot in discarded) bar.Remove(slot);
                 }
             }
+            // A legacy effect key resolves to the first source of that effect, just as in SkillBarIds.
+            var legacyBindings = sources.GroupBy(s => SkillsFor(player).EffectId(s.Effect))
+                .Where(group => group.Key is not null && group.First().ModGrant is not null && bar.ContainsValue(group.Key))
+                .Select(group => group.First().ModGrant!.Binding).ToHashSet();
             var explicitlyBound = bar.Values.Select(SkillBarLayout.BoundGemEffect).OfType<string>().ToHashSet();
             // The inactive weapon set's gem and item-granted skills are preserved rather than reading as empty slots.
             byte[] otherRows = weaponSet == 1
@@ -1525,8 +1544,17 @@ public static partial class Game
                 .Select(effect => SkillsFor(player).EffectId(effect)).OfType<string>()
                 .Concat(WornGrantedSkillOwner(player).For(otherItems).Where(g => !g.Support).Select(g => g.EffectId))
                 .ToHashSet();
-            var added = SkillBarLayout.Fill(bar, attack, gems.Where(g => !unassigned.Contains(g) && !explicitlyBound.Contains(g)),
-                entry => entry == attack || entry.StartsWith("Action/") || SkillBarLayout.BoundGemEffect(entry) is not null || gems.Contains(entry) || otherSet.Contains(entry));
+            foreach (var source in sources)
+                if (source.ModGrant is { SlotHint: int slot } grant && slot > 0 && slot < InstanceProtocol.SkillBarSlots
+                    && !legacyBindings.Contains(grant.Binding) && !bar.ContainsKey(slot) && !bar.ContainsValue(grant.Binding) && !unassigned.Contains(grant.Binding))
+                {
+                    bar[slot] = grant.Binding;
+                    seeded.Add((slot, grant.Binding));
+                }
+            var added = SkillBarLayout.Fill(bar, attack, gems.Where(g => !unassigned.Contains(g) && !explicitlyBound.Contains(g) && !legacyBindings.Contains(g)),
+                entry => entry == attack || entry.StartsWith("Action/") || entry.StartsWith("Mod/", StringComparison.Ordinal)
+                    || SkillBarLayout.BoundGemEffect(entry) is not null || gems.Contains(entry) || otherSet.Contains(entry)
+                    || sources.Any(s => s.ModGrant?.EffectId == entry));
             List<(int Slot, string Entry)> allAdded = seeded.Count > 0 ? [.. seeded, .. added] : added;
             if (allAdded.Count + discarded.Count > 0) CharacterSaves.UpdateSkillBar(character, discarded, allAdded, weaponSet);
             if (allAdded.Count > 0)
@@ -1658,7 +1686,7 @@ public static partial class Game
 
     public static bool OwnAuraSkillRestricted(Player player, int effect, ushort? skillId)
     {
-        if (effect == 0 && (skillId is not ushort sid || !SkillsFor(player).IsGemSkill(sid))) return false;
+        if (effect == 0 && (skillId is not ushort sid || !IsExecutableSkillId(player, sid))) return false;
         var sources = StatSourceValues(player);
         if (OwnAuraRestrictionValue(player, new(sources)) == 0 && !SublimeDisables(player, effect, sources)) return false;
         if (SkillsFor(player).IsAura(effect)) return true;
@@ -1728,7 +1756,7 @@ public static partial class Game
             if (ItemsFor(player).GemEffects(place.Gem).Contains(effect) && GemRequirementsUnmet(player, place.Gem) is { } missing)
                 return missing;
         if (SkillsFor(player).EffectId(effect) is { } effectId
-            && ProjectileDefinition(effectId)?.Unavailable?.Invoke(player) is { } unavailable) return unavailable;
+            && ProjectileDefinition(player, effectId)?.Unavailable?.Invoke(player) is { } unavailable) return unavailable;
         return null;
     }
 
@@ -1741,6 +1769,7 @@ public static partial class Game
         var gem = SupportedSkill(player, skillId);
         if (gem.Effect != effect || gem.SourceGem is null && !gem.Granted && gem.WornGrant is null)
             return "skill is unavailable";
+        if (gem.ModGrant is not null && !gem.RequirementsMet) return "the skill requirements are unmet";
         if (gem.WornGrant is not null && !gem.RequirementsMet) return "the granting item is inactive";
         if (!triggered && gem.WornGrant is { } grant && TriggeredItemMinion(grant) is not null)
             return "this minion is triggered by its item";
@@ -1781,7 +1810,7 @@ public static partial class Game
                 ?? ActorSkillInstanceDisabled(player, effect, skillId) ?? WeaponRestricted(player, effect)
                 ?? GemRequirementsUnmet(player, gem.SourceGem)) is { } disabled)
             return disabled;
-        return SkillsFor(player).EffectId(effect) is { } effectId ? ProjectileDefinition(effectId)?.Unavailable?.Invoke(player) : null;
+        return SkillsFor(player).EffectId(effect) is { } effectId ? ProjectileDefinition(player, effectId)?.Unavailable?.Invoke(player) : null;
     }
 
     static string? SupportWeaponDisabledReason(Player player, int effect, SupportedGem gem)
@@ -1883,7 +1912,7 @@ public static partial class Game
     // (EquipmentStatSources), so it grants nothing here; a use that still arrives is refused (GemDisabled).
     public static IEnumerable<(ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)> GemSkillEffects(Player player)
     {
-        var scope = BuildScopeOf(player);
+        var scope = CurrentGrantScope(player);
         if (scope is not { Building: true } && CurrentActiveSkills(player) is { } current) return current.Gems;
         string name = CharacterName(player);
         var items = ItemsOf(player);
@@ -1896,8 +1925,9 @@ public static partial class Game
             && scope.GemsDescendancyCount == player.Character.DescendancyNodes.Count)
             return scoped;
         var equipment = items.EquipmentSnapshot();
-        var effects = GemSkillEffectsAt(name, equipment, inactive, LeagueFor(player),
-            GrantedSkillsOf(player), WornGrantedSkillsOf(player, equipment));
+        var effects = PlayerSkillSourcesAt(name, equipment, inactive, LeagueFor(player),
+            GrantedSkillsOf(player), WornGrantedSkillsOf(player, equipment), ModGrantsFor(player))
+            .Where(s => s.Active).Select(s => (s.Id, s.Effect, s.Name, s.Level, s.Quality, s.Gem));
         if (scope is { Building: false })
         {
             var cached = effects.ToArray();
@@ -2306,7 +2336,7 @@ public static partial class Game
         var saved = savedSet.Values;
         bool hasPreviousBar = LastSentSkillBar.TryGetValue(player, out var previousBar);
         bool weaponSetChanged = hasPreviousBar && previousBar!.WeaponSet != activeWeaponSet;
-        bool checkBar = filled || weaponSetChanged || gone.Count > 0 || added.Count > 0
+        bool checkBar = GameEvents.SkillGrants.Any || filled || weaponSetChanged || gone.Count > 0 || added.Count > 0
             || saved.Any(entry => SkillBarLayout.BoundGemEffect(entry) is not null);
         ushort[]? resolvedBar = checkBar ? SkillBarIds(player, savedSet) : null;
         bool barChanged = weaponSetChanged
@@ -2316,7 +2346,7 @@ public static partial class Game
         // by the rebuild its own stat-only start sent). A pure stat refresh (a guard or self buff starting/ending, an
         // aura's stats recalculated) adds and removes nothing, so the slots keep their entries. `added.All` is true on an
         // empty list, so the change gate comes first. Transient league skills are not part of the saved bar.
-        if (GameEvents.ExtraSkills(player).Count > 0
+        if (GameEvents.SkillGrants.Any || GameEvents.ExtraSkills(player).Count > 0
             || barChanged
             || (gone.Count > 0 || added.Count > 0)
                 && added.All(id => resolvedBar is not null && Array.IndexOf(resolvedBar, id) >= 0

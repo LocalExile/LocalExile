@@ -332,7 +332,7 @@ public static class OrbOfChanceUnique
         bool hasSocketedGem = false;
         for (int i = 0; i < target.Sockets.Count; i++)
         {
-            if (target.Sockets[i].Gem is not null)
+            if (target.Sockets[i].HasAnyGem)
             {
                 hasSocketedGem = true;
                 break;
@@ -350,8 +350,8 @@ public static class OrbOfChanceUnique
 
         for (int i = 0; i < target.Sockets.Count; i++)
         {
-            var gem = target.Sockets[i].Gem;
-            if (gem is null)
+            var socket = target.Sockets[i];
+            if (!socket.HasAnyGem)
                 continue;
             if (i >= preserved.Length)
                 return null;
@@ -360,7 +360,7 @@ public static class OrbOfChanceUnique
                 return null;
             if (nextColour == SocketColour.White)
             {
-                preserved[i] = preserved[i] with { Gem = gem };
+                preserved[i] = socket with { Colour = nextColour };
                 continue;
             }
             var targetColour = target.Sockets[i].Colour;
@@ -368,7 +368,7 @@ public static class OrbOfChanceUnique
                 return null;
             // Count-expanding/fixed-count uniques without a fixed colour constraint (e.g. Maloney's Mechanism,
             // The Geomantic Gyre) roll random colours; preserve the socketed slot's colour so the gem stays legal.
-            preserved[i] = new ItemSocket(targetColour, gem);
+            preserved[i] = socket;
         }
 
         return withFixedSockets with { Sockets = preserved };

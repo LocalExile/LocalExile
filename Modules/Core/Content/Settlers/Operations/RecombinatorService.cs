@@ -58,7 +58,7 @@ public sealed class RecombinatorService(IOperationsHost host)
         if (item.Rarity == ItemRarity.Unique) return "unique items cannot be recombined";
         if (HasUnrevealedAffix(item, catalog.Mods)) return "veiled items cannot be recombined";
         foreach (var s in item.Sockets)
-            if (s.Gem is not null) return "remove socketed gems before recombining";
+            if (s.HasAnyGem) return "remove socketed gems before recombining";
         return null;
     }
 

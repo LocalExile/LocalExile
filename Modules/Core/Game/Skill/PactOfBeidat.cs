@@ -88,7 +88,7 @@ public static partial class Game
             || skills.HasType(effect, "Triggered") || IsTotemSkill(player, skill) || TriggerOnlyReason(player, source) is not null
             || PlacedKind(source) != (false, false)) return null;
 
-        bool projectile = skills.HasType(effect, "Projectile") && UsesProjectileRuntime(effect)
+        bool projectile = skills.HasType(effect, "Projectile") && UsesProjectileRuntime(player, effect)
             && !skills.HasType(effect, "ProjectilesNumberModifiersNotApplied");
         string? id = skills.EffectId(effect);
         bool beam = PlacedArcPayload(id) || IsDarkBargain(player, effect);

@@ -90,7 +90,7 @@ public static class CurrencyEffects
     {
         bool lockedByCorruption = mods is null ? item.Corrupted : ItemModStats.IsLockedByCorruption(item, mods);
         if (item.Rarity != ItemRarity.Normal || lockedByCorruption || item.Mirrored
-            || item.Sockets.Any(s => s.Gem is not null)) return null;
+            || item.Sockets.Any(s => s.HasAnyGem)) return null;
         if (!type.Components.Contains("Weapon") && !type.Components.Contains("Armour"))
             return rolls.Alchemy(item, random);
         // Up to four linked sockets, capped by the base's own maximum; the item-level socket limit does not apply (it works
@@ -231,7 +231,7 @@ public static class CurrencyEffects
     static Item? TaintedJewellers(Item item, ItemCatalog.BaseType type, Random random)
     {
         int count = item.Sockets.Count, capacity = SocketCapacity(item, type);
-        if (capacity == 0 || count > capacity || item.Sockets.Any(s => s.Gem is not null)) return null;
+        if (capacity == 0 || count > capacity || item.Sockets.Any(s => s.HasAnyGem)) return null;
         if (item.Sockets.Any(s => s.Colour == SocketColour.Abyss)
             && ItemModStats.Local(item, Program.Items.Mods).ContainsKey(Stat.LocalCannotHaveNonAbyssalSockets)) return null;
         int last = -1;
@@ -749,7 +749,7 @@ public static class CurrencyEffects
         int count = item.Sockets.Count;
         if (count < 2 || count > 6 || count > SocketCapacity(item, type)) return null;
         if (ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalAllSocketsLinked) != 0) return null;
-        if (item.Sockets.Any(s => s.Gem is not null)) return null;
+        if (item.Sockets.Any(s => s.HasAnyGem)) return null;
         IReadOnlyList<byte> old = item.Links ?? [.. Enumerable.Repeat((byte)1, count)];
         int abyssCount = item.Sockets.Count(s => s.Colour == SocketColour.Abyss);
         // Small fully linked items can be unlinked; protect completed five- and six-socket items (accounting for Abyss sockets).
@@ -825,7 +825,7 @@ public static class CurrencyEffects
     public static Item? Jewellers(Item item, ItemCatalog.BaseType type, Random random)
     {
         int max = MaximumSockets(item, type);
-        if (max == 0 || item.Sockets.Count >= max || item.Sockets.Any(s => s.Gem is not null)) return null;
+        if (max == 0 || item.Sockets.Count >= max || item.Sockets.Any(s => s.HasAnyGem)) return null;
         double qualityBonus = 1.0 + item.Quality / 100.0;
         int boostedMinSockets = Math.Min(max, 5);
         (int Count, double Weight)[] choices = [(1, 50), (2, 120), (3, 100), (4, 30), (5, 5), (6, 1)];
@@ -1319,7 +1319,7 @@ public static class CurrencyEffects
         int wantedAbyss = ItemModStats.Local(result, items.Mods).GetValueOrDefault(Stat.LocalHasXAbyssSockets);
         if (wantedAbyss != abyssBefore)
         {
-            if (target.Sockets.Any(s => s.Gem is not null)) return null;
+            if (target.Sockets.Any(s => s.HasAnyGem)) return null;
             int capacity = SocketCapacity(result, targetType);
             if (wantedAbyss > capacity) return null;
             var ordinary = target.Sockets.Where(s => s.Colour != SocketColour.Abyss)

@@ -82,7 +82,7 @@ public sealed partial class BetrayalEncounter
             || items.ByHash(item.TypeHash) is not { Unmodifiable: false } type) return null;
         if (craft.Action == "card")
             return type.Class == "DivinationCard" ? drops.Card(rng, level)?.Item : null;
-        if (!item.Identified || item.Sockets.Any(s => s.Gem != null) || !item.Components.Contains("Mods")) return null;
+        if (!item.Identified || item.Sockets.Any(s => s.HasAnyGem) || !item.Components.Contains("Mods")) return null;
         if (craft.Action == "talisman")
         {
             if (type.Class != "Amulet" || item.Rarity == ItemRarity.Unique || item.Influences != ItemInfluence.None
@@ -173,7 +173,7 @@ public sealed partial class BetrayalEncounter
                     { Corrupted: true } => 1203, // ItemErrorTargetCorrupted
                     { Identified: false } => 1211, // ItemErrorTargetNotIdentified
                     { StackSize: > 1 } when craft.Action == "card" => 4489, // ItemErrorBYOTooManyDivinationCards
-                    _ when slot.Item.Sockets.Any(s => s.Gem != null) => 1229, // ItemErrorSocketsNotEmpty
+                    _ when slot.Item.Sockets.Any(s => s.HasAnyGem) => 1229, // ItemErrorSocketsNotEmpty
                     _ => 5261, // ItemErrorCraftingGenericFailure
                 };
                 await CraftError(player, id, error);

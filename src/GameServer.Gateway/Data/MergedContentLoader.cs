@@ -17,6 +17,7 @@ public sealed class MergedContentSnapshot
         Tables = tables.ToFrozenDictionary(StringComparer.Ordinal);
     }
 
+    internal AnimationContacts.Overlay? Animations { get; init; }
     public ContentRowMap Map { get; }
     public IReadOnlyDictionary<string, ClientTable> Tables { get; }
     public bool HasGameplayContent { get; }
@@ -112,11 +113,14 @@ public static class MergedContentLoader
                 throw new InvalidDataException($"{name}: invalid merged DAT at {path}: {e.Message}", e);
             }
         }
-        return new(map, tables);
+        string contacts;
+        try { contacts = Resolve(directory, "animation-contacts.json", optional: true); }
+        catch (FileNotFoundException) { return new(map, tables); }
+        return new(map, tables) { Animations = AnimationContacts.ReadOverlay(File.ReadAllText(contacts)) };
     }
 
     // Accept Windows cache separators on Unix. Resolve one component at a time, without traversal or links.
-    static string Resolve(string directory, string relative)
+    static string Resolve(string directory, string relative, bool optional = false)
     {
         string path = directory;
         foreach (string part in relative.Replace('\\', '/').Split('/'))
@@ -125,6 +129,7 @@ public static class MergedContentLoader
                 throw new InvalidDataException($"Invalid merged path: {relative}");
             var matches = Directory.EnumerateFileSystemEntries(path)
                 .Where(p => Path.GetFileName(p).Equals(part, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+            if (optional && matches.Length == 0) throw new FileNotFoundException(null, relative);
             if (matches.Length != 1 || (File.GetAttributes(matches[0]) & FileAttributes.ReparsePoint) != 0)
                 throw new InvalidDataException($"Missing, ambiguous or linked merged path: {relative}");
             path = matches[0];

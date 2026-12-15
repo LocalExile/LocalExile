@@ -10,7 +10,7 @@ public static partial class Game
     static void ScheduleBarrage(Player player, ProjectileSession session, ushort skill, int effect,
         double startedAt, double attackSeconds, ushort sequence, Func<bool> valid, Func<double, ProjectileUse> capture, Action? completed = null)
     {
-        if (ResolveProjectileDefinition(effect) is not { } definition) return;
+        if (ResolveProjectileDefinition(player, effect) is not { } definition) return;
         var stats = MergeSkillStats(CharacterPlayerStats(player), SupportedSkill(player, skill).Stats);
         int Get(uint key) => stats.GetValueOrDefault(key);
         bool arrows = FiresArrows(effect, Get(Stat.MainHandWeaponType), Get(Stat.SkillCanFireArrows));

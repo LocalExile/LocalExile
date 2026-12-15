@@ -170,7 +170,7 @@ public static partial class Game
         return PlacedKind(supported) is (false, false)
             && TotemVariety(player, effect, supported.Stats) is not null && TotemLimit(player, skill) > 0
             && (TotemAuras.ContainsKey(SkillsFor(player).EffectId(effect) ?? "")
-                || NativeProjectileTotem(player, effect) && ResolveProjectileDefinition(effect) is not null
+                || NativeProjectileTotem(player, effect) && ResolveProjectileDefinition(player, effect) is not null
                 // A dedicated totem skill the local path runs (TotemUseLocked): its own hit, the corpse meal or the taunt.
                 // A ranged attack totem is a ballista and Holy Flame Totem flies its own projectile: both place only
                 // through their own clause, so what that clause refuses (a ballista off a bow) stays refused, and

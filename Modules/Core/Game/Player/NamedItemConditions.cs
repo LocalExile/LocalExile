@@ -89,7 +89,7 @@ public static partial class Game
         {
             if (item is null) return false;
             for (int i = 0; i < item.Sockets.Count; i++)
-                if (item.Sockets[i].Gem is not null) return false;
+                if (item.Sockets[i].HasAnyGem) return false;
             return true;
         }
         bool Sockets(SocketColour a, SocketColour b)

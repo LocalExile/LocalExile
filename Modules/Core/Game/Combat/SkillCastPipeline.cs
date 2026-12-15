@@ -113,7 +113,7 @@ public static partial class Game
                 if (cost > 0 || lifeCost > 0)
                 {
                     if (lifeCost > 0) { state.PostPaymentScope?.Dispose(); state.PostPaymentScope = null; }
-                    if (UsesProjectileRuntime(state.Gem.Effect) || context.Leap is not null || state.ShieldCharge)
+                    if (UsesProjectileRuntime(state.Player, state.Gem.Effect) || context.Leap is not null || state.ShieldCharge)
                         ProjectilesFor(state.Player).Enqueue(() => SendSkillCost(state.Player, lifeCost, $"skill cost paid: {state.Gem.Name}"));
                     else
                         await SendSkillCost(state.Player, lifeCost,
@@ -343,7 +343,7 @@ public static partial class Game
             if (!state.CooldownUse.TryExecute(player, gem.Effect)) return false;
             if (!state.CooldownUse.Instant)
             {
-                if (UsesProjectileRuntime(gem.Effect) || context.Leap is not null || state.ShieldCharge)
+                if (UsesProjectileRuntime(player, gem.Effect) || context.Leap is not null || state.ShieldCharge)
                     ProjectilesFor(player).Enqueue(() => SendNativeCooldownRefresh(player));
                 else
                     await SendNativeCooldownRefresh(player);
@@ -353,7 +353,7 @@ public static partial class Game
         else if (gem.Name is not null && CooldownForSkill(player, skillId) is not null)
             return false;
         // Multi-use and unsupported cooldown mechanics retain their existing raw-deadline behavior.
-        else if (gem.Name is not null && SkillsFor(player).CooldownMs(gem.Effect, gem.Level) is int cooldown and > 0)
+        else if (gem.Name is not null && (baseSkill.ModGrant?.CooldownMs ?? SkillsFor(player).CooldownMs(gem.Effect, gem.Level)) is int cooldown and > 0)
         {
             double now = AreaTime(player);
             int key = CooldownKey(player, gem.Effect, skillId);
@@ -778,7 +778,14 @@ public static partial class Game
             double firstInterval = IsSnipe(gem.Effect) ? interval / 2 : IsIncinerate(SkillsFor(player).EffectId(gem.Effect))
                 ? interval * IncinerateFirstStageFraction : interval;
             player.NextChannelHitAt = AreaTime(player) + firstInterval;
+            var channel = SkillExecutionRegistry.Find(player, SkillsFor(player).EffectId(gem.Effect));
+            if (channel is not null && !StartModChannel(state, channel))
+            {
+                AbortStartedChannel(player, state.ChannelGeneration);
+                return false;
+            }
             _ = RunChannel(player, skillId, gem, state.Action, state.To, initialCostPaid: true);
+            if (channel is not null) return CompleteSupportedUse(true);
             if (IsDivineIre(player, gem.Effect) || IsStormbind(player, gem.Effect)
                 || IsFlameblast(SkillsFor(player).EffectId(gem.Effect))
                 || IsDeathWish(SkillsFor(player).EffectId(gem.Effect))
@@ -825,6 +832,9 @@ public static partial class Game
         }
         // The Portal skill: a town portal, as the Portal Scroll's, once its cast (2.5 s) is over.
         if (state.ActionToken is not null && !PlayerActionCurrent(player, state.Action)) return false;
+        if (!IsTotemSkill(player, skillId)
+            && SkillExecutionRegistry.Find(player, SkillsFor(player).EffectId(gem.Effect)) is { } registered)
+            return CompleteSupportedUse(ScheduleModSkill(state, registered.Id));
         if (gem.Name is not null)
             foreach (var handler in GameEvents.SkillCastAt.For(player))
                 if (handler(player, SkillsFor(player).EffectId(gem.Effect), skillId, state.To,

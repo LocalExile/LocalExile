@@ -18,6 +18,7 @@ public static partial class Game
     // Record the first paid use of a channel before asynchronous output. Under conn.Monsters.
     public static int BeginPaidChannel(Player player, ushort skill, int effect, int action, ushort sequence)
     {
+        FinishModChannel(player, player.ChannelGeneration, release: false);
         StartPaidChannelRecovery(player, player.PaidChannel, AreaTime(player));
         EndCycloneStages(player, player.ChannelGeneration, AreaTime(player));
         RetireDivineIre(player, player.ChannelGeneration);
@@ -43,6 +44,7 @@ public static partial class Game
         lock (LevelUpdatesFor(player).Gate)
         {
             if (player.ChannelGeneration != started) return;
+            FinishModChannel(player, started, release: false);
             ChannelHitSupports.Remove(player);
             double at = AreaTime(player);
             RetireChargedDashLocked(player, started);
@@ -535,7 +537,7 @@ public static partial class Game
             if (!TryBeginSkillCooldownUse(player, use.SkillId, gem.Effect, CooldownForSkill(player, use.SkillId), false,
                 () => { }, out var cooldownUse, actionToken: action, admit: ReachedAim))
                 return;
-            bool projectileRuntime = UsesProjectileRuntime(gem.Effect);
+            bool projectileRuntime = UsesProjectileRuntime(player, gem.Effect);
             if (projectileRuntime) _ = CastGemSkill(player, use.SkillId, stop, aim,
                 sequence: use.Slot, actionToken: action, cooldownUse: cooldownUse);
             bool acknowledged = false;
@@ -1507,7 +1509,7 @@ public static partial class Game
             LockstepAttackOver(player, action);
             double? swingAt = started ? begun : now;
             bool acknowledged = false;
-            bool projectileRuntime = UsesProjectileRuntime(gem.Effect);
+            bool projectileRuntime = UsesProjectileRuntime(player, gem.Effect);
             Task<bool>? attackTask = projectileRuntime ? CastGemSkill(player, use.SkillId, stop, target,
                 use.TargetId, sequence: use.Sequence, actionToken: action, cooldownUse: cooldownUse, swingAt: swingAt) : null;
             if (attackTask is { IsCompletedSuccessfully: true, Result: false }) return;
@@ -1700,7 +1702,7 @@ public static partial class Game
         }
         Action? startCharge = null;
         bool spellAcknowledged = false;
-        bool spellProjectileRuntime = UsesProjectileRuntime(gem.Effect) || leapSkill || shieldCharge;
+        bool spellProjectileRuntime = UsesProjectileRuntime(player, gem.Effect) || leapSkill || shieldCharge;
         double? immediateSwingAt = leap?.At ?? (immediateAttack || player.Connection.LockstepClient
             ? LockstepScheduledAt(player, castAt) : null);
         bool movedByCast = flickers && landing != stand || moves && chargeBonus == 0 && landing != stand;
@@ -1847,7 +1849,7 @@ public static partial class Game
         var equipment = ItemsOf(player).EquipmentSnapshot();
         var requirements = CurrentGemRequirements(player, equipment);
         var source = PlayerSkillSourcesAt(CharacterName(player), equipment, requirements.Inactive, LeagueFor(player),
-                GrantedSkillsOf(player), WornGrantedSkillsOf(player, equipment))
+                GrantedSkillsOf(player), WornGrantedSkillsOf(player, equipment), ModGrantsFor(player))
             .FirstOrDefault(s => s.Id == skillId && s.Effect == effect && s.Active);
         if (source is null || !IsDashMovementEffect(SkillsFor(player).EffectId(effect))) return null;
         supported = SupportedSkillAt(player, skillId, requirements);
@@ -1857,7 +1859,7 @@ public static partial class Game
             || TravelSkillsExceptDashDisabled(player, effect, skillId) is not null
             || WeaponRestricted(player, effect) is not null
             || SkillsFor(player).EffectId(effect) is { } effectId
-                && ProjectileDefinition(effectId)?.Unavailable?.Invoke(player) is not null)
+                && ProjectileDefinition(player, effectId)?.Unavailable?.Invoke(player) is not null)
             return null;
         return source;
     }
@@ -2299,7 +2301,7 @@ public static partial class Game
         {
             // A self buff aimed at empty ground uses 0x190 too; it still applies at its caster.
             string? effect = SkillsFor(player).EffectId(gem.Effect);
-            if (IsMineDetonation(effect) || effect == FocusEffect)
+            if (IsMineDetonation(effect) || effect == FocusEffect || SkillExecutionRegistry.Has(player, effect))
             {
                 if (aim.X < player.Layout.GridW && aim.Y < player.Layout.GridH)
                     await UseInstantSkill(player, skillId, null, player.Walk.Position(AreaTime(player)), ((int)aim.X, (int)aim.Y));
@@ -2991,7 +2993,7 @@ public static partial class Game
         double reoccurrenceMore = Math.Max(0, 1 + GolemStat(supported.Stats, Stat.SupportSpellRapidFireRepeatUseDamagePlusPctFinal) / 100d);
         int reoccurrenceBonusPerStep = seals > 0
             ? GolemStat(CharacterPlayerStats(player), Stat.AlternateAscendancyRapidFireSupportUseDamagePlusPctFinalPerReoccurance) : 0;
-        if (UsesProjectileRuntime(gem.Effect) && !IsVolcanicFissure(gem.Effect) && !IsDirectedFissure(SkillsFor(player).EffectId(gem.Effect))
+        if (UsesProjectileRuntime(player, gem.Effect) && !IsVolcanicFissure(gem.Effect) && !IsDirectedFissure(SkillsFor(player).EffectId(gem.Effect))
             && !CremationEffect(SkillsFor(player).EffectId(gem.Effect)))
             return ScheduleGemProjectile(player, skillId, gem, to,
                 actionToken ?? cooldownUse?.ActionToken ?? player.ActionCount, recoveryGeneration, cooldownUse, criticalRoll,
@@ -3643,6 +3645,7 @@ public static partial class Game
                 if (!Running()) { await SendPlayerMana(player, "channel stopped"); return; }
                 if (cost > 0 || lifeCost > 0) await SendSkillCost(player, lifeCost, $"channel cost {cost} mana, {lifeCost} life");
                 if (!Running()) return;
+                if (TickModChannel(player, generation)) continue;
                 // Winter Orb's orb pelts nearby enemies on its own loop (WinterOrb.cs); it does not sweep around the
                 // player. This cast tick only builds a stage, so a faster caster charges the orb sooner.
                 if (IsWinterOrb(gem.Effect))
@@ -3717,6 +3720,7 @@ public static partial class Game
             // Winter Orb's orb outlives its channel (WinterOrb.cs): it keeps firing on its decaying stages until the
             // duration they leave runs out, and death or an area change retires it with the connection. It has no object
             // of its own to remove: the client draws the orb from the stage buff.
+            FinishModChannel(player, generation, release: false);
             if (orbEffect != 0) WinterOrbRelease(player, generation, action);
             if (snipe) await FinishSnipe(player, generation, action);
             if (scourge) RetireScourgeChannel(player, generation, action);
@@ -3792,6 +3796,11 @@ public static partial class Game
 
     static bool ApplyChannelAim(Player player, int x, int y, double at)
     {
+        if (ModChannels.TryGetValue(player, out var channel) && channel.Generation == player.ChannelGeneration)
+        {
+            ModChannels.AddOrUpdate(player, channel with { Use = channel.Use with { Aim = (x, y) } });
+            return true;
+        }
         bool dashAimed = AimChargedDash(player, (x, y), at);
         AimChannelTriggers(player, (x, y));
         if (player.ProjectileRuntime is ProjectileSession { LyciaChannel: { } lycia }
@@ -3913,6 +3922,7 @@ public static partial class Game
                 FinishLyciaChannel(session, lycia, GameServer.Core.Projectiles.ProjectileRuntime.Time(at));
         lock (LevelUpdatesFor(player).Gate)
         {
+            FinishModChannel(player, player.ChannelGeneration, release: true);
             var landing = ReleaseChargedDashLocked(player, at);
             ReleaseDivineIreLocked(player, at, lycia);
             landing ??= ReleaseStormbindLocked(player, at);

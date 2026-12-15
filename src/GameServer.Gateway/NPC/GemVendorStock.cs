@@ -7,6 +7,19 @@ using GameServer.Core;
 /// </summary>
 public sealed class GemVendorStock
 {
+    public sealed record Offer(string Vendor, string BaseTypeId, string? RequiredFlag = null,
+        int? ClassRow = null, int MinimumLevel = 1, bool HardMode = false);
+
+    static readonly GameEvent<Func<Offer>> overlays = new();
+
+    public static IDisposable Register(string owner, Offer offer)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        ArgumentException.ThrowIfNullOrWhiteSpace(offer.Vendor);
+        ArgumentException.ThrowIfNullOrWhiteSpace(offer.BaseTypeId);
+        return GameEventOwners.Own(owner, overlays.Add(owner, () => offer));
+    }
+
     readonly ItemCatalog items;
     readonly QuestRewardCatalog rewards;
     readonly NpcCatalog npcs;
@@ -93,13 +106,30 @@ public sealed class GemVendorStock
         if ((lilly && !hideoutLilly && !flags.Contains(LillyUnlock)) || (siosa && !flags.Contains(SiosaUnlock))) return [];
         rules ??= LeagueRules.Standard;
         if (!rules.SellsGemsAt(npcId)) return [];
+        IEnumerable<int> AdditionalRows()
+        {
+            if (!overlays.Any) yield break;
+            string name = lilly ? "Lilly" : npcId.Split('/')[^1].Replace("Town", "", StringComparison.Ordinal);
+            foreach (var read in overlays.All)
+            {
+                var offer = read();
+                if (offer.HardMode != hardMode || level < offer.MinimumLevel
+                    || offer.ClassRow is int required && required != classRow
+                    || offer.RequiredFlag is string flag && !flags.Contains(flag)
+                    || !(offer.Vendor.Equals(name, StringComparison.OrdinalIgnoreCase)
+                        || offer.Vendor.Equals(npcId, StringComparison.OrdinalIgnoreCase))) continue;
+                if (items.ById(offer.BaseTypeId) is { Supported: true } type
+                    && items.Gem(type) is { Variants.Count: > 0 } gem
+                    && rules.AllowsGemEffect(skills.EffectId(gem.Variants[0].Effect))) yield return type.Row;
+            }
+        }
         // The HardMode index lists what its vendor exchanges.
         if (hardMode)
-            return [.. sellable.Values.Intersect(hardModeRows).Where(row => items.Row(row) is { } type
+            return [.. sellable.Values.Intersect(hardModeRows).Union(AdditionalRows()).Where(row => items.Row(row) is { } type
                 && rules.AllowsGemBase(type.Id)
                 && items.Gem(type) is { Variants.Count: > 0 } gem && (rules.SellsSupportGems || !gem.IsSupport)
                 && skills.PlayerLevelReq(gem.Variant(0).Effect, 1) <= level).Order()];
-        if (lilly) return Filter(VendorCatalog.Default.Gems("Lilly Roth")
+        if (lilly) return Filter((VendorCatalog.Default?.Gems("Lilly Roth") ?? [])
             .Where(rule => sellable.ContainsKey(rule.Base)).Select(rule => sellable[rule.Base]).Distinct().Order());
         var available = npcs.AvailableOrNextRewards(flags);
         bool Done(int row) => available.Contains(row) || rewards.Find(row)?.TakenFlag is { } taken && flags.Contains(taken);
@@ -107,7 +137,7 @@ public sealed class GemVendorStock
             : npcId.Contains("/Act3/") ? "Clarissa" : npcId.Contains("/Act4/") ? "Petarus and Vanja" : "";
         if (siosa) vendor = "Siosa";
         var catalog = VendorCatalog.Default;
-        if (catalog is null) return [];
+        if (catalog is null) return Filter([]);
         var act1To3Offers = act1To3OffersByBase;
         if (act1To3Offers is null)
             act1To3OffersByBase = act1To3Offers = BuildAct1To3Offers(catalog);
@@ -132,7 +162,7 @@ public sealed class GemVendorStock
         }
         return Filter(rows);
 
-        IReadOnlyList<int> Filter(IEnumerable<int> selectedRows) => [.. selectedRows.Where(row =>
+        IReadOnlyList<int> Filter(IEnumerable<int> selectedRows) => [.. selectedRows.Union(AdditionalRows()).Order().Where(row =>
             items.Row(row) is { } type && rules.AllowsGemBase(type.Id)
             && (rules.SellsSupportGems || items.Gem(type)?.IsSupport != true)
             && (!rules.GemVendorsFollowLevel
@@ -141,6 +171,7 @@ public sealed class GemVendorStock
 
     static IReadOnlySet<int> HardModeGemRows(string folder)
     {
+        if (!ClientTables.Has("SkillGems") || !ClientTables.Has("IndexableSkillGems")) return new HashSet<int>();
         var gems = ClientTables.Table("SkillGems");
         return ClientTables.Table("IndexableSkillGems").Where(r => !r.IsNull("IndexRuthless"))
             .SelectMany(r => r.Ints("SkillGem2"))

@@ -33,6 +33,7 @@ public static partial class Game
         ItemGrant = 1 << 9,
         // Item grants can release any route a Triggerable spell uses (item trigger supports) plus worn/implicit grants.
         SpellOrItem = Spell | ItemGrant,
+        All = SpellOrItem | Automation | Autoexertion | BowAttack | WarcryItem | Hextouch | MarkOnHit,
     }
 
     internal enum TriggerPayloadKind
@@ -76,6 +77,7 @@ public static partial class Game
         DarkBargain,
         Affliction,
         HitSpell,
+        Registered,
     }
 
     internal readonly record struct TriggerPayloadLookup(Player Player, ushort SkillId, SupportedGem Gem, string? Effect);
@@ -165,6 +167,19 @@ public static partial class Game
     // Unmatched effects return an explicit no-executor reason (totem type, inbuilt trigger row, bow attack, or effect).
     static readonly TriggerPayloadRoute[] TriggerPayloadRoutes =
     [
+        new("registered", TriggerPayloadKind.Registered, TriggerPayloadSources.All,
+            l => SkillExecutionRegistry.Find(l.Player, l.Effect) is not null,
+            c =>
+            {
+                if (SkillExecutionRegistry.Find(c.Player, SkillsFor(c.Player).EffectId(c.Gem.Effect)) is not { Id: var registration }) return null;
+                return () =>
+                {
+                    bool ran = c.Current() && RunModSkill(new(c.Player, c.SkillId, c.Gem,
+                        c.BrandOrigin ?? c.Player.Walk.Position(AreaTime(c.Player)), c.Aim, c.PreferredTarget,
+                        c.Options.ActionToken?.Sequence ?? 0, SkillDelivery.Trigger, c.Player.Id), registration);
+                    c.Options.ReleaseCompleted?.Invoke(ran);
+                };
+            }),
         new("jun-blood-rage", TriggerPayloadKind.JunBloodRageGrant, TriggerPayloadSources.SpellOrItem,
             l => l.Gem.WornGrant is { EffectId: JunBloodRageEffect },
             PrepareJunBloodRageRoute,
@@ -249,7 +264,7 @@ public static partial class Game
             PrepareFallingStormRoute),
         new("projectile", TriggerPayloadKind.Projectile,
             TriggerPayloadSources.SpellOrItem | TriggerPayloadSources.BowAttack,
-            l => UsesProjectileRuntime(l.Gem.Effect) && ResolveProjectileDefinition(l.Gem.Effect) is not null
+            l => UsesProjectileRuntime(l.Player, l.Gem.Effect) && ResolveProjectileDefinition(l.Player, l.Gem.Effect) is not null
                 && SkillHitPlan.ForSkill(SkillsFor(l.Player), l.Gem.Effect, l.Gem.Level, l.Gem.Quality).CanHit,
             PrepareProjectileRoute),
         new("spatial-spell", TriggerPayloadKind.SpatialSpell, TriggerPayloadSources.SpellOrItem,

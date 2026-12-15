@@ -85,7 +85,7 @@ public static partial class Game
         int variant = info.Variant(gem.GemVariant).Index;
         int filled = 0;
         for (int i = 0; i < host.Sockets.Count; i++)
-            if (host.Sockets[i].Gem is not null) filled++;
+            if (host.Sockets[i].HasAnyGem) filled++;
 
         bool inRedSocket = socket >= 0 && socket < host.Sockets.Count
             && host.Sockets[socket].Colour == SocketColour.Red;

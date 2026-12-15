@@ -11,6 +11,8 @@ public static partial class Game
     sealed record SkillUseModifiers
     {
         public static readonly SkillUseModifiers Default = new();
+        public SkillDelivery Delivery { get; init; }
+        public uint Emitter { get; init; }
 
         // Damage & ailment multipliers / flat additions
         public double DamageMore { get; init; } = 1;

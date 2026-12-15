@@ -33,7 +33,7 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
         if (rarity < (int)ItemRarity.Magic || rarity > OperationsData.DisenchantMaxRarity)
             return "only Magic, Rare, or Unique items can be disenchanted";
         foreach (var s in item.Sockets)
-            if (s.Gem is not null) return "remove socketed gems before disenchanting";
+            if (s.HasAnyGem) return "remove socketed gems before disenchanting";
         return null;
     }
 

@@ -36,7 +36,7 @@ static class HeistEnchantments
         if (ItemModStats.IsLockedByCorruption(item, mods) || item.Mirrored || item.Vestigial || type.Unmodifiable) return null;
         if (weapon ? !type.Components.Contains("Weapon") || type.Class == "Fishing Rod" : type.Class != "Body Armour") return null;
         // Refuse items with socketed gems upfront so socket trimming, recolouring or relinking never corrupts them.
-        if (item.Sockets.Any(s => s.Gem is not null)) return null;
+        if (item.Sockets.Any(s => s.HasAnyGem)) return null;
 
         string prefix = weapon ? "WeaponEnchantmentHeist" : "ArmourEnchantmentHeist";
         var currentEnchants = new HashSet<ushort>();
@@ -96,7 +96,7 @@ static class HeistEnchantments
         int before = ordinary.Count;
         if (ordinary.Count > limit)
         {
-            if (ordinary.Skip(limit).Any(s => s.Gem is not null)) return null;
+            if (ordinary.Skip(limit).Any(s => s.HasAnyGem)) return null;
             ordinary.RemoveRange(limit, ordinary.Count - limit);
         }
         var requirements = catalog.Requirements(type);

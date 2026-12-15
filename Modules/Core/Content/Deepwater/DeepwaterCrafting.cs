@@ -179,7 +179,7 @@ public static class DeepwaterCrafting
         if (item.Mirrored) return "mirrored items cannot be Allflame crafted";
         if (item.Vestigial) return "vestigial items cannot be Allflame crafted";
         if (item.Foreseeing) return "items with Hinekora's Lock cannot be Allflame crafted";
-        if (item.Sockets.Any(s => s.Gem is not null)) return "remove socketed gems before Allflame crafting";
+        if (item.Sockets.Any(s => s.HasAnyGem)) return "remove socketed gems before Allflame crafting";
         if (item.HeaderFlags != 0) return "contraband items cannot be Allflame crafted";
         return null;
     }

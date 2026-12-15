@@ -376,7 +376,7 @@ public static partial class Game
             PlacedWeaponThrowSpeed(player, get, mine));
         int barrage = get(Stat.SupportBarrageTrapAndMineThrowingTimePlusPctFinalPerProjectileFired);
         if (barrage > 0)
-            duration *= 1 + (double)barrage * BarrageTimingProjectileCount(effect, get) / 100;
+            duration *= 1 + (double)barrage * BarrageTimingProjectileCount(player, effect, get) / 100;
         return Math.Max(TickSeconds, duration * MineThrowTimeMultiplier(mineCount) / PlayerActionFactor(player));
     }
 
@@ -1397,6 +1397,16 @@ public static partial class Game
             releaseMore *= Math.Max(0, 1 + (caster.GetValueOrDefault(key) + (long)placed.Own.GetValueOrDefault(key)) / 100d);
         }
         string? effect = SkillsFor(player).EffectId(placed.Effect);
+        if (SkillExecutionRegistry.Find(player, effect) is { Id: var registration })
+        {
+            if (!currentSkill || !GemSourceLifetimeCurrentLocked(player, placed.Skill, placed.Effect, placed.Source)) return;
+            var destination = triggeringEnemy.Value?.Walk.Position(now) ?? placed.At;
+            PlacedActionRecords(bytes, placed.Id, placed.At, destination, 0x4000, ushort.MaxValue, player.MonsterOrderFlags);
+            RunModSkill(new(player, placed.Skill, SupportedSkill(player, placed.Skill) with { Stats = placed.Own },
+                placed.At, destination, triggeringEnemy.Key, ushort.MaxValue, placed.Mine ? SkillDelivery.Mine : SkillDelivery.Trap,
+                placed.Id, DamageMore: releaseMore), registration);
+            return;
+        }
         bool bear = effect is "BearTrap" or "BearTrapAltX" or "BearTrapRoyale";
         bool pyroclast = IsPyroclastMine(effect);
         double radius = SkillRadius(player, placed.Own, spell: true, placed.Effect);
@@ -1447,7 +1457,7 @@ public static partial class Game
         }
         bool rainSkill = !bear && currentSkill && ArrowRain(SkillsFor(player).EffectId(placed.Effect));
         bool projectile = !bear && currentSkill
-            && UsesProjectileRuntime(placed.Effect) && ResolveProjectileDefinition(placed.Effect) is not null;
+            && UsesProjectileRuntime(player, placed.Effect) && ResolveProjectileDefinition(player, placed.Effect) is not null;
         KeyValuePair<uint, SpawnedMonster> target = default;
         (int X, int Y) aim = placed.At;
         bool locusAim = placed.Mine && GolemStat(placed.Own, Stat.SupportLocusMineMinesAlwaysTargetYourLocation) != 0;

@@ -39,7 +39,7 @@ public readonly record struct CastAnimationClip(string Name, uint Index, int Len
 /// swings the two halves of doublestrike_sword), with the ACT's attack_time budget; <see cref="DefaultAttackClip"/>
 /// says when its contact plays.
 /// </summary>
-public sealed class AnimationContacts
+public sealed partial class AnimationContacts
 {
     /// <summary>The Witch's spell_projectile fraction, used when the file or the animation is missing.</summary>
     public const double DefaultSpellRelease = 599.0 / 1066;
@@ -64,7 +64,7 @@ public sealed class AnimationContacts
     /// delete (neither).</summary>
     private readonly record struct ActEntry(string? Animation, string? Alias, double? BudgetSeconds);
 
-    private readonly Dictionary<string, ActorAnimations> _byAo;
+    private readonly Dictionary<string, ActorAnimations> stock;
 
     public AnimationClip? RunClip(string animatedObject, WeaponProfile weapon)
     {
@@ -80,7 +80,7 @@ public sealed class AnimationContacts
     public AnimationContacts() : this(ClientTables.TableOrNull) { }
 
     /// <summary>The rigs in the animation_* tables <paramref name="tables"/> gives by name (null: none), for a test.</summary>
-    public AnimationContacts(Func<string, ClientTable?> tables) => _byAo = Load(tables);
+    public AnimationContacts(Func<string, ClientTable?> tables) => stock = Load(tables);
 
     /// <summary>When in a spell cast its projectile leaves, as a fraction of the cast: the class's spell_projectile
     /// animation (wand, unarmed, then any), else any spell animation's contact.</summary>

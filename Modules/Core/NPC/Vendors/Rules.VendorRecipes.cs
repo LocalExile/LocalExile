@@ -816,7 +816,7 @@ sealed partial class VendorRecipes
         }
     }
 
-    static bool Empty(Item i) => i.Sockets.All(s => s.Gem is null);
+    static bool Empty(Item i) => i.Sockets.All(s => !s.HasAnyGem);
     static bool Weapon(ItemCatalog.BaseType t) => t.Components.Contains("Weapon") && t.Class != "FishingRod";
     static bool TwoHanded(ItemCatalog.BaseType t) => t.Class is "Bow" or "Staff" or "Warstaff" || t.Class.StartsWith("Two Hand");
     static bool Armour(ItemCatalog.BaseType t) => t.Class is "Helmet" or "Body Armour" or "Gloves" or "Boots" or "Shield";

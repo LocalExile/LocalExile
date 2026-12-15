@@ -179,7 +179,7 @@ public static class RitualOmens
             bool blockedByAbyssOnly = abyss.Length > 0
                 && ItemModStats.Local(target, catalog.Mods).ContainsKey(Stat.LocalCannotHaveNonAbyssalSockets);
             if (!blockedByAbyssOnly && maxSockets > 0 && target.Sockets.Count < Math.Min(maxSockets, capacity)
-                && target.Sockets.All(s => s.Gem is null))
+                && target.Sockets.All(s => !s.HasAnyGem))
             {
                 // As with a Jeweller's Orb, kept sockets keep their colours and the added ones are white.
                 var ordinary = target.Sockets.Where(s => s.Colour != SocketColour.Abyss).ToArray();
