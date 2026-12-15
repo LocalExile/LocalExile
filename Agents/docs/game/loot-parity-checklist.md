@@ -111,7 +111,7 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 ## Encounter-only uniques without an encounter source (E4.3, 2026-12-11)
 
 `unique_items.encounter_only = 1` keeps a unique out of the global pool, Orb of Chance, Ritual, Ultimatum and Deepwater,
-so it drops only where an encounter names it. Counted on world.db plus the pending updates: 709 names (the
+so it drops only where an encounter names it. Counted on world.db plus the pending updates: 668 names in 683 rows (the
 2026-12-11 audit below still sums 632). A source is an
 enabled row in `drop_boss_pools`, `drop_boss_items` or `drop_reward_pools`, a `valdo_box_outcomes` or
 `encounter_jewel_drop_overrides` row, or an enabled divination card's reward (`divination_card_rewards`, or a member of
@@ -140,6 +140,7 @@ regular Elder (its single-curse variants are not modelled) and Lycia's four reli
 drops belong to the Sanctum module (`SanctumEncounter.CompleteSanctumRun`), so `Lycia2Boss` has no enabled rows.
 Ahuatotli, Aul, Kurgal, Amanamu, Ulaman and Venarius (regular and Uber) pools follow the wiki's kill samples (Tecrod's
 Gaze and The Apostate now drop; Ahkeli's Mountain is in Ahuatotli's pool and Uzaza's Mountain in Kurgal's, and neither
-the Delve city bosses nor Kurgal spawn yet). Nine uniques that drop
+the Delve city bosses nor Kurgal spawn yet). Eight uniques that drop
 anywhere in 3.29 were `encounter_only` (the five Harbinger uniques of 3.28.0, Storm's Gift, Dead Reckoning, Unending
-Hunger, Doryani's Catalyst) and are back in the global pool, at their tier's weight.
+Hunger) and are back in the global pool, at their tier's weight; Doryani's Catalyst returned to `encounter_only = 1`
+as an Atziri boss drop.

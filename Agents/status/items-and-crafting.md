@@ -38,10 +38,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   cards by area tag, scarabs, stacked drops, and class/ilvl-bounded socket counts and one-socket implicits.
   The 15 scarabs no longer obtainable in 3.29 (poewiki; e.g. the Harbinger scarabs, Scarab of Hunted Traitors) are out
   of the 3.29 scarab pool, and Cameria's Cut, More is Never Enough and The Deal no longer give them.
-  The pending world update marks 19 drop-restricted uniques encounter-only and adds 24 card sources; Delirium
-  mirror/Simulacrum reward pools follow the drop tables/pools (retired Delirium Orbs disabled); Breach Hive, Hive
-  Fortress and Hive Colony drop legacy breachstones from `breach_hive_legacy_breachstones`; Deepwater Captainsbane and
-  Filthscrabble roll Dread Captain's Cutlass and The Draugur's Lantern.
+  Drop-pool placement marks 19 drop-restricted uniques encounter-only and adds 14 card sources + Ziggurat Catarina's
+  Nook's Crown pool row; Delirium mirror/Simulacrum rewards roll weighted from drop tables/pools (retired orbs off);
+  Breach Hive/Fortress/Colony drop legacy breachstones; Deepwater Captainsbane and Filthscrabble roll their uniques.
   Docs: [15](../docs/protocol/15-progression.md) §3, [drop data](../docs/dev/drop-data-schema.md).
 - Stacked Decks: right-click draws one card to the cursor; Ctrl + right-click draws one into the inventory and names it
   in chat, Shift + right-click drops one on the ground (C→S 0x57 flag 1 / 2, from inventory or stash). The card is

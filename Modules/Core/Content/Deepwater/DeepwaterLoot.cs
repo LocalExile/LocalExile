@@ -1264,13 +1264,16 @@ internal static class DeepwaterLoot
                     drops, catalog, uniques, in capturedRules, monsterLevel, monsterRarity, rng, uniqueWeight));
             }
         }
-        if (roll.Monster.VarietyId.Equals(DeepwaterCursedDucats.CaptainsbaneVariety, StringComparison.Ordinal))
+        if (roll.Monster.Rarity == MonsterRarity.Unique)
         {
-            if (rng.NextDouble() < MinibossUniqueChance.Value) roll.Items.Add("Dread Captain's Cutlass");
-        }
-        else if (roll.Monster.VarietyId.Equals(DeepwaterCursedDucats.FilthscrabbleVariety, StringComparison.Ordinal))
-        {
-            if (rng.NextDouble() < MinibossUniqueChance.Value) roll.Items.Add("The Draugur's Lantern");
+            if (roll.Monster.VarietyId.Equals(DeepwaterCursedDucats.CaptainsbaneVariety, StringComparison.Ordinal))
+            {
+                if (rng.NextDouble() < MinibossUniqueChance.Value) roll.Items.Add("Dread Captain's Cutlass");
+            }
+            else if (roll.Monster.VarietyId.Equals(DeepwaterCursedDucats.FilthscrabbleVariety, StringComparison.Ordinal))
+            {
+                if (rng.NextDouble() < MinibossUniqueChance.Value) roll.Items.Add("The Draugur's Lantern");
+            }
         }
         int stacks;
         lock (run.Gate) stacks = run.GoldenLanterns.GetValueOrDefault(CharacterName(roll.Player));

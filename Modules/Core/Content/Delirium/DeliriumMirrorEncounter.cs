@@ -1077,58 +1077,92 @@ public sealed class DeliriumMirrorEncounter
         state.UnlockRewardTiles(state.Rewards.Length + state.MapCompletionRewardTypes);
     }
 
-    static readonly ConditionalWeakTable<ItemCatalog, DropRevisionBases> ClusterJewelBases = [];
-    static readonly ConditionalWeakTable<ItemCatalog, DropRevisionBases> DeliriumOrbBases = [];
+    static readonly ConditionalWeakTable<ItemCatalog, DropSnapshotBases> ClusterJewelBases = [];
+    static readonly ConditionalWeakTable<ItemCatalog, DropSnapshotBases> DeliriumOrbBases = [];
     static readonly ConditionalWeakTable<UniqueCatalog, UniqueCatalog.Definition[]> UniqueClusterJewels = [];
 
-    sealed class DropRevisionBases
+    sealed class WeightedBases((string Id, double Weight)[] entries)
     {
-        sealed record Cached(long Revision, string[] Bases);
+        public static readonly WeightedBases Empty = new([]);
+        readonly (string Id, double Weight)[] _entries = entries;
+        readonly double _total = entries.Sum(e => e.Weight);
+
+        public bool Any => _entries.Length > 0;
+
+        public string Pick(Random rng)
+        {
+            if (_total <= 0) return _entries[rng.Next(_entries.Length)].Id;
+            double roll = rng.NextDouble() * _total;
+            for (int i = 0; i < _entries.Length; i++)
+            {
+                double w = _entries[i].Weight;
+                if (roll < w) return _entries[i].Id;
+                roll -= w;
+            }
+            return _entries[^1].Id;
+        }
+    }
+
+    sealed class DropSnapshotBases
+    {
+        sealed record Cached(DropDataProvider.Snapshot Snapshot, WeightedBases Bases);
         Cached? _cached;
 
-        public string[] At(long revision, Func<string[]> build)
+        public WeightedBases For(ItemCatalog catalog, DropDataProvider.Snapshot snapshot,
+            Func<ItemCatalog, DropDataProvider.Snapshot, WeightedBases> build)
         {
             var cached = Volatile.Read(ref _cached);
-            if (cached is not null && cached.Revision == revision) return cached.Bases;
-            var bases = build();
-            Volatile.Write(ref _cached, new Cached(revision, bases));
+            if (cached is not null && ReferenceEquals(cached.Snapshot, snapshot)) return cached.Bases;
+            var bases = build(catalog, snapshot);
+            Volatile.Write(ref _cached, new Cached(snapshot, bases));
             return bases;
         }
     }
 
-    static string[] ClusterBases(Player player) => CachedDropBases(ClusterJewelBases, ItemsFor(player), ClusterBasesOf);
+    static WeightedBases ClusterBases(Player player) => CachedDropBases(ClusterJewelBases, ItemsFor(player), ClusterBasesOf);
 
     // No Delirium Orbs drop inside a delirious map (ESTIMATED: project tracker rule, no patch-note source). No client.db
     // mod carries map_delirium_no_delirium_orbs, so this gates on the delirious-map check instead of that stat.
-    static string[] OrbBases(Player player) => IsDeliriousMap(player) ? [] : CachedDropBases(DeliriumOrbBases, ItemsFor(player), OrbBasesOf);
+    static WeightedBases OrbBases(Player player) => IsDeliriousMap(player) ? WeightedBases.Empty : CachedDropBases(DeliriumOrbBases, ItemsFor(player), OrbBasesOf);
 
-    static string[] CachedDropBases(ConditionalWeakTable<ItemCatalog, DropRevisionBases> cache, ItemCatalog catalog,
-        Func<ItemCatalog, DropDataProvider.Snapshot, string[]> build)
+    static WeightedBases CachedDropBases(ConditionalWeakTable<ItemCatalog, DropSnapshotBases> cache, ItemCatalog catalog,
+        Func<ItemCatalog, DropDataProvider.Snapshot, WeightedBases> build)
     {
-        long revision = DropDataProvider.Default.Revision;
         var snapshot = DropDataProvider.Default.Current;
-        return cache.GetValue(catalog, _ => new DropRevisionBases()).At(revision, () => build(catalog, snapshot));
+        return cache.GetValue(catalog, static _ => new DropSnapshotBases()).For(catalog, snapshot, build);
     }
 
-    static string[] ClusterBasesOf(ItemCatalog catalog, DropDataProvider.Snapshot snapshot)
+    static WeightedBases ClusterBasesOf(ItemCatalog catalog, DropDataProvider.Snapshot snapshot)
     {
         var disabled = DisabledBaseIds(snapshot);
         if (!snapshot.RewardPoolsOrEmpty.TryGetValue("delirium_cluster_jewels", out var rows))
-            return [.. catalog.All.Where(t => t.Supported && t.Cluster is not null && !disabled.Contains(t.Id)).Select(t => t.Id)];
-        return [.. rows.Where(row => row.Enabled && row.Weight > 0).Select(row => row.EntryId)
-            .Where(id => !disabled.Contains(id) && catalog.Find(id) is { Supported: true }).Distinct()];
+            return new([.. catalog.All.Where(t => t.Supported && t.Cluster is not null && !disabled.Contains(t.Id)).Select(t => (t.Id, 1.0))]);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var entries = new List<(string Id, double Weight)>(rows.Count);
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            if (!row.Enabled || row.Weight <= 0 || disabled.Contains(row.EntryId)) continue;
+            if (catalog.Find(row.EntryId) is not { Supported: true } || !seen.Add(row.EntryId)) continue;
+            entries.Add((row.EntryId, row.Weight));
+        }
+        return new([.. entries]);
     }
 
-    static string[] OrbBasesOf(ItemCatalog catalog, DropDataProvider.Snapshot snapshot)
+    static WeightedBases OrbBasesOf(ItemCatalog catalog, DropDataProvider.Snapshot snapshot)
     {
         var disabled = DisabledBaseIds(snapshot);
         if (!snapshot.ItemWeights.Keys.Any(key => key.Category == "delirium-orb"))
-            return [.. catalog.All.Where(t => t.Supported && !disabled.Contains(t.Id) && DeliriumOrbs.Obtainable(t.Id)).Select(t => t.Id)];
-        return [.. snapshot.ItemWeights
-            .Where(pair => pair.Key.Category == "delirium-orb" && pair.Value.Enabled && pair.Value.Weight > 0)
-            .Select(pair => pair.Key.ItemId)
-            .Where(id => !disabled.Contains(id) && DeliriumOrbs.Obtainable(id) && catalog.Find(id) is { Supported: true })
-            .Distinct()];
+            return new([.. catalog.All.Where(t => t.Supported && !disabled.Contains(t.Id) && DeliriumOrbs.Obtainable(t.Id)).Select(t => (t.Id, 1.0))]);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var entries = new List<(string Id, double Weight)>();
+        foreach (var ((category, id), row) in snapshot.ItemWeights)
+        {
+            if (category != "delirium-orb" || !row.Enabled || row.Weight <= 0 || disabled.Contains(id)) continue;
+            if (!DeliriumOrbs.Obtainable(id) || catalog.Find(id) is not { Supported: true } || !seen.Add(id)) continue;
+            entries.Add((id, row.Weight));
+        }
+        return new([.. entries]);
     }
 
     static HashSet<string> DisabledBaseIds(DropDataProvider.Snapshot snapshot) =>
@@ -1170,12 +1204,12 @@ public sealed class DeliriumMirrorEncounter
             || stats.GetValueOrDefault(Stat.MapDeliriumNoSplinters) > 0;
         if (boss)
         {
-            if (clusters.Length > 0)
+            if (clusters.Any)
             {
-                drop.RolledItems.Add(clusters[rng.Next(clusters.Length)]);
+                drop.RolledItems.Add(clusters.Pick(rng));
                 int extraBossClusterPct = stats.GetValueOrDefault(Stat.MapAfflictionUniqueMonstersHavePctChanceToDropClusters);
                 if (extraBossClusterPct > 0 && rng.NextDouble() < extraBossClusterPct / 100.0)
-                    drop.RolledItems.Add(clusters[rng.Next(clusters.Length)]);
+                    drop.RolledItems.Add(clusters.Pick(rng));
             }
             var uniqueClusters = UniqueClusters(drop.Player);
             if (uniqueClusters.Length > 0)
@@ -1193,11 +1227,11 @@ public sealed class DeliriumMirrorEncounter
                 && rng.Next(100) < bossOrbPct)
             {
                 var orbs = OrbBases(drop.Player);
-                if (orbs.Length > 0) drop.RolledItems.Add(orbs[rng.Next(orbs.Length)]);
+                if (orbs.Any) drop.RolledItems.Add(orbs.Pick(rng));
             }
             return;
         }
-        if (clusters.Length > 0)
+        if (clusters.Any)
         {
             double baseChance = (drop.Monster.Rarity switch
             {
@@ -1209,18 +1243,18 @@ public sealed class DeliriumMirrorEncounter
             double multiplier = 1.0
                 + Math.Max(0, stats.GetValueOrDefault(Stat.MapDeliriumMonsterClusterJewelDropChancePermyriad)) / 10_000.0;
             if (rng.NextDouble() < baseChance * multiplier)
-                drop.RolledItems.Add(clusters[rng.Next(clusters.Length)]);
+                drop.RolledItems.Add(clusters.Pick(rng));
             if (drop.Monster.Rarity == MonsterRarity.Unique
                 && stats.GetValueOrDefault(Stat.MapAfflictionUniqueMonstersHavePctChanceToDropClusters) is int uniqClusterPct and > 0
                 && rng.NextDouble() < uniqClusterPct / 100.0)
-                drop.RolledItems.Add(clusters[rng.Next(clusters.Length)]);
+                drop.RolledItems.Add(clusters.Pick(rng));
         }
         if (!unendingNightmare && drop.Monster.Rarity == MonsterRarity.Unique
             && stats.GetValueOrDefault(Stat.MapAfflictionUniqueMonstersHavePctChanceToDropDeliriumOrbs) is int uniqOrbPct and > 0
             && rng.Next(100) < uniqOrbPct)
         {
             var orbs = OrbBases(drop.Player);
-            if (orbs.Length > 0) drop.RolledItems.Add(orbs[rng.Next(orbs.Length)]);
+            if (orbs.Any) drop.RolledItems.Add(orbs.Pick(rng));
         }
     }
 

@@ -1,6 +1,6 @@
 -- Drop-pool placement corrections for world.db:
 -- 1) Mark the 19 drop-restricted uniques encounter-only so they leave the global unique pool.
--- 2) Add missing divination card sources (bosses and areas).
+-- 2) Add missing divination card sources (bosses and Chambers of Impurity) and Ziggurat Catarina's boss-pool row.
 -- 3) Retire the 8 Delirium Orbs that are not obtainable in 3.29.
 -- 4) Keep the 15 legacy Charged/Enriched/Pure breachstones obtainable through a Breach Hive pool.
 -- 5) Record the legacy breachstone chance and Deepwater miniboss unique chance as loot constants.
@@ -28,12 +28,16 @@ UPDATE unique_items SET encounter_only = 1 WHERE encounter_only = 0 AND name IN 
     'The Draugur''s Lantern'
 );
 
--- 2. Divination card sources: bosses and areas.
+-- 2. Divination card sources: boss-only cards and Justified Ambition's Chambers of Impurity area row.
+-- Boss-only cards (Monochrome, Nook's Crown, Perfection, The Strategist, Triskaidekaphobia) stay out of
+-- map and generic pools via BossExclusiveCards; Nightmare of Catarina (Ziggurat map boss) also gets
+-- Nook's Crown in drop_boss_pools matching BetrayalCatarina1/2 (poewiki 3.29).
 INSERT INTO drop_card_sources (card_id, source_kind, source_id, min_map_tier, drop_level, confidence, source, notes, enabled) VALUES
     ('Metadata/Items/DivinationCards/DivinationCardMonochrome', 'boss', 'Metadata/Monsters/AtlasMemory/IgnoranceBoss/IgnoranceBoss', NULL, 0, 'estimated', 'poewiki/poedb Incarnation of Neglect', 'Incarnation of Neglect', 1),
     ('Metadata/Items/DivinationCards/DivinationCardMonochrome', 'boss', 'Metadata/Monsters/AtlasMemory/IgnoranceBoss/IgnoranceBossUBER', NULL, 0, 'estimated', 'poewiki/poedb Incarnation of Neglect', 'Uber Incarnation of Neglect', 1),
     ('Metadata/Items/DivinationCards/DivinationCardNooksCrown', 'boss', 'Metadata/Monsters/LeagueBetrayal/BetrayalCatarina1', NULL, 0, 'estimated', 'poewiki Catarina, Master of Undeath', 'Catarina, Master of Undeath', 1),
     ('Metadata/Items/DivinationCards/DivinationCardNooksCrown', 'boss', 'Metadata/Monsters/LeagueBetrayal/BetrayalCatarina2', NULL, 0, 'estimated', 'poewiki Catarina, Master of Undeath', 'Catarina, Master of Undeath', 1),
+    ('Metadata/Items/DivinationCards/DivinationCardNooksCrown', 'boss', 'Metadata/Monsters/LeagueBetrayal/BetrayalCatarinaMapBoss', NULL, 0, 'estimated', 'poewiki Nightmare of Catarina (Ziggurat)', 'Nightmare of Catarina (Ziggurat map boss)', 1),
     ('Metadata/Items/DivinationCards/DivinationCardPerfection', 'boss', 'Metadata/Monsters/AtlasBosses/ChimeraBoss', NULL, 0, 'estimated', 'poewiki Shaper Guardians', 'Guardian of the Chimera', 1),
     ('Metadata/Items/DivinationCards/DivinationCardPerfection', 'boss', 'Metadata/Monsters/AtlasBosses/HydraBoss', NULL, 0, 'estimated', 'poewiki Shaper Guardians', 'Guardian of the Hydra', 1),
     ('Metadata/Items/DivinationCards/DivinationCardPerfection', 'boss', 'Metadata/Monsters/AtlasBosses/MinotaurBoss', NULL, 0, 'estimated', 'poewiki Shaper Guardians', 'Guardian of the Minotaur', 1),
@@ -41,22 +45,14 @@ INSERT INTO drop_card_sources (card_id, source_kind, source_id, min_map_tier, dr
     ('Metadata/Items/DivinationCards/DivinationCardTheStrategist', 'boss', 'Metadata/Monsters/AtlasExiles/AtlasExile4', NULL, 0, 'estimated', 'poewiki Drox, the Warlord', 'Drox, the Warlord', 1),
     ('Metadata/Items/DivinationCards/DivinationCardTheStrategist', 'boss', 'Metadata/Monsters/AtlasExiles/AtlasExile4Apparition', NULL, 0, 'estimated', 'poewiki Drox, the Warlord', 'Drox apparition', 1),
     ('Metadata/Items/DivinationCards/DivinationCardTheStrategist', 'boss', 'Metadata/Monsters/AtlasExiles/AtlasExile4ApparitionUber', NULL, 0, 'estimated', 'poewiki Drox, the Warlord', 'Uber Drox apparition', 1),
-    ('Metadata/Items/DivinationCards/DivinationCardTriskaidekaphobia', 'boss', 'Metadata/Monsters/Atziri/Atziri', NULL, 0, 'estimated', 'poewiki Triskaidekaphobia', 'Atziri, Queen of the Vaal', 1),
     ('Metadata/Items/DivinationCards/DivinationCardTriskaidekaphobia', 'boss', 'Metadata/Monsters/Atziri/Atziri2', NULL, 0, 'estimated', 'poewiki Triskaidekaphobia', 'Uber Atziri', 1),
-    ('Metadata/Items/DivinationCards/DivinationCardJustifiedAmbition', 'area', 'Chambers of Impurity', 1, 0, 'estimated', 'poewiki 3.29 Justified Ambition', 'Chambers of Impurity map', 1),
-    ('Metadata/Items/DivinationCards/DivinationCardMonochrome', 'area', 'Cortex', 1, 0, 'estimated', 'poedb Monochrome', 'Cortex map card', 1),
-    ('Metadata/Items/DivinationCards/DivinationCardMonochrome', 'area', 'Altered Distant Memory', 1, 0, 'estimated', 'poedb Monochrome', 'Altered Distant Memory map card', 1),
-    ('Metadata/Items/DivinationCards/DivinationCardMonochrome', 'area', 'Augmented Distant Memory', 1, 0, 'estimated', 'poedb Monochrome', 'Augmented Distant Memory map card', 1),
-    ('Metadata/Items/DivinationCards/DivinationCardMonochrome', 'area', 'Twisted Distant Memory', 1, 0, 'estimated', 'poedb Monochrome', 'Twisted Distant Memory map card', 1),
-    ('Metadata/Items/DivinationCards/DivinationCardMonochrome', 'area', 'Rewritten Distant Memory', 1, 0, 'estimated', 'poedb Monochrome', 'Rewritten Distant Memory map card', 1),
-    ('Metadata/Items/DivinationCards/DivinationCardNooksCrown', 'area', 'Ziggurat', 1, 0, 'estimated', 'poedb Nook''s Crown', 'Ziggurat map card', 1),
-    ('Metadata/Items/DivinationCards/DivinationCardPerfection', 'area', 'Lair of the Hydra', 1, 0, 'estimated', 'poedb Perfection', 'Lair of the Hydra map card', 1),
-    ('Metadata/Items/DivinationCards/DivinationCardPerfection', 'area', 'Maze of the Minotaur', 1, 0, 'estimated', 'poedb Perfection', 'Maze of the Minotaur map card', 1),
-    ('Metadata/Items/DivinationCards/DivinationCardPerfection', 'area', 'Forge of the Phoenix', 1, 0, 'estimated', 'poedb Perfection', 'Forge of the Phoenix map card', 1),
-    ('Metadata/Items/DivinationCards/DivinationCardPerfection', 'area', 'Pit of the Chimera', 1, 0, 'estimated', 'poedb/poewiki Perfection', 'Pit of the Chimera map card', 1);
+    ('Metadata/Items/DivinationCards/DivinationCardJustifiedAmbition', 'area', 'Chambers of Impurity', 13, 0, 'estimated', 'poewiki 3.29 Justified Ambition', 'Chambers of Impurity map (Tier 13+)', 1);
+
+INSERT INTO drop_boss_pools (boss_id, pool_group, item_id, item_kind, weight_or_chance, min_count, max_count, uber_only, enabled, confidence, source, notes) VALUES
+    ('Metadata/Monsters/LeagueBetrayal/BetrayalCatarinaMapBoss', 'independent', 'Metadata/Items/DivinationCards/DivinationCardNooksCrown', 'card', 0.005, 1, 1, 0, 1, 'estimated', 'poewiki Nook''s Crown (BetrayalCatarinaMapBoss)', 'Nightmare of Catarina (Ziggurat map boss); matches BetrayalCatarina1/2 rate');
 
 -- 3. Retire the 8 Delirium Orbs that are not obtainable in 3.29.
-UPDATE drop_item_weights SET enabled = 0, notes = COALESCE(notes || '; ', '') || 'retired 3.29: not obtainable (DeliriumOrbs.Obtainable)' WHERE category = 'delirium-orb' AND enabled = 1 AND item_id IN (
+UPDATE drop_item_weights SET enabled = 0, notes = COALESCE(notes || ' - ', '') || 'retired 3.29: not obtainable (DeliriumOrbs.Obtainable)' WHERE category = 'delirium-orb' AND enabled = 1 AND item_id IN (
     'Metadata/Items/Currency/CurrencyAfflictionOrbAbyss',
     'Metadata/Items/Currency/CurrencyAfflictionOrbBreach',
     'Metadata/Items/Currency/CurrencyAfflictionOrbFossils',
