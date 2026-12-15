@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -40,6 +41,48 @@ public sealed partial class MercenaryModule
                 Own(Stat.LifeRegenerationRatePlusPct), debuff) : null,
             NextPulseAt = now,
         });
+    }
+
+    void StartCompanionLightningSpireLocked(Player player, CompanionRuntime comp, CompanionTrap trap, double now)
+    {
+        var own = GolemData.Skill(SkillsFor(player), trap.Effect, comp.Mercenary.Level).Stats;
+        int Read(uint key) => own.GetValueOrDefault(key) + comp.Monster.Effects[key];
+        int count = Math.Max(0, Read(Stat.LightningTowerTrapNumberOfBeams) + Read(Stat.LightningTowerTrapAdditionalNumberOfBeams));
+        int interval = Read(Stat.LightningTowerTrapBaseIntervalDurationMs);
+        double seconds = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            comp.Monster.Effects.Stats.GetValueOrDefault, own.GetValueOrDefault);
+        if (interval <= 0 || count == 0 || seconds <= 0) return;
+        var session = ProjectilesFor(player);
+        var runtime = session.Runtime;
+        double radius = SkillArea.Radius(12, Read, spell: true);
+        int variation = SkillsFor(player).BehaviourVariation(trap.Effect);
+        long end = ProjectileRuntime.Time(now + seconds);
+        byte frame = 0;
+        runtime.Schedule(Math.Max(runtime.Now, ProjectileRuntime.Time(now)), Strike);
+
+        void Strike()
+        {
+            if (!session.Active || comp.Closed || comp.Monster.Dead || player.PlayerLife == 0) return;
+            long at = runtime.Now;
+            double time = at / (double)ProjectileRuntime.QuantaPerSecond;
+            var random = new AnimationVariantSelector.NativeRandom([ushort.MaxValue, 2, 0, trap.Id, frame]);
+            for (int beam = 0; beam < count; beam++, frame++)
+                for (int attempt = 0; attempt < 49; attempt++)
+                {
+                    double angle = random.Range(0, 1) * Math.Tau;
+                    double distance = Math.Sqrt(random.Range(0, 441)) + 3;
+                    var point = (X: trap.At.X + (int)(Math.Sin(angle) * distance),
+                        Y: trap.At.Y - (int)(Math.Cos(angle) * distance));
+                    if (!player.Layout.WalkableFor(point.X, point.Y, 0) || !MeleeArcSight(player, trap.At, point)) continue;
+                    ApplyCompanionAreaDamageLocked(player, comp, trap.Effect, trap.Payload, point, radius, time,
+                        useOffHand: false, useOverrideBase: true);
+                    break;
+                }
+            session.Enqueue(() => PublishMinionOutcomes(player));
+            double jitter = variation == 1 ? 0 : random.Range(0, 1) * 300 - 150;
+            long next = at + ProjectileRuntime.Time(Math.Max(.01, (interval + jitter) / 1000d));
+            if (next <= end) runtime.Schedule(next, Strike);
+        }
     }
 
     static void PulseCompanionStrikeLocked(Player player, CompanionDelayedStrike strike, CompanionStrikePulse pulse, double now)

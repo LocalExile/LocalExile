@@ -1788,6 +1788,11 @@ public sealed partial class MercenaryModule
             }
 
             var payload = trap.Payload;
+            if (IsLightningSpireTrap(SkillsFor(player).EffectId(trap.Effect)))
+            {
+                StartCompanionLightningSpireLocked(player, comp, trap, now);
+                continue;
+            }
             if (payload.Projectile is { } trapProj)
             {
                 launchedProjectile |= LaunchCompanionProjectileLocked(player, comp, trap.Effect, payload, trapProj,
