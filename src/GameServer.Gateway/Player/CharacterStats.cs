@@ -56,7 +56,7 @@ public static class CharacterStats
         bool ArmourAppliesToChaosDamage = false, uint Ward = 0,
         bool AttackBlockAtMaximum = false, bool SpellBlockAtMaximum = false,
         // The rating while the player moves, when a "while moving" increase exists (null: the same as Evasion).
-        int? EvasionWhileMoving = null)
+        int? EvasionWhileMoving = null, int LightningOvercapManaPct = 0)
     {
         // Identifies the transient source snapshot used by this immutable pool calculation, including with-clones.
         public long FortificationRevision { get; init; }
@@ -145,7 +145,7 @@ public static class CharacterStats
         // The overcapped-resistance flags' derived increases (ResistanceOvercap), computed once in PoolsFor from the
         // final raw resistances and maxima: +1% per 1% of cold overcap on evasion, lightning overcap on crit chance.
         int ColdOvercapEvasionPct = 0, int LightningOvercapCritPct = 0,
-        int ManaPerFourStrength = 0,
+        int ManaPerFourStrength = 0, int LightningOvercapManaPct = 0,
         // These local shield values are already included in Armour/Evasion/EnergyShield. Keep their identity so
         // shield-only increases can add to the global increase bucket without scaling other flat sources.
         decimal ShieldArmour = 0, decimal ShieldEvasion = 0, int ShieldEnergyShield = 0,
@@ -635,7 +635,7 @@ public static class CharacterStats
             ColdOvercapEvasionPct: b.ColdOvercapEvasionPct, LightningOvercapCritPct: b.LightningOvercapCritPct,
             ArmourAppliesToChaosDamage: b.ArmourAppliesToChaosDamage,
             Ward: ward,
-            EvasionWhileMoving: evasionWhileMoving)
+            EvasionWhileMoving: evasionWhileMoving, LightningOvercapManaPct: b.LightningOvercapManaPct)
             {
                 ArmourWhileMoving = armourWhileMoving,
                 FireOvercapArmourPct = b.FireOvercapArmourPct,

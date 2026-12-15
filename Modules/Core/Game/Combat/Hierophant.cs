@@ -26,9 +26,9 @@ public static class Hierophant
     public const int ManaPerAreaStep = 50, AreaCap = 100;
 
     /// <summary>Divine Guidance: converts the sum of additive maximum mana modifiers to increased damage.</summary>
-    public static int DamageFromMana(Func<uint, int> get) =>
+    public static int DamageFromMana(Func<uint, int> get, int lightningOvercapManaPct = 0) =>
         get(ManaModifiersToDamage) == 0 ? 0 : (int)(((long)get(Stat.MaximumManaPlusPct)
-            + get(Stat.MaximumLifeManaAndEnergyShieldPlusPct)) * ManaToDamagePct / 100);
+            + get(Stat.MaximumLifeManaAndEnergyShieldPlusPct) + lightningOvercapManaPct) * ManaToDamagePct / 100);
 
     /// <summary>Sanctuary of Thought: X% per whole 50 unreserved maximum mana, the product capped at 100.</summary>
     public static int AreaFromMana(int perStep, int unreservedMana) =>
