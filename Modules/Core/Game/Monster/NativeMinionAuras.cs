@@ -117,7 +117,16 @@ public static partial class Game
         state.Until = ability.Effect == 5906 ? now + Get(Stat.BaseSkillEffectDuration) / 1000.0 : double.PositiveInfinity;
         if (ability.Effect == 5906) fighter.WrathUntil = state.Until;
         if (player.Minions.All.FirstOrDefault(minion => minion.Id == fighter.Id) is { } source)
+        {
             SyncNativeMinionAuras(player, source, now);
+            if (ability.Effect == 5906 && SharedMinionAuraEmitters.TryGetValue(player.Area, out var emitters)
+                && emitters.TryGetValue(source.Id, out var emitter)
+                && CancelledLightningGolemWrath.TryGetValue(emitter, out var cancelled))
+            {
+                CancelledLightningGolemWrath.Remove(emitter);
+                foreach (uint recipient in cancelled) RefreshMinionAuraRecipient(emitter, recipient);
+            }
+        }
         return true;
     }
 
