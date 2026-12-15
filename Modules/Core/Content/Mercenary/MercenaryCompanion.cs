@@ -685,6 +685,10 @@ public sealed partial class MercenaryModule
         // Actor skills name rolled slots (0x8080 + 0x400*index); the AI orders the same ids.
         baseKit = [.. MercenaryActorSkills.RemapKit(baseKit, merc.Skills, encounter: false)];
 
+            if (entry.Attack.Projectile is null
+                && skills.EffectId(entry.Effect) is "KineticBlastAltMercenary" or "PowerSiphonMercenary")
+                baseKit[i] = entry with { Attack = entry.Attack with
+                    { Projectile = new("Metadata/Projectiles/WandProjectile", 3260, false, 1) } };
         // Scale each kit skill's Attack once using equipped weapon, build ExtraStats, gear, supports, and Luminary bonuses
         // so Actor.Skills wire records carry accurate attack/cast times, projectile counts, and damage.
         var scaledKit = new List<MonsterKitSkill>(baseKit.Count);
@@ -3179,6 +3183,22 @@ public sealed partial class MercenaryModule
         ProjectileNativeVolley? nativeVolley = off.ProjectilesNova
             ? new() { Nova = true }
             : volleyAngles is not null ? new() { Angles = volleyAngles(count, profile.Range) } : null;
+        if (Get(Stat.PowerSiphonBaseFireAtXTargets) is > 0 and var siphonLimit)
+        {
+            var direction = toVec - fromVec;
+            double along = Math.Atan2(direction.Y, direction.X);
+            var angles = player.Area.MonstersNear(from, profile.Range)
+                .Where(entry => MinionMayTarget(entry.Value))
+                .Select(entry => ProjectileSession.Vector(entry.Value.Walk.Position(now)) - fromVec)
+                .Where(offset => offset.Length <= profile.Range && offset.X * direction.X + offset.Y * direction.Y >= 0)
+                .OrderBy(offset => offset.Length)
+                .Take(Math.Min(24, siphonLimit))
+                .Select(offset => Math.Atan2(offset.Y, offset.X) - along)
+                .ToArray();
+            if (angles.Length == 0) angles = [0];
+            count = angles.Length;
+            nativeVolley = new() { Angles = angles };
+        }
         profile = profile with { Count = count, SpreadRadians = spread, NativeVolley = nativeVolley };
         double returnMultiplier = ProjectileReturn.DamageMore(Get);
         var strikeElement = comp.StrikeElement; // this use's: the next Wild Strike rolls another while this one flies
