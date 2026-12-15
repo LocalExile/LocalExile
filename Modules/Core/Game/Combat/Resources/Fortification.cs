@@ -81,7 +81,8 @@ public static partial class Game
                     || skill?.GetValueOrDefault(Stat.RetaliationSkillsFortifyOnMeleeHit) is not (null or 0)))
                 return 1;
             if (movement && key == FortificationSession.ChanceOnMeleeHit)
-                value += playerStats.GetValueOrDefault(Stat.MeleeMovementSkillChanceToFortifyOnHitPct);
+                value += (long)playerStats.GetValueOrDefault(Stat.MeleeMovementSkillChanceToFortifyOnHitPct)
+                    + (skill?.GetValueOrDefault(Stat.MeleeMovementSkillChanceToFortifyOnHitPct) ?? 0);
             if (extraFortifyMs > 0 && key == Stat.GainFortifyOnMeleeHitMs)
                 value = Math.Max(value, extraFortifyMs);
             return (int)Math.Clamp(value, int.MinValue, int.MaxValue);
