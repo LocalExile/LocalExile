@@ -536,6 +536,9 @@ public static partial class Game
             int prevented = (int)Math.Clamp((long)DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed], 0, 100);
             suppressionFactor -= prevented / 100d;
         }
+        double blindedSpellFactor = attack.Spell && !attack.Secondary
+            && m.Effects[Stat.SpellDamageTakenPlusPctFromBlindedEnemies] is int blindedSpell and not 0
+            && Blinded(player, attacker, now) ? DamageFactor(blindedSpell) : 1;
         double nonChaosTotal = 0, chaosTotal = 0;
         var mitigated = DamagePacket.Empty;
         var shifted = PlayerDamageTaken.Shift(rolled, stat => effects[stat]);
