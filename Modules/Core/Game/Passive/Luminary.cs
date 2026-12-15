@@ -511,6 +511,16 @@ public static partial class Game
                     + (fromArmour > 0 ? armourAtImpact * fromArmour / 100 : 0);
                 if (recovery >= 1) recoverShield(player, (uint)Math.Min(recovery, uint.MaxValue));
             }
+            if (!attack.Spell && source is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
+                && source.Effects[Stat.BaseCannotBeDamaged] == 0 && source.Effects[Stat.ImmuneToReflectedDamage] == 0
+                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source)
+                && m.Effects[Stat.MinimumPhysicalDamageToReturnOnBlock] is > 0 and var reflectMin)
+            {
+                int reflectMax = Math.Max(reflectMin, m.Effects[Stat.MaximumPhysicalDamageToReturnOnBlock]);
+                int reflected = reflectMin == reflectMax ? reflectMin : (int)AreaRng(player).NextInt64(reflectMin, (long)reflectMax + 1);
+                ApplyMeleeThornsDamageLocked(player, attacker, source,
+                    DamagePacket.Of(DamageType.Physical, reflected, reflected), now, byMinion: true);
+            }
             if (!glancing) return false;
         }
         var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random,
