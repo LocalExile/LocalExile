@@ -920,10 +920,13 @@ public static partial class Game
             criticalProjectileKnockback = false;
         bool criticalKnockback = critical && (Player(Stat.GlobalKnockbackOnCrit) != 0 || Skill(Stat.GlobalKnockbackOnCrit) != 0
             || Player(Stat.VirtualGlobalKnockbackOnCrit) != 0 || Skill(Stat.VirtualGlobalKnockbackOnCrit) != 0);
-        if (!criticalKnockback && critical && !spell && !secondaryHit && owned
-            && (Player(Stat.KnockbackOnCritWithBow) != 0 || Skill(Stat.KnockbackOnCritWithBow) != 0
-                || Player(Stat.KnockbackOnCritWithStaff) != 0 || Skill(Stat.KnockbackOnCritWithStaff) != 0
-                || Player(Stat.KnockbackOnCritWithWand) != 0 || Skill(Stat.KnockbackOnCritWithWand) != 0))
+        bool KnockbackFlag(uint key) => Player(key) != 0 || Skill(key) != 0;
+        bool weaponKnockback = false;
+        if (!criticalKnockback && !spell && !secondaryHit && owned
+            && (KnockbackFlag(Stat.KnockbackWithBow) || KnockbackFlag(Stat.KnockbackWithStaff)
+                || KnockbackFlag(Stat.KnockbackWithWand)
+                || critical && (KnockbackFlag(Stat.KnockbackOnCritWithBow) || KnockbackFlag(Stat.KnockbackOnCritWithStaff)
+                    || KnockbackFlag(Stat.KnockbackOnCritWithWand))))
         {
             bool hasWeaponTypes = playerStats.TryGetValue(Stat.MainHandWeaponType, out int mainType);
             int offType = playerStats.GetValueOrDefault(Stat.OffHandWeaponType, WeaponTypeStats.EmptyHand);
@@ -932,9 +935,9 @@ public static partial class Game
             bool wand = hasWeaponTypes
                 ? WeaponTypeDamage.FamilyOf(mainType) == "wand" || WeaponTypeDamage.FamilyOf(offType) == "wand"
                 : WeaponProfileFor(player, activeSet: true).Wand;
-            criticalKnockback = bow && (Player(Stat.KnockbackOnCritWithBow) != 0 || Skill(Stat.KnockbackOnCritWithBow) != 0)
-                || staff && (Player(Stat.KnockbackOnCritWithStaff) != 0 || Skill(Stat.KnockbackOnCritWithStaff) != 0)
-                || wand && (Player(Stat.KnockbackOnCritWithWand) != 0 || Skill(Stat.KnockbackOnCritWithWand) != 0);
+            weaponKnockback = bow && (KnockbackFlag(Stat.KnockbackWithBow) || critical && KnockbackFlag(Stat.KnockbackOnCritWithBow))
+                || staff && (KnockbackFlag(Stat.KnockbackWithStaff) || critical && KnockbackFlag(Stat.KnockbackOnCritWithStaff))
+                || wand && (KnockbackFlag(Stat.KnockbackWithWand) || critical && KnockbackFlag(Stat.KnockbackOnCritWithWand));
         }
         bool ownMeleeHit = !spell && !projectileDamage && (ownHit ?? playerHit)
             && (meleeAttack || sourceEffect >= 0 && SkillsFor(player).IsMelee(sourceEffect));
@@ -952,7 +955,7 @@ public static partial class Game
             && (!limitCascadeKnockback || !CascadeKnockbacks.TryGetValue(m, out var last) || now >= last.ReadyAt)
             && KnockbackOnHitLocked(player, m, playerStats, skill, now, random, hitOrigin,
                 attackerSize: attackerSize, attackerHasReversedStat: attackerHasReversedStat,
-                guaranteed: criticalProjectileKnockback || criticalKnockback || meleeKnockback || shockedCriticalKnockback || closeRangeBowKnockback || barbedTipsKnockback,
+                guaranteed: criticalProjectileKnockback || criticalKnockback || weaponKnockback || meleeKnockback || shockedCriticalKnockback || closeRangeBowKnockback || barbedTipsKnockback,
                 area: areaHit, spell: spell);
         if (knockedBack && limitCascadeKnockback)
             CascadeKnockbacks.GetValue(m, static _ => new()).ReadyAt = now + 1;
