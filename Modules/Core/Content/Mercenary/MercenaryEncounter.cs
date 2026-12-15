@@ -908,14 +908,9 @@ public sealed partial class MercenaryModule
         if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var body) || body.Dead || body.Life == 0
             || body.Variety is null || body.Variety.Id != kind.Path) return false;
 
-        // Retail starts the wild duel in place on the same entity id: toggle the existing body to hostile AI, clear the
-        // encounter marker, add kitava_heart_damage_taken for 6 s, move it to encounter_state 2 and clear NPC dialogue.
-        lock (run)
-        {
-            if (run.Stage != Stage.Countdown) return false;
-            run.Stage = Stage.Duel;
-            run.Body = id;
-        }
+        // Retail starts the wild duel in place on the same entity id: toggle the existing body to hostile AI (and
+        // hostile team 1 via 0x01be), clear the encounter marker, add kitava_heart_damage_taken for 6 s, move it to
+        // encounter_state 2 and clear NPC dialogue. Activate before committing Stage.Duel so a failure never wedges.
         IReadOnlyList<MonsterKitSkill>? duelKit = null;
         if (body.Kit.Count == 0)
         {
@@ -924,11 +919,17 @@ public sealed partial class MercenaryModule
                 KitOf(player, variety, build, run.Level, run.Seed, run.Skills, mapStats) ?? [], run.Skills, encounter: true);
             if (builtKit.Count > 0) duelKit = builtKit;
         }
-        UnregisterNpcForMembers(player, id);
-
         if (!await ActivateHostileMonster(player, id, body, kit: duelKit,
             extraStats: [(Stat.IsEncounterMercenary, 0)], clearNpcDialogue: true))
             return false;
+
+        lock (run)
+        {
+            if (run.Stage != Stage.Countdown) return false;
+            run.Stage = Stage.Duel;
+            run.Body = id;
+        }
+        UnregisterNpcForMembers(player, id);
 
         if (BuffRows.Find(MercenaryWire.DuelBuffId) is ushort buffRow and not 0)
             player.Area.Buffs.Set(id, BuffRows.Spec(buffRow, 0, null, MercenaryWire.DuelBuffSeconds));

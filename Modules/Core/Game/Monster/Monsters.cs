@@ -1376,8 +1376,9 @@ public static partial class Game
         mods = MapInfluence.MonsterMods(variety, mods, MapModsOf(player));
         if (rarity == MonsterRarity.Rare && MapModsOf(player)?.Get(Stat.MapRareMonstersShaperTouched) > 0)
             mods = MapAmbushes.ShaperTouched(mods);
-        // Kept bodies already contain both the encounter and the map rolls. For a new body,
-        // install encounter shrines first so the map chooses only from the remaining templates.
+        // Kept bodies already contain both the encounter and the map rolls. For a new body (or an in-place activation
+        // that only received encounter shrines at friendly spawn), install encounter shrines first so the map chooses
+        // only from the remaining templates and never re-rolls on RestoreMonster.
         bool rollShrines = mods.ShrineBuffRows is null;
         if (extraMods?.ShrineBuffRows is { Count: > 0 } granted)
         {
@@ -1385,13 +1386,16 @@ public static partial class Game
             extraMods = null;
         }
         IReadOnlyList<ushort>? newShrineRows = null;
-        if (rarity == MonsterRarity.Unique && rollShrines
-            && MapModsOf(player)?.Get(Stat.MapUniqueMonstersHaveXShrineEffects) is int shrineCount and > 0)
+        if (rarity == MonsterRarity.Unique && (rollShrines || freshMods) && !HasAppliedSource(mods.AppliedSources, "MapUniqueShrines"))
         {
-            var beforeShrines = mods.ShrineBuffRows;
-            mods = RollMonsterShrineBuffs(mods, shrineCount, AreaRng(player));
-            if (beforeShrines is null && mods.ShrineBuffRows is { Count: > 0 } rolledShrines)
-                newShrineRows = rolledShrines;
+            if (MapModsOf(player)?.Get(Stat.MapUniqueMonstersHaveXShrineEffects) is int shrineCount and > 0)
+            {
+                int beforeCount = mods.ShrineBuffRows?.Count ?? 0;
+                mods = RollMonsterShrineBuffs(mods, shrineCount, AreaRng(player));
+                if (mods.ShrineBuffRows is { Count: > 0 } rolledShrines && rolledShrines.Count > beforeCount)
+                    newShrineRows = [.. rolledShrines.Skip(beforeCount)];
+            }
+            mods = mods with { AppliedSources = [.. mods.AppliedSources, "MapUniqueShrines"] };
         }
         // A hostile unique keeps its auras up (a Rogue Exile's Hatred, Haste): their stats are its own from the spawn, and
         // a kept one keeps them in its mods.
@@ -1552,15 +1556,19 @@ public static partial class Game
             foreach (var stat in extraStats)
                 statUpdates.Add(stat);
 
+        ushort hostileTeam = MapScarabPacks.IsTraitor(variety) ? (ushort)2 : (ushort)1;
+        bool teamChanged = true;
         var world = player.Instance.World;
         if (world.MonsterOrigins.TryGetValue(id, out var origin))
         {
+            teamChanged = origin.Object.Team != hostileTeam;
             var merged = new Dictionary<uint, int>();
             if (origin.Object.Stats is { } existingStats)
                 foreach (var (k, v) in existingStats) merged[k] = v;
             foreach (var (k, v) in statUpdates) merged[k] = v;
             var obj = origin.Object with
             {
+                Team = hostileTeam,
                 Life = newLife,
                 EnergyShield = initialEs,
                 Mods = mods.Mods,
@@ -1568,10 +1576,15 @@ public static partial class Game
                 Stats = [.. merged.Select(static p => (p.Key, p.Value))],
             };
             if (clearNpcDialogue)
-                obj = obj with { HasDialogue = false, NpcFlags = 0 };
+                obj = obj with { HasDialogue = false, NpcFlags = 0, InteractionFlags = 0 };
             world.MonsterOrigins[id] = origin with { Object = obj };
         }
 
+        // Flip Positioned.Team on live clients (S->C 0x01be) so neutral/friendly teams (e.g. team 70, which is friendly
+        // to team 0 in the 3.29 client matrix 0x144494810) become hostile, targetable and hittable by projectiles.
+        if (teamChanged)
+            await SendWorldRecord(player, id, InstanceProtocol.SetTeam(id, hostileTeam),
+                $"0x01be monster 0x{id:x} team {hostileTeam}");
         if (statUpdates.Count > 0) SetStats(player, id, statUpdates);
         if (newLife != oldLife || newMaxLife != oldMaxLife)
             player.Area.Life.Set(id, AreaLife.LifePool, newLife);

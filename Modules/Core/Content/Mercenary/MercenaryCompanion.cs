@@ -388,6 +388,12 @@ public sealed partial class MercenaryModule
             if (!player.Area.Stats.HasWritten(id) && oldStats is { Count: > 0 })
                 player.Area.Stats.Created(id, oldStats);
             player.Area.Stats.SetAll(id, computed.ClientStats);
+            if (runtime.ShieldPool.Recharging)
+            {
+                int esRecovery = (int)Math.Clamp(Math.Floor(
+                    EnergyShield.PredictionPerMinute(runtime.ShieldPool.Maximum, stat => computed.Mods.Effects[stat], recharging: true)), 0, int.MaxValue);
+                SetStats(player, id, [(Stat.EnergyShieldRecoveryPerMinute, esRecovery)]);
+            }
             if (oldLooks is not null && !LooksEqual(oldLooks, looks))
             {
                 var dummyObj = new MonsterObject(0, 0, monster.Life, allied.ComponentsOrBase) { Equipped = looks };

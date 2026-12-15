@@ -458,6 +458,7 @@ public static class MercenaryEquipment
     public static MonsterModSet Effects(IReadOnlyList<Worn> equipment, int difficulty = 0, IReadOnlyDictionary<uint, int>? area = null)
     {
         var stats = ItemModStats.Sum(equipment.Select(e => e.Item), Program.Items.Mods);
+        stats[Stat.MonsterNoAdditionalPlayerScaling] = 1;
         stats[Stat.MaximumLifePlusPct] = stats.GetValueOrDefault(Stat.MaximumLifePlusPct) + difficulty;
         stats[Stat.DamagePlusPct] = stats.GetValueOrDefault(Stat.DamagePlusPct) + difficulty;
         if (area is not null) AddMapMercenaryStats(stats, area, foundInMap: true, allied: false);
@@ -518,7 +519,9 @@ public static class MercenaryEquipment
         stats[Stat.EvasionRatingPlusPct] = stats.GetValueOrDefault(Stat.EvasionRatingPlusPct) + dex / 5;
         stats[Stat.MaximumEnergyShieldPlusPct] = stats.GetValueOrDefault(Stat.MaximumEnergyShieldPlusPct) + intel / 5;
 
-        // Metadata/Monsters/Mercenaries/Mercenary.ot innate modifiers cancelling MonsterUnique5 (+70%) and MonsterUnique8 (+33%/-33%).
+        // Metadata/Monsters/Mercenaries/Mercenary.ot innate modifiers cancelling MonsterUnique5 (+70%) and MonsterUnique8 (+33%/-33%),
+        // plus monster_no_additional_player_scaling = 1 so party member count does not inflate mercenary life.
+        stats[Stat.MonsterNoAdditionalPlayerScaling] = 1;
         stats[Stat.MonsterRarityDamagePlusPctFinal] = stats.GetValueOrDefault(Stat.MonsterRarityDamagePlusPctFinal) - 70;
         stats[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] =
             stats.GetValueOrDefault(Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal) - 33;
