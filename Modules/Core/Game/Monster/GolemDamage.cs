@@ -351,6 +351,11 @@ public static partial class Game
                 if (!attack.Spell && !attack.Secondary)
                     value = (int)Math.Clamp((long)value + effects[Stat.PhysicalAttackDamageTakenPlus], 0, int.MaxValue);
             }
+            else if (type == DamageType.Chaos && effects[Stat.BaseArmourAppliesToChaosDamage] != 0)
+            {
+                double armour = GolemArmour(g, now);
+                value = (int)Math.Round(value * (1 - Math.Min(.9, armour / Math.Max(1, armour + 5 * value))));
+            }
             else if (DamageTypes.IsElemental(type))
                 value = (int)Math.Round(value * GolemElementalReductionFactor(effects));
             value = (int)Math.Round(value * (type == DamageType.Physical ? physicalTaken : generalTaken) * taken
