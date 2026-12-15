@@ -258,7 +258,9 @@ public static partial class Game
         var rolled = m.AlliedFighter && m.TemporaryStats.TryGetValue(AllyEquipment, out var gear)
             ? EquippedAllyHit(player, m, a, gear, offense, t, now, random, out critical)
             : offense.Roll(random);
-        rolled = default(HitRollModifiers).Against(t, now).ApplyDamageMultiplier(rolled, random);
+        int doubleDamage = beast is null ? 0 : ActorScale.Saturate((long)effects[Stat.ChanceToDealDoubleDamagePct]
+            + (m.Life >= m.MaxLife ? effects[Stat.ChanceToDealDoubleDamageWhileOnFullLifePct] : 0));
+        rolled = new HitRollModifiers(DoubleDamageChance: doubleDamage).Against(t, now).ApplyDamageMultiplier(rolled, random);
         if (!blocked && !a.Spell && !a.Secondary)
             TryConsumeHallowingFlameLocked(player, t, ref rolled, now, isMinion: true);
         var ownerStats = beast is not null || player.Minions.Owns(id, m) ? CharacterPlayerStats(player) : null;
