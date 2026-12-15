@@ -236,11 +236,14 @@ public sealed class MonsterCurses(Action? changed = null)
     public int DamageTaken(double now)
     {
         if (!hasCursedDamageTaken) return 0;
-        int pct = 0;
+        int basePct = 0, latePct = 0;
         foreach (var curse in Applications)
             if (curse.Until > now)
-                pct = Math.Max(pct, curse.CursedDamageTaken + (curse.LateDamageTakenAt <= now ? curse.LateDamageTaken : 0));
-        return pct;
+            {
+                basePct = Math.Max(basePct, curse.CursedDamageTaken);
+                if (curse.LateDamageTakenAt <= now) latePct = Math.Max(latePct, curse.LateDamageTaken);
+            }
+        return (int)Math.Min(int.MaxValue, (long)basePct + latePct);
     }
 
     public double LifeRegenerationTime(double from, double until, int increased, Func<double, double, double> elapsed,

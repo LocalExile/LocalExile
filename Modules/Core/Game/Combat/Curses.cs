@@ -243,7 +243,7 @@ public static partial class Game
         double amplifiesAt = amplify == 0 ? double.PositiveInfinity : now + (until - now) / 2;
         double maledictionAt = !hexUnaffected && !definition.Mark && double.IsFinite(until) && Get(Stat.WhileCurseIs33PctExpiredMalediction) != 0
             ? now + (until - now) / 3 : double.PositiveInfinity;
-        bool lateStages = !hexUnaffected && !definition.Mark && double.IsFinite(until);
+        bool lateStages = !hexUnaffected && !definition.Mark && double.IsFinite(until) && until > now;
         int lateHinder = lateStages ? Get(Stat.WhileCurseIs25PctExpiredHinderEnemyPct) : 0;
         double lateHinderAt = lateHinder > 0 ? now + (until - now) / 4 : double.PositiveInfinity;
         int lateDamageTaken = lateStages ? Get(Stat.WhileCurseIs75PctExpiredEnemyDamageTakenPlusPct) : 0;
@@ -254,8 +254,14 @@ public static partial class Game
             until = RecipientEffectTime.RetimedDeadline(transferred.Until, now, transferred.Rate, rate);
             amplifiesAt = RecipientEffectTime.RetimedDeadline(transferred.AmplifiesAt, now, transferred.Rate, rate);
             maledictionAt = RecipientEffectTime.RetimedDeadline(transferred.MaledictionAt, now, transferred.Rate, rate);
-            lateHinderAt = RecipientEffectTime.RetimedDeadline(transferred.LateHinderAt, now, transferred.Rate, rate);
-            lateDamageTakenAt = RecipientEffectTime.RetimedDeadline(transferred.LateDamageTakenAt, now, transferred.Rate, rate);
+            lateHinder = hexUnaffected ? 0 : transferred.LateHinderPct;
+            lateHinderAt = lateHinder > 0
+                ? RecipientEffectTime.RetimedDeadline(transferred.LateHinderAt, now, transferred.Rate, rate)
+                : double.PositiveInfinity;
+            lateDamageTaken = hexUnaffected ? 0 : transferred.LateDamageTaken;
+            lateDamageTakenAt = lateDamageTaken > 0
+                ? RecipientEffectTime.RetimedDeadline(transferred.LateDamageTakenAt, now, transferred.Rate, rate)
+                : double.PositiveInfinity;
             soulAt = transferred.SoulAt > now
                 ? RecipientEffectTime.RetimedDeadline(transferred.SoulAt, now, transferred.Rate, rate)
                 : double.PositiveInfinity;
