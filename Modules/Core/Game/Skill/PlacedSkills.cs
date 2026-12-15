@@ -37,6 +37,17 @@ public static partial class Game
         LoadSmokeMineData();
     }
 
+    /// <summary>Deerstalker: increased Movement Speed for a time on throwing a trap. Its old version states only the time and means 30%.</summary>
+    static void GainTrapThrowSpeedLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, double now)
+    {
+        int milliseconds = playerStats.GetValueOrDefault(Stat.MovementSpeedBonusWhenThrowingTrapMs);
+        if (milliseconds <= 0) return;
+        int speed = playerStats.GetValueOrDefault(Stat.MovementSpeedPlusPctOnThrowingTrap);
+        var buff = BuffsByValues.GetOrAdd(("movement_speed_buff", (speed == 0 ? 30 : speed).ToString()),
+            static key => BuffWithValues(key.Item1, [int.Parse(key.Item2)]));
+        GainTimedBuffLocked(player, buff, milliseconds / 1000.0, 1, now);
+    }
+
     static IReadOnlyDictionary<int, string> TrapVisuals = default!;
     static IReadOnlyDictionary<(int Kind, int Art), string> MineVisuals = default!;
     static IReadOnlyDictionary<int, int> MineKinds = default!;
@@ -802,6 +813,7 @@ public static partial class Game
                 }
                 if (!committed) return null;
                 player.RecentEvents.Record(StatConditions.PlacedTrapOrMine, now);
+                if (!admission.Mine) GainTrapThrowSpeedLocked(player, playerStats, now);
                 PhaseRunOnSkillUse(player, admission.Skill);
                 WitheringStepOnSkillUse(player, admission.Skill);
                 RecordAcceptedGemUse(player, gem.Effect, clamped, triggered: triggered, manaCost: manaCost);
