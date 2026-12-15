@@ -593,6 +593,13 @@ public static partial class Game
                 player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
             }
         }
+        if (!blocked && comp.IsPermanent && source is { Hostile: true, Dead: false, Life: > 0 }
+            && m.Effects[Stat.ChillEnemyWhenHitDurationMs] is > 0 and var chillMs)
+        {
+            int SourceStat(uint key) => m.Effects[key];
+            InflictedLocked(player, source, source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, chillMs / 1000d, now,
+                SourceStat, key => source.Effects[key], AilmentArea(SourceStat, _ => 0, spell: false), stated: 30));
+        }
         if (finalDamage > 0 && !m.Dead && m.Life > 0)
         {
             var sourceEffects = source.Effects;
