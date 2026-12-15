@@ -202,9 +202,16 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
         host.WithTownTransaction(account, league, () =>
         {
             // Recheck under the transaction gate in case another character picked up or completed a row.
-            var completed = host.ReadSnapshot(account, league)!.DisenchantQueue
-                .TakeWhile(r => r.ElapsedSeconds >= r.DurationSeconds).ToDictionary(r => r.ItemId);
-            if (completed.Count == 0) return;
+            if (host.ReadSnapshot(account, league) is not { } currentSnap) return;
+            var completed = new Dictionary<long, VillageStore.DisenchantQueueRow>();
+            int completedCount = 0;
+            foreach (var row in currentSnap.DisenchantQueue)
+            {
+                if (row.ElapsedSeconds < row.DurationSeconds) break;
+                completedCount++;
+                completed.TryAdd(row.ItemId, row);
+            }
+            if (completedCount == 0) return;
             long dust = 0;
             host.MutateSharedInventory(account, league, VillageSharedInventories.DisenchantRow, catalog, (items, _) =>
             {
@@ -223,7 +230,7 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
                 const int id = OperationsData.MagicDustResourceRow;
                 var current = resources.GetValueOrDefault(id) ?? new VillageStore.ResourceRow(id, 0, 0);
                 resources[id] = current with { Amount = Math.Clamp(current.Amount + dust, 0, uint.MaxValue) };
-                var queue = snap.DisenchantQueue.Skip(completed.Count).Select((row, i) => row with { SlotIndex = i }).ToList();
+                var queue = snap.DisenchantQueue.Skip(completedCount).Select((row, i) => row with { SlotIndex = i }).ToList();
                 return (snap with { Resources = [.. resources.Values.OrderBy(r => r.ResourceId)], DisenchantQueue = queue }, true);
             });
             changed = true;

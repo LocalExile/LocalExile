@@ -205,7 +205,9 @@ public sealed class AreaObjectRecords(GameArea area)
     /// players instantiate the entity directly in its current state without replaying one-shot transitions.</summary>
     public void ReplaceCreate(uint entity, byte[] createBytes, string? log = null)
     {
-        if (createBytes.Length < 12) return;
+        if (createBytes.Length < 18
+            || BinaryPrimitives.ReadUInt16BigEndian(createBytes) != InstanceEntities.CreateObjectId
+            || BinaryPrimitives.ReadUInt32BigEndian(createBytes.AsSpan(2)) != entity) return;
         lock (objects)
         {
             if (!objects.TryGetValue(entity, out var records) || records.Count == 0) return;
@@ -213,7 +215,6 @@ public sealed class AreaObjectRecords(GameArea area)
             var copy = createBytes.ToArray();
             if (prev.Length >= 19 && copy.Length >= 19
                 && BinaryPrimitives.ReadUInt16BigEndian(prev) == InstanceEntities.CreateObjectId
-                && BinaryPrimitives.ReadUInt16BigEndian(copy) == InstanceEntities.CreateObjectId
                 && BinaryPrimitives.ReadUInt16BigEndian(prev.AsSpan(16)) > 0
                 && BinaryPrimitives.ReadUInt16BigEndian(copy.AsSpan(16)) > 0)
                 copy[18] |= (byte)(prev[18] & 0x02);
