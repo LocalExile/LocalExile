@@ -40,9 +40,12 @@ public static partial class Game
         using var defenceTime = FortificationOf(player).Capture(now);
         var shifted = PlayerDamageTaken.Shift(hit, Get);
         var immune = PlayerImmunities(player, stats);
-        bool usesArmour = shifted.Components.Any(c => !immune.Contains(c.Type)
-            && PlayerHitMitigation.ArmourPercent(player.Pools, c.Type, Get) > 0);
-        var armour = IncomingArmourLocked(player, usesArmour, player.RecentEnemyHits.Count(now), stats);
+        bool ArmourRelevant(DamageType type, DamageRange range) =>
+            range.Min > 0 && !immune.Contains(type) && PlayerHitMitigation.ArmourPercent(player.Pools, type, Get) > 0;
+        bool nonPhysicalArmour = shifted.Components.Any(c => c.Type != DamageType.Physical && ArmourRelevant(c.Type, c.Range));
+        bool usesArmour = nonPhysicalArmour || ArmourRelevant(DamageType.Physical, shifted[DamageType.Physical]);
+        var armour = IncomingArmourLocked(player, usesArmour, player.RecentEnemyHits.Count(now), stats,
+            nonPhysicalRelevant: nonPhysicalArmour);
         int reflectedTaken = reflectedPhysical ? ActorScale.Saturate((long)Get(Stat.ReflectDamageTakenPlusPct)
             + Get(Stat.PhysicalReflectDamageTakenPlusPct) + Get(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)
             + Get(Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct))
@@ -59,7 +62,7 @@ public static partial class Game
                     type == DamageType.Chaos && Get(Stat.ZeroChaosResistance) != 0 ? 0 : Resistance(player, type),
                     MaxResistance(player, type));
             int damage = immune.Contains(type) ? 0 : FortificationDamageTaken(player,
-                TakenAfterResistance(player, type, resisted, armour.EffectiveArmour, stats,
+                TakenAfterResistance(player, type, resisted, armour.ArmourFor(type), stats,
                     attack: false, ranged: false, spell: false, additionalIncreased: reflectedTaken,
                     hitMore: hitMore * ReservationTypedHitTakenFactor(player, type, now)));
 
@@ -295,7 +298,7 @@ public static partial class Game
         // Physical, item Elemental, & Primal Aegis follow mitigation and totem redirection. Path of Exile's damage
         // order puts an Aegis before Ward; only the Aegis overflow reaches Ward, ES, Mana and Life.
         physical = PhysicalAegisDamage(player, physical, at);
-        other = ElementalItemAegisDamage(player, other, types, at);
+        other = ElementalItemAegisDamage(player, other, ref types, at);
         other = PrimalAegisDamage(player, other, at);
         (physical, other, chaos) = AbsorbTriggeredGuardHit(player, physical, other, chaos, at);
         int total = (int)Math.Min(int.MaxValue, (long)physical + other + chaos);
@@ -311,6 +314,7 @@ public static partial class Game
             chaos = (int)keptTotal - keptNonChaos;
         }
         recoupable -= diverted;
+        TriggerGlimpseOfEternityWhenHitLocked(player, at, attacker);
         RecordIncomingHitTriggers(player, (int)Math.Min(int.MaxValue, (long)physical + other + chaos), at, stunned: false, attacker: attacker);
         (physical, other, chaos) = AbsorbPlayerWard(player, physical, other, chaos, at, playerStats, attacker);
         if (Get(Stat.DamageRemovedFromMarkedTargetBeforeLifeOrEsPct) is > 0 and var markPct)
@@ -414,6 +418,8 @@ public static partial class Game
         if (lifeDamage > 0)
             player.Frames.Area?.Life.ChangedLife(player, InstanceProtocol.LifeReasonHit);
         RecordRechargeLifeDamage(player, lifeDamage, at, playerStats);
+        if (shieldBefore > 0 && player.EnergyShield.Current == 0 && lifeDamage < lifeBefore)
+            GameEvents.RunPlayerHitEnergyShieldDepleted(player, at);
         return lifeDamage;
     }
 

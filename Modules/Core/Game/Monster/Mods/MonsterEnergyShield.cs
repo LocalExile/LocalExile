@@ -50,6 +50,16 @@ public static partial class Game
         return effects.MaxEnergyShield(baseEs, maxLife);
     }
 
+    public static void RefreshMonsterMaxEnergyShieldLocked(GameArea area, uint id, SpawnedMonster monster)
+    {
+        monster.RebuildStats();
+        if (!MonsterEsEnabled || monster.Dead || monster.Life == 0) return;
+        long baseLife = monster.Variety is { } variety
+            ? Monsters.BaseLife(variety, monster.Level) ?? (long)monster.MaxLife : monster.MaxLife;
+        uint maximum = ComputeMonsterMaxEnergyShield(monster.Variety, monster.Level, baseLife, monster.MaxLife, monster.Effects);
+        SyncMonsterMaxEnergyShieldLocked(area, id, monster, maximum);
+    }
+
     static uint InitialMonsterEnergyShield(MonsterModEffects effects, uint maxEs) =>
         effects[Stat.StartAtZeroEnergyShield] != 0 ? 0 : maxEs;
 
@@ -160,6 +170,12 @@ public static partial class Game
     {
         if (!HasAreaMonsterEs(area) || seconds <= 0 || m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null || m.Life == 0) return;
         if (!MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0 || state.Current >= state.Max) return;
+        uint ceiling = MonsterRecoveryCeiling(m, state.Current, state.Max);
+        if (state.Current >= ceiling)
+        {
+            state.RechargeCarry = state.RegenerationCarry = 0;
+            return;
+        }
         var effects = m.Effects;
         double delay = MonsterEsBaseRechargeDelaySeconds / Math.Max(0.01, 1 + effects[Stat.EnergyShieldDelayMinusPct] / 100.0);
         double from = now - seconds;
@@ -186,17 +202,17 @@ public static partial class Game
         double rechargeWhole = Math.Truncate(recharge), regenerationWhole = Math.Truncate(regeneration);
         state.RechargeCarry = recharge - rechargeWhole;
         state.RegenerationCarry = regeneration - regenerationWhole;
-        uint whole = (uint)Math.Min(state.Max - state.Current, rechargeWhole + regenerationWhole);
+        uint whole = (uint)Math.Min(ceiling - state.Current, rechargeWhole + regenerationWhole);
         if (whole == 0) return;
         state.Current += whole;
-        if (state.Current == state.Max)
+        if (state.Current == ceiling)
             state.RechargeCarry = state.RegenerationCarry = 0;
         area.Life.Set(id, AreaLife.EnergyShieldPool, state.Current);
     }
 
     /// <summary>Restores a living monster's Energy Shield pool to maximum (if it has one) and publishes the update.</summary>
     public static void RefillMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m) =>
-        RestoreMonsterEnergyShieldLocked(area, id, m, 100);
+        RestoreMonsterEnergyShieldLocked(area, id, m, 0, 100, 100, reset: true);
 
     public static void RestoreMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m, int percent) =>
         RestoreMonsterEnergyShieldLocked(area, id, m, 0, percent, 100);
@@ -204,15 +220,20 @@ public static partial class Game
     // Credit only the difference between cumulative shares. This carries integer rounding across
     // several restores without replacing shield lost to damage between them.
     public static void RestoreMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m,
-        int previous, int current, int parts)
+        int previous, int current, int parts) =>
+        RestoreMonsterEnergyShieldLocked(area, id, m, previous, current, parts, reset: false);
+
+    static void RestoreMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m,
+        int previous, int current, int parts, bool reset)
     {
         if (previous < 0 || previous >= parts || current <= previous
             || !MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0) return;
         uint before = state.Current;
         long max = state.Max;
         long gain = max * Math.Min(current, parts) / parts - max * previous / parts;
-        state.Current = (uint)Math.Min(max, state.Current + gain);
-        if (state.Current == state.Max) state.RechargeCarry = state.RegenerationCarry = 0;
+        uint ceiling = reset ? state.Max : MonsterRecoveryCeiling(m, before, state.Max);
+        state.Current = (uint)Math.Min(ceiling, state.Current + gain);
+        if (state.Current >= ceiling) state.RechargeCarry = state.RegenerationCarry = 0;
         if (state.Current != before) area.Life.Set(id, AreaLife.EnergyShieldPool, state.Current);
     }
 

@@ -219,8 +219,19 @@ public static partial class Game
                 || GemSkillInstanceDisabled(player, gem.Effect, spell.Skill, triggered: true) is not null) continue;
             bool Current() => session.Active && LinkedSourceCurrent(player, source)
                 && SameTriggerSource(spell.Gem, SupportedSkill(player, spell.Skill)) && (activeTarget?.Invoke() ?? true);
+            int milliseconds = 0;
+            double rate = 0;
+            void StoreReadyAt(double value) =>
+                state.ReadyAt[CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level)] = value;
+            var actionToken = new TriggeredActionToken();
             var release = PrepareTriggeredPayload(player, session, spell.Skill, aim, Current, origin,
-                triggerbotsMayReplaceOrigin: spellFlag == Stat.TriggerOnTriggerLinkTargetHit);
+                triggerbotsMayReplaceOrigin: spellFlag == Stat.TriggerOnTriggerLinkTargetHit,
+                options: new()
+                {
+                    ActionToken = actionToken,
+                    FrostblinkRecovery = bonus =>
+                        StoreReadyAt(TriggeredReadyAt(now, milliseconds, rate, reset: false, bonus)),
+                });
             if (release is null) continue;
             if (gem.Supports.FirstOrDefault(s => SupportHas(s, spellFlag)
                     && (supportEffect is null || s.Effect.Id == supportEffect)) is not { } trigger) continue;
@@ -229,21 +240,21 @@ public static partial class Game
                 state.Rotation[key] = (source.Spells, (index + 1) % source.Spells.Length);
                 return false;
             }
-            int milliseconds = TriggeredSpellCooldownMilliseconds(player, spell.Skill, gem,
+            milliseconds = TriggeredSpellCooldownMilliseconds(player, spell.Skill, gem,
                 SkillsFor(player).CooldownMs(trigger.Gem.Effect, trigger.Gem.Level));
             var playerStats = CharacterPlayerStats(player);
-            double rate = Math.Max(0, 1 + (GolemStat(playerStats, Stat.VirtualCooldownSpeedPlusPct)
+            rate = Math.Max(0, 1 + (GolemStat(playerStats, Stat.VirtualCooldownSpeedPlusPct)
                 + GolemStat(playerStats, Stat.BaseSpellCooldownSpeedPlusPct) + GolemStat(gem.Stats, Stat.BaseSpellCooldownSpeedPlusPct)
                 + GolemStat(gem.Stats, Stat.BaseCooldownSpeedPlusPct) + GolemStat(gem.Stats, Stat.VirtualCooldownSpeedPlusPct)
                 + WardCooldownRecoveryPct(player, playerStats, gem.Stats)) / 100d) * MapCooldownRateFactor(player);
-            state.ReadyAt[CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level)] =
-                now + SingleUseCooldown.EffectiveSeconds(milliseconds, rate, uses: 1);
+            StoreReadyAt(now + SingleUseCooldown.EffectiveSeconds(milliseconds, rate, uses: 1));
             state.Rotation[key] = (source.Spells, (index + 1) % source.Spells.Length);
             if (announce)
             {
                 bool lockstep = player.Connection.LockstepClient;
                 ushort sequence = NextLockstepSequence(player);
                 if (!lockstep) sequence &= 0x7fff;
+                actionToken.Bind(sequence);
                 session.World(player.Id, InstanceProtocol.InstantAction(player.Id, spell.Skill, aim.X, aim.Y,
                     sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true),
                     $"0x01ce {family} triggers skill 0x{spell.Skill:x4} at {aim}");

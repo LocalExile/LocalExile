@@ -9,7 +9,8 @@ public static partial class Game
     static bool IsDesecrateEffect(string? effect) => effect is "Desecrate" or "DesecrateRoyale";
 
     public static async Task<bool> Desecrate(Player player,
-        ushort source, (int X, int Y) aim, Func<bool> current, bool triggered = false)
+        ushort source, (int X, int Y) aim, Func<bool> current, bool triggered = false, bool totem = false,
+        (int X, int Y)? casterAt = null)
     {
         var gem = SupportedSkill(player, source);
         var areas = new List<(int X, int Y)> { aim };
@@ -25,15 +26,17 @@ public static partial class Game
         using (ProjectileMutation(player))
         {
             if (!Current() || !SameTriggerSource(gem, SupportedSkill(player, source))) return false;
-            var origin = player.Walk.Position(ProjectileWorldTime(player));
+            // A spell-totem proxy originates its cascade from the totem, not the owner.
+            var origin = totem && casterAt is { } proxy ? proxy : player.Walk.Position(ProjectileWorldTime(player));
             int radius = SkillRadius(player, 20, gem.Stats, spell: true, gem.Effect);
             areas.AddRange(SpellCascadeAreas(player, gem.Effect, gem.Stats, origin, aim, radius));
             if (!triggered && CastingBeidatSpell(player, source) is { ExtraAreas: > 0 } beidat)
                 AppendBeidatAreas(player, gem.Effect, gem.Stats, origin, aim, beidat.ExtraAreas, areas);
             var session = ProjectilesFor(player);
             double more = triggered ? 1 : GhorrDotMore(player, source);
+            var caster = totem ? TotemCasterStats(CharacterPlayerStats(player)) : CharacterPlayerStats(player);
             foreach (var centre in areas)
-                session.PlaceDesecratedGround(centre, gem, more);
+                session.PlaceDesecratedGround(centre, gem, more, caster, totem);
         }
         EnsureSpectreBankLoaded(player);
         var area = player.Area.Monsters.Values.Where(m => m.Variety is { Supported: true } && m.Variety.LifeData.IsUsableAsCorpse(0)
@@ -66,9 +69,10 @@ public static partial class Game
 
     public sealed partial class ProjectileSession
     {
-        internal void PlaceDesecratedGround((int X, int Y) aim, SupportedGem gem, double ghorrMore)
+        internal void PlaceDesecratedGround((int X, int Y) aim, SupportedGem gem, double ghorrMore,
+            IReadOnlyDictionary<uint, int>? casterOverride = null, bool totem = false)
         {
-            var caster = CharacterPlayerStats(Player);
+            var caster = casterOverride ?? CharacterPlayerStats(Player);
             int Own(uint stat) => gem.Stats.GetValueOrDefault(stat);
             int Caster(uint stat) => caster.GetValueOrDefault(stat);
             int Get(uint stat) => ActorScale.Saturate((long)Own(stat) + Caster(stat));
@@ -79,11 +83,13 @@ public static partial class Game
                 + Get(Stat.DamageOverTimePlusPctWithSpells) + Get(Stat.DesecrateDamagePlusPct);
             if (placed.Trap || placed.Mine)
                 increased += (double)Get(placed.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
+            if (totem) increased += Get(Stat.TotemDamagePlusPct);
             double more = ghorrMore * Math.Max(0, 1 + Own(Stat.SupportAreaConcentrateAreaDamagePlusPctFinal) / 100d)
                 * Math.Max(0, 1 + Own(Stat.SupportVoidManipulationChaosDamagePlusPctFinal) / 100d)
                 * Math.Max(0, 1 + Own(Stat.SupportRapidDecayDamageOverTimePlusPctFinal) / 100d)
                 * Math.Max(0, 1 + Own(Stat.SupportEfficacyDamageOverTimePlusPctFinal) / 100d)
                 * Math.Max(0, 1 + Own(Stat.CrueltyDamageOverTimePlusPctFinal) / 100d);
+            if (totem) more *= TotemDotSupportMore(gem.Stats);
             if (placed.Trap || placed.Mine)
                 more *= Math.Max(0, 1 + Own(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100d)
                     * Math.Max(0, 1 + Own(placed.Mine ? Stat.SupportRemoteMine2DamagePlusPctFinal : Stat.SupportTrapDamagePlusPctFinal) / 100d);

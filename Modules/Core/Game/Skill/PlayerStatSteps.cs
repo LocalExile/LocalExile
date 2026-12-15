@@ -376,6 +376,10 @@ public static partial class Game
             ApplyShieldShatterStats(player, stats);
             ApplyDancingDervishStats(player, stats);
             ApplyThirstForBloodStats(player, stats);
+            if (player.Stance == StanceCatalog.SandSelection)
+                AddTo(stats, Stat.SkillAreaOfEffectPlusPct, GetIn(stats, Stat.SkillAreaOfEffectPlusPctInSandStance));
+            else
+                AddTo(stats, Stat.DamagePlusPct, GetIn(stats, Stat.DamagePlusPctWhileInBloodStance));
             List<AuraCatalog.Aura> auras;
             auras = AffectingAuras(player);
             KeepOnlyAdditionalTyrantAuraStats(player, auras);
@@ -574,8 +578,14 @@ public static partial class Game
         // The overcapped lightning resistance's increased crit (PoolsFor derived it once into Pools): the spell consumers read
         // the raw increased stats here (SpellCriticalStrike), while the attack and panel chances already fold the same value
         // into the pools. Additive with whatever won above, as a derived stat source.
-        Step(PlayerStatStep.OvercapCrit, (player, stats, _) =>
+        Step(PlayerStatStep.OvercapCrit, (player, stats, outputs) =>
         {
+            if (player.Pools.LightningOvercapManaPct != 0 && outputs.Sources is { } sources)
+            {
+                int Get(uint key) => sources.GetValueOrDefault(key);
+                AddTo(stats, Stat.DamagePlusPct,
+                    Hierophant.DamageFromMana(Get, player.Pools.LightningOvercapManaPct) - Hierophant.DamageFromMana(Get));
+            }
             if (player.Pools.LightningOvercapCritPct is int overCrit and not 0 && Stat.CriticalStrikeChancePlusPct is var critInc)
                 stats[critInc] = (int)Math.Clamp((long)stats.GetValueOrDefault(critInc) + overCrit, int.MinValue, int.MaxValue);
             bool firePenetration = GetIn(stats, Stat.OvercappedFireResistanceGainAsFirePenetration) != 0;
@@ -705,6 +715,20 @@ public static partial class Game
         {
             int Get(uint name) => GetIn(stats, name);
             double statsAt = AreaTime(player);
+            // Altar choices contribute their coefficient after charge sources have already been expanded.
+            if (Get(Stat.LifeManaEsRecoveryRatePlusPctPerEnduranceCharge) is int recoveryPerCharge and not 0)
+            {
+                int count = ChargeScaling.CountsAsMaximum(ChargeType.Endurance, Get)
+                    ? ChargeMaxima.Of(ChargeType.Endurance, Get)
+                    : Charges.Converted(ChargeType.Endurance, Get) ? 0 : Get(Stat.ActualCurrentEnduranceCharges);
+                if (count > 0)
+                {
+                    long recoveryAdjustment = (long)recoveryPerCharge * count;
+                    AddTo(stats, Stat.LifeRecoveryRatePlusPct, recoveryAdjustment);
+                    AddTo(stats, Stat.ManaRecoveryRatePlusPct, recoveryAdjustment);
+                    AddTo(stats, Stat.EnergyShieldRecoveryRatePlusPct, recoveryAdjustment);
+                }
+            }
             if (Get(Stat.ManaRegenerationRatePlusPctPer1PctSpellBlockChance) is int regenPerBlock and not 0)
                 AddTo(stats, Stat.ManaRegenerationRatePlusPct, (long)regenPerBlock * player.Pools.SpellBlockChance);
             int lifeRegenWhileIgnited = Get(Stat.LifeRegenerationPerMinuteWhileIgnited);
@@ -714,6 +738,15 @@ public static partial class Game
                     AddTo(stats, Stat.BaseLifeRegenerationRatePerMinute, lifeRegenWhileIgnited);
                 if (player.ElementalAilments.NextChangeAt(statsAt) is double change)
                     StatsChangeIn(change - statsAt);
+            }
+            if (Get(Stat.LifeRecoveryRatePlusPctPerWitherOnSelf) is int perWither and not 0)
+            {
+                var (stacks, next) = PlayerWitherAt(player, statsAt);
+                if (stacks > 0)
+                {
+                    AddTo(stats, Stat.LifeRecoveryRatePlusPct, (long)stacks * perWither);
+                    StatsChangeIn(next - statsAt);
+                }
             }
             if (Get(Stat.LifeAndEnergyShieldRecoveryRatePlusPct) is int sharedRecovery and not 0)
             {

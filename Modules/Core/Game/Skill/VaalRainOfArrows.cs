@@ -12,6 +12,72 @@ public static partial class Game
         const double VaalRainOfArrowsFall = .218;
         const double VaalRainOfArrowsFirstImpact = .35;
 
+        // Shared Vaal Rain of Arrows release for direct, totem and trap/mine deliveries.
+        internal void ReleaseVaalRainOfArrows((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+            (int X, int Y) aim, ushort sequence, Func<bool> current, SupportedGem source,
+            IReadOnlyDictionary<uint, int> caster, SkillCriticalRoll? critical, double damageMore, SacrificeUse? sacrifice,
+            TotemState.Totem? totem = null, bool? placedMine = null, (int X, int Y)? placedFrom = null)
+        {
+            if (!Active || !current()) return;
+            var area = Player.Area;
+            bool ActiveInArea() => Active && Player.PlayerLife > 0 && ReferenceEquals(Player.Area, area) && current();
+            var roll = critical ?? CaptureSkillCriticalRoll(Player, gem.Id);
+            var use = CaptureGemProjectile(Player, this, gem.Id, gem, aim, roll, weaponHand: null, sequence: sequence,
+                sacrifice: sacrifice, capturedSkill: source, hitAndAilmentMore: damageMore, from: placedFrom,
+                totem: totem, placedMine: placedMine);
+            var shot = (ProjectileOffense)use.Payload!;
+            int ownMaim = source.Stats.GetValueOrDefault(Stat.MaimEffectPlusPct);
+            int casterMaim = caster.GetValueOrDefault(Stat.MaimEffectPlusPct);
+            int increase = ActorScale.Saturate((long)ownMaim + casterMaim);
+            int slow = ActorScale.Saturate(Math.Max(0, 30L * (100L + increase) / 100L));
+            use = use with
+            {
+                Payload = shot with
+                {
+                    AreaVisual = null, Presentation = new(), ClientPredicted = true, ProjectileAttack = true,
+                    MaimChance = source.Stats.GetValueOrDefault(Stat.GlobalMaimOnHit) > 0 ? 100 : shot.MaimChance,
+                    MaimMovementSlowPct = slow,
+                },
+            };
+            int count = Math.Clamp(use.Profile.Count, 1, 256);
+            int waves = 1 + Math.Clamp(source.Stats.GetValueOrDefault(Stat.RainOfArrowsAdditionalSequences), 0, 4);
+            int variation = SkillArtVariation(Player, gem.Gem);
+            string? down = Art.Animated("expanding_rain_of_arrows_arrow", variation)
+                ?? Art.Animated("expanding_rain_of_arrows_arrow", 0);
+            string? impact = Art.Animated("expanding_rain_of_arrows_explosion", variation)
+                ?? Art.Animated("expanding_rain_of_arrows_explosion", 0);
+            var (radius, spread) = RainArea(Player, VaalRainOfArrowsEffect, gem.Effect, source.Stats, caster);
+            var target = Vector(aim);
+            long waveSpacing = ProjectileRuntime.Time(VaalRainOfArrowsWaveSpacing);
+            long started = Runtime.Now;
+            for (int wave = 0; wave < waves; wave++)
+                ScheduleContact(started + wave * waveSpacing, ActiveInArea, StartWave);
+
+            void StartWave()
+            {
+                long now = Runtime.Now;
+                double time = ProjectileWorldTime(Player);
+                var enemies = area.MonstersNear(aim, spread)
+                    .Where(e => e.Value is { Hostile: true, Dead: false, Life: > 0, WorldHidden: false, OwnerId: null })
+                    .Select(e => Vector(e.Value.Walk.Position(time))).ToArray();
+                var landings = RainLandings(VaalRainOfArrowsEffect, target, count, spread, enemies, AreaRng(Player));
+                for (int step = 0; step < landings.Count; step++)
+                {
+                    var at = landings[step];
+                    long lands = now + ProjectileRuntime.Time(VaalRainOfArrowsFirstImpact + step * VaalRainOfArrowsArrowSpacing);
+                    var direction = at - use.Origin;
+                    float facing = direction.Length < .001 ? 0 : (float)Math.Atan2(direction.X, -direction.Y);
+                    ScheduleContact(lands - ProjectileRuntime.Time(VaalRainOfArrowsFall), ActiveInArea,
+                        () => RainArt(at, down, 1, rotation: facing, clip: 0));
+                    ScheduleContact(lands, ActiveInArea, () =>
+                    {
+                        RainImpact(use, at, new(VaalRainOfArrowsEffect, radius));
+                        RainArt(at, impact, 1, radius);
+                    });
+                }
+            }
+        }
+
         internal bool ScheduleVaalRainOfArrows(
             (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) aim, ushort sequence, double releaseAt, Func<bool> current, VaalUseReservation paid)
@@ -26,64 +92,9 @@ public static partial class Game
                 && paid.Epoch == Player.ProjectileEpoch;
             bool ReleaseCurrent() => ActiveInArea() && current() && sacrifice.Current
                 && SameTriggerSource(source, SupportedSkill(Player, gem.Id));
-
             ScheduleContact(ProjectileRuntime.Time(releaseAt), ReleaseCurrent, () =>
-            {
-                var playerStats = CharacterPlayerStats(Player);
-                var own = source.Stats;
-                int waves = 1 + Math.Clamp(own.GetValueOrDefault(Stat.RainOfArrowsAdditionalSequences), 0, 4);
-                int variation = SkillArtVariation(Player, gem.Gem);
-                string? down = Art.Animated("expanding_rain_of_arrows_arrow", variation)
-                    ?? Art.Animated("expanding_rain_of_arrows_arrow", 0);
-                string? impact = Art.Animated("expanding_rain_of_arrows_explosion", variation)
-                    ?? Art.Animated("expanding_rain_of_arrows_explosion", 0);
-                var (radius, spread) = RainArea(Player, VaalRainOfArrowsEffect, gem.Effect, own, playerStats);
-                var target = Vector(aim);
-                var use = CaptureGemProjectile(Player, this, gem.Id, gem, aim, critical, weaponHand: null,
-                    sequence: sequence, sacrifice: sacrifice, capturedSkill: source, hitAndAilmentMore: paid.PactDamageMore);
-                var shot = (ProjectileOffense)use.Payload!;
-                int increase = ActorScale.Saturate((long)own.GetValueOrDefault(Stat.MaimEffectPlusPct)
-                    + playerStats.GetValueOrDefault(Stat.MaimEffectPlusPct));
-                int slow = ActorScale.Saturate(Math.Max(0, 30L * (100L + increase) / 100L));
-                use = use with
-                {
-                    Payload = shot with
-                    {
-                        AreaVisual = null, Presentation = new(), ClientPredicted = true, ProjectileAttack = true,
-                        MaimChance = own.GetValueOrDefault(Stat.GlobalMaimOnHit) > 0 ? 100 : shot.MaimChance,
-                        MaimMovementSlowPct = slow,
-                    },
-                };
-                int count = Math.Clamp(use.Profile.Count, 1, 256);
-                long waveSpacing = ProjectileRuntime.Time(VaalRainOfArrowsWaveSpacing);
-                long started = Runtime.Now;
-                for (int wave = 0; wave < waves; wave++)
-                    ScheduleContact(started + wave * waveSpacing, ActiveInArea, StartWave);
-
-                void StartWave()
-                {
-                    long now = Runtime.Now;
-                    double time = ProjectileWorldTime(Player);
-                    var enemies = area.MonstersNear(aim, spread)
-                        .Where(e => e.Value is { Hostile: true, Dead: false, Life: > 0, WorldHidden: false, OwnerId: null })
-                        .Select(e => Vector(e.Value.Walk.Position(time))).ToArray();
-                    var landings = RainLandings(VaalRainOfArrowsEffect, target, count, spread, enemies, AreaRng(Player));
-                    for (int step = 0; step < landings.Count; step++)
-                    {
-                        var at = landings[step];
-                        long lands = now + ProjectileRuntime.Time(VaalRainOfArrowsFirstImpact + step * VaalRainOfArrowsArrowSpacing);
-                        var direction = at - use.Origin;
-                        float facing = direction.Length < .001 ? 0 : (float)Math.Atan2(direction.X, -direction.Y);
-                        ScheduleContact(lands - ProjectileRuntime.Time(VaalRainOfArrowsFall), ActiveInArea,
-                            () => RainArt(at, down, 1, rotation: facing, clip: 0));
-                        ScheduleContact(lands, ActiveInArea, () =>
-                        {
-                            RainImpact(use, at, new(VaalRainOfArrowsEffect, radius));
-                            RainArt(at, impact, 1, radius);
-                        });
-                    }
-                }
-            });
+                ReleaseVaalRainOfArrows(gem, aim, sequence, ActiveInArea, source,
+                    CharacterPlayerStats(Player), critical, paid.PactDamageMore, sacrifice));
             return true;
         }
     }

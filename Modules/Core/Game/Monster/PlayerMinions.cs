@@ -276,10 +276,16 @@ public static partial class Game
         at = NextToPlayer(player, Math.Clamp(variety.ObjectSize - 1, 0, 127));
         var aura = RelicAura(player, variety, level);
         bool teleports = variety.GrantedEffects?.Any(e => SkillsFor(player).EffectId(e) == "RelicTeleport") == true;
-        // The player's increased minion life raises its life (on its Stats as maximum_life) and so its explosion.
-        var mods = Player(Stat.MinionMaximumLifePlusPct) is int moreLife and not 0
-            ? MonsterModSet.None with { Effects = new(new Dictionary<uint, int> { [Stat.MaximumLifePlusPct] = moreLife }) }
-            : MonsterModSet.None;
+        int increasedLife = Player(Stat.MinionMaximumLifePlusPct);
+        int reaperLife = Player(Stat.ActiveSkillNonReaperMinionMaximumLifePlusPctFinal);
+        var mods = increasedLife == 0 && reaperLife == 0 ? MonsterModSet.None : MonsterModSet.None with
+        {
+            Effects = new(new Dictionary<uint, int>
+            {
+                [Stat.MaximumLifePlusPct] = increasedLife,
+                [Stat.ActiveSkillNonReaperMinionMaximumLifePlusPctFinal] = reaperLife,
+            }),
+        };
         await SpawnMonster(player, variety, level, MonsterRarity.Normal, at.X, at.Y, friendly: true,
             mods: mods, extraStats: MinionStats, owned: (id, m) =>
             {

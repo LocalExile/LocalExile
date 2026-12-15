@@ -117,7 +117,7 @@ static partial class QuestobjectsRules
             BarStaticHull(player, id, rail.Type, rail.Model, rail.X, rail.Y, rail.Angle, 1);
         }
         await SpawnRoombas(player,
-            [.. all.Where(o => o.Type is LabyrinthTrials.Roomba or LabyrinthTrials.FlyingRoomba or LabyrinthTrials.Spinner || LabyrinthTrials.IsSawblade(o.Type))],
+            [.. all.Where(o => o.Type is LabyrinthTrials.KeyDelivery or LabyrinthTrials.Roomba or LabyrinthTrials.FlyingRoomba or LabyrinthTrials.Spinner || LabyrinthTrials.IsSawblade(o.Type))],
             [.. all.Where(o => o.Type is LabyrinthTrials.Rail or LabyrinthTrials.VisibleRail || LabyrinthTrials.IsRailSwitch(o.Type))],
             [.. all.Where(o => o.Type == LabyrinthTrials.Switch).Select(o => (o.X, o.Y))],
             all.FirstOrDefault(o => o.Type == LabyrinthTrials.IntroDoor) is { } entrance ? (entrance.X, entrance.Y) : default,
@@ -594,6 +594,34 @@ static partial class QuestobjectsRules
             await PullWired(player, wiring, wired);
         else switch (o.Type)
         {
+            case LabyrinthTrials.SilverChest:
+                if (ItemsFor(player).Find(SilverKeyType) is { } silver && await OpenTrialObject(player, use.TargetId, o))
+                {
+                    var at = player.Layout.Near((o.X, o.Y));
+                    var ground = new WorldItemObject(at.X, at.Y, ItemCatalog.Create(silver));
+                    uint itemId = player.Instance.Ground.Add(ground, player);
+                    await SendGroundItem(player, itemId, ground, "Silver Key", justDropped: true);
+                }
+                break;
+            case LabyrinthTrials.SilverDoor:
+                byte[]? spent;
+                lock (player.Instance)
+                {
+                    if (player.Instance.Transitioned(o.Type, o.X, o.Y)) break;
+                    spent = TakeLabyrinthKey(player, SilverKeyType);
+                    if (spent is not null) player.Instance.Transition(o.Type, o.X, o.Y);
+                }
+                if (spent is null) await PlayerOf(player).Tell("This door requires a Silver Key.");
+                else
+                {
+                    await OpenTrialObject(player, use.TargetId, o, reserved: true);
+                    await Send(player, spent, "Silver Key used");
+                }
+                break;
+            case LabyrinthTrials.Darkshrine or LabyrinthTrials.HiddenDarkshrine:
+                if (await OpenTrialObject(player, use.TargetId, o))
+                    await ActivateDarkshrine(player, o.X, o.Y);
+                break;
             case IzaroFights.Gate:
                 await OpenIzaroGate(player, use.TargetId, o);
                 break;
@@ -690,9 +718,9 @@ static partial class QuestobjectsRules
     // Transitions a trial object once in this instance: its Transitionable steps to the open state (the client plays the
     // .ot's on_transition), a door also unblocks (0x1c6) and leaves the server's walk estimate. False when already open.
     static async Task<bool> OpenTrialObject(Player player, uint id,
-        AreaPopulation.RoomObject o)
+        AreaPopulation.RoomObject o, bool reserved = false)
     {
-        if (!player.Instance.Transition(o.Type, o.X, o.Y)) return false;
+        if (!reserved && !player.Instance.Transition(o.Type, o.X, o.Y)) return false;
         await ApplyOpenedTrialObject(player, id, o, log: true);
         // Trial objects and hidden walls are created per-viewer (Program.ViewOf = player), so each area peer holds its own
         // entity id and DoorBarriers entry; propagate the transition and barrier removal to every live peer holding (Type, X, Y).
@@ -1477,11 +1505,20 @@ static partial class QuestobjectsRules
 
     // Under conn.Monsters: a trap's hit of so much physical damage on the player, energy shield first, which may kill them.
     // A departing player may still have a live connection while the destination loads.
+    static double TrapFactor(Player player)
+    {
+        if (LabyrinthDay.DifficultyOf(player.Layout.Id) is null) return 1;
+        if ((DarkshrineActive(player, Stat.LabyrinthDarkshrineBossRoomTrapsAreDisabled)
+            || player.Instance.HasState(IzaroFights.Beaten))
+            && IzaroFights.For(player.Layout.Id, player.Seed) is { Last: true }) return 0;
+        return DarkshrineActive(player, Stat.LabyrinthDarkshrinePlayersDamageTakenFromLabyrinthTrapsPlusPct) ? 0.5 : 1;
+    }
+
     internal static uint? TrapHitLocked(Player player, int damage, double now)
     {
         if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0 || HardcoreProgressBlocked(player))
             return null;
-        damage = (int)Math.Round(damage * InfusedChannellingHitFactor(player, now));
+        damage = (int)Math.Round(damage * TrapFactor(player) * InfusedChannellingHitFactor(player, now));
         long before = player.PlayerLife, lifeDamage = DamagePlayerHitTyped(player, damage, 0, 0, now, CharacterPlayerStats(player),
             GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, damage, damage));
         player.PlayerLife = (uint)Math.Max(0, before - lifeDamage);
@@ -1715,8 +1752,51 @@ static partial class QuestobjectsRules
 
     // PlayerStatSources: a slowed player's final movement modifier (LabyrinthTrials.ArrowSlowStat), which the pools apply
     // to their whole movement speed.
+    static readonly (uint StatId, string Message)[] DarkshrineEffects =
+    [
+        (Stat.LabyrinthDarkshrineDivineFontGrantsOneAdditionalEnchantmentUseToPlayerX, "Be twice blessed."),
+        (Stat.LabyrinthDarkshrineIzaroDropsXAdditionalTreasureKeys, "Discover what lies within."),
+        (Stat.LabyrinthDarkshrineIzaroDroppedUniqueItemsPlus, "To the worthy go the spoils."),
+        (Stat.LabyrinthDarkshrinePlayersDamageTakenFromLabyrinthTrapsPlusPct, "The heart quickens, the blood thickens."),
+        (Stat.LabyrinthDarkshrinePlayersHaveShrineRowXEffectForThisLabyrinth, "Death doesn't wait."),
+        (Stat.LabyrinthDarkshrineBossRoomTrapsAreDisabled, "Movement ceases, tension mounts."),
+    ];
+
+    static bool DarkshrineActive(Player player, uint stat) =>
+        LabyrinthDay.DifficultyOf(player.Layout.Id) is not null && LabyrinthDay.HasDarkshrine(player.Character.Name, stat);
+
+    static async Task ActivateDarkshrine(Player player, int x, int y)
+    {
+        if (LabyrinthDay.NodeFor(player.Layout.Id, player.Seed) is not { } node) return;
+        var choices = DarkshrineEffects.Take(node.Difficulty > 1 ? 6 : 5)
+            .Where(e => !DarkshrineActive(player, e.StatId)).ToArray();
+        if (choices.Length == 0) return;
+        var effect = choices[new Random(unchecked((int)node.Seed ^ x * 397 ^ y)).Next(choices.Length)];
+        var peers = IzaroClients(player).ToArray();
+        foreach (var peer in peers) LabyrinthDay.GainDarkshrine(peer.Character.Name, effect.StatId);
+        foreach (var peer in peers)
+        {
+            peer.Pools = PoolsFor(peer, peer.Pools.Level);
+            peer.ApplyMovementSpeed();
+            await SendPlayerStatSnapshot(peer, () => PlayerStatsOffFrames(peer), "Labyrinth darkshrine");
+            await PlayerOf(peer).Tell(effect.Message);
+        }
+    }
+
     internal static Dictionary<uint, int> WithDartSlow(Player player, Dictionary<uint, int> sources)
     {
+        if (LabyrinthDay.DifficultyOf(player.Layout.Id) is not null)
+            foreach (var (stat, _) in DarkshrineEffects)
+            {
+                if (!LabyrinthDay.HasDarkshrine(player.Character.Name, stat)) continue;
+                if (stat == Stat.LabyrinthDarkshrinePlayersHaveShrineRowXEffectForThisLabyrinth)
+                {
+                    sources[Stat.ActionSpeedMinusPct] = sources.GetValueOrDefault(Stat.ActionSpeedMinusPct) - 50;
+                    sources[Stat.BaseProjectileSpeedPlusPct] = sources.GetValueOrDefault(Stat.BaseProjectileSpeedPlusPct) + 80;
+                    sources[Stat.HasShrineEffect] = 1;
+                }
+                else sources[stat] = stat == Stat.LabyrinthDarkshrinePlayersDamageTakenFromLabyrinthTrapsPlusPct ? -50 : 1;
+            }
         if (DartSlows.TryGetValue(player, out var slow) && slow.Active && LabyrinthTrials.ArrowSlowStat is var key)
             sources[key] = sources.GetValueOrDefault(key) + LabyrinthTrials.ArrowSlowPercent;
         return sources;
@@ -1768,6 +1848,55 @@ static partial class QuestobjectsRules
     // pulled lever (Switch) stops in this instance starts stopped (LabyrinthTrials.SwitchedSaws: the levers and the
     // trial's door). With the room links, the rails join as they link (next, previous, teleport), and a roomba with a
     // reset rail goes its links' way from there (LabyrinthTrials.LinkedPath).
+    static readonly RuleTable<InstanceState, Dictionary<(int, int), BeaconCart>> KeyCarts = new();
+
+    static async Task RunKeyDelivery(Player player, uint id, BeaconCart cart, (int X, int Y) end)
+    {
+        var instance = player.Instance;
+        ((int, int), bool, bool)? shown = null;
+        try
+        {
+            while (!player.Closed && !player.LeavingArea && player.Instance == instance)
+            {
+                await AreaDelay(player, .1);
+                if (player.Closed || player.LeavingArea || player.Instance != instance) return;
+                double now = AreaTime(player);
+                ((int X, int Y) Target, bool Moving, bool RollingBack) move;
+                double commandSeconds;
+                bool complete;
+                lock (cart)
+                {
+                    if (now > cart.LastUpdate && !cart.Walk.Complete)
+                    {
+                        var escorts = instance.PlayersExcept(player.Id).Append(player)
+                            .Where(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && !p.Paused && p.Instance == instance)
+                            .Select(p => p.Walk.Position(now)).ToArray();
+                        cart.Update(Math.Min(.25, now - cart.LastUpdate), escorts);
+                        cart.LastUpdate = now;
+                    }
+                    move = (cart.CommandTarget, cart.Moving, cart.RollingBack);
+                    commandSeconds = cart.CommandSeconds;
+                    complete = cart.Walk.Complete;
+                }
+                if (shown != move)
+                {
+                    shown = move;
+                    var target = move.Target;
+                    await global::Game.SendWorldRecord(player, id, InstanceProtocol.MoveTo(id, target.X, target.Y,
+                        (float)Math.Max(.05, commandSeconds), InstanceProtocol.FollowTerrain), null);
+                }
+                if (!complete) continue;
+                if (NearestTrialObject(player, LabyrinthTrials.Door, end, closed: true) is { } door
+                    && Math.Pow(door.Object.X - end.X, 2) + Math.Pow(door.Object.Y - end.Y, 2) <= 24 * 24
+                    && instance.Transition(cart.Start.Type, cart.Start.X, cart.Start.Y))
+                    await OpenTrialObject(player, door.Id, door.Object);
+                await global::Game.SendWorldRemoval(player, id, $"0x02bd delivered Labyrinth payload 0x{id:x}");
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+    }
+
     static async Task SpawnRoombas(Player player,
         List<AreaPopulation.RoomObject> roombas, List<AreaPopulation.RoomObject> rails, List<(int X, int Y)> switches, (int X, int Y) entrance,
         List<(int X, int Y)>? scratches, List<AreaPopulation.RoomObject> all, List<PlacedLink> links)
@@ -1813,6 +1942,27 @@ static partial class QuestobjectsRules
         {
             var r = roombas[i];
             uint id = player.TakeObjectId();
+            if (r.Type == LabyrinthTrials.KeyDelivery)
+            {
+                if (paths[i] is { Ring: false, Rails.Count: >= 2 } route && !player.Instance.Transitioned(r.Type, r.X, r.Y))
+                {
+                    var points = route.TowardNearerEnd((r.X, r.Y)).Rails.Reverse().ToList();
+                    if (points[0] != (r.X, r.Y)) points.Insert(0, (r.X, r.Y));
+                    var carts = KeyCarts.GetValue(player.Instance, _ => new());
+                    BeaconCart cart;
+                    lock (carts)
+                    {
+                        if (!carts.TryGetValue((r.X, r.Y), out cart!))
+                            carts[(r.X, r.Y)] = cart = new(new(r.Type, r.Model, r.X, r.Y, r.Angle, null, 0), new RailEscort(points, BeaconSpeed), AreaTime(player));
+                    }
+                    (double X, double Y) pos;
+                    lock (cart) pos = cart.Walk.Position;
+                    await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                        new EffectObject((int)Math.Round(pos.X), (int)Math.Round(pos.Y), LabyrinthTrials.KeyDeliveryModel).Blob()), null, wake: true, awaitBirth: false);
+                    _ = RunKeyDelivery(player, id, cart, points[^1]);
+                }
+                continue;
+            }
             bool stopped = halted.Contains(i), spinner = r.Type == LabyrinthTrials.Spinner;
             await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(r.Type), spinner
                 ? LabyrinthTrials.SpinnerBlob(r.X, r.Y, r.Angle, r.Model)
@@ -1992,6 +2142,7 @@ static partial class QuestobjectsRules
             ushort instance = 0;
             was = mine > 0;
             if (player.PlayerLife == 0) perSecond = 0;
+            if (perSecond > 0) perSecond *= TrapFactor(player);
             player.Degens.Set(this, type, perSecond);
             mine = perSecond;
             degen = mine > 0;

@@ -170,6 +170,7 @@ public static partial class Game
                 ClientPredicted = false, Presentation = null, AreaVisual = null
             };
             var origin = arrow.Position;
+            double initialDistance = arrow.Distance;
             for (int i = 0; i < count; i++)
             {
                 double distance = reach * (i + 1) / (count + 1);
@@ -177,7 +178,7 @@ public static partial class Game
                 if (TraceTerrain(origin, point) is not null) break;
                 Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(distance / arrow.Speed), () =>
                 {
-                    if (!Active || Player.PlayerLife == 0 || arrow.Distance + .01 < distance) return;
+                    if (!Active || Player.PlayerLife == 0 || arrow.Distance - initialDistance + .01 < distance) return;
                     RainArt(point, ScourgePodArt, bloom, clip: 0);
                     Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(bloom), () =>
                     {

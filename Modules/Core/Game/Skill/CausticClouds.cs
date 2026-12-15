@@ -40,18 +40,37 @@ public static partial class Game
     ];
 
     static double FireSpellGroundDps(Player player, IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster,
-        IReadOnlyDictionary<uint, int> stats, double seconds, int basePerMin)
+        IReadOnlyDictionary<uint, int> stats, double seconds, int basePerMin,
+        bool mine = false, bool trap = false, bool totem = false)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         if (basePerMin <= 0 || DamageStats.Prohibited(DamageType.Fire, Get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct)
             + Get(Stat.ElementalDamagePlusPct) + Get(Stat.DamageOverTimePlusPct)
             + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct) + Get(Stat.AreaDamagePlusPct);
+        if (mine || trap)
+            increased += (double)Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
+        if (totem) increased += Get(Stat.TotemDamagePlusPct);
         if (own.GetValueOrDefault(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
             increased += DamageStats.SpellIncrease(Get);
         double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
             * InspirationElementalDamageFactor(player, own);
         foreach (uint stat in FireGroundMore) more *= Math.Max(0, 1 + own.GetValueOrDefault(stat) / 100d);
+        if (mine || trap)
+        {
+            foreach (uint stat in new[]
+            {
+                Stat.SupportTrapAndMineDamagePlusPctFinal, Stat.SupportTrapDamagePlusPctFinal,
+                Stat.SupportGemMineDamagePlusPctFinal, Stat.SupportRemoteMine2DamagePlusPctFinal,
+                Stat.SupportClustertrapDamagePlusPctFinal, Stat.SupportMultithrowDamagePlusPctFinal,
+                Stat.SupportLocusMineDamagePlusPctFinal,
+            }) more *= Math.Max(0, 1 + own.GetValueOrDefault(stat) / 100d);
+            more *= Math.Max(0, 1 + Get(Stat.SkitterbotsTrapMineDamagePlusPctFinal) / 100d);
+        }
+        if (totem)
+            more *= Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportFocusedBallistaTotemDamagePlusPctFinal) / 100d);
         double dotMultiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d);
         double dps = basePerMin / 60d * Math.Max(0, 1 + increased / 100d) * more * dotMultiplier
             * Game.SupportedDotMore(DamageType.Fire, Get);
@@ -61,14 +80,17 @@ public static partial class Game
     // 3.29.3c 0x142196f20 lays burning patches of radius 6..7 cells every 5 cells along Flame Dash's from -> to segment
     // when 0x02c8 arrives. Register the matching server fire DamageGround segment without spawning a duplicate visual.
     internal static void PlaceFlameDashGround(Player player, (int X, int Y) from, (int X, int Y) to,
-        ushort skillId, int effect, double now)
+        ushort skillId, int effect, double now, IReadOnlyDictionary<uint, int>? casterOverride = null,
+        IReadOnlyDictionary<uint, int>? ownOverride = null, bool proxy = false, bool mine = false, bool trap = false,
+        TotemState.Totem? totem = null, double damageMore = 1)
     {
-        var own = SupportedSkill(player, skillId).Stats;
-        var caster = CharacterPlayerStats(player);
+        var own = ownOverride ?? SupportedSkill(player, skillId).Stats;
+        var caster = casterOverride ?? CharacterPlayerStats(player);
         var stats = SkillAreaStats(player, own, effect, caster);
         double seconds = FlameDashGroundSeconds(player, skillId, effect, own, caster);
         int radius = SkillArea.Radius(7, key => stats.GetValueOrDefault(key), spell: true);
-        double dps = FireSpellGroundDps(player, own, caster, stats, seconds, own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute));
+        double dps = FireSpellGroundDps(player, own, caster, stats, seconds,
+            own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute), mine, trap, totem is not null) * damageMore;
         if (dps <= 0 || seconds <= 0 || radius <= 0) return;
         var loot = KillLootSupport.Read(own);
 
@@ -79,7 +101,8 @@ public static partial class Game
             {
                 var session = ProjectilesFor(player);
                 if (session.Active)
-                    session.AddBurningGroundSegment(new(from.X, from.Y), new(to.X, to.Y), radius, seconds, dps, ProjectileRuntime.Time(now), loot);
+                    session.AddBurningGroundSegment(new(from.X, from.Y), new(to.X, to.Y), radius, seconds, dps,
+                        ProjectileRuntime.Time(now), loot, proxy: proxy, totem: totem);
             }
         }
         var area = player.Area;
@@ -308,8 +331,10 @@ public static partial class Game
         }
 
         internal void AddBurningGroundSegment(ProjectileVector from, ProjectileVector to, double radius,
-            double seconds, double dps, long start, KillLootSupport loot) =>
-            AddDamageGround(from, radius, seconds, DamageType.Fire, dps, start, segmentEnd: to, loot: loot);
+            double seconds, double dps, long start, KillLootSupport loot, bool proxy = false,
+            TotemState.Totem? totem = null) =>
+            AddDamageGround(from, radius, seconds, DamageType.Fire, dps, start, segmentEnd: to, loot: loot,
+                proxy: proxy, totem: totem);
 
         internal void AddChillingGround((int X, int Y) centre, int radius, double seconds, IReadOnlyDictionary<uint, int> stats,
             bool proxy = false)

@@ -10,7 +10,7 @@ public static partial class Game
         const string VolatileBlastArt = "Metadata/Effects/Spells/volatile_dead/second_explode_playerskill.ao";
         const int VolatileOrbSearch = 90, VolatileOrbContact = 5;
         const double VolatileOrbStep = .1;
-        readonly LinkedList<uint> placedVolatileOrbs = new();
+        readonly Dictionary<int, LinkedList<uint>> placedVolatileOrbs = [];
 
         internal void SchedulePlacedVolatileDead(PlacedAreaHit placement, Func<bool> current)
         {
@@ -50,17 +50,19 @@ public static partial class Game
                 ConsumeSpellCorpse(id, corpse, now, playerConsumes: placement is null && !totem);
                 Effect(at.X, at.Y, DetonateDeadArt, ProjectileRuntime.Time(.5), corpseRadius);
                 ApplyCorpseExplosion(skill, corpse.MaxLife, at, corpseRadius, now, placement, more, totem: totem);
-                ReleaseVolatileOrb(at, orbRadius, limit, speed, current, hit, fuse);
+                ReleaseVolatileOrb(supported.Effect, at, orbRadius, limit, speed, current, hit, fuse);
             }
         }
 
-        void ReleaseVolatileOrb((int X, int Y) start, int radius, int limit, double speed, Func<bool> current,
+        void ReleaseVolatileOrb(int effectId, (int X, int Y) start, int radius, int limit, double speed, Func<bool> current,
             Action<(int X, int Y), int, double> hit, double? fuse)
         {
-            while (placedVolatileOrbs.Count >= limit)
-                RemovePlacedVolatileOrb(placedVolatileOrbs.First!);
+            if (!placedVolatileOrbs.TryGetValue(effectId, out var orbs))
+                placedVolatileOrbs[effectId] = orbs = new();
+            while (orbs.Count >= limit)
+                RemovePlacedVolatileOrb(orbs.First!);
             uint id = Player.TakeObjectId();
-            var orb = placedVolatileOrbs.AddLast(id);
+            var orb = orbs.AddLast(id);
             var effect = new EffectObject(start.X, start.Y, VolatileOrbArt);
             Player.TrackProjectileObject(id);
             Create(id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob()), wake: true);
@@ -121,14 +123,18 @@ public static partial class Game
         void RemovePlacedVolatileOrb(LinkedListNode<uint> orb)
         {
             uint id = orb.Value;
-            placedVolatileOrbs.Remove(orb);
+            orb.List!.Remove(orb);
             Player.UntrackProjectileObject(id);
             WorldRecords(id, () => [InstanceProtocol.RemoveObject(id)], remove: true);
         }
 
         void ClearPlacedVolatileOrbs()
         {
-            foreach (uint id in placedVolatileOrbs) RetireSkillEffectObject(id);
+            foreach (var orbs in placedVolatileOrbs.Values)
+            {
+                foreach (uint id in orbs) RetireSkillEffectObject(id);
+                orbs.Clear();
+            }
             placedVolatileOrbs.Clear();
         }
     }

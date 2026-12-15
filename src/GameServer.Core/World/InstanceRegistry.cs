@@ -8,7 +8,8 @@ namespace GameServer.Core.World;
 /// <item>Other areas can have any number of instances. A plain area transition click joins the character's previous live instance of
 /// that area, else creates one; the instance chooser (Ctrl+click on an area transition) lists them and can create a new one.</item>
 /// <item>An instance is kept for <see cref="Lifetime"/> (default 6 minutes, within the observed 5–7) after its last player
-/// leaves, then it is gone; a town is recreated on the next entry.</item>
+/// leaves, then it is gone; a town is recreated on the next entry. An instance another one holds
+/// (<see cref="AreaInstanceState.Holds"/>) is kept at least as long as that one.</item>
 /// </list>
 /// Thread-safe. Time comes from <see cref="TimeProvider"/> so tests can move it.
 /// </summary>
@@ -19,6 +20,7 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
     private readonly Dictionary<ulong, AreaInstanceState> _instances = [];
     private readonly Dictionary<(string Character, string League, ushort Area), ulong> _last = [];
     private ulong _nextId = 1;
+    private int _holderCount;
 
     public TimeSpan Lifetime { get; init; } = TimeSpan.FromMinutes(6);
 
@@ -117,19 +119,32 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
 
     /// <summary>Creates and joins a new instance (chooser "new instance"). For a town this joins the existing one.
     /// <paramref name="seed"/> ≠ 0 is the new instance's seed instead of <see cref="SeedFor"/>'s (dev: capture tours).</summary>
+    // Keep the original callable signature for compiled consumers.
     public AreaInstanceState EnterNew(ushort area, string character, string? league = null, bool solo = false, string? soloIdentity = null,
         uint seed = 0) =>
-        EnterNew(area, character, league, solo, soloIdentity, seed, false);
+        EnterNew(area, character, league, solo, soloIdentity, seed, false, 0);
 
     public AreaInstanceState EnterNew(ushort area, string character, string? league, bool solo, string? soloIdentity,
-        uint seed, bool singlePlayer)
+        uint seed, bool singlePlayer) =>
+        EnterNew(area, character, league, solo, soloIdentity, seed, singlePlayer, 0);
+
+    /// <summary><see cref="EnterNew(ushort, string, string?, bool, string?, uint)"/>; <paramref name="holds"/> ≠ 0: the
+    /// new instance holds that live non-town instance of the same league (<see cref="AreaInstanceState.Holds"/>);
+    /// otherwise nothing is held.</summary>
+    public AreaInstanceState EnterNew(ushort area, string character, string? league, bool solo, string? soloIdentity,
+        uint seed, ulong holds) =>
+        EnterNew(area, character, league, solo, soloIdentity, seed, false, holds);
+
+    public AreaInstanceState EnterNew(ushort area, string character, string? league, bool solo, string? soloIdentity,
+        uint seed, bool singlePlayer, ulong holds)
     {
         lock (_lock)
         {
             Prune();
-            return Join(IsTown(area) ? TownLocked(area, league)
-                : CreateLocked(area, league, solo ? soloIdentity ?? character : null, seed,
-                    PersonalAreas.Contains(area) ? character : null, creator: character, singlePlayer: singlePlayer), character);
+            if (IsTown(area)) return Join(TownLocked(area, league), character);
+            ulong held = holds != 0 && _instances.TryGetValue(holds, out var h) && !h.IsTown && h.League == LeagueKey(league) ? holds : 0;
+            return Join(CreateLocked(area, league, solo ? soloIdentity ?? character : null, seed,
+                PersonalAreas.Contains(area) ? character : null, creator: character, singlePlayer: singlePlayer, holds: held), character);
         }
     }
 
@@ -202,15 +217,26 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
         return false;
     }
 
-    /// <summary>How long until an instance expires: the full <see cref="Lifetime"/> while someone is in it.</summary>
+    /// <summary>How long until an instance expires: the full <see cref="Lifetime"/> while someone is in it, and no less
+    /// than the instances that hold it.</summary>
     public TimeSpan TimeLeft(AreaInstanceState inst)
     {
         lock (_lock)
         {
-            if (inst.EmptySince is not { } t) return Lifetime;
-            var left = Lifetime - (_clock.GetUtcNow() - t);
+            var left = TimeLeftLocked(inst, _clock.GetUtcNow());
             return left > TimeSpan.Zero ? left : TimeSpan.Zero;
         }
+    }
+
+    private TimeSpan TimeLeftLocked(AreaInstanceState inst, DateTimeOffset now)
+    {
+        if (inst.EmptySince is not { } t) return Lifetime;
+        var left = Lifetime - (now - t);
+        if (_holderCount == 0 || left >= Lifetime) return left;
+        // A holder is always newer than what it holds, so this ends.
+        foreach (var holder in _instances.Values)
+            if (holder.Holds == inst.Id && holder.Id > inst.Id && TimeLeftLocked(holder, now) is var h && h > left) left = h;
+        return left;
     }
 
     public AreaInstanceState? Get(ulong id)
@@ -232,14 +258,16 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
         _instances.Values.FirstOrDefault(i => i.AreaHash == area && i.League == LeagueKey(league)) ?? CreateLocked(area, league);
 
     private AreaInstanceState CreateLocked(ushort area, string? league, string? soloOwner = null, uint requested = 0, string? owner = null,
-        string? creator = null, bool singlePlayer = false)
+        string? creator = null, bool singlePlayer = false, ulong holds = 0)
     {
         bool town = IsTown(area);
         // Towns use seed 1 (their layout is fixed anyway); other areas the requested seed, else SeedFor's, else random.
         uint seed = town ? 1u : requested != 0 ? requested : SeedFor?.Invoke(area) ?? (uint)Random.Shared.Next(1, int.MaxValue);
+        ulong effectiveHolds = town ? 0 : holds;
         var inst = new AreaInstanceState(_nextId++, area, town, seed, _clock.GetUtcNow(), LeagueKey(league), soloOwner)
-        { Owner = owner, Creator = creator, SinglePlayer = singlePlayer };
+        { Owner = owner, Creator = creator, SinglePlayer = singlePlayer, Holds = effectiveHolds };
         _instances[inst.Id] = inst;
+        if (effectiveHolds != 0) _holderCount++;
         return inst;
     }
 
@@ -256,11 +284,27 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
 
     private void Prune()
     {
+        if (_instances.Count == 0) return;
         var now = _clock.GetUtcNow();
-        foreach (var inst in _instances.Values.Where(i => i.EmptySince is { } t && now - t >= Lifetime).ToList())
+        HashSet<ulong>? gone = null;
+        foreach (var inst in _instances.Values)
+            if (inst.EmptySince is { } t && now - t >= Lifetime)
+                (gone ??= []).Add(inst.Id);
+        if (gone is null) return;
+        // An instance held by one that stays, stays too (and then keeps what it holds).
+        if (_holderCount > 0)
         {
-            _instances.Remove(inst.Id);
-            foreach (var key in _last.Where(kv => kv.Value == inst.Id).Select(kv => kv.Key).ToList()) _last.Remove(key);
+            for (bool kept = true; kept && gone.Count > 0;)
+            {
+                kept = false;
+                foreach (var holder in _instances.Values)
+                    if (holder.Holds != 0 && !gone.Contains(holder.Id) && gone.Remove(holder.Holds)) kept = true;
+            }
+        }
+        foreach (var id in gone)
+        {
+            if (_instances.Remove(id, out var removed) && removed.Holds != 0) _holderCount--;
+            foreach (var key in _last.Where(kv => kv.Value == id).Select(kv => kv.Key).ToList()) _last.Remove(key);
         }
     }
 }
@@ -284,5 +328,8 @@ public sealed class AreaInstanceState(ulong id, ushort areaHash, bool isTown, ui
     public string? Creator { get; init; }
     /// <summary>When the last player left (expiry starts), or null while someone is in it.</summary>
     public DateTimeOffset? EmptySince { get; internal set; }
+    /// <summary>The instance this one holds, 0 for none: it does not expire while this one is live, so a player who
+    /// left it for this one can come back to it. Set when this one is created (<see cref="InstanceRegistry.EnterNew"/>).</summary>
+    public ulong Holds { get; init; }
     public HashSet<string> Players { get; } = new(StringComparer.OrdinalIgnoreCase);
 }

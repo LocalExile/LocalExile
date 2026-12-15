@@ -13,6 +13,8 @@ public sealed class RageState
         public double NonDelayingRegenerationPerMinute { get; init; }
         public double ActiveDrainFractionPerUnitPerSecond { get; init; }
         public int AdditionalLossPerMinute { get; init; }
+        public int MinimumBonus { get; init; }
+        public int Minimum => Math.Clamp(MinimumBonus, 0, Maximum);
 
         static readonly string[] s_rageMaximumInputs = ["maximum_bonus", "half_maximum"];
         static readonly string[] s_rageLossDelaySecondsInputs = ["loss_delay_ms", "recovery_pct"];
@@ -57,7 +59,11 @@ public sealed class RageState
         }
     }
 
-    public readonly record struct Value(int Current, int Maximum, int Effective);
+    public readonly record struct Value(int Current, int Maximum, int Effective)
+    {
+        public int Minimum { get; init; }
+        public int Spendable => Current - Minimum;
+    }
     // Policy v2: a positive accepted gain refreshes activity and consumes the hit interval; a capped or blocked gain
     // from a discrete source does neither, while a regeneration point the maximum caps refreshes activity (continuous
     // regeneration keeps a full bar full). Official behavior for capped discrete gains is still unverified.
@@ -92,9 +98,9 @@ public sealed class RageState
     {
         if (advancedAt is not double last) return null;
         double? next = null;
-        if (!previous.NoInherentLoss && current > 0 && previous.LossPerSecond > 0)
+        if (!previous.NoInherentLoss && current > previous.Minimum && previous.LossPerSecond > 0)
             next = LossStarts(last) + Math.Max(0, 1 - lossProgress) / previous.LossPerSecond;
-        if (current > 0 && previous.AdditionalLossPerMinute > 0)
+        if (current > previous.Minimum && previous.AdditionalLossPerMinute > 0)
         {
             double loss = last + Math.Max(0, 1 - additionalLossProgress) * 60 / previous.AdditionalLossPerMinute;
             next = next is double n ? Math.Min(n, loss) : loss;
@@ -133,7 +139,7 @@ public sealed class RageState
         if (Quantities.HasOverrides)
             effective = (int)Math.Clamp(Quantities.Of("rage_effective", effective, s_rageEffectiveInputs,
                 [current, inputs.EffectPercent]), 0m, int.MaxValue);
-        return new(current, inputs.Maximum, effective);
+        return new(current, inputs.Maximum, effective) { Minimum = inputs.Minimum };
     }
 
     /// <summary>Positive gains pass both prohibitions. A failed/zero/capped gain does not reset activity.
@@ -174,7 +180,7 @@ public sealed class RageState
         now = Advance(now, inputs);
         Activity(now);
         // The hit postpones the loss: only a bar with Rage to lose changes when it next changes.
-        if (current > 0) Changed?.Invoke();
+        if (current > inputs.Minimum) Changed?.Invoke();
         return GainFromHit(inputs.GainWhenHit, now, inputs, maximumChanceRoll, soulGainPrevention);
     }
 
@@ -201,7 +207,7 @@ public sealed class RageState
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
         Advance(now, inputs);
-        if (current < amount) return false;
+        if (current - inputs.Minimum < amount) return false;
         current -= amount;
         if (amount > 0) Changed?.Invoke();
         return true;
@@ -214,9 +220,9 @@ public sealed class RageState
 
     bool SpendAtMaximum(double now, Inputs inputs)
     {
-        if (current <= 0 || current != inputs.Maximum || SpentAtMaximum is not { } onSpent) return false;
-        int spent = current;
-        current = 0;
+        if (current <= inputs.Minimum || current != inputs.Maximum || SpentAtMaximum is not { } onSpent) return false;
+        int spent = current - inputs.Minimum;
+        current = inputs.Minimum;
         onSpent(spent, now);
         return true;
     }
@@ -234,25 +240,25 @@ public sealed class RageState
                     ? now : Math.Min(now, LossStarts(last));
                 pendingActiveDrain += (ends - last) * current * previous.ActiveDrainFractionPerUnitPerSecond;
             }
-            if (!previous.NoInherentLoss && current > 0)
+            if (!previous.NoInherentLoss && current > previous.Minimum)
             {
                 double from = LossStarts(last);
                 if (now > from)
                 {
                     double units = lossProgress + (now - from) * previous.LossPerSecond;
-                    int lost = (int)Math.Min(current, Math.Floor(units + 1e-9));
+                    int lost = (int)Math.Min(current - previous.Minimum, Math.Floor(units + 1e-9));
                     current -= lost;
-                    lossProgress = current > 0 ? units - lost : 0;
+                    lossProgress = current > previous.Minimum ? units - lost : 0;
                 }
             }
-            if (current > 0 && previous.AdditionalLossPerMinute > 0)
+            if (current > previous.Minimum && previous.AdditionalLossPerMinute > 0)
             {
                 double units = additionalLossProgress + (now - last) * previous.AdditionalLossPerMinute / 60d;
-                int lost = (int)Math.Min(current, Math.Floor(units + 1e-9));
+                int lost = (int)Math.Min(current - previous.Minimum, Math.Floor(units + 1e-9));
                 current -= lost;
                 additionalLossProgress = units - lost;
             }
-            if (current == 0 || inputs.AdditionalLossPerMinute <= 0) additionalLossProgress = 0;
+            if (current <= previous.Minimum || inputs.AdditionalLossPerMinute <= 0) additionalLossProgress = 0;
             // Rage regeneration per minute (Akoya's Leadership) is a continuous gain, independent of the loss delay:
             // it fills toward the maximum while the stat lasts, at the rate the inputs had for this interval (like the
             // loss above). "Cannot gain Rage" blocks it; a soul-gain prevention window is not part of Inputs, so this
@@ -282,7 +288,7 @@ public sealed class RageState
                 nonDelayingRegenProgress = current >= inputs.Maximum ? 0 : gain - whole;
             }
         }
-        current = Math.Min(current, inputs.Maximum);
+        current = Math.Clamp(current, inputs.Minimum, inputs.Maximum);
         previous = inputs;
         advancedAt = now;
         if (regenerated && SpendAtMaximum(now, inputs)) Changed?.Invoke();
