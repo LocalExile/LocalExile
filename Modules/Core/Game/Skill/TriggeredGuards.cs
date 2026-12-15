@@ -574,9 +574,16 @@ public static partial class Game
             if (name is var key) stats[key] = stats.GetValueOrDefault(key) + value;
         }
         Add(Stat.AffectedByGuardSkill, 1);
-        long selfEffect = Math.Max(0L, 100L + stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct));
+        // Use the casting skill's snapshot. An ally's Steelskin has no local gem on the recipient.
+        long selfEffect = Math.Max(0L, 100L + stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct)
+            + (guard.Gem?.Stats.GetValueOrDefault(Stat.SkillBuffEffectPlusPct) ?? 0));
         Add(Stat.BasePhysicalDamageReductionRating, ActorScale.Saturate(guard.Armour * selfEffect / 100));
-        if (guard.Effect == "QuickGuard") Add(Stat.ImmuneToBleeding, 1);
+        if (guard.Effect == "QuickGuard")
+        {
+            Add(Stat.ImmuneToBleeding, 1);
+            if (guard.Gem?.Stats.GetValueOrDefault(Stat.BaseAdditionalPhysicalDamageReductionPct) is int reduction and not 0)
+                Add(Stat.BaseAdditionalPhysicalDamageReductionPct, ActorScale.Saturate(reduction * selfEffect / 100));
+        }
         if (guard.LightningDamage > 0)
         {
             Add(Stat.GlobalMinimumAddedLightningDamage, guard.LightningDamage);
