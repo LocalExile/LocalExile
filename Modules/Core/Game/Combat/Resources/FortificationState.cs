@@ -33,7 +33,14 @@ public sealed class FortificationState
     }
     double lastTime = double.NegativeInfinity, nextHitGain = double.NegativeInfinity;
     int activeMaximum = BaseMaximum, recoveryAdditiveFloor, recoveryMinimum;
-    int expiredStacks;
+    int expiredStacks, timesEnded;
+
+    internal int TakeEnds()
+    {
+        int count = timesEnded;
+        timesEnded = 0;
+        return count;
+    }
     public double StackSeconds { get; private set; }
     internal double Time => lastTime;
     internal Action<double, double, long>? RecoveryInterval;
@@ -85,6 +92,8 @@ public sealed class FortificationState
             latestExpiry = latestExpiry is null ? grant.ExpiresAt : Math.Max(latestExpiry.Value, grant.ExpiresAt);
         }
         int maximum = Maximum(addedMaximum);
+        if (maximum == 0 && activeMaximum > 0 && recoveryMinimum == 0 && (grantsCount > 0 || recoveryAdditiveFloor > 0))
+            timesEnded++;
         activeMaximum = maximum;
         long uncapped = grantsCount + Math.Max(0, additiveFloor);
         int current = (int)Math.Clamp(Math.Max(Math.Min(uncapped, maximum), minimumOverride), 0, int.MaxValue);
@@ -97,6 +106,9 @@ public sealed class FortificationState
     public void SetRecoveryFloors(double now, int additiveFloor, int minimumOverride)
     {
         Advance(now);
+        if ((grants.Count == 0 || activeMaximum == 0) && Effective(0) > 0
+            && minimumOverride <= 0 && (activeMaximum == 0 || additiveFloor <= 0))
+            timesEnded++;
         recoveryAdditiveFloor = Math.Max(0, additiveFloor);
         recoveryMinimum = Math.Max(0, minimumOverride);
     }
@@ -150,7 +162,7 @@ public sealed class FortificationState
         grants.Clear();
         lastTime = nextHitGain = double.NegativeInfinity;
         StackSeconds = 0;
-        expiredStacks = 0;
+        expiredStacks = timesEnded = 0;
         activeMaximum = BaseMaximum;
         recoveryAdditiveFloor = recoveryMinimum = 0;
     }
@@ -173,7 +185,11 @@ public sealed class FortificationState
     }
 
     // Overheat consumes grants only. Keep the hit interval, ally floors and already earned recovery.
-    internal void ConsumeGrants() => grants.Clear();
+    internal void ConsumeGrants()
+    {
+        if (grants.Count != 0 && activeMaximum > 0 && Effective(0) == 0) timesEnded++;
+        grants.Clear();
+    }
 
     long Effective(long count) =>
         Math.Max(Math.Min(count + recoveryAdditiveFloor, activeMaximum), recoveryMinimum);
@@ -232,6 +248,7 @@ public sealed class FortificationState
                 if (g.ExpiresAt > now) afterCount += g.Count;
             }
             long lost = Effective(beforeCount) - Effective(afterCount);
+            if (lost > 0 && Effective(afterCount) == 0) timesEnded++;
             if (lost > 0) expiredStacks = (int)Math.Clamp((long)expiredStacks + lost, 0, int.MaxValue);
             grants.RemoveAll(g => g.ExpiresAt <= now);
         }
