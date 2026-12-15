@@ -303,6 +303,7 @@ public static partial class Game
             active.Variety, active.SkillStats, active.Intrinsic, id, monster);
         var ownerStats = CharacterPlayerStats(player);
         combat.Player = new(ownerStats);
+        combat.Utility = MinionOfferingStats(player, now);
         combat.SummonedAt = active.SummonedAt;
         combat.Auras = MinionAuraStats(player, combat);
         var abilities = GolemAbilities(player, variety, monster.Level, combat, ownerStats, now);
