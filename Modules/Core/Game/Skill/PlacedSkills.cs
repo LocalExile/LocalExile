@@ -765,6 +765,7 @@ public static partial class Game
                         VaalTemptationPerMinute = vaalUse?.PlacedCopies is not null ? vaalUse.TemptationPerMinute : 0,
                         EnemiesCanTrigger = enemiesCanTrigger,
                         TrapRepeatChance = admission.Mine ? 0 : Get(Stat.TrapPctChanceToTriggerTwice),
+                        ExtraUses = admission.Mine ? Get(Stat.MineExtraUses) : 0,
                         EffectDurationSeconds = GolemStat(payload, Stat.SkillEffectDuration) / 1000d,
                     };
                     if (admission.Mine) MineFlights.Add(placement, new(from, now));
@@ -1082,9 +1083,9 @@ public static partial class Game
     static void LandPlacedRecordsLocked(Player player, PlacedSkills.Placed placed, double now, WorldRecordBuilder bytes)
     {
         if (placed.Landed || now < placed.LandAt) return;
-        if (placed.SkitterTriggered || placed.TrapRearmAt > 0)
+        if (placed.Rearmed || placed.TrapRearmAt > 0)
         {
-            double starts = placed.SkitterTriggered ? placed.Armed - PlacedArmSeconds * .5
+            double starts = placed.Rearmed ? placed.Armed - PlacedArmSeconds * .5
                 : placed.TrapRearmAt - TrapRearmSeconds * .5;
             if (now < starts) return;
             placed.Landed = true;
@@ -2367,7 +2368,8 @@ public static partial class Game
                 for (int index = 0; index < pending.Length || chained is { Count: > 0 }; index++)
                 {
                     var placed = index < pending.Length ? pending[index] : chained!.Dequeue();
-                    if (!player.Placed.All.ContainsKey(placed.Id)) continue;
+                    // A mine re-armed in this tick keeps its id, but is another object.
+                    if (!player.Placed.All.TryGetValue(placed.Id, out var live) || !ReferenceEquals(live, placed)) continue;
                     if (player.Connection.LockstepClient && !player.Connection.WorldOutput.PublishedObject(placed.Id).IsReady) continue;
                     // A trap goes off when its duration ends (seen on the official client 2026-11-19); a mine is removed.
                     // Conversion Trap and the original Bear Trap expire without triggering.
@@ -2482,7 +2484,8 @@ public static partial class Game
                     OnPlacedTriggerArcaneSurgeLocked(player, placed.Mine, placed.Mine ? enemyForCharges : triggeredByEnemy, now, ownerStats ?? PlayerStatValues(player));
                     // A repeated mine release keeps the original chain position and does not roll again.
                     // A Vaal proxy has one paid release. Do not award another detonation or rearm an empty device.
-                    if (chainDetonation && !releasePlaced.VaalPayloadUsed && RandomRolls.Chance(
+                    // A chance to detonate twice adds nothing to a mine that always detonates an additional time.
+                    if (chainDetonation && placed.ExtraUses == 0 && !releasePlaced.VaalPayloadUsed && RandomRolls.Chance(
                         PlayerStatValues(player).GetValueOrDefault(Stat.MinePctChanceToDetonateTwice), 100, AreaRng(player)))
                     {
                         player.RecentEvents.RecordAmount(StatConditions.DetonatedMine, now);
@@ -2503,7 +2506,8 @@ public static partial class Game
                         if (triggeredByEnemy) MasteryMechanics.RecoverOnTrapTriggeredLocked(player, ownerStats);
                         TrapFogOfWarLocked(player, placed.At, now, ownerStats);
                     }
-                    bool rearmMine = skitter && placed.Mine && !releasePlaced.VaalPayloadUsed
+                    bool extraUse = chainDetonation && placed.ExtraUsesTaken < placed.ExtraUses;
+                    bool rearmMine = (skitter && placed.Mine || extraUse) && !releasePlaced.VaalPayloadUsed
                         && (warpDelay == 0 || now + warpDelay + PlacedArmSeconds < placed.Until)
                         && GolemStat(placed.Own, Stat.MineCannotRearm) == 0;
                     double armedAt = 0;
@@ -2518,7 +2522,10 @@ public static partial class Game
                         var rearming = WithPlacedDistiller(placed, placed with
                         {
                             Armed = now + PlacedArmSeconds + warpDelay,
-                            SkitterTriggered = true,
+                            SkitterTriggered = placed.SkitterTriggered || skitter,
+                            Rearmed = placed.Landed,
+                            ExtraUsesTaken = placed.ExtraUsesTaken + (extraUse ? 1 : 0),
+                            Chain = 0,
                             DetonateAt = double.PositiveInfinity,
                             Landed = false,
                         });

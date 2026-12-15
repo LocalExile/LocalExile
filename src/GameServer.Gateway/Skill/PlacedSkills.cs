@@ -27,6 +27,11 @@ public sealed class PlacedSkills
         public double EffectDurationSeconds { get; init; }
         public double DetonateAt = double.PositiveInfinity;
         public bool SkitterTriggered;
+        // Tremor Rod: how often the mine re-arms after a detonation by its owner, and how often it has done so.
+        public int ExtraUses { get; init; }
+        public int ExtraUsesTaken;
+        // The mine has landed before and now arms again, so its next landing shows the arming only.
+        public bool Rearmed;
         public bool VaalPayloadUsed;
         public double VaalPreventionSeconds { get; init; }
         public int VaalTemptationPerMinute { get; init; }
