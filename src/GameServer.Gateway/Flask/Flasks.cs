@@ -171,6 +171,27 @@ public static class Flasks
             get { lock (_lock) return AnyManaLocked(); }
         }
 
+        /// <summary>Unexpired uses by category, including queued time, without consuming recovery.</summary>
+        public (bool Any, bool Life, bool Mana) CategoriesAt(double now)
+        {
+            lock (_lock)
+            {
+                bool any = false, life = false, mana = false;
+                foreach (var entry in _running)
+                {
+                    var effect = entry.Effect;
+                    if (entry.Remaining <= Done || effect.Started > now) continue;
+                    if (Math.Max(advancedThrough, effect.Started) + entry.Remaining <= now + Done
+                        && (effect.Queue == 0 || ExpectedEnd(effect, now) <= now)) continue;
+                    any = true;
+                    life |= effect.LifePerSecond > 0 && effect.BuffRow != 0;
+                    mana |= effect.RestoresMana;
+                    if (life && mana) break;
+                }
+                return (any, life, mana);
+            }
+        }
+
         /// <summary>Whether this item's recovery actually applies now, rather than waiting behind another flask.</summary>
         public bool IsActive(uint itemId, double now)
         {
@@ -181,7 +202,7 @@ public static class Flasks
                 {
                     if (entry.Remaining <= Done || entry.Effect.Started > now) continue;
                     // Usually queried just after Advance. Only project a queue when this effect could have finished.
-                    if (Math.Max(advancedThrough, entry.Effect.Started) + entry.Remaining <= now
+                    if (Math.Max(advancedThrough, entry.Effect.Started) + entry.Remaining <= now + Done
                         && (entry.Effect.Queue == 0 || ExpectedEnd(entry.Effect, now) <= now)) continue;
                     switch (entry.Effect.Queue)
                     {
@@ -263,8 +284,8 @@ public static class Flasks
                 if (current is null || current.Remaining <= Done) return null;
                 if (at <= advancedThrough) return double.PositiveInfinity;
                 double earliestEnd = Math.Max(advancedThrough, effect.Started) + current.Remaining;
-                if (at < earliestEnd) return double.PositiveInfinity;
-                if (effect.Queue == 0) return earliestEnd;
+                if (at + Done < earliestEnd) return double.PositiveInfinity;
+                if (effect.Queue == 0) return Math.Min(earliestEnd, at);
                 var pending = _running.Where(r => r.Effect.Queue == effect.Queue)
                     .Select(r => new Running(r.Effect) { Remaining = r.Remaining }).ToList();
                 double endAt = double.PositiveInfinity;
@@ -273,7 +294,7 @@ public static class Flasks
                     r.Remaining -= seconds;
                     if (r.Remaining > Done) return;
                     pending.Remove(r);
-                    if (ReferenceEquals(r.Effect, effect)) endAt = started + seconds;
+                    if (ReferenceEquals(r.Effect, effect)) endAt = Math.Min(at, started + seconds);
                 });
                 return endAt;
             }

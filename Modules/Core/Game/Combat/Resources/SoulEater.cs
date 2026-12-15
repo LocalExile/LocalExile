@@ -30,7 +30,7 @@ public static partial class Game
     public static bool AnyFlaskEffect(Player player) => AnyFlaskEffect(player, null);
 
     public static bool AnyFlaskEffect(Player player, IReadOnlyDictionary<uint, int>? stats) =>
-        player.FlaskEffects.Any
+        player.FlaskEffects.CategoriesAt(AreaTime(player)).Any
         || (player.UtilityFlaskEffects.ActiveAt(AreaTime(player)) || MagebloodSources(player, _ => 0).Count > 0)
             && !UtilityFlasksDisabled(player, stats);
 

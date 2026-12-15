@@ -170,7 +170,7 @@ public static partial class Game
         double now = AreaTime(player);
         var timedSurge = player.SupportGems.ArcaneSurgeAt(now);
         bool timed = timedSurge.Until > now;
-        bool fromFlask = stats.GetValueOrDefault(Stat.ArcaneSurgeDuringManaFlaskEffect) != 0 && player.FlaskEffects.AnyMana;
+        bool fromFlask = stats.GetValueOrDefault(Stat.ArcaneSurgeDuringManaFlaskEffect) != 0 && player.FlaskEffects.CategoriesAt(now).Mana;
         if (!timed && !fromFlask) return stats;
         if (timed) StatsChangeIn(timedSurge.Until - now);
         int Get(uint k) => stats.GetValueOrDefault(k);
@@ -217,11 +217,13 @@ public static partial class Game
     /// <summary>The Arcane Surge buff's more Spell Damage on the player (PlayerHitDamage's spell more).</summary>
     public const uint ArcaneSurgeSpellMore = Stat.SpellDamagePlusPctFinalFromArcaneSurge;
 
-    static bool ManaFlaskArcaneSurge(Player player) => player.FlaskEffects.AnyMana
+    static bool ManaFlaskArcaneSurge(Player player) => ManaFlaskArcaneSurge(player, AreaTime(player));
+
+    static bool ManaFlaskArcaneSurge(Player player, double now) => player.FlaskEffects.CategoriesAt(now).Mana
         && StatSourceValues(player).GetValueOrDefault(Stat.ArcaneSurgeDuringManaFlaskEffect) != 0;
 
     public static bool ArcaneSurgeActive(Player player, double now) =>
-        player.SupportGems.ArcaneSurgeActiveAt(now) || ManaFlaskArcaneSurge(player);
+        player.SupportGems.ArcaneSurgeActiveAt(now) || ManaFlaskArcaneSurge(player, now);
 
     // A generic Arcane Surge source (equipment, passives, tattoos; not the support gem's per-spell threshold): the buff
     // is the same one Arcane Surge Support grants - 20% increased Cast Speed, 30% increased Mana Regeneration Rate for

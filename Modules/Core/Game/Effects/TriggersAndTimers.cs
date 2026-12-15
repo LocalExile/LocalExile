@@ -370,7 +370,7 @@ public static partial class Game
                 if (player.IsPhasing) return true;
                 break;
             case "arcane_surge":
-                if (player.SupportGems.ArcaneSurgeActiveAt(now)) return true;
+                if (ArcaneSurgeActive(player, now)) return true;
                 break;
             case "fortify":
             {
@@ -929,7 +929,7 @@ public static partial class Game
                 return fort.Value.Maximum > 0 && fort.Value.Uncapped >= fort.Value.Maximum;
             }
             case "onslaught" or "onslaught_is_active" or "have_onslaught": return PlayerHasBuff(player, "onslaught");
-            case "arcane_surge" or "have_arcane_surge": return player.SupportGems.ArcaneSurgeActiveAt(now);
+            case "arcane_surge" or "have_arcane_surge": return ArcaneSurgeActive(player, now);
             case "focused" or "during_focus": return FocusActive(player);
             case "channelling": return player.PaidChannel is { } channelPay && ChannelPaymentActionCurrent(player, channelPay, now);
             case "not_channelling": return !(player.PaidChannel is { } notChannelPay && ChannelPaymentActionCurrent(player, notChannelPay, now));
@@ -962,9 +962,9 @@ public static partial class Game
             case "leeching": return alive && LeechOf(player).Active(now) is { Life: true } or { Mana: true } or { EnergyShield: true };
             case "using_flask" or "during_flask_effect" or "during_any_flask_effect": return PlayerDuringFlask(player, "any", null);
             case "affected_by_no_flasks": return !PlayerDuringFlask(player, "any", null);
-            case "affected_by_a_life_flask" or "during_life_flask_effect": return alive && player.FlaskEffects.AnyLife;
-            case "affected_by_a_mana_flask": return alive && player.FlaskEffects.AnyMana;
-            case "under_effect_of_life_or_mana_flask": return alive && (player.FlaskEffects.AnyLife || player.FlaskEffects.AnyMana);
+            case "affected_by_a_life_flask" or "during_life_flask_effect": return alive && player.FlaskEffects.CategoriesAt(now).Life;
+            case "affected_by_a_mana_flask": return alive && player.FlaskEffects.CategoriesAt(now).Mana;
+            case "under_effect_of_life_or_mana_flask": return alive && player.FlaskEffects.CategoriesAt(now) is { Life: true } or { Mana: true };
             case "on_consecrated_ground": return player.FlaskGrounds.Consecrated;
             case "unarmed": return WeaponProfileFor(player).Unarmed;
             case "shield" or "holding_shield": return WeaponProfileFor(player).Shield;

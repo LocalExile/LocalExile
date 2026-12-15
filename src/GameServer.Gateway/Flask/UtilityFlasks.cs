@@ -496,6 +496,13 @@ public static class UtilityFlasks
         public IEnumerable<Source> Sources(Flasks.Effects running) =>
             [.. _uses.Where(u => Running(u.Effects, running)).SelectMany(u => u.Stats)];
 
+        public IEnumerable<Source> Sources(Flasks.Effects running, double at)
+        {
+            foreach (var use in _uses)
+                if (use.Effects.Any(effect => running.ExpectedEnd(effect, at) > at))
+                    foreach (var stat in use.Stats) yield return stat;
+        }
+
         /// <summary>Whether an effective recovery use currently supplies the requested flag.</summary>
         public bool HasStat(Flasks.Effects running, uint stat, double at)
         {

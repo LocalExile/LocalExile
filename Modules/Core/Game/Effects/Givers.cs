@@ -176,7 +176,7 @@ public static partial class Game
                 AddBuff("onslaught", _ => 0, NoSourceData);
             if (player.IsPhasing)
                 AddBuff("phasing", _ => 0, NoSourceData);
-            if (player.SupportGems.ArcaneSurgeActiveAt(now))
+            if (ArcaneSurgeActive(player, now))
                 AddBuff("arcane_surge", _ => 0, NoSourceData);
             var fort = FortificationOf(player);
             fort.Read(now);

@@ -158,7 +158,7 @@ public static partial class Game
             .Concat(SpectreOnslaughtSources(player, character))
             .Concat(ChargeOnslaughtSources(player, character))
             .Concat(LinkedPeerFlaskSources(player))
-            .Concat(player.RecoveryFlaskStats.Sources(player.FlaskEffects));
+            .Concat(player.RecoveryFlaskStats.Sources(player.FlaskEffects, now));
         return CombineUtilitySources(running, utilityDisabled ? [] : MagebloodSources(player, character, playerLevel));
     }
 

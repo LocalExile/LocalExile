@@ -119,12 +119,13 @@ public static partial class Game
         bool utilityFlask = (player.UtilityFlaskEffects.ActiveAt(now)
                 || HasMagebloodActiveFlask(player, lowLifeSources))
             && !UtilityFlasksDisabled(player, lowLifeSources);
-        bool flask = player.FlaskEffects.Any || utilityFlask;
+        var recoveryFlasks = player.FlaskEffects.CategoriesAt(now);
+        bool flask = recoveryFlasks.Any || utilityFlask;
         flags["_while_using_flask"] = flags["_during_flask_effect"] = flags[StatConditions.DuringAnyFlaskEffect] = flask;
         flags["_if_affected_by_no_flasks"] = !flask;
-        flags["_while_affected_by_a_mana_flask"] = alive && player.FlaskEffects.AnyMana;
-        flags["_while_under_effect_of_life_or_mana_flask"] = alive && (player.FlaskEffects.AnyLife || player.FlaskEffects.AnyMana);
-        flags["_while_affected_by_a_life_flask"] = alive && player.FlaskEffects.AnyLife;
+        flags["_while_affected_by_a_mana_flask"] = alive && recoveryFlasks.Mana;
+        flags["_while_under_effect_of_life_or_mana_flask"] = alive && (recoveryFlasks.Life || recoveryFlasks.Mana);
+        flags["_while_affected_by_a_life_flask"] = alive && recoveryFlasks.Life;
         // The raw gear snapshot already collected above retains each nearby modifier under its original id.
         if (lowLifeSources.ContainsKey(Stat.AttackSpeedPlusPctIfRareOrUniqueEnemyNearby)
             || lowLifeSources.ContainsKey(Stat.CriticalStrikeMultiplierPlusIfRareOrUniqueEnemyNearby)
@@ -155,7 +156,7 @@ public static partial class Game
         flags["_while_onslaught_is_active"] = onslaught;
         flags["_while_have_onslaught"] = onslaught;
         flags["_during_onslaught"] = onslaught;
-        flags["_during_life_flask_effect"] = alive && player.FlaskEffects.AnyLife;
+        flags["_during_life_flask_effect"] = alive && recoveryFlasks.Life;
         // ChannelSkill also hands ordinary casts and placements to the action dispatcher.
         // The payment check here reads combat state only. Skill qualification itself builds item stats.
         bool channelling = player.PaidChannel is { } payment && ChannelPaymentActionCurrent(player, payment, now);
