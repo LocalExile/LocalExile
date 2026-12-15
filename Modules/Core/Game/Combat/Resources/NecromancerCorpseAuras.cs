@@ -133,7 +133,7 @@ public static partial class Game
         await SendCharacterStats(player, PlayerStatChange.Sources);
     }
 
-    static int NearbyCorpsewalkerCorpses(Player player, (int X, int Y) at, double now) =>
+    public static int NearbyCorpsewalkerCorpses(Player player, (int X, int Y) at, double now) =>
         player.Area.Monsters.Values.Count(corpse => IsCorpse(corpse) && !corpse.Ailments.Shattered
             && Dist(corpse.Walk.Position(now), at) <= NecromancerCorpseRadius);
 

@@ -1817,6 +1817,10 @@ public sealed partial class MercenaryModule
         if (comp.Mercenary.IsPermanent && m.Life < m.MaxLife && m.Effects[Stat.NoLifeRegeneration] == 0)
             healing += elapsed * global::Game.CompanionLifeRegeneration(player, m, now);
 
+        var corpseOrigin = m.Walk.Position(now);
+        if (m.Effects[Stat.NoLifeRegeneration] == 0 && m.Effects[Stat.LifeRegenerationPerMinutePerNearbyCorpse] is > 0 and var regenPerCorpse)
+            healing += elapsed * regenPerCorpse * NearbyCorpsewalkerCorpses(player, corpseOrigin, now) / 60;
+
         // Out-of-combat mercenary regeneration (4s without taking damage)
         if (m.Life < m.MaxLife && now - comp.LastDamagedAt >= OutOfCombatDelaySeconds)
             healing += elapsed * (m.MaxLife * OutOfCombatRegenPerSecondFraction);
