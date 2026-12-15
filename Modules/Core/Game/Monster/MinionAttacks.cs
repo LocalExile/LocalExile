@@ -196,7 +196,7 @@ public static partial class Game
     internal static MinionContact? MinionHitTargetLocked(Player player, uint id, SpawnedMonster m,
         uint targetId, SpawnedMonster targetMonster, double now, Random random, bool checkReach,
         MonsterAttack? attack = null, int? accuracy = null, GolemState.Ability? beastAttack = null,
-        double damageMore = 1, DamageRange addedFire = default, RuthlessUse? ruthless = null)
+        double damageMore = 1, DamageRange addedFire = default, RuthlessUse? ruthless = null, bool projectileContact = false)
     {
         var t = targetMonster;
         if (!CurrentGameWork || (attack ?? m.Attack) is not { } a || m.Dead || !player.Minions.Fights(id) && !m.FightsForPlayers || !player.Area.Monsters.TryGetValue(id, out var self)
@@ -306,7 +306,8 @@ public static partial class Game
         var mitigated = MitigateMonsterHit(t, rolled, now, penetration,
             cannotPenetrateOrIgnore: m.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random);
         bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, now, random, supported?.Stats, ownerStats);
-        int damage = MonsterTakesMitigated(t, mitigated, spell: a.Spell, now: now, ignorePhysicalReduction: ignorePhysical);
+        int ensnaredTaken = projectileContact && !a.Spell && !a.Secondary ? EnsnaredProjectileAttackTaken(t, now) : 0;
+        int damage = MonsterTakesMitigatedCore(t, mitigated, a.Spell, now, ensnaredTaken, ignorePhysical, random: null);
         bool melee = !a.Spell && !a.Ranged && !a.Secondary;
         double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
         double stunning = a.Secondary || effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
@@ -330,7 +331,7 @@ public static partial class Game
             CannotKill = cull.CannotKill || player.Minions.Owns(id, m)
                 && MinionIgniteKillRule(PlayerStatValues(player), t, now).CannotKill,
         };
-        int chaosDamage = MonsterHitChaosDamage(t, mitigated, spell: a.Spell, now, damage, ignorePhysicalReduction: ignorePhysical);
+        int chaosDamage = MonsterHitChaosDamage(t, mitigated, a.Spell, now, damage, ensnaredTaken, ignorePhysical);
         int blockedPct = blocked ? MonsterBlockedDamagePct(t) : 0;
         if (blockedPct > 0)
         {
