@@ -466,7 +466,7 @@ public static partial class Game
                 rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
                 int sourceMultiplier = CriticalMultiplierWithWeapon(
                     ActorScale.Saturate((long)criticalMultiplierBase + criticalRoll.AmbushCritMultiplier), m, local);
-                int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats, player);
+                int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats, player, local);
                 var resonance = WithResonanceHitLocked(player, skillStats, rolled, mods, pen, now);
                 rolled = HitRollModifiers.ApplyStrikeDamage(resonance.Packet, critical, playerStats);
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);

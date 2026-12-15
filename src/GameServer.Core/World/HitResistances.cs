@@ -36,6 +36,7 @@ public static class HitResistances
     {
         public int TincturedWeaponIgnorePhysicalReductionChance { get; init; }
         public bool IgnoreCold { get; init; }
+        public bool InvertChaosOnAttack { get; init; }
         public ResistanceSelection ChaosSelection { get; init; }
         public bool ElementalUsesLowestResistance { get; init; }
 
@@ -89,7 +90,8 @@ public static class HitResistances
     {
         var effective = Effective(type, target, strike, mods);
         double resistance = DamageModel.Capped(effective.Value, effective.Maximum);
-        bool inverted = invertElemental && !strike.OverTime && DamageTypes.IsElemental(type)
+        bool inverted = !strike.OverTime && (invertElemental && DamageTypes.IsElemental(type)
+                || type == DamageType.Chaos && strike.Attack && mods.InvertChaosOnAttack)
             && !(mods.CannotPenetrateOrIgnore == 0 && Ignored(type, strike, mods));
         double code = (inverted ? -resistance : resistance) - effective.Penetration;
         return !CoreQuantities.HasOverrides ? code

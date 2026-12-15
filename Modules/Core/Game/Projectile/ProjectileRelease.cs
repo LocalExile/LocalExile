@@ -832,7 +832,7 @@ public static partial class Game
             SkillResistanceInversionChance = !spell && OffHandInvertsElementalResistance(swingHand, playerStats)
                 ? 100 : Own(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance),
             TinctureKill = weaponAttack && totem is null ? TinctureKillBonusFor(player, playerStats, swingHand) : null,
-            NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(playerStats, own),
+            NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(playerStats, own, local),
             // Child stages and release specialization can introduce areas after this root is resolved.
             AreaHit = areaHitInputs is null ? DamagePacket.Empty : SupportedHitFrom(areaHitInputs, suppress: false, additionalIncreased: exertedIncreased),
             VsBlindedCriticalChance = SupportedCriticalChanceVsBlinded(player, skillId, release: true, handCritical, extraIncrease: repeatCrit, extraBaseCrit: exertedBaseCrit, projectileContact: true),

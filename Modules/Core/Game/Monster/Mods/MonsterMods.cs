@@ -753,8 +753,10 @@ public static partial class Game
             noExtra || player is not null && CriticalHitsDealNoExtraDamage(player, own));
 
     static int CriticalMultiplierOn(SpawnedMonster m, int multiplier, double at,
-        IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int>? own = null, Player? source = null) =>
-        CriticalMultiplierOn(m, multiplier, TargetCriticalBonuses.From(player, own), at, CriticalHitsDealNoExtraDamage(player, own), source);
+        IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int>? own = null, Player? source = null,
+        IReadOnlyDictionary<uint, int>? weaponLocal = null) =>
+        CriticalMultiplierOn(m, multiplier, TargetCriticalBonuses.From(player, own), at,
+            CriticalHitsDealNoExtraDamage(player, own, weaponLocal), source);
 
     static int CriticalMultiplierOn(SpawnedMonster m, int multiplier, TargetCriticalBonuses bonuses, double at, bool noExtra,
         Player? source = null)

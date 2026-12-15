@@ -54,10 +54,10 @@ public static partial class Game
     // (Elemental Overload, Perfect Agony). Resolute and Precise Technique say "Never deal Critical Strikes", which is
     // CriticalProhibitedBy instead.
     public static bool CriticalHitsDealNoExtraDamage(IReadOnlyDictionary<uint, int> player,
-        IReadOnlyDictionary<uint, int>? own = null)
+        IReadOnlyDictionary<uint, int>? own = null, IReadOnlyDictionary<uint, int>? weaponLocal = null)
     {
         bool Flag(uint key) => player.GetValueOrDefault(key) != 0 || (own?.GetValueOrDefault(key) ?? 0) != 0;
-        return Flag(Stat.NoCriticalStrikeMultiplier)
+        return weaponLocal?.GetValueOrDefault(Stat.LocalNoCriticalStrikeMultiplier) > 0 || Flag(Stat.NoCriticalStrikeMultiplier)
             || Flag(Stat.KeystoneElementalOverload) || Flag(Stat.KeystoneAilmentCrit);
     }
 
