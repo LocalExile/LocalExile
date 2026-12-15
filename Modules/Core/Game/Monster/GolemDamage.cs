@@ -444,7 +444,10 @@ public static partial class Game
             if (type != DamageType.Physical)
                 resistance = resistance with { Maximum = Math.Clamp(resistance.Maximum
                     + effects[Stat.Of($"base_maximum_{type.ToString().ToLowerInvariant()}_damage_resistance_%")], 0, 90) };
-            int value = (int)Math.Round(DamageModel.Mitigate(DamagePacket.Of(type, range.Min, range.Min), _ => resistance)[type].Min);
+            bool ignoreLightningResistance = type == DamageType.Lightning
+                && effects[Stat.LightningResistanceDoesNotApplyToLightingDamage] != 0;
+            int value = (int)Math.Round(ignoreLightningResistance ? range.Min
+                : DamageModel.Mitigate(DamagePacket.Of(type, range.Min, range.Min), _ => resistance)[type].Min);
             if (type == DamageType.Physical)
             {
                 double armour = GolemArmour(g, now);
@@ -463,6 +466,13 @@ public static partial class Game
             {
                 double armour = GolemArmour(g, now);
                 value = (int)Math.Round(value * (1 - Math.Min(.9, armour / Math.Max(1, armour + 5 * value))));
+            }
+            else if (type == DamageType.Lightning && effects[Stat.BaseArmourAppliesToLightningDamage] != 0)
+            {
+                int armour = (int)Math.Min(int.MaxValue, GolemArmour(g, now));
+                int reduction = DamageModel.ArmourReduction(armour, value);
+                value = DamageModel.Reduce(value, Math.Clamp(
+                    reduction + effects[Stat.AdditionalElementalDamageReductionPct], 0, DamageModel.DamageReductionCap));
             }
             else if (DamageTypes.IsElemental(type))
                 value = (int)Math.Round(value * GolemElementalReductionFactor(effects));
