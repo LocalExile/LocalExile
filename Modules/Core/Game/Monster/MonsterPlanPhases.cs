@@ -297,6 +297,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
             // A melee swing starts at the end of its walk-up: the estimate's walk ends where the monster stands.
             // An in-place action comes only once the walk has ended (above).
             if (!a.InPlace && m.LastTarget is not null) m.Walk.Order(mx, my, now);
+            m.Walk.Face((mx, my), (px, py));
             m.LastTarget = null;
             m.SwingGeneration = ++m.ActionGeneration;
             cadence.BeginSwing(m, m.ActionGeneration);
@@ -367,6 +368,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
                 if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) walk-up swing is skill 0x{m.Attack?.SkillId ?? 0:x4}");
                 m.BusyUntil = begun + MonsterSwingSeconds(player, m, begun) / action + player.LockstepActionTail;
                 m.LastTarget = null;
+                m.Walk.Face(m.Walk.Position(begun), (px, py));
                 m.SwingGeneration = m.ActionGeneration;
                 m.SwingOrderedAt = begun;
                 cadence.BeginSwing(m, m.ActionGeneration);

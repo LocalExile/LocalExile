@@ -4958,7 +4958,7 @@ public static partial class Game
             unblockedDamage = FortificationDamageTakenLocked(player, unblockedDamage, now, stats);
             unblockedPhysical = Math.Min(FortificationDamageTakenLocked(player, unblockedPhysical, now, stats), unblockedDamage);
         }
-        if (attackHit && !a.Ranged && damage > 0)
+        if (attackHit && !a.Ranged && damage > 0 && !player.Immune && StatOf(Stat.BaseCannotBeDamaged) == 0)
         {
             int before = damage; damage = GolemSafeguardLocked(player, damage, now);
             chaosDamage = (int)((long)chaosDamage * damage / before);

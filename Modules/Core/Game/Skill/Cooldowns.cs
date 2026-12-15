@@ -214,7 +214,7 @@ public static partial class Game
         addedMilliseconds = ActorScale.Saturate((long)addedMilliseconds
             + SkillCooldownMinusPctDeltaMs(skills.CooldownMs(effect, supported.Level) + addedMilliseconds, playerStats, own));
         if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds,
-                minimumUses, managesActivePause: focus) is not { } plan)
+                minimumUses, managesActivePause: focus || skills.EffectId(effect) == PetrificationStatueEffect) is not { } plan)
             return null;
         if (skills.IsTravel(effect) && Bonus(Stat.TravelSkillCooldownSpeedPlusPctFinalFromFireRune) is < 0 and var travelPenalty)
         {

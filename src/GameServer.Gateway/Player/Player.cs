@@ -1171,6 +1171,7 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     public uint EntityId { get; } = entityId;
     public SpawnedMonster Monster { get; } = monster;
     public bool IsPermanent { get; } = isPermanent;
+    public double WarcryOnslaughtUntil { get; set; } = double.NegativeInfinity;
 
     /// <summary>Number of unique items currently equipped on this companion (for per-unique scaling stats).</summary>
     public int EquippedUniqueCount { get; set; }
@@ -1181,6 +1182,7 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     /// <summary>Synchronous hit/diversion damage handler invoked inside a locked combat frame; returns actual life
     /// damage taken by the companion.</summary>
     public Func<Player, int, double, int>? ApplyDamageLocked { get; init; }
+    public Action<Player, uint>? RecoverEnergyShieldLocked { get; init; }
 
     /// <summary>Optional typed damage handler taking <c>bypassEnergyShield</c> (e.g. Chaos damage) inside a locked
     /// combat frame; returns actual life damage taken.</summary>

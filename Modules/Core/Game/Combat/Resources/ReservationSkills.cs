@@ -561,6 +561,7 @@ public static partial class Game
                 TickBootGroundsLocked(player, now);
                 TickPlayerShockedGroundsLocked(player, now);
             }
+            TickNearbyBootScorchLocked(player, now);
             SpiderAspectTickLocked(player, now);
             ManiaReconcileLocked(player, now, player.Madness.Active);
             MadnessExplosionsLocked(player, now);
