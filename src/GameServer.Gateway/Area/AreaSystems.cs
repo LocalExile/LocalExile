@@ -13,6 +13,7 @@ public sealed class AreaSystems
 {
     public sealed record AreaSystem(string Name, AreaPhase Phase, int Order, long Seq, Action<GameArea> Run, int Every, object? Source)
     {
+        internal bool Removed;
         public double LastMs { get; internal set; }
     }
 
@@ -37,7 +38,7 @@ public sealed class AreaSystems
     {
         foreach (var system in systems.ToArray())
         {
-            if (system.Phase < from || system.Phase > to || area.Frame % system.Every != 0) continue;
+            if (system.Removed || system.Phase < from || system.Phase > to || area.Frame % system.Every != 0) continue;
             long start = Stopwatch.GetTimestamp();
             system.Run(area);
             area.Events.Drain();
@@ -48,5 +49,10 @@ public sealed class AreaSystems
     /// <summary>The systems that took longest in their last run.</summary>
     public IEnumerable<AreaSystem> Slowest(int count) => systems.OrderByDescending(s => s.LastMs).Take(count);
 
-    public void Drop(object source) => systems.RemoveAll(s => ReferenceEquals(s.Source, source));
+    public void Drop(object source)
+    {
+        foreach (var system in systems)
+            if (ReferenceEquals(system.Source, source)) system.Removed = true;
+        systems.RemoveAll(static s => s.Removed);
+    }
 }
