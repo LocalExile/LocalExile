@@ -969,8 +969,15 @@ public static partial class Game
     }
 
     // The aura limits recovery to half of the pool, but it cannot take away resources already above that limit.
-    static uint MonsterRecoveryCeiling(SpawnedMonster monster, uint current, uint maximum) =>
-        MonsterExecutionerLimits.TryGetValue(monster, out _) ? Math.Max(current, maximum / 2) : maximum;
+    static uint MonsterRecoveryCeiling(SpawnedMonster monster, uint current, uint maximum)
+    {
+        int pct = MonsterExecutionerLimits.TryGetValue(monster, out _) ? 50 : 100;
+        var effects = monster.Effects;
+        if (effects[Stat.CannotRecoverLifeOrEnergyShieldAbovePct] is > 0 and var cap) pct = Math.Min(pct, cap);
+        if (effects[Stat.IsInRitual] != 0 && effects[Stat.CannotRecoverLifeOrEnergyShieldAbovePctWhileInRitual] is > 0 and var ritual)
+            pct = Math.Min(pct, ritual);
+        return Math.Max(current, (uint)((long)maximum * pct / 100));
+    }
 
     static readonly string[] s_monsterLeechAmountInputs = ["damage", "any_pm", "phys_atk", "phys_atk_pm", "phys", "phys_pm", "ele", "ele_pm"];
 
@@ -1057,7 +1064,9 @@ public static partial class Game
         {
             perMinute = (long)effects[Stat.LifeRegenerationRatePerMinutePct]
                 + (MonsterOnLowLife(m) ? effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] : 0);
-            flatPerMinute = effects[Stat.BaseLifeRegenerationRatePerMinute];
+            flatPerMinute = effects[Stat.BaseLifeRegenerationRatePerMinute]
+                + (long)effects[Stat.LifeRegenerationPerMinutePer1PctUncappedFireDamageResistance]
+                    * Math.Max(0, effects[Stat.UncappedFireDamageResistancePct]);
         }
         var rejuvenation = MonsterAuraStates.TryGetValue(m, out var aura) ? aura.Rejuvenation : null;
         if (rejuvenation is { } expired && expired.End <= now - seconds)
@@ -1128,12 +1137,17 @@ public static partial class Game
             windows.RemoveAll(window => window.Until <= now);
             if (windows.Count == 0) EnemyRegenWindows.Remove(m);
         }
+        if (effects[Stat.CannotRecoverLife] != 0) { m.Regen = 0; return; }
+        if (effects[Stat.NoLifeRegeneration] != 0) recovery = periodicRecovery = 0;
+        if (effects[Stat.KeystoneVaalPact] != 0) recovery = periodicRecovery = spreadRecovery = 0;
         if (recovery <= 0 && spreadRecovery <= 0 && periodicRecovery <= 0 && leechRecovery <= 0) return;
         uint ceiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);
         if (m.Life >= ceiling) { m.Regen = 0; return; }
-        double total = m.Regen + recovery + periodicRecovery + spreadRecovery + leechRecovery;
-        uint whole = (uint)Math.Truncate(total);
-        m.Regen = total - whole;
+        // Leech already applies its recovery multiplier when settling each time segment.
+        double rateMultiplier = Math.Max(0, 1 + effects[Stat.LifeRecoveryRatePlusPct] / 100d);
+        double total = m.Regen + (recovery + periodicRecovery + spreadRecovery) * rateMultiplier + leechRecovery;
+        uint whole = (uint)Math.Min(ceiling - m.Life, Math.Floor(total + 1e-9));
+        m.Regen = Math.Max(0, total - whole);
         if (whole == 0) return;
         m.Life = (uint)Math.Min(ceiling, (long)m.Life + whole);
         if (m.Life == ceiling) m.Regen = 0;

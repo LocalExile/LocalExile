@@ -228,6 +228,8 @@ public static partial class Game
     {
         if (previous < 0 || previous >= parts || current <= previous
             || !MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0) return;
+        if (!reset && (m.Dead || m.Life == 0 || m.Effects[Stat.CannotRecoverEnergyShield] != 0
+            || m.Effects[Stat.NoEnergyShieldRecovery] != 0)) return;
         uint before = state.Current;
         long max = state.Max;
         long gain = max * Math.Min(current, parts) / parts - max * previous / parts;
