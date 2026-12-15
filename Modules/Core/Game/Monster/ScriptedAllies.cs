@@ -106,6 +106,8 @@ public static partial class Game
         if (hit.Life == 0 && target.Hostile)
         {
             onKill?.Invoke();
+            if (player.Companion?.EntityId == sourceId && source.Effects[Stat.ShockXNearbyEnemiesFor2SOnKillingShockedEnemy] != 0)
+                SpreadShockOnKillLocked(player, target, now);
         }
         bool destroyCorpse = hit.Life == 0 && player.Companion?.EntityId == sourceId
             && source.Effects[Stat.IgnitedEnemiesExplodeOnKill] != 0 && target.Ignites.IgnitedAt(now);
