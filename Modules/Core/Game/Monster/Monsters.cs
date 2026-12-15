@@ -5269,6 +5269,8 @@ public static partial class Game
                 [Stat.ChanceToBePoisonedPct] = ActorScale.Saturate((long)StatOf(Stat.ChanceToBePoisonedPct) + spellPoison),
             };
         TrimLeechLocked(player);
+        // The enemy must already be bleeding or have the required stacks before this hit applies its own.
+        int conditionalMaim = blocked ? 0 : ConditionalMonsterMaimChance(player, a, m.Effects, now);
         var incomingAilments = MergeMonsterModAilments(a.Ailments, m);
         bool preventDamagingAilments = !blocked && BlindedEnemyModifier(player, m, now,
             Stat.EnemiesBlindedByYouCannotInflictDamagingAilments, reduction: false) != 0;
@@ -5467,7 +5469,7 @@ public static partial class Game
             code: HitCode(mitigated), angle: hitAngle, u3c: pushSpeed, u3e: pushDistance);
         if (!blocked && meleeHit)
             EnemyFortifyOnHitLocked(player, id, m, a, rolled, player.PlayerMaxLife, MonsterRarity.Normal, now);
-        var hitDebuffs = !blocked && life > 0 ? CollectMonsterHitDebuffs(player, a, m.Effects, player.IncomingHitRandom, stats) : null;
+        var hitDebuffs = !blocked && life > 0 ? CollectMonsterHitDebuffs(player, a, m.Effects, player.IncomingHitRandom, stats, conditionalMaim) : null;
         if (!blocked && life > 0)
             TryQueueRandomMarkOnHitLocked(player, id, m, now, player.IncomingHitRandom);
         if (meleeHit && checkRange && !blocked && IsSandwornFrostBlades(m.Variety, a.Effect))
@@ -5647,8 +5649,17 @@ public static partial class Game
         ("Despair", Stat.YouAreCursedWithDespair, 1016),
     ];
 
+    static int ConditionalMonsterMaimChance(Player player, MonsterAttack attack, MonsterModEffects effects, double now)
+    {
+        if (attack.Spell) return 0;
+        int bleeding = effects[Stat.MaimBleedingEnemiesOnHitPct];
+        int blood = effects[Stat.MaimOnHitPctWithAtLeast3StacksOfCorruptedBlood];
+        return ActorScale.Saturate((bleeding != 0 && player.IncomingAilments.Bleeding(now) ? (long)bleeding : 0)
+            + (blood != 0 && CorruptedBloodStacks(player, now) >= 3 ? blood : 0));
+    }
+
     static IReadOnlyList<MonsterDebuffSpec>? CollectMonsterHitDebuffs(Player player, MonsterAttack attack, MonsterModEffects e, Random random,
-        IReadOnlyDictionary<uint, int>? playerStats = null)
+        IReadOnlyDictionary<uint, int> playerStats, int conditionalMaim)
     {
         var baseDebuffs = attack.Debuffs;
         var hitDebuffs = attack.HitDebuffs;
@@ -5665,7 +5676,8 @@ public static partial class Game
         if (GameServer.Core.World.RandomRolls.Chance(e[Stat.BaseInflictLightningExposureOnHitPctChance], 100, random)) lightExp = Math.Min(lightExp, -10);
         bool wither = GameServer.Core.World.RandomRolls.Chance(e[Stat.WitheredOnHitFor2SecondsPctChance], 100, random);
         // Maim on hit (attacks) and Hinder on hit (spells), from any source of those monster stats (map mods, Oshabi's vine, Betrayal upgrades): four seconds each.
-        bool maim = GameServer.Core.World.RandomRolls.Chance(attack.MaimChance + (attack.Spell ? 0 : e[Stat.MaimOnHitPct]), 100, random);
+        int maimChance = ActorScale.Saturate((long)attack.MaimChance + (attack.Spell ? 0 : e[Stat.MaimOnHitPct]) + conditionalMaim);
+        bool maim = GameServer.Core.World.RandomRolls.Chance(maimChance, 100, random);
         bool hinder = attack.Spell && GameServer.Core.World.RandomRolls.Chance(e[Stat.SpellsChanceToHinderOnHitPct], 100, random);
         bool temporalChains = GameServer.Core.World.RandomRolls.Chance(e[Stat.CurseOnHitPctTemporalChains], 100, random)
             || (playerStats?.GetValueOrDefault(Stat.EnemiesThatHitYouInflictTemporalChains) ?? 0) != 0;
