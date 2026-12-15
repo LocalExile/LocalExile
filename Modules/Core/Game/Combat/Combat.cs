@@ -2931,7 +2931,8 @@ public static partial class Game
                 if (session.Active && player.PlayerLife > 0 && player.ActionInterruptionGeneration == recoveryGeneration
                     && SameTriggerSource(source, SupportedSkill(player, skillId)) && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null)
                 {
-                    ReleaseArrowRain(session, skillId, gem, to, rainCritical, sequence, actionStart: start);
+                    ReleaseArrowRain(session, skillId, gem, to, rainCritical, sequence, actionStart: start,
+                        additionalArrows: TakeBowArrows(player, gem.Effect));
                     pen?.Invoke();
                 }
             });

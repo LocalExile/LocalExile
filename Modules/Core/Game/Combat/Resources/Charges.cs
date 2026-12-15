@@ -662,6 +662,24 @@ public static partial class Game
         WakeCharges(player);
     }
 
+    /// <summary>The additional arrows waiting for the player's next bow attack (The Gluttonous Tide,
+    /// <see cref="ChargeSession.BowArrows"/>). 0 for another attack and for a spell.</summary>
+    static int BowArrowsFor(Player player, int effect) =>
+        ChargesOf(player).BowArrows is var arrows and not 0 && WeaponProfileFor(player, activeSet: true).Bow
+            && SkillsFor(player).IsAttack(effect) ? arrows : 0;
+
+    /// <summary>The same arrows, for the bow attack the player releases now: the attack after it has none.</summary>
+    static int TakeBowArrows(Player player, int effect) =>
+        BowArrowsFor(player, effect) == 0 ? 0 : ChargesOf(player).TakeBowArrows();
+
+    /// <summary>The arrows a Barrage counted when it started, after <paramref name="gains"/> gains. Arrows gained since then wait for
+    /// the next attack.</summary>
+    static int TakeBarrageArrows(Player player, int counted, int gains)
+    {
+        if (counted == 0 || ChargesOf(player).BowArrowsGains != gains) return counted;
+        return ChargesOf(player).TakeBowArrows();
+    }
+
     static readonly RuleTable<PlayerUpdatesState, object> ChargeTickers = new();
 
     public static void WakeCharges(Player player)
@@ -673,7 +691,8 @@ public static partial class Game
         {
             var session = ChargesOf(player);
             if (PlayerUpdatesCurrent(player, updates) && (session.TimesCharges || session.AnyPresentationHeld(updates.Schedule.Now(player))
-                || ChargePresentationPending(session) || ChargePoolRefreshes.GetOrCreateValue(player).Pending)) return true;
+                || ChargePresentationPending(session) || session.BowArrowsChanged
+                || ChargePoolRefreshes.GetOrCreateValue(player).Pending)) return true;
             ChargeTickers.Remove(updates);
             return false;
         }, player => StepCharges(player, updates));

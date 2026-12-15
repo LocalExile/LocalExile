@@ -179,15 +179,15 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
         SkillCriticalRoll critical, ushort sequence, bool mirage = false,
         Func<ProjectileOffense, ProjectileOffense>? transform = null, double podDamageFactor = 1, (int X, int Y)? from = null,
-        double? actionStart = null, SupportedGem? capturedSkill = null, uint? killerId = null)
+        double? actionStart = null, SupportedGem? capturedSkill = null, uint? killerId = null, int additionalArrows = 0)
         => ReleaseArrowRain(session, skill, gem, aim, critical, sequence, mirage, transform, podDamageFactor,
-            totem: null, from, actionStart, capturedSkill, killerId);
+            totem: null, from, actionStart, capturedSkill, killerId, additionalArrows);
 
     static void ReleaseArrowRain(ProjectileSession session, ushort skill,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
         SkillCriticalRoll critical, ushort sequence, bool mirage, Func<ProjectileOffense, ProjectileOffense>? transform,
         double podDamageFactor, TotemState.Totem? totem, (int X, int Y)? from = null, double? actionStart = null,
-        SupportedGem? capturedSkill = null, uint? killerId = null)
+        SupportedGem? capturedSkill = null, uint? killerId = null, int additionalArrows = 0)
     {
         var player = session.Player;
         string id = SkillsFor(player).EffectId(gem.Effect)!;
@@ -197,6 +197,11 @@ public static partial class Game
         var shot = (ProjectileOffense)use.Payload!;
         var supported = capturedSkill ?? SupportedSkill(player, skill);
         var own = supported.Stats;
+        if (additionalArrows != 0)
+            own = new Dictionary<uint, int>(own)
+            {
+                [Stat.NumberOfAdditionalArrows] = ActorScale.Saturate((long)own.GetValueOrDefault(Stat.NumberOfAdditionalArrows) + additionalArrows),
+            };
         var playerStats = CharacterPlayerStats(player);
         var placedKind = from is not null ? PlacedKind(supported) : default;
         bool fromPlaced = from is not null && (placedKind.Trap || placedKind.Mine);

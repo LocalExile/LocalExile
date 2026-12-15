@@ -135,7 +135,8 @@ public static partial class Game
                 () => session.Active && player.PlayerLife > 0 && player.ProjectileEpoch == channel.Epoch,
                 () =>
                 {
-                    var use = CaptureGemProjectile(player, session, channel.Skill, gem, channel.Aim, critical, channel.Sequence);
+                    var use = CaptureGemProjectile(player, session, channel.Skill, gem, channel.Aim, critical, weaponHand: null, channel.Sequence,
+                        additionalArrows: TakeBowArrows(player, gem.Effect));
                     return use with { Payload = ScourgeWithStages((ProjectileOffense)use.Payload!, channel.Stages, channel.MaxStages) };
                 });
         }
