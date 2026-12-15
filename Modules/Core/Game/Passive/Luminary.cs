@@ -461,6 +461,9 @@ public static partial class Game
             ? ActorScale.Saturate((long)m.Effects[Stat.BaseSpellBlockPct]
                 + (MonsterOnLowLife(m) ? m.Effects[Stat.SpellBlockPctWhileOnLowLife] : 0))
             : m.Effects[Stat.MonsterBaseBlockPct];
+        if (now - (attack.Spell ? comp.AttackBlockedAt : comp.SpellBlockedAt) <= RecentEvents.WindowSeconds)
+            block = ActorScale.Saturate((long)block + m.Effects[attack.Spell
+                ? Stat.SpellBlockPctIfBlockedAnAttackRecently : Stat.AttackBlockPctIfBlockedASpellRecently]);
         int maxBlock = Math.Clamp(DamageModel.DefaultMaxBlockChance
             + m.Effects[attack.Spell ? Stat.BaseMaximumSpellBlockPct : Stat.MaximumBlockPct], 0, DamageModel.BlockChanceCap);
         if (!attack.Spell && linkDef.ProtectiveBlockChance is int protBlock && linkDef.ProtectiveMaxBlockChance is int protMax)
@@ -488,6 +491,8 @@ public static partial class Game
                 blockLuck > 0, blockLuck < 0);
         if (blocked)
         {
+            if (attack.Spell) comp.SpellBlockedAt = now;
+            else comp.AttackBlockedAt = now;
             if (m.Life < m.MaxLife && m.Effects[Stat.CannotRecoverLife] == 0)
             {
                 long recover = (long)m.MaxLife * Math.Max(0, m.Effects[Stat.RecoverPctOfMaximumLifeOnBlock]) / 100

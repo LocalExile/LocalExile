@@ -1196,6 +1196,8 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     public SpawnedMonster Monster { get; } = monster;
     public bool IsPermanent { get; } = isPermanent;
     public double WarcryOnslaughtUntil { get; set; } = double.NegativeInfinity;
+    public double AttackBlockedAt { get; set; } = double.NegativeInfinity;
+    public double SpellBlockedAt { get; set; } = double.NegativeInfinity;
 
     /// <summary>Number of unique items currently equipped on this companion (for per-unique scaling stats).</summary>
     public int EquippedUniqueCount { get; set; }
