@@ -1009,6 +1009,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Ballista and Spell Totem Support totems take the client's model for the skill, Rain of Arrows places as a ballista,
   and players walk through their own totems and minions, which still block enemies.
 - Minions inherit spell suppression chance and the minion damage over time multiplier from their owner.
+- Server checks cover temporary ailment defences on minions, reserved monster life, charge transfers,
+  zone membership and the expiry of grants from overlapping sources.
 - Holy Flame Totem and its Ire variant use their native projectiles. Leaving the area retires totem objects and their
   ground effects.
   Docs: [11](../docs/protocol/11-skills.md) Â§10g.

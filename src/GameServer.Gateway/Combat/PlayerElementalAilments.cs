@@ -349,14 +349,15 @@ public sealed class PlayerElementalAilments
             Stat.Of($"self_{Name(kind)}_duration_-%"),
             Stat.Of($"avoid_{Name(kind)}_%")))];
 
-    static bool Immune(Kind kind, Func<uint, int> get)
+    public static bool Immune(Kind kind, Func<uint, int> get)
     {
         var entry = KindStats[(int)kind];
         return get(entry.Immune) != 0 || get(entry.BaseImmune) != 0
             || get(entry.CannotBe) != 0 || get(entry.BaseCannotBe) != 0
             || get(Stat.ImmuneToElementalAilments) != 0
             || get(Stat.CannotReceiveElementalAilments) != 0
-            || kind is Kind.Ignite or Kind.Shock && get(Stat.ImmuneToIgniteAndShock) != 0;
+            || kind is Kind.Ignite or Kind.Shock && get(Stat.ImmuneToIgniteAndShock) != 0
+            || kind is Kind.Chill or Kind.Freeze && get(Stat.BaseImmuneToColdAilments) != 0;
     }
 
     public void Reconcile(Func<uint, int> get)
