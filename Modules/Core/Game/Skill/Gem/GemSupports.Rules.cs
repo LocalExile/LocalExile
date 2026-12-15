@@ -2261,6 +2261,10 @@ public static partial class Game
             && CurseNoReservationStat(effectId) is uint noReservation && Get(noReservation) != 0)
             manaFlat = manaPercent = 0;
         decimal factor = gem.Supports.Aggregate(1m, (v, support) => v * support.CostMultiplier / 100m);
+        // The paired output is base_reservation_+%, including after the reservation moves to life.
+        // Apply before rounding and leave efficiency and fixed reservation to their own paths.
+        if (skills.ReservationIncreaseInput(gem.Effect) is uint increase)
+            factor *= Math.Max(0m, 1m + Get(increase) / 100m);
         if (!lifeInstead && (manaFlat != 0 || manaPercent != 0) && HasFixedManaReservation(effectId, Get))
             return new(0, 4500, (int)Math.Floor(lifeFlat * factor), (int)Math.Floor(lifePercent * factor))
                 { FixedMana = true };
