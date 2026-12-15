@@ -1156,6 +1156,9 @@ public sealed partial class MercenaryModule
         {
             baseSec = baseAttack.Seconds;
             speedInc = Get(isTrap ? Stat.TrapThrowingSpeedPlusPct : Stat.MineLayingSpeedPlusPct);
+            if (!catalog.HasType(effect, "RemoteMined") && Get(Stat.IsRemoteMine) == 0
+                && Get(Stat.AdditiveCastSpeedModifiersApplyToTrapThrowingSpeed) != 0)
+                speedInc += (long)Get(Stat.BaseCastSpeedPlusPct) + Get(Stat.CastSpeedPlusPct) + Get(Stat.AttackAndCastSpeedPlusPct);
             speedMore = Math.Max(0.2, 1.0 + Get(Stat.SupportTrapAndMineDamageTrapThrowingSpeedPlusPctFinal) / 100.0);
         }
         else if (catalog.IsWarcry(effect))
