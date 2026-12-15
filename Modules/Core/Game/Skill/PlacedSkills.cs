@@ -604,7 +604,7 @@ public static partial class Game
 
     static async Task<bool> PlaceSkill(Player player,
         (int X, int Y) from, (int X, int Y) aim, PlacedCastAdmission admission, int recovery, Func<bool> current,
-        VaalUseReservation? vaalUse, uint manaCost, bool triggered)
+        VaalUseReservation? vaalUse, uint manaCost, bool triggered, CooldownUseTicket? cooldownUse)
     {
         double seconds;
         int randomExtra;
@@ -651,6 +651,8 @@ public static partial class Game
         int? action = replaced ? null : recovery;
         bool accepted = false;
         bool splitBirths = false;
+        var trapUse = !admission.Mine && cooldownUse is { Reserved: true, State: not null } ? cooldownUse : null;
+        bool refreshCooldown = false;
         var born = new List<(uint Id, double Land, (int X, int Y) At, byte[]? DeferredCreate)>();
         void PublishBirth(WorldRecordBuilder bytes, uint id, (int X, int Y) point, double flight, byte[] create)
         {
@@ -745,6 +747,21 @@ public static partial class Game
                 AddPlacedInvulnerableStats(playerStats, admission.Mine, stats);
                 var bytes = new WorldRecordBuilder(player, worldAdmission);
                 if (!admission.Mine && !ReservationBudgetFits(player)) return null;
+                if (trapUse?.State is { } trapCooldown && count > 1)
+                {
+                    // The accepted action already owns its first use. Each additional trap needs another stored use.
+                    trapCooldown.Refresh(now, trapCooldown.Rate);
+                    int stored = trapCooldown.UseVersion == trapUse.UseVersion
+                        ? Math.Min(trapCooldown.Uses, trapCooldown.Uses - trapCooldown.SpentUses + (trapUse.CooldownReset ? 0 : 1))
+                        : 1;
+                    count = Math.Min(count, Math.Max(1, stored));
+                    if (count > 1)
+                    {
+                        if (!trapCooldown.CompleteReservedUse(now, trapUse.UseVersion, count)) return null;
+                        player.SkillReadyAt[CooldownKey(player, gem.Effect, admission.Skill)] = now + trapCooldown.RemainingSeconds;
+                        refreshCooldown = true;
+                    }
+                }
                 // Replace only placements for which the throw actually reached contact.
                 int excess = player.Placed.All.Values.Count(p => p.Mine == admission.Mine) + count - limit;
                 while (excess-- > 0 && player.Placed.All.Values.Where(p => p.Mine == admission.Mine)
@@ -846,6 +863,7 @@ public static partial class Game
                 PublishRoster(bytes);
                 return bytes.Build();
             });
+        if (refreshCooldown) await SendNativeCooldownRefresh(player);
         if (player.Connection.LockstepClient)
             foreach (var (id, landsAt, point, _) in born)
                 await SendWorldRecords(player, id, () =>
