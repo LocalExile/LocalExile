@@ -403,7 +403,8 @@ public static partial class Game
             + gem.Stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
             + gem.Stats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
             + WardCooldownRecoveryPct(player, playerStats, gem.Stats)
-            + SpellslingerCooldownSpeedBonus(gem, playerStats);
+            + SpellslingerCooldownSpeedBonus(gem, playerStats)
+            + PactCooldownSpeedPct(player, playerStats, gem);
         if (SkillsFor(player).IsSpell(gem.Effect))
             speedPct += (long)playerStats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct)
                 + gem.Stats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct);
@@ -438,7 +439,14 @@ public static partial class Game
             + GolemStat(gem.Stats, Stat.BaseCooldownSpeedPlusPct)
             + GolemStat(gem.Stats, Stat.VirtualCooldownSpeedPlusPct)
             + WardCooldownRecoveryPct(player, playerStats, gem.Stats)
-            + SpellslingerCooldownSpeedBonus(gem, playerStats)) / 100.0);
+            + SpellslingerCooldownSpeedBonus(gem, playerStats)
+            + PactCooldownSpeedPct(player, playerStats, gem)) / 100.0);
+
+    // pact_cooldown_speed_+% recovers a Pact's cooldown however it is cast (Cooldowns.cs for a hand cast).
+    static long PactCooldownSpeedPct(Player player, IReadOnlyDictionary<uint, int> playerStats, SupportedGem gem) =>
+        IsPactSkill(player, gem.Effect)
+            ? (long)playerStats.GetValueOrDefault(Stat.PactCooldownSpeedPlusPct) + gem.Stats.GetValueOrDefault(Stat.PactCooldownSpeedPlusPct)
+            : 0;
 
     public static void TriggerCraftedWeaponSpells(Player player, (int X, int Y) aim, double at)
     {

@@ -16,8 +16,12 @@ public static partial class Game
         internal bool CriticalStrike { get; init; }
         internal bool ShatterFrozen { get; init; }
         internal bool Proxy { get; init; }
+        internal bool OnlyKillsFrozen { get; init; }
         internal bool GrantPowerChargeOnCull { get; init; }
         internal GolemState.Golem? MinionRecipient { get; init; }
+
+        internal bool PreventsKill(SpawnedMonster target, double now) =>
+            CannotKill || OnlyKillsFrozen && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) <= 0;
 
         internal Cull WithAllyCull(Cull ally) => this with { Threshold = Math.Max(Threshold, ally.Threshold), Proxy = true };
 
@@ -58,11 +62,14 @@ public static partial class Game
             // "Kill Normal or Magic Enemies that have X% Life or lower when Hit by Supported Skills" (Cull the Weak).
             int normalMagic = Math.Clamp(Get(Stat.KillNormalOrMagicEnemyOnHitIfUnderXPctLife), 0, 100);
             bool cannotKill = Get(Stat.HitsCannotKillEnemies) != 0;
-            return threshold == 0 && normalMagic == 0 && !cannotKill && !critical ? default
+            // Southbound: "Your Hits can only Kill Frozen Enemies". The target's state is read when the hit lands.
+            bool onlyKillsFrozen = Get(Stat.HitsCanOnlyKillFrozenEnemies) > 0;
+            return threshold == 0 && normalMagic == 0 && !cannotKill && !onlyKillsFrozen && !critical ? default
                 : new Cull(threshold, Get(Stat.RecoverPctMaximumLifeOnCull), normalMagic, cannotKill)
                 {
                     CriticalStrike = critical && weaponHit,
                     GrantPowerChargeOnCull = skill?.GetValueOrDefault(Stat.PowerSiphonFireAtAllTargets) > 0,
+                    OnlyKillsFrozen = onlyKillsFrozen,
                 };
         }
     }
@@ -80,6 +87,8 @@ public static partial class Game
             && m.Effects[Stat.BaseCannotBeDamaged] == 0)
             ContagionSpreadOnHitLocked(player, m, ProjectileWorldTime(player));
         m.LastHitBy = player;
+        if (cull.PreventsKill(m, ProjectileWorldTime(player)))
+            cull = cull with { CannotKill = true };
         // The culling context is the attack's cached offensive snapshot and is passed for every victim of an area
         // skill. `player` is Rampage's freshness-scoped source: only the first target gets a rebuilt snapshot, so it
         // must stay separate from the stats the cull reads.
@@ -111,6 +120,8 @@ public static partial class Game
             threshold = 0;
         }
         uint beforeHit = m.Life;
+        var hitOrder = HitOrder(player, player.Id);
+        var lifeOrder = new WorldOrder(hitOrder.Key, hitOrder.Life);
         bool shatter = cull.ShatterFrozen && !cull.CannotKill && m.Rarity != MonsterRarity.Unique
             && beforeHit * 3L < m.MaxLife
             && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, ProjectileWorldTime(player)) > 0;
@@ -121,6 +132,8 @@ public static partial class Game
         if (shatter && hit.Life > 0 && !hit.StageStarts && !m.StageRunning && !m.Invulnerable)
         {
             m.Overkill = 0;
+            if (hit.Life < m.Life && m.ObjectId != 0)
+                player.Frames.Area?.Life.LosingLife(m, InstanceProtocol.LifeReasonHit, lifeOrder);
             m.Life = hit.Life;
             hit = TakeOwnerDamageLocked(player, m, (int)Math.Min(int.MaxValue, hit.Life), rampageSource, playerStats, deferLifeLoss: true);
             return Complete(hit);
@@ -134,10 +147,11 @@ public static partial class Game
             cullLife = (long)Math.Clamp(Quantities.Of("culling_strike_life_threshold", cullLife,
                 CullingStrikeThresholdInputs, [m.MaxLife, threshold], LeagueFor(player)), 0, m.MaxLife);
         if (hit.Life > cullLife || m.Mods.Effects[Stat.ImmuneToCullingStrike] != 0) return Complete(hit);
+        if (hit.Life < m.Life && m.ObjectId != 0)
+            player.Frames.Area?.Life.LosingLife(m, InstanceProtocol.LifeReasonHit, lifeOrder);
         m.Life = hit.Life;
         hit = TakeOwnerDamageLocked(player, m, (int)Math.Min(int.MaxValue, hit.Life), rampageSource, playerStats, deferLifeLoss: true);
-        if (hit.Life == 0)
-            player.Frames.Area?.Life.Changed(m.ObjectId, InstanceProtocol.LifeReasonCull);
+
         if (hit.Life == 0 && m.Hostile)
         {
             if (cullStats is not null) player.RecentEvents.Record(StatConditions.Culled, AreaTime(player));
@@ -197,12 +211,15 @@ public static partial class Game
                 leech.InstantManaChanged |= before != player.PlayerMana;
             }
         }
-        return Complete(hit);
+        return Complete(hit, culled: hit.Life == 0);
 
-        (uint Life, bool StageStarts) Complete((uint Life, bool StageStarts) result)
+        (uint Life, bool StageStarts) Complete((uint Life, bool StageStarts) result, bool culled = false)
         {
             if (result.Life > 0 && result.Life < beforeHit)
                 GainFrenzyFromQuarterLifeLostLocked(player.Area, m, beforeHit, result.Life, ProjectileWorldTime(player));
+            if (result.Life < m.Life && m.ObjectId != 0)
+                player.Frames.Area?.Life.LosingLife(m, culled ? InstanceProtocol.LifeReasonCull : InstanceProtocol.LifeReasonHit,
+                    lifeOrder);
             return result;
         }
     }

@@ -1,5 +1,6 @@
 using System.Numerics;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Modules.Settlers.Town;
 
 namespace GameServer.Modules.Settlers.Operations;
 
@@ -88,220 +89,157 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
         return Math.Max(1L, (long)Math.Round(retailDust * Math.Max(0.0, dustYieldMultiplier)));
     }
 
-    public static InstanceVillage.TimerState BuildDisenchantTimer(VillageStore.TownSnapshot snap)
+    // Existing saves express each duration in seconds of work by one rank-5 disenchanter.
+    // 0x1424c2e20 and 0x1424c5250 advance the client counter by 100 * worker power per second.
+    static double WorkPerStoredSecond => VillageData.WorkerPower(5) * 100.0;
+
+    public static InstanceVillage.TimerState BuildDisenchantTimer(VillageStore.TownSnapshot snap) =>
+        BuildDisenchantTimer(snap.DisenchantQueue);
+
+    internal static InstanceVillage.TimerState BuildDisenchantTimer(IReadOnlyList<VillageStore.DisenchantQueueRow> queue)
     {
-        var active = snap.DisenchantQueue.FirstOrDefault();
-        if (active is null || active.DurationSeconds <= 0)
-            return new InstanceVillage.TimerState(0, 0);
-        uint total = (uint)Math.Max(1, Math.Round(active.DurationSeconds * 100));
-        uint elapsed = (uint)Math.Clamp(Math.Round(active.ElapsedSeconds * 100), 0, total);
-        return new InstanceVillage.TimerState(elapsed, total);
+        double total = 0, elapsed = 0;
+        foreach (var row in queue)
+        {
+            if (row.DurationSeconds <= 0) continue;
+            total += row.DurationSeconds;
+            elapsed += Math.Clamp(row.ElapsedSeconds, 0, row.DurationSeconds);
+        }
+        static uint Work(double seconds) => (uint)Math.Clamp(Math.Round(seconds * WorkPerStoredSecond), 0, uint.MaxValue);
+        return new(Work(elapsed), Work(total));
+    }
+
+    internal static double RemainingWork(IReadOnlyList<VillageStore.DisenchantQueueRow> queue)
+    {
+        double seconds = 0;
+        foreach (var row in queue)
+            seconds += Math.Max(0, row.DurationSeconds - row.ElapsedSeconds);
+        return seconds * WorkPerStoredSecond;
+    }
+
+    internal static bool AdvanceQueue(List<VillageStore.DisenchantQueueRow> queue, double work)
+    {
+        double remaining = work / WorkPerStoredSecond;
+        bool changed = false;
+        for (int i = 0; i < queue.Count && remaining > 0; i++)
+        {
+            var row = queue[i];
+            double needed = row.DurationSeconds - row.ElapsedSeconds;
+            if (needed <= 0) continue;
+            queue[i] = row with
+            {
+                ElapsedSeconds = remaining + 1e-9 >= needed ? row.DurationSeconds : row.ElapsedSeconds + remaining,
+            };
+            remaining -= needed;
+            changed = true;
+        }
+        return changed;
     }
 
     public string? ValidatePlacement(Player player, Item item) => CheckEligibility(item, ItemsFor(player));
 
-    /// <summary>Reconciles the active disenchanting queue item when the player adds/removes items in shared row 87.</summary>
-    public async Task OnInventoryChangedAsync(Player player)
+    // An old save can have only the active row. Retain its identity and any paid progress, then
+    // append missing items in grid order. Moving a new item into an earlier hole cannot pre-empt it.
+    internal bool ReconcileQueue(Player player)
     {
-        OperationsData.EnsureLoaded();
-        VillageSharedInventories.EnsureMigrated(player, host);
         var (account, league) = VillageStore.ScopeOf(player);
         var catalog = ItemsFor(player);
         bool hardMode = LeagueFor(player).HardMode;
-        var settings = host.Settings;
-        var currentItems = host.GetSharedInventoryItems(account, league, PlayerInventories.KalguurDisenchanting, catalog)
-            .OrderBy(i => i.Y).ThenBy(i => i.X)
-            .ToList();
-
-        bool changed = host.MutateSnapshot(account, league, snap =>
+        return host.MutateSnapshot(account, league, snap =>
         {
-            if (snap.DisenchantQueue.Count > 0)
+            var items = host.GetSharedInventoryItems(account, league, VillageSharedInventories.DisenchantRow, catalog);
+            var byId = items.ToDictionary(i => (long)i.Id);
+            var queue = new List<VillageStore.DisenchantQueueRow>(items.Count);
+            foreach (var row in snap.DisenchantQueue)
+                if (byId.Remove(row.ItemId)) queue.Add(row with { SlotIndex = queue.Count });
+
+            foreach (var item in byId.Values.OrderBy(i => i.Y).ThenBy(i => i.X))
             {
-                var active = snap.DisenchantQueue[0];
-                if (currentItems.Any(i => i.Id == active.ItemId)) return (null, false);
+                if (CheckEligibility(item.Item, catalog) is not null) continue;
+                long baseDust = Math.Max(1, ComputeDustValue(item.Item, catalog, hardMode));
+                long dust = Math.Max(1, (long)Math.Round(baseDust * Math.Max(0, host.Settings.DustYieldMultiplier)));
+                // Keep the local duration estimate independent of yield until per-item costs are known.
+                double duration = Math.Clamp(90.0 + Math.Sqrt(baseDust) * 3.5, 60.0, 1500.0);
+                queue.Add(new(queue.Count, item.Id, dust, 0, duration, 0));
             }
+            return queue.SequenceEqual(snap.DisenchantQueue) ? (null, false) : (snap with { DisenchantQueue = queue }, true);
+        });
+    }
 
-            var firstEligible = currentItems.FirstOrDefault(i => CheckEligibility(i.Item, catalog) is null);
-            if (firstEligible is null)
-                return snap.DisenchantQueue.Count > 0 ? (snap with { DisenchantQueue = [] }, true) : (null, false);
-
-            var created = CreateQueueRow(firstEligible, catalog, hardMode, settings.DustYieldMultiplier);
-            return (snap with { DisenchantQueue = [created] }, true);
-        }, persistNow: true);
-
-        if (changed && OperationsSubsystem.IsVillageArea(player))
+    public async Task OnInventoryChangedAsync(Player player)
+    {
+        VillageSharedInventories.EnsureMigrated(player, host);
+        var (account, league) = VillageStore.ScopeOf(player);
+        host.SimulateToNow(account, league);
+        if (ReconcileQueue(player))
             await host.SyncFullVillageStateAsync(player);
     }
 
-    static VillageStore.DisenchantQueueRow CreateQueueRow(InventoryItem item, ItemCatalog catalog, bool hardMode, double dustYieldMultiplier)
-    {
-        long dust = ComputeDustValue(item.Item, catalog, hardMode, dustYieldMultiplier);
-        if (dust <= 0) dust = 1;
-        double baseDurationSec = Math.Clamp(90.0 + Math.Sqrt(dust) * 3.5, 60.0, 1500.0);
-        return new VillageStore.DisenchantQueueRow(0, item.Id, dust, 0, baseDurationSec, 0.0);
-    }
-
-    /// <summary>Advances Rog's disenchanting queue using funded online/offline catch-up time bounded by treasury gold.</summary>
+    /// <summary>The town advances paid work under its clock lock. Consume completed items and credit dust together.</summary>
     public async Task<bool> TickAsync(Player player, double elapsedSeconds)
     {
-        OperationsData.EnsureLoaded();
-        VillageSharedInventories.EnsureMigrated(player, host);
-
         var (account, league) = VillageStore.ScopeOf(player);
-        var settings = host.Settings;
-
+        bool changed = false;
         if (host.UsesAuthoritativeClock)
-        {
             host.SimulateToNow(account, league);
-        }
-        else
+        else if (elapsedSeconds > 0 && (host.Settings.GoldBurnRateMultiplier <= 0 || host.GetTreasuryGold(account, league) > 0))
         {
-            if (elapsedSeconds <= 0) return false;
-            if (settings.GoldBurnRateMultiplier > 0 && host.GetTreasuryGold(account, league) == 0)
-                return false;
+            var workers = host.GetWorkersForJob(account, league, OperationsData.JobDisenchanting);
+            double rate = workers.Sum(w => OperationsData.WorkerPowerForRank(w.DisenchantRank)) * 100.0
+                * Math.Max(0, host.Settings.DisenchantingSpeedMultiplier);
+            changed = host.MutateSnapshot(account, league, snap =>
+            {
+                var queue = snap.DisenchantQueue.ToList();
+                return AdvanceQueue(queue, rate * elapsedSeconds) ? (snap with { DisenchantQueue = queue }, true) : (null, false);
+            }, persistNow: false);
         }
 
-        var disenchanters = host.GetWorkersForJob(account, league, OperationsData.JobDisenchanting);
-        if (disenchanters.Count == 0)
-        {
-            if (host.UsesAuthoritativeClock) host.ConsumePendingDisenchantSeconds(account, league);
-            return false;
-        }
-
-        int teamPower = disenchanters.Sum(w => OperationsData.WorkerPowerForRank(w.DisenchantRank));
-        double speedFactor = Math.Max(0.1, (teamPower / 63.0) * Math.Max(0.01, settings.DisenchantingSpeedMultiplier));
+        if (host.ReadSnapshot(account, league)?.DisenchantQueue.FirstOrDefault() is not { } head
+            || head.ElapsedSeconds < head.DurationSeconds) return changed;
 
         var catalog = ItemsFor(player);
-        bool hardMode = LeagueFor(player).HardMode;
-        bool anyChanged = false;
-
-        // Ensure an active queue entry exists if shared row 87 has eligible items (so SimulateLocked tracks future wages/catch-up).
-        var initialItems = host.GetSharedInventoryItems(account, league, PlayerInventories.KalguurDisenchanting, catalog)
-            .OrderBy(i => i.Y).ThenBy(i => i.X)
-            .ToList();
-        if (initialItems.Count == 0)
+        var removed = new List<uint>();
+        host.WithTownTransaction(account, league, () =>
         {
-            if (host.UsesAuthoritativeClock) host.ConsumePendingDisenchantSeconds(account, league);
-            ClearQueueIfNonEmpty(account, league);
-            return false;
-        }
-        bool seeded = host.MutateSnapshot(account, league, snap =>
-        {
-            var existing = snap.DisenchantQueue.FirstOrDefault();
-            if (existing is not null && initialItems.Any(i => i.Id == existing.ItemId))
-                return (null, false);
-            var firstEligible = initialItems.FirstOrDefault(i => CheckEligibility(i.Item, catalog) is null);
-            if (firstEligible is null)
-                return snap.DisenchantQueue.Count > 0 ? (snap with { DisenchantQueue = [] }, true) : (null, false);
-            return (snap with { DisenchantQueue = [CreateQueueRow(firstEligible, catalog, hardMode, settings.DustYieldMultiplier)] }, true);
-        }, persistNow: true);
-        if (seeded) anyChanged = true;
-
-        double remaining = host.UsesAuthoritativeClock
-            ? host.ConsumePendingDisenchantSeconds(account, league)
-            : elapsedSeconds;
-        if (remaining <= 0) return anyChanged;
-
-        int safety = 0;
-        while (remaining > 0 && safety++ < 128)
-        {
-            var queuedItems = host.GetSharedInventoryItems(account, league, PlayerInventories.KalguurDisenchanting, catalog)
-                .OrderBy(i => i.Y).ThenBy(i => i.X)
-                .ToList();
-            if (queuedItems.Count == 0)
+            // Recheck under the transaction gate in case another character picked up or completed a row.
+            if (host.ReadSnapshot(account, league) is not { } currentSnap) return;
+            var completed = new Dictionary<long, VillageStore.DisenchantQueueRow>();
+            int completedCount = 0;
+            foreach (var row in currentSnap.DisenchantQueue)
             {
-                ClearQueueIfNonEmpty(account, league);
-                break;
+                if (row.ElapsedSeconds < row.DurationSeconds) break;
+                completedCount++;
+                completed.TryAdd(row.ItemId, row);
             }
-
-            // Find or start the active disenchanting item (persisted on start).
-            var active = host.MutateSnapshot<VillageStore.DisenchantQueueRow?>(account, league, snap =>
+            if (completedCount == 0) return;
+            long dust = 0;
+            host.MutateSharedInventory(account, league, VillageSharedInventories.DisenchantRow, catalog, (items, _) =>
             {
-                var existing = snap.DisenchantQueue.FirstOrDefault();
-                if (existing is not null && queuedItems.Any(i => i.Id == existing.ItemId))
-                    return (null, existing);
-
-                var firstEligible = queuedItems.FirstOrDefault(i => CheckEligibility(i.Item, catalog) is null);
-                if (firstEligible is null) return (null, null);
-
-                var created = CreateQueueRow(firstEligible, catalog, hardMode, settings.DustYieldMultiplier);
-                return (snap with { DisenchantQueue = [created] }, created);
-            }, persistNow: true);
-
-            if (active is null) break;
-
-            double effectiveDt = remaining * speedFactor;
-            double nextElapsed = active.ElapsedSeconds + effectiveDt;
-            anyChanged = true;
-
-            if (nextElapsed < active.DurationSeconds)
-            {
-                // Intermediate progress: update in-memory only (no 1s SQLite full-table write) and guard against concurrent pickup.
-                host.MutateSnapshot(account, league, snap =>
+                items.RemoveAll(item =>
                 {
-                    if (snap.DisenchantQueue.Count == 0 || snap.DisenchantQueue[0].ItemId != active.ItemId)
-                        return (null, false);
-                    return (snap with { DisenchantQueue = [active with { ElapsedSeconds = nextElapsed }] }, true);
-                }, persistNow: false);
-                break;
-            }
-
-            // Item finished disenchanting! Atomically consume it from shared row 87, grant Thaumaturgic Dust, and clear queue.
-            double neededWallSec = Math.Max(0.0, (active.DurationSeconds - active.ElapsedSeconds) / speedFactor);
-            remaining = Math.Max(0.0, remaining - neededWallSec);
-
-            InventoryItem? consumed = null;
-            host.WithTownTransaction(account, league, () =>
-            {
-                consumed = host.MutateSharedInventory<InventoryItem?>(account, league, PlayerInventories.KalguurDisenchanting, catalog, (items, _) =>
-                {
-                    int idx = items.FindIndex(i => i.Id == (uint)active.ItemId);
-                    if (idx < 0) return (false, null);
-                    var removed = items[idx];
-                    items.RemoveAt(idx);
-                    return (true, removed);
-                }, persistNow: true);
-
-                if (consumed is null)
-                {
-                    ClearQueueIfNonEmpty(account, league);
-                    return;
-                }
-
-                host.MutateSnapshot(account, league, snap =>
-                {
-                    var map = new Dictionary<int, VillageStore.ResourceRow>();
-                    foreach (var r in snap.Resources) map[r.ResourceId] = r;
-                    var cur = map.TryGetValue(OperationsData.MagicDustResourceRow, out var ex)
-                        ? ex
-                        : new VillageStore.ResourceRow(OperationsData.MagicDustResourceRow, 0, 0.0);
-                    long nextAmt = Math.Clamp(cur.Amount + active.DustTotal, 0L, uint.MaxValue);
-                    map[OperationsData.MagicDustResourceRow] = cur with { Amount = nextAmt };
-                    return (snap with
-                    {
-                        Resources = [.. map.Values.OrderBy(r => r.ResourceId)],
-                        DisenchantQueue = [],
-                    }, true);
-                }, persistNow: true);
+                    if (!completed.TryGetValue(item.Id, out var row)) return false;
+                    removed.Add(item.Id);
+                    dust += Math.Max(0, row.DustTotal - row.DustGranted);
+                    return true;
+                });
+                return (removed.Count > 0, true);
             });
-
-            if (consumed is not null)
+            host.MutateSnapshot(account, league, snap =>
             {
-                await VillageSharedInventories.BroadcastRowChangeAsync(
-                    player, account, league, PlayerInventories.KalguurDisenchanting,
-                    [consumed.Id], [],
-                    $"0x00bf village disenchanted item {consumed.Id} (+{active.DustTotal} Thaumaturgic Dust)");
-            }
-        }
+                var resources = snap.Resources.ToDictionary(r => r.ResourceId);
+                const int id = OperationsData.MagicDustResourceRow;
+                var current = resources.GetValueOrDefault(id) ?? new VillageStore.ResourceRow(id, 0, 0);
+                resources[id] = current with { Amount = Math.Clamp(current.Amount + dust, 0, uint.MaxValue) };
+                var queue = snap.DisenchantQueue.Skip(completedCount).Select((row, i) => row with { SlotIndex = i }).ToList();
+                return (snap with { Resources = [.. resources.Values.OrderBy(r => r.ResourceId)], DisenchantQueue = queue }, true);
+            });
+            changed = true;
+        });
 
-        return anyChanged;
-    }
-
-    void ClearQueueIfNonEmpty(string account, string league)
-    {
-        host.MutateSnapshot(account, league, snap =>
-            snap.DisenchantQueue.Count > 0 ? (snap with { DisenchantQueue = [] }, true) : (null, false),
-            persistNow: true);
+        if (removed.Count > 0)
+            await VillageSharedInventories.BroadcastRowChangeAsync(player, account, league, VillageSharedInventories.DisenchantRow,
+                removed, [], $"0x00bf village disenchanted {removed.Count} item(s)");
+        return changed;
     }
 
     static bool TryLookupUniqueValue(Item item, out OperationsData.UniqueDisenchant entry)

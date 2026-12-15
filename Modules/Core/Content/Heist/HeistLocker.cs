@@ -94,16 +94,54 @@ public static class HeistLocker
         return new(stored, cellX);
     }
 
-    /// <summary>GameEvents.InventoryPlace: refuses manual 0x002a drops into row 56 outside the item's HeistStorageLayout region.</summary>
+    static bool LockerOpen(Player player) =>
+        !player.Closed && !player.LeavingArea && player.PendingTransfer is null
+        && player.PlayerLife > 0 && player.ModuleWindow == LockerWindow;
+
+    /// <summary>GameEvents.InventoryPick: refuses manual 0x0028 picks from row 56 when the Heist Locker is not open.</summary>
+    public static bool RefusedPick(IModuleContext module, Player player, InstanceItems.PickUpItem pick)
+    {
+        if (pick.InventoryId != PlayerInventories.InventoryId(HeistTables.HeistLockerRow)) return false;
+        if (LockerOpen(player)) return false;
+        module.Log($"{PlayerOf(player).Character} <= 0x0028 pick from Heist Locker: refused (locker not open)");
+        return true;
+    }
+
+    /// <summary>GameEvents.InventoryPlace: refuses manual 0x002a drops into row 56 when closed or outside the item's HeistStorageLayout region.</summary>
     public static bool RefusedPlace(IModuleContext module, Player player, InstanceItems.PlaceItem place)
     {
         if (place.InventoryId != PlayerInventories.InventoryId(HeistTables.HeistLockerRow)) return false;
+        if (!LockerOpen(player))
+        {
+            module.Log($"{PlayerOf(player).Character} <= 0x002a place into Heist Locker: refused (locker not open)");
+            return true;
+        }
         if (ItemsOf(player).Items(PlayerInventories.Cursor).FirstOrDefault() is not { } held
             || RegionOf(held.Item.TypeHash) is not { } region) return false;
         var shape = ShapeOf(held.Item) ?? new(1, 1, "");
         if (place.X <= int.MaxValue && place.Y <= int.MaxValue
             && region.Holds((int)place.X, (int)place.Y, shape.Width, shape.Height)) return false;
         module.Log($"{PlayerOf(player).Character} <= 0x002a place item {held.Id} in the Heist Locker at ({place.X}, {place.Y}): refused (outside its tab region)");
+        return true;
+    }
+
+    /// <summary>GameEvents.InventoryItemAction: refuses 0x004a merges/swaps onto row 56 when closed or outside the held item's HeistStorageLayout region.</summary>
+    public static bool RefusedItemAction(IModuleContext module, Player player, InstanceItems.ItemAction action)
+    {
+        if (action.InventoryId != PlayerInventories.InventoryId(HeistTables.HeistLockerRow)) return false;
+        if (!LockerOpen(player))
+        {
+            module.Log($"{PlayerOf(player).Character} <= 0x004a action on Heist Locker: refused (locker not open)");
+            return true;
+        }
+        var items = ItemsOf(player);
+        if (items.Items(PlayerInventories.Cursor).FirstOrDefault() is not { } held
+            || RegionOf(held.Item.TypeHash) is not { } region
+            || items.Items(HeistTables.HeistLockerRow).FirstOrDefault(i => i.Id == action.ItemId) is not { } target)
+            return true;
+        var shape = ShapeOf(held.Item) ?? new(1, 1, "");
+        if (region.Holds(target.X, target.Y, shape.Width, shape.Height)) return false;
+        module.Log($"{PlayerOf(player).Character} <= 0x004a action item {held.Id} onto {target.Id} in Heist Locker: refused (outside its tab region)");
         return true;
     }
 
@@ -126,7 +164,7 @@ public static class HeistLocker
             : HeistTables.HeistLockerRow;
         string what = $"0x00fc Ctrl + click item {move.ItemId} {(move.Into ? "into" : "out of")} the Heist Locker";
         var it = items.Items(from).FirstOrDefault(i => i.Id == move.ItemId);
-        string? why = it is null ? $"not in row {from}" : player.ModuleWindow != LockerWindow ? "the locker is not open" : null;
+        string? why = it is null ? $"not in row {from}" : !LockerOpen(player) ? "the locker is not open" : null;
         if (why is null && move.Into && RegionOf(it!.Item.TypeHash) is null)
             why = "only Heist Contracts, Blueprints, and Rogue's Markers go into the Heist Locker";
         if (why is not null)

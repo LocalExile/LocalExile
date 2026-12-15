@@ -2,13 +2,47 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Game;
 
-/// <summary>
-/// The Maven (<c>TheMaven</c> / <c>TheMavenEnraged_</c> in <c>MavenBoss</c>): multi-phase Maven ↔ Nucleus cycling
-/// with life gates at 75% / 50% / 25%, Cascade of Pain, Stand Still laser barrage, Take This cold/fire cannons,
-/// Circle Slam, Volatile/Degen Orbs, interactive 3-sector Memory Game with lethal arena explosion on failure, and
-/// rotating no-regen beams (<c>Maven's Punishment</c>) in the final phase!
-/// </summary>
-sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
+/// <summary>The instance retains effects and actor states. Shift the outstanding deadlines once when the last
+/// living viewer returns, so a telegraphed hit, memory step or shield resumes without a second cast.</summary>
+abstract class MavenActorFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
+{
+    protected readonly MavenArena? Arena = MavenArena.Of(player);
+    protected override bool ShowBarOnBind => Arena is null || !boss.EntranceGrace;
+    double? lastStep;
+    bool suspended;
+
+    protected override void OnUnbound(Player player)
+    {
+        if (Arena is not null && players.Count == 0) suspended = true;
+    }
+
+    protected override bool SuspendActions(double now)
+    {
+        if (Arena is null) return false;
+        lock (players)
+            if (!players.Any(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0))
+            {
+                suspended = true;
+                return true;
+            }
+        if (suspended && lastStep is double previous)
+        {
+            double gap = Math.Max(0, now - previous);
+            busyUntil += gap;
+            for (int i = 0; i < effects.Count; i++) effects[i] = (effects[i].Id, effects[i].Ends + gap);
+            Resume(gap);
+        }
+        lastStep = now;
+        suspended = false;
+        return false;
+    }
+
+    protected abstract void Resume(double gap);
+    protected override (int X, int Y) Stage(Player player) => Arena?.Centre ?? (stage ??= ArenaCentre(player, boss));
+    (int X, int Y)? stage;
+}
+
+sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : MavenActorFight(id, boss, player)
 {
     const string Art = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/maven/";
     const string StasisPodArt = Art + "stasis_pod/stasis_pod.ao";
@@ -28,9 +62,6 @@ sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
     protected override ushort ImmunityRow => AtlasBosses.MavenStasisBuffRow;
     protected override string ShieldArt => StasisPodArt;
     protected override string ShieldOffArt => StartFightArt;
-
-    (int X, int Y)? stage;
-    protected override (int X, int Y) Stage(Player player) => stage ??= ArenaCentre(player, boss);
 
     double nextCascade, nextLaser, nextCannon, nextCircleSlam, nextOrb, nextChase;
     readonly List<(double At, (int X, int Y) Where, double Radius, MonsterAttack Attack, string ImpactArt)> pending = [];
@@ -72,6 +103,38 @@ sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
         1 => "South-West",
         _ => "North",
     };
+
+    protected override void Resume(double gap)
+    {
+        nextCascade += gap;
+        nextLaser += gap;
+        nextCannon += gap;
+        nextCircleSlam += gap;
+        nextOrb += gap;
+        nextChase += gap;
+        nextVoidTick += gap;
+        nextFlashAt += gap;
+        solveDeadline += gap;
+        lastStepAt += gap;
+        beamsStartAt += gap;
+        nextBeamTick += gap;
+        for (int i = 0; i < pending.Count; i++) pending[i] = pending[i] with { At = pending[i].At + gap };
+        for (int i = 0; i < voidZones.Count; i++) voidZones[i] = voidZones[i] with { Until = voidZones[i].Until + gap };
+    }
+
+    protected override Task OnBound(Player player)
+    {
+        if (memoryStage == MemoryStage.None || showIndex == 0) return Task.CompletedTask;
+        string shown = string.Join(", ", sequence.Take(showIndex).Select(SectorLabel));
+        return Send(player, InstanceChat.ChatLine($"Memory Game — {shown}. You have solved {solveIndex} of {sequence.Length} steps."), null);
+    }
+
+    protected override async Task<bool> HoldIntro(Player player, double now)
+    {
+        if (Arena?.Memory != true) return false;
+        await Intermission(player, now);
+        return true;
+    }
 
     protected override async Task Ticks(Player player, double now)
     {
@@ -151,8 +214,8 @@ sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
         var playerAt = target.Walk.Position(now);
         double distance = Distance(pos, playerAt);
 
-        // Activate rotating no-regen beams once below 25% life (final phase).
-        if (!rotatingBeamsActive && boss.Life * 4 <= boss.MaxLife)
+        // Writ bodies are replaced between rounds. Only the last gets beams after memory.
+        if (Arena is null && !rotatingBeamsActive && boss.Life * 4UL <= boss.MaxLife)
             await StartRotatingBeams(player, now);
 
         if (now >= nextLaser && distance <= 60)
@@ -188,8 +251,11 @@ sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
             await Effect(player, at, VoidZoneArt, 14, 1.3f);
             voidZones.Add((at, 7, now + 14));
             if (Monsters.Find(MavenNucleus.Phase1Orbs[AreaRng(player).Next(MavenNucleus.Phase1Orbs.Length)]) is { Supported: true } orbV)
-                await SpawnMonster(player, orbV, boss.Level, MonsterRarity.Normal, at.X, at.Y,
-                    owned: (_, m) => { m.NoRewards = true; m.Aggro = true; });
+            {
+                uint orbId = await SpawnMonster(player, orbV, boss.Level, MonsterRarity.Normal, at.X, at.Y,
+                    owned: (_, m) => { m.SummonerId = boss.ObjectId; m.NoRewards = true; m.Aggro = true; });
+                if (orbId != 0) Arena?.TrackAdd(orbId);
+            }
             return;
         }
         if (now >= nextCascade)
@@ -225,7 +291,7 @@ sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
         if (memoryStage == MemoryStage.None)
         {
             memoryStage = MemoryStage.Showing;
-            int completed = Phases?.Completed ?? 0;
+            int completed = Arena is null ? Phases?.Completed ?? 0 : Arena.Round - 1;
             int length = Math.Clamp(3 + completed, 3, 5);
             sequence = new int[length];
             int prev = -1;
@@ -240,10 +306,7 @@ sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
             lastSector = -1;
             await Shield(player, true);
             await Teleport(player, centre, now);
-            // Do not emit ActionTypes 1100 (MavenMemoryGame, GrantedEffects 11736): the client's start handler
-            // (0x141bc1820) searches the area entity map for a networked Metadata/MiscellaneousObjects/ArenaMiddle
-            // entity and dereferences null at 0x141bc1b21 when absent. The server already drives all Memory Game
-            // visuals (MemoryDmgCircleArt, MemoryRevealArt, ArenaExplosionArt) and sector rules.
+            // Keep the sequence and contacts server-side. JoinArea restores the live effect objects.
             memoryRingFx = await Effect(player, centre, MemoryDmgCircleArt, 30, 1.8f);
             await Announce($"MEMORY GAME ({length} steps)! Watch the glowing floor sectors and repeat the order!");
             nextFlashAt = now + 1.0;
@@ -323,7 +386,8 @@ sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
         }
         await Shield(player, false);
         EndIntermission();
-        if (!rotatingBeamsActive && (Phases?.Completed ?? 0) >= 2)
+        if (Arena is not null) await Arena.FinishMemory(player, boss);
+        if (!rotatingBeamsActive && (Arena?.Round ?? Phases?.Completed ?? 0) >= 2)
             await StartRotatingBeams(player, now);
         nextCascade = now + 2.0;
         busyUntil = now + 1.5;
@@ -357,12 +421,7 @@ sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
     }
 }
 
-/// <summary>
-/// Nucleus of the Maven (<c>MavenBrainBoss</c> in <c>MavenBoss</c>): drives the brain's full GrantedEffects kit
-/// (Charge Beam, Ion Cannon, Beam Blast, Large/Small Projectile Barrages, Decelerating Projectiles) with boss life bar
-/// and a 50% life stasis intermission spawning Volatile Cores.
-/// </summary>
-sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
+sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : MavenActorFight(id, boss, player)
 {
     const string Art = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/maven/brain/";
     const string ShieldBeamArt = Art + "beam_shield/brainbeamshield.ao";
@@ -375,13 +434,21 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
     protected override string ShieldArt => ShieldBeamArt;
     protected override string ShieldOffArt => CenterExplodeArt;
 
-    (int X, int Y)? stage;
-    protected override (int X, int Y) Stage(Player player) => stage ??= ArenaCentre(player, boss);
-
     double nextBlast, nextLargeBarrage, nextBeam, nextDecel;
     readonly List<(double At, (int X, int Y) Where, double Radius, MonsterAttack Attack, string ImpactArt)> pending = [];
     bool intermission;
     double intermissionEnds;
+
+    protected override void Resume(double gap)
+    {
+        nextBlast += gap;
+        nextLargeBarrage += gap;
+        nextBeam += gap;
+        nextDecel += gap;
+        for (int i = 0; i < pending.Count; i++) pending[i] = pending[i] with { At = pending[i].At + gap };
+    }
+
+    protected override Task<bool> HoldIntro(Player player, double now) => Task.FromResult(Arena is { Exposed: false });
 
     protected override async Task Ticks(Player player, double now)
     {
@@ -434,6 +501,12 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
 
     protected override async Task Intermission(Player player, double now)
     {
+        if (Arena is not null)
+        {
+            pending.Clear();
+            await Arena.Recreate(player, boss);
+            return;
+        }
         if (!intermission)
         {
             intermission = true;

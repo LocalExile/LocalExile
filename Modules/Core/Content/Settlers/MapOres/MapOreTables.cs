@@ -29,6 +29,7 @@ public static class MapOreTables
 
     public const string CrimsonIronObject = "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/CrimsonIron";
     public const string DemonCopperObject = "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/DemonCopper";
+    public const string MiningIntro = "Metadata/NPC/League/Kalguur/MiningIntro/MiningIntro";
     public const string CopperAltarObject = "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/DemonCopperObjects/copper_altar";
     public const string CopperSpawner1Object = "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/DemonCopperObjects/CopperSpawner1";
     public const string CopperSpawner2Object = "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/DemonCopperObjects/CopperSpawner2";
@@ -72,6 +73,11 @@ public static class MapOreTables
     public static readonly string[] DemonCopperComponents =
         ["Positioned", "BaseEvents", "Animated", "MinimapIcon", "InteractionAction", "StateMachine", "ControlZone"];
     public static readonly string[] DemonCopperStates = ["activated", "in_progress", "ore_empty", "encounter", "type", "lights"];
+
+    public static readonly string[] MiningIntroComponents = ["Positioned", "BaseEvents", "StateMachine"];
+    public static readonly string[] MiningIntroActorComponents = ["Positioned", "BaseEvents", "Animated", "StateMachine"];
+    public const byte MiningIntroActorSmIndex = 3;
+    public const byte CopperInteractionIndex = 4;
 
     public static readonly string[] CopperAltarComponents =
         ["Positioned", "BaseEvents", "StateMachine", "Animated", "InteractionAction"];
@@ -242,11 +248,14 @@ public static class MapOreTables
     /// <summary>Unique item disenchant dust values keyed by unique Words HASH32 (from <c>VillageUniqueDisenchantValues</c>).</summary>
     static Dictionary<uint, double> _uniqueDustByWordHash = [];
 
+    public static ushort? OrePickupSound { get; private set; }
     public static bool Loaded { get; private set; }
     public static IReadOnlyList<string> Runegrafts => _runegrafts;
 
     public static void LoadGameData()
     {
+        OrePickupSound = ClientTables.TableOrNull("SoundEffects")?.First("Id", "SettlersLeague_OrePickup") is { } cue
+            ? checked((ushort)cue.Index) : null;
         var oreCurve = BuildFallbackOreCurve();
         var dustCurve = BuildFallbackDustCurve();
         if (ClientTables.Has("VillageBalancePerLevelShared"))

@@ -928,7 +928,7 @@ public static partial class Game
                     if (blockedPct > 0)
                     {
                         ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, allyAt: warriorPos,
-                            cannotKill: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local).CannotKill,
+                            cannotKill: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local).PreventsKill(m, now),
                             byMinion: true, skillStats: skillStats);
                         continue;
                     }

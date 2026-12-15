@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Modules.Settlers.Town;
 
 namespace GameServer.Modules.Settlers.Operations;
 
@@ -119,6 +120,17 @@ public sealed class VillageMappingService(IOperationsHost host)
         return (minPct, maxPct, progressTarget, progressPerSec, scaledDeath);
     }
 
+    // The town can publish or checkpoint between funding the device and resolving its next map.
+    // Project only that device's paid seconds. Reading the timer must never consume them.
+    internal static uint FundedProgress(Town.TownMapDevice device)
+    {
+        if (device.PendingFundedSeconds <= 0) return device.TimerElapsed;
+        var extra = ParseRunExtra(device.SummaryJson);
+        double progress = extra?.ElapsedProgress ?? device.TimerElapsed;
+        double rate = extra?.ProgressPerSecond ?? 100.0;
+        return (uint)Math.Clamp(Math.Round(progress + rate * device.PendingFundedSeconds), 0, device.TimerTotal);
+    }
+
     public static InstanceVillage.MapDeviceState[] BuildMapDeviceStates(VillageStore.TownSnapshot snap, ulong nowUtc)
     {
         var states = new InstanceVillage.MapDeviceState[OperationsData.MapDeviceCount];
@@ -130,9 +142,10 @@ public sealed class VillageMappingService(IOperationsHost host)
             if (d.DeviceIndex < 0 || d.DeviceIndex >= states.Length) continue;
             var summary = ParseSummary(d.SummaryJson);
             byte flags1 = BuildFlags1(d.State == DeviceStateRunning, summary.PauseAfterCurrent, summary.FailedAckPending);
-            uint target = summary.ProgressTarget > 0 ? summary.ProgressTarget : (uint)Math.Max(0, d.MapDurationSeconds * 100);
+            uint target = d.State != DeviceStateRunning ? 0 :
+                summary.ProgressTarget > 0 ? summary.ProgressTarget : (uint)Math.Max(0, d.MapDurationSeconds * 100);
             uint elapsed = d.State == DeviceStateRunning
-                ? (uint)Math.Clamp((long)Math.Round(summary.ElapsedProgress), 0, target)
+                ? (uint)Math.Clamp(Math.Round(summary.ElapsedProgress + summary.PendingFundedSeconds * summary.ProgressPerSecond), 0, target)
                 : 0u;
             states[d.DeviceIndex] = new InstanceVillage.MapDeviceState(
                 elapsed,
@@ -187,6 +200,8 @@ public sealed class VillageMappingService(IOperationsHost host)
         if (cmd.MapDeviceIndex >= OperationsData.MapDeviceCount) return true;
         var (account, league) = VillageStore.ScopeOf(player);
 
+        // Settle the existing devices before the new one starts accruing funded time.
+        host.SimulateToNow(account, league);
         if (await TryStartNextMapAsync(player, account, league, cmd.MapDeviceIndex, clearPause: true))
             await host.SyncFullVillageStateAsync(player);
         return true;
@@ -395,13 +410,9 @@ public sealed class VillageMappingService(IOperationsHost host)
         bool anyChanged = false;
         foreach (int devIdx in activeDevices)
         {
-            double remaining = host.UsesAuthoritativeClock
-                ? host.ConsumePendingMapSeconds(account, league, devIdx)
-                : elapsedSeconds;
-            if (remaining <= 0) continue;
-
-            int safety = 0;
-            while (remaining > 0 && safety++ < 16)
+            double carry = host.UsesAuthoritativeClock ? 0 : elapsedSeconds;
+            // A row holds at most twelve maps. Excess time belongs only to the next map in this row.
+            for (int run = 0; run < 12; run++)
             {
                 var step = host.MutateSnapshot<(bool Completed, double Left, DeviceSummary? Summary, VillageStore.MapDeviceRow? Device)>(
                     account,
@@ -409,10 +420,17 @@ public sealed class VillageMappingService(IOperationsHost host)
                     snap =>
                     {
                         var dev = snap.MapDevices.FirstOrDefault(d => d.DeviceIndex == devIdx);
-                        if (dev is null || dev.State != DeviceStateRunning)
+                        if (dev is null || dev.State != DeviceStateRunning || dev.BossAmbushPending)
                             return (null, (false, 0.0, null, null));
 
+                        // Drain and apply under the same town gate. A second viewer or checkpoint
+                        // must see either the funded seconds or the resulting progress, never both.
                         var summary = ParseSummary(dev.SummaryJson);
+                        double remaining = carry;
+                        if (host.UsesAuthoritativeClock)
+                            remaining += host.ConsumePendingMapSeconds(account, league, devIdx);
+                        if (remaining <= 0) return (null, (false, 0.0, null, null));
+                        summary = summary with { PendingFundedSeconds = 0 };
                         double rate = Math.Max(1.0, summary.ProgressPerSecond);
                         double target = Math.Max(100.0, summary.ProgressTarget);
                         double next = summary.ElapsedProgress + remaining * rate;
@@ -428,7 +446,7 @@ public sealed class VillageMappingService(IOperationsHost host)
                         double usedSec = Math.Max(0.0, (target - summary.ElapsedProgress) / rate);
                         // Transition to Idle inside lock so concurrent ticks cannot double-complete the same map.
                         var devicesDone = snap.MapDevices.Where(d => d.DeviceIndex != devIdx).ToList();
-                        devicesDone.Add(dev with { State = DeviceStateIdle });
+                        devicesDone.Add(dev with { State = DeviceStateIdle, SummaryJson = SerializeSummary(summary, running: false) });
                         devicesDone.Sort((a, b) => a.DeviceIndex.CompareTo(b.DeviceIndex));
                         return (snap with { MapDevices = devicesDone }, (true, Math.Max(0.0, remaining - usedSec), summary, dev));
                     },
@@ -438,9 +456,9 @@ public sealed class VillageMappingService(IOperationsHost host)
                 anyChanged = true;
                 if (!step.Completed) break;
 
-                remaining = step.Left;
+                carry = step.Left;
                 bool canContinue = await CompleteActiveMapAsync(player, account, league, devIdx, step.Device, step.Summary);
-                if (!canContinue) break;
+                if (!canContinue || carry <= 0) break;
             }
         }
 
@@ -499,8 +517,10 @@ public sealed class VillageMappingService(IOperationsHost host)
         int diffPct = ComputeDifficultyPercent(queued.Item, tier, catalog);
         int teamPower = mappers.Sum(m => OperationsData.WorkerPowerForRank(m.MappingRank));
         var settings = host.Settings;
+        int speedStat = VillageData.JobTypes[VillageData.JobTypeMapping].JobSpeedStat is int stat
+            ? VillageData.GetBaseStat(stat) : 0;
         var (minPct, maxPct, progressTarget, progressPerSec, deathPct) = ComputeRunOutcome(
-            tier, diffPct, teamPower, 0, settings.MappingSpeedMultiplier, settings.MappingDeathChanceMultiplier);
+            tier, diffPct, teamPower, speedStat, settings.MappingSpeedMultiplier, settings.MappingDeathChanceMultiplier);
 
         int mapIIQ = queued.Item.Quality;
         foreach (var mod in queued.Item.Mods)
@@ -643,6 +663,8 @@ public sealed class VillageMappingService(IOperationsHost host)
             return (snap with { MapDevices = devices }, true);
         }, persistNow: true);
 
+        await Send(player, InstanceVillage.ToastNotificationB(completionPct == 100 ? (byte)4 : (byte)5,
+            (byte)deviceIdx, (byte)(nextCompletions.Length - 1)), $"0x02c9 village map {deviceIdx} completed {completionPct}%");
         if (OperationsSubsystem.IsVillageArea(player))
         {
             await Send(player, InstanceVillage.MapDeviceCurrentMapName((byte)deviceIdx, ""),
@@ -939,6 +961,13 @@ public sealed class VillageMappingService(IOperationsHost host)
 
     static DeviceSummary DefaultSummary() => new("", [], false, false, 1, 0, 50, 100, 1, 0, 0, 100);
 
+    static MapRunExtra? ParseRunExtra(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json) || json == "{}") return null;
+        try { return JsonSerializer.Deserialize<MapRunExtra>(json, JsonOpts); }
+        catch (JsonException) { return null; }
+    }
+
     static DeviceSummary ParseSummary(string json)
     {
         if (string.IsNullOrWhiteSpace(json) || json == "{}") return DefaultSummary();
@@ -947,12 +976,7 @@ public sealed class VillageMappingService(IOperationsHost host)
             var blob = JsonSerializer.Deserialize<MapSummaryBlob>(json, JsonOpts);
             if (blob is not null && (blob.Percents is not null || blob.CurrentMapName is not null || blob.Extra is not null))
             {
-                MapRunExtra? extra = null;
-                if (!string.IsNullOrWhiteSpace(blob.Extra))
-                {
-                    try { extra = JsonSerializer.Deserialize<MapRunExtra>(blob.Extra, JsonOpts); }
-                    catch { }
-                }
+                var extra = ParseRunExtra(blob.Extra);
                 return new DeviceSummary(
                     blob.CurrentMapName ?? "",
                     blob.Percents?.ToArray() ?? [],

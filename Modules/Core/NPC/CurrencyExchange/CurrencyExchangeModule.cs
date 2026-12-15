@@ -290,21 +290,25 @@ public sealed class CurrencyExchangeModule : IModule
         return book.Serialize();
     });
 
-    static Wire.Order ToWire(ExchangeOrder o, string league, ExchangeMarket? market)
+    static Wire.Order ToWire(ExchangeOrder o, ExchangeMarket? market)
     {
-        // The row's market ratio is the cheapest competing order: Faustus selling what this order sells.
-        var (give, get) = market?.Trade(o.Have, o.Want) ?? ((ushort)0, (ushort)0);
-        return new(o.Id, league, o.Have, o.Want, o.HaveCount, o.ClaimHave, o.ClaimWant, o.Remaining, o.RatioHave, o.RatioWant, give, get, o.State);
+        // A completed order stays claimable in the book. Its first withdrawal (from either side) switches the row's wire state to Removed.
+        var state = o.State == Wire.OrderState.Completed && (o.Claimed || o.ClaimWant < o.Bought) ? Wire.OrderState.Removed : o.State;
+        uint balance = state == Wire.OrderState.Completed ? o.GoldPaid : o.Remaining;
+        var (give, get) = state == Wire.OrderState.Listed && market?.Trade(o.Have, o.Want) is { } quote
+            ? quote : ((ushort)0, (ushort)0);
+        return new(o.Id, "", o.Have, o.Want, o.HaveCount, o.ClaimHave, o.ClaimWant, balance, o.RatioHave, o.RatioWant, give, get, state)
+            { PlacedAt = o.PlacedAt };
     }
 
     Task SendOrder(IPlayer player, ExchangeOrder order, string why, bool placed = false) =>
-        player.Send(Wire.OrderChanged(ToWire(order, player.League, MarketOf(player)), placed), $"0x02f3 order {order.Id} {order.State}: {why}");
+        player.Send(Wire.OrderChanged(ToWire(order, MarketOf(player)), placed), $"0x02f3 order {order.Id}: {why}");
 
     Task SendOrders(IPlayer player)
     {
         var market = MarketOf(player);
         var orders = BookOf(player).Orders;
-        return player.Send(Wire.Orders([.. orders.Select(o => ToWire(o, player.League, market))], (byte)Math.Clamp(Options.OrderSlots, 1, 255)),
+        return player.Send(Wire.Orders([.. orders.Select(o => ToWire(o, market))], (byte)Math.Clamp(Options.OrderSlots, 1, 255)),
             $"0x02e9 {orders.Count} Currency Exchange orders");
     }
 
@@ -388,7 +392,7 @@ public sealed class CurrencyExchangeModule : IModule
             {
                 Id = book.NextId++, Want = request.Want, Have = request.Have, WantCount = request.WantCount, HaveCount = request.HaveCount,
                 Remaining = request.HaveCount, RatioWant = (ushort)ratioWant, RatioHave = (ushort)ratioHave, State = Wire.OrderState.Listed,
-                LastHour = market.Hour - 3600, PlacedAt = Now,
+                LastHour = market.Hour - 3600, PlacedAt = Now, GoldPaid = (uint)gold,
             };
             book.Orders.Add(placed);
             filled = book.Settle(market, Now);
@@ -418,27 +422,19 @@ public sealed class CurrencyExchangeModule : IModule
             }
             return;
         }
-        // He is already speaking, of the placing: what completed now only has its notification.
-        await SendOrder(player, placed!, "placed", placed: Options.FaustusSpeaks);
-        await player.Send(Wire.QueryOrderResult(placed!.Id, 0, placed.ClaimWant, placed.HaveCount - placed.Remaining),
-            $"0x02ef Currency Exchange query order {placed.Id}: {placed.ClaimWant} bought, {placed.HaveCount - placed.Remaining} sold");
-        await SendFilled(player, filled.Where(o => o != placed), speak: false);
-        if (placed!.State == Wire.OrderState.Completed) await player.Send(Wire.OrderCompleted(), "0x02f8 an order completed");
         await SendMarket(player, (Math.Min(request.Want, request.Have), Math.Max(request.Want, request.Have)));
+        await SendFilled(player, filled, placed);
     }
 
     /// <summary>What filled, and for what completed one notification and one of Faustus's lines, however many: after a night away they would overlap.</summary>
-    async Task SendFilled(IPlayer player, IEnumerable<ExchangeOrder> filled, bool speak)
+    async Task SendFilled(IPlayer player, List<ExchangeOrder> filled, ExchangeOrder? placed = null)
     {
-        bool completed = false;
+        bool completed = filled.Exists(o => o.State == Wire.OrderState.Completed);
+        if (completed) await player.Send(Wire.OrderCompleted(), "0x02f8 an order completed");
+        if (placed is not null) await SendOrder(player, placed, "placed", placed: Options.FaustusSpeaks);
         foreach (var order in filled)
-        {
-            await SendOrder(player, order, "filled");
-            completed |= order.State == Wire.OrderState.Completed;
-        }
-        if (!completed) return;
-        await player.Send(Wire.OrderCompleted(), "0x02f8 an order completed");
-        if (speak && Options.FaustusSpeaks && FaustusLine is var (npc, line))
+            if (order != placed) await SendOrder(player, order, "filled");
+        if (completed && placed is null && Options.FaustusSpeaks && FaustusLine is var (npc, line))
             await player.Send(InstanceNpcs.TextAudio(0, npc, line), "0x01c7 Faustus: an order is filled");
     }
 
@@ -457,7 +453,7 @@ public sealed class CurrencyExchangeModule : IModule
     async Task Close(IPlayer player, uint id)
     {
         ExchangeOrder? closed = null;
-        Save(player, book =>
+        bool saved = Save(player, book =>
         {
             if (book.Orders.Find(o => o.Id == id) is not { } order) return;
             closed = order;
@@ -469,7 +465,7 @@ public sealed class CurrencyExchangeModule : IModule
             }
             Forget(book, order);
         });
-        if (closed is null) return;
+        if (!saved || closed is null) return;
         await SendOrder(player, closed, "closed");
         if (BookOf(player).HasClaims) await Light(player);
     }
@@ -537,11 +533,11 @@ public sealed class CurrencyExchangeModule : IModule
                     throw new InvalidOperationException("Currency Exchange cursor item update failed after debiting claim");
                 return true;
             });
-            if (!committed || addedCursor is null) return;
+            if (!committed || addedCursor is null || cursorOrder is null) return;
+            await SendOrder(player, cursorOrder, "claimed to cursor");
             await player.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
                 inv.NextRevision(PlayerInventories.Cursor), removedCursor is null ? [] : [removedCursor.Id], [addedCursor]),
                 $"0x00bf cursor: Currency Exchange claim x{addedCursor.Item.StackSize}");
-            if (cursorOrder is not null) await SendOrder(player, cursorOrder, "claimed to cursor");
             return;
         }
 
@@ -570,12 +566,12 @@ public sealed class CurrencyExchangeModule : IModule
                     return book.Serialize();
                 }));
         });
+        if (changed is not null) await SendOrder(player, changed, "claimed");
         foreach (var stack in stacks)
             await player.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),
                 inv.NextRevision(PlayerInventories.MainInventory), stack.RemovedIds, stack.AddedItems),
                 $"Currency Exchange claim: {placed} {receivedType?.Name}");
         if (wanted > 0 && placed < wanted) await player.Tell("Currency Exchange: not enough room in the inventory.");
-        if (changed is not null) await SendOrder(player, changed, "claimed");
     }
 
     /// <summary>A listed order fills when the prices come to it, wherever the player is, and through the hours they were away.</summary>
@@ -584,7 +580,7 @@ public sealed class CurrencyExchangeModule : IModule
         if (!WorldOf(player).PlayerReady || MarketOf(player) is not { } market) return;
         if (!BookOf(player).SettleDue(market, Now)) return;
         var filled = new List<ExchangeOrder>();
-        Save(player, saved => filled = saved.Settle(market, Now));
-        await SendFilled(player, filled, speak: true);
+        if (Save(player, saved => filled = saved.Settle(market, Now)))
+            await SendFilled(player, filled);
     }
 }

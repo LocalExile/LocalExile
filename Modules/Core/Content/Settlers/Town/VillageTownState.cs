@@ -491,6 +491,10 @@ public sealed class TownShip
         && ((TimerTotal > 0 && TimerElapsed >= TimerTotal)
             || (ArrivalUtc > DepartedUtc && ElapsedSeconds >= TotalVoyageSeconds - 1e-6));
     public bool IsAtSea => State == 1 && !BossPending && !IsVoyageComplete;
+
+    internal byte[] ToWireUpdate() => State == Operations.VillageShippingService.ShipStateIdle
+        ? Operations.VillageShippingService.IdleShipUpdate((byte)ShipIndex)
+        : InstanceVillage.ShipUpdate((byte)ShipIndex, PortRow, FailureRow, CargoExports);
 }
 
 /// <summary>One of the 3 Atlas Runner map devices (<c>device_index = 0..2</c>).</summary>
@@ -502,6 +506,7 @@ public sealed class TownMapDevice
     public int ActiveMapSlot { get; set; } = -1;
     public long MapStartedUtc { get; set; }
     public long MapDurationSeconds { get; set; }
+    public string RunnerIdsJson { get; set; } = "[]";
     public uint TimerElapsed { get; set; }
     public uint TimerTotal { get; set; }
     /// <summary>Funded simulation seconds paid by <see cref="VillageTownService.SimulateLocked"/> waiting to be applied by <c>VillageMappingService</c>.</summary>
@@ -519,8 +524,9 @@ public sealed class TownMapDevice
 
     public InstanceVillage.MapDeviceState ToWire()
     {
-        byte f1 = State == 1 ? (byte)(StateFlags1 & ~0x01) : (byte)(StateFlags1 | 0x01);
-        return new(TimerElapsed, TimerTotal, f1, StateFlags2, [.. MapCompletionPercents]);
+        byte f1 = IsRunning ? (byte)(StateFlags1 & ~0x01) : (byte)(StateFlags1 | 0x01);
+        uint elapsed = IsRunning ? Operations.VillageMappingService.FundedProgress(this) : 0;
+        return new(elapsed, IsRunning ? TimerTotal : 0, f1, StateFlags2, [.. MapCompletionPercents]);
     }
 }
 
@@ -593,7 +599,7 @@ public sealed class VillageTownState
 
     public uint DisenchantElapsed { get; set; }
     public uint DisenchantTotal { get; set; }
-    /// <summary>Funded simulation seconds paid by <see cref="VillageTownService.SimulateLocked"/> waiting to be applied by <c>VillageDisenchantingService</c>.</summary>
+    /// <summary>Funded seconds from older saves, settled once before advancing the clock.</summary>
     public double PendingDisenchantSeconds { get; set; }
     public List<VillageStore.RewardItemRow> RewardItems { get; } = [];
     public List<VillageStore.DisenchantQueueRow> DisenchantQueue { get; } = [];
@@ -666,7 +672,7 @@ public sealed class VillageTownState
             }
             else
             {
-                shipTimers[i] = new(s.TimerElapsed, s.TimerTotal);
+                shipTimers[i] = new(0, 0);
             }
             if (shipKidnapSlot == 0 && (s.BossPending || s.State == 3))
             {
@@ -689,15 +695,6 @@ public sealed class VillageTownState
             }
         }
 
-        uint disElapsed = DisenchantElapsed;
-        uint disTotal = DisenchantTotal;
-        if (DisenchantQueue.Count > 0)
-        {
-            var first = DisenchantQueue[0];
-            disTotal = (uint)Math.Max(1, Math.Round(first.DurationSeconds * 100.0));
-            disElapsed = (uint)Math.Clamp(Math.Round(first.ElapsedSeconds * 100.0), 0, disTotal);
-        }
-
         ulong stateTs = LastSimulatedUtc > 0 ? (ulong)LastSimulatedUtc : serverNowSeconds;
         return new InstanceVillage.VillageStateSnapshot(
             Resources: [.. Resources],
@@ -707,7 +704,7 @@ public sealed class VillageTownState
             FarmPlotCropResource: [.. FarmPlotCropResource],
             ShipTimers: shipTimers,
             MapDevices: mapStates,
-            DisenchantTimer: new(disElapsed, disTotal),
+            DisenchantTimer: Operations.VillageDisenchantingService.BuildDisenchantTimer(DisenchantQueue),
             NibbleLo: NibbleLo,
             NibbleHi: NibbleHi,
             StateTimestamp: stateTs,
@@ -756,12 +753,13 @@ public sealed class VillageTownState
 
     public VillageStore.TownSnapshot ToStoreSnapshot()
     {
+        var timer = Operations.VillageDisenchantingService.BuildDisenchantTimer(DisenchantQueue);
         var extra = new TownExtraState(
             GoldBurnRemainder,
             [.. ProductionProgress],
             RecruitPoolFlag,
-            DisenchantElapsed,
-            DisenchantTotal,
+            timer.Elapsed,
+            timer.Total,
             NibbleLo,
             NibbleHi,
             ActiveRewardNotice,
@@ -854,7 +852,7 @@ public sealed class VillageTownState
                 d.DeviceIndex, d.State, d.ActiveMapSlot, d.MapStartedUtc, d.MapDurationSeconds,
                 d.MapCompletionPercents.Count > 0 ? d.MapCompletionPercents[^1] : 0,
                 d.PortalsRemaining, d.BossAmbushPending, d.RansomGold,
-                "[]", JsonSerializer.Serialize(sum, JsonOpts)));
+                d.RunnerIdsJson, JsonSerializer.Serialize(sum, JsonOpts)));
         }
 
         return new VillageStore.TownSnapshot(
@@ -895,8 +893,6 @@ public sealed class VillageTownState
                         Array.Copy(extra.ProductionProgress, state.ProductionProgress, n);
                     }
                     state.RecruitPoolFlag = extra.RecruitPoolFlag;
-                    state.DisenchantElapsed = extra.DisenchantElapsed;
-                    state.DisenchantTotal = extra.DisenchantTotal;
                     state.NibbleLo = extra.NibbleLo;
                     state.NibbleHi = extra.NibbleHi;
                     state.ActiveRewardNotice = extra.ActiveRewardNotice;
@@ -1016,6 +1012,7 @@ public sealed class VillageTownState
             dev.ActiveMapSlot = d.ActiveMapSlot;
             dev.MapStartedUtc = d.MapStartedUtc;
             dev.MapDurationSeconds = d.MapDurationSeconds;
+            dev.RunnerIdsJson = d.RunnerIdsJson;
             dev.PortalsRemaining = d.PortalsRemaining;
             dev.BossAmbushPending = d.BossAmbushPending;
             dev.RansomGold = d.RansomGold;
@@ -1039,6 +1036,8 @@ public sealed class VillageTownState
 
         state.RewardItems.AddRange(snap.RewardItems);
         state.DisenchantQueue.AddRange(snap.DisenchantQueue);
+        (state.DisenchantElapsed, state.DisenchantTotal) =
+            Operations.VillageDisenchantingService.BuildDisenchantTimer(state.DisenchantQueue);
         return state;
     }
 
@@ -1094,16 +1093,8 @@ public sealed class VillageTownState
         NextGoldTransferId = parsed.NextGoldTransferId;
         PendingGoldTransfer = parsed.PendingGoldTransfer;
 
-        if (DisenchantQueue.Count > 0)
-        {
-            DisenchantElapsed = (uint)Math.Clamp((long)Math.Floor(DisenchantQueue[0].ElapsedSeconds), 0, uint.MaxValue);
-            DisenchantTotal = (uint)Math.Clamp((long)Math.Ceiling(DisenchantQueue[0].DurationSeconds), 0, uint.MaxValue);
-        }
-        else
-        {
-            DisenchantElapsed = 0;
-            DisenchantTotal = 0;
-        }
+        DisenchantElapsed = parsed.DisenchantElapsed;
+        DisenchantTotal = parsed.DisenchantTotal;
 
         NibbleLo = parsed.NibbleLo;
         NibbleHi = parsed.NibbleHi;

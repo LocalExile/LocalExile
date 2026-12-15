@@ -53,8 +53,9 @@ public sealed class SanctumAirlock(SanctumEncounter encounter)
             state.Spawning = true;
         }
         if (spawn) await SpawnObjects(player, state);
+        // Retail sends mode 0x0e (floor map with the presence flag 1) on the airlock ruleset, never combat modes 0-4.
         if (state.Chosen is null)
-            await SanctumWire.SyncCombatHud(player, run, includeFloorMap: true, canChooseNextRoom: false);
+            await SanctumWire.SyncFloorMap(player, run, canChooseNextRoom: true);
     }
 
     async Task SpawnObjects(Player player, State state)
@@ -128,7 +129,6 @@ public sealed class SanctumAirlock(SanctumEncounter encounter)
             state.OpenDoorId = state.Doors[index].Id;
             await SanctumEncounter.SetObjectState(player, state.OpenDoorId, "sanctum_ready", 1);
         }
-        await SanctumWire.SyncCombatHud(player, run);
     }
 
     public async Task<bool> OnObjectUse(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
@@ -149,7 +149,7 @@ public sealed class SanctumAirlock(SanctumEncounter encounter)
             {
                 return true;
             }
-            await SanctumWire.SyncCombatHud(player, run, includeFloorMap: true, canChooseNextRoom: true);
+            await SanctumWire.SyncFloorMap(player, run, canChooseNextRoom: true);
             await SanctumWire.OpenSanctumMap(player, state.MapDeviceId);
             return true;
         }

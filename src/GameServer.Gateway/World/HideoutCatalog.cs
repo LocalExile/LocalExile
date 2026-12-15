@@ -170,6 +170,11 @@ public static class HideoutCatalog
     public static (string Type, int Dx, int Dy)? MapDeviceButton(uint hash, int variation) =>
         Devices.TryGetValue((hash, variation), out var d) && d.Button is { } type ? (type, d.Dx, d.Dy) : null;
 
+    /// <summary>The MapDevices.dat row (the client's <c>map_device_type</c> stat) for a map device doodad and variation,
+    /// or 1 (the template small device) when the model has no row.</summary>
+    public static int MapDeviceType(uint hash, int variation) =>
+        Devices.TryGetValue((hash, variation), out var d) ? d.Row : 1;
+
     /// <summary>The radius in grid cells of the ring a device variation's portals stand on when its model sets no places
     /// of its own (<see cref="PortalSpawns"/>): MapDevices.dat __col2 of the same row as the button (18 for the template
     /// device's small model, 36 for the large one, 24 to 46 for the bigger variants: outside their hulls). Null without a row.</summary>
@@ -186,7 +191,7 @@ public static class HideoutCatalog
 
     /// <summary>The device's <c>MapDevices.dat</c> row (S→C 0x008f's +0x2e kind, e.g. 56 for ChampionsPodiumMapDeviceSmall).</summary>
     public static byte? MapDeviceKind(uint hash, int variation) =>
-        Devices.TryGetValue((hash, variation), out var d) && d.Kind is >= 0 and <= byte.MaxValue ? (byte)d.Kind : null;
+        Devices.TryGetValue((hash, variation), out var d) && d.Row is >= 0 and <= byte.MaxValue ? (byte)d.Row : null;
 
     /// <summary>The <c>HideoutDoodads.dat</c> row of a placed doodad's MtxTypeGameSpecific hash (S→C 0x02c9 HideoutRules).</summary>
     public static int? DoodadRow(uint hash) => DoodadRows.TryGetValue(hash, out int row) ? row : null;
@@ -212,7 +217,7 @@ public static class HideoutCatalog
         return result;
     }
 
-    sealed record DeviceRow(string? Button, int Dx, int Dy, int Radius, bool OneAtATime, int NextPortalMs, int Kind);
+    sealed record DeviceRow(string? Button, int Dx, int Dy, int Radius, bool OneAtATime, int NextPortalMs, int Row);
 
     static Dictionary<(uint Hash, int Variation), DeviceRow> Devices = default!;
 

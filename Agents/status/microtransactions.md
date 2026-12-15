@@ -94,5 +94,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Not working yet
 
-- Every cosmetic that counts kills, hits, blocks or skills used: [23](../docs/protocol/23-microtransactions.md) §4.
+- Cosmetics that count hits, blocks or skills used (kills, deaths, gold and currency pickups are counted;
+  map-device kills use S→C 0x0091): [23](../docs/protocol/23-microtransactions.md) §4.
 - The Ashbringer Wyvern, polymorph wand and pet morphs: [23](../docs/protocol/23-microtransactions.md) §4.

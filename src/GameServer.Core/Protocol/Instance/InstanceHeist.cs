@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using GameServer.Core.Protocol.Login;
 
 namespace GameServer.Core.Protocol.Instance;
 
@@ -17,9 +18,12 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class InstanceHeist
 {
+    public const ushort ContractMoveId = 0x00fa;
+    public const ushort BlueprintMoveId = 0x00fb;
     public const ushort LockerMoveId = 0x00fc;
     public const ushort AlertLevelId = 0x0164;
     public const ushort RevealResultId = 0x023b;
+    public const ushort JobExperienceId = 0x0277;
     public const ushort SignContractId = 0x0279;
     public const ushort BeginJobId = 0x027a;
     public const ushort HeistStateId = 0x027c;
@@ -49,6 +53,30 @@ public static class InstanceHeist
 
     /// <summary><c>S→C 0x0164</c> kind byte routing to the Heist alert bar (<c>instance +0x4ff8</c> → PC HUD <c>+0xce8</c>).</summary>
     public const byte AlertBarKind = 2;
+
+    /// <summary>HeistHubRules mode 0 (0x14168fdc0 → 0x14168ff70). The visitor filter
+    /// indexes HeistDoodadNPCs.BetrayalTargetsKey, separate from hired crew.</summary>
+    public static byte[] HubVisitors(byte row, ReadOnlySpan<byte> visitors) =>
+        InstanceRulesets.Data(row, [0, checked((byte)visitors.Length), .. visitors]);
+
+    public static byte[] HubTarget(byte row, ushort targetAreaHash)
+    {
+        Span<byte> payload = stackalloc byte[3];
+        payload[0] = 1;
+        BinaryPrimitives.WriteUInt16LittleEndian(payload[1..], targetAreaHash);
+        return InstanceRulesets.Data(row, payload);
+    }
+
+    public readonly record struct JobExperience(byte RogueRow, byte JobRow, ushort Gained, bool LeveledUp);
+
+    /// <summary>S→C 0x0277, case 0xcf (0x1421b51c0). A completed wing may have no XP gains.</summary>
+    public static byte[] JobExperienceSummary(IReadOnlyList<JobExperience> gains)
+    {
+        var w = new LoginWriter().U16(JobExperienceId).U8(checked((byte)gains.Count));
+        foreach (var gain in gains)
+            w.U8(gain.RogueRow).U8(gain.JobRow).U16(gain.Gained).U8(gain.LeveledUp ? (byte)1 : (byte)0);
+        return w.ToArray();
+    }
 
     /// <summary>Subtype 1 binds the local actor. Without it, the client hides
     /// the job button and ignores the league hotkey (0x140c962f0, 0x140cafac0).</summary>
@@ -93,6 +121,18 @@ public static class InstanceHeist
 
     public readonly record struct RevealBlueprintRequest(byte WingIndex, byte RoomTarget, byte RevealerRow);
     public readonly record struct SetBlueprintCrewRequest(byte WingIndex, byte[] Crew);
+
+    /// <summary>C→S 0x00fa / 0x00fb share the locker's item id and two boolean fields.</summary>
+    public static bool TryReadPlanningMove(ReadOnlySpan<byte> packet, out ushort id, out InstanceItems.LeagueWindowMove move)
+    {
+        id = 0;
+        move = default;
+        if (packet.Length != InstanceItems.LeagueWindowMoveLength || packet[6] > 1 || packet[7] > 1) return false;
+        id = BinaryPrimitives.ReadUInt16BigEndian(packet);
+        if (id is not (ContractMoveId or BlueprintMoveId)) return false;
+        move = ReadLockerMove(packet);
+        return move.ItemId != 0;
+    }
 
     /// <summary>Parses C→S <c>0x00fc</c> (Ctrl + click into or out of the Heist Locker, 8 bytes):
     /// <c>u32 BE itemId</c> (+2), <c>u8 fromExpanded</c> (+6), <c>u8 intoLocker</c> (+7).</summary>

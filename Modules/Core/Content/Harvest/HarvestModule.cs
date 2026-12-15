@@ -205,23 +205,22 @@ public sealed class HarvestModule : IModule, IDisposable
         if (result is null)
         {
             module.Log($"{modPlayer.Character} recipe {name} refused (item, recipe or lifeforce)");
-            await modPlayer.Send(InstanceHarvest.CraftResult((ushort)world.ItemIdIn(Slot)), "0x0276 Harvest item event (refused)");
+            await modPlayer.Send(InstanceHarvest.CraftResult(0), "0x0276 Harvest item event (refused, 0 clears pending)");
             string hint = harvest.RefusalHint(recipe, items.Items(Slot) is [var slotItem] ? slotItem.Item : null)
                 ?? "Harvest craft refused: incompatible item or insufficient lifeforce.";
             await modPlayer.Tell(hint);
             return;
         }
 
+        // Retail order: S→C 0x276 first (0 = success, clearing the panel's pending state), then one replacement or
+        // consumption delta for the slot, then the lifeforce payments (split between inventory and stash tabs).
+        await modPlayer.Send(InstanceHarvest.CraftResult(0), $"0x0276 Harvest item event 0 ({name})");
         uint inventory = PlayerInventories.InventoryId(Slot);
         if (result.Changed is { } crafted)
         {
-            // Clear and refill the slot in separate changes: the native panel watching the slot sees the item replaced.
             await Send(player,
-                InstanceItems.InventoryChange(inventory, items.NextRevision(Slot), [crafted.Id], []),
-                $"Harvest recipe {name}: remove crafted item {crafted.Id} from the slot");
-            await Send(player,
-                InstanceItems.InventoryChange(inventory, items.NextRevision(Slot), [], [crafted]),
-                $"Harvest recipe {name}: crafted item {crafted.Id}");
+                InstanceItems.InventoryChange(inventory, items.NextRevision(Slot), [result.RemovedId], [crafted]),
+                $"Harvest recipe {name}: replace item {result.RemovedId} with crafted item {crafted.Id} in the slot");
         }
         else
         {
@@ -239,11 +238,6 @@ public sealed class HarvestModule : IModule, IDisposable
                     $"Harvest recipe {name}: paid from inventory");
             await SendStashPayment(player, stash, payment.Stash);
         }
-
-        // The slot item's 0x276 event (3.29.3c 0x1404915b0) clears the panel's pending state and refreshes the UI
-        // (itemId == 0 clears pending state cleanly when the craft destroyed the item).
-        ushort eventItem = result.Changed is { } kept ? (ushort)kept.Id : (ushort)0;
-        await modPlayer.Send(InstanceHarvest.CraftResult(eventItem), $"0x0276 Harvest item event {eventItem} ({name})");
     }
 
     static SlotOutcome? ExecuteSlotCraft(PlayerInventories items, AccountStash stash, byte row,

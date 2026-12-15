@@ -182,6 +182,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Partly working
 
 - World/hideout hydration, 0x008f header/shuffle, HideoutRules 17, wake keys, Brequel 0x2eb4 (live check pending).
+- Legion alert, Betrayal board and Ultimatum HUD state sync ([encounters](../docs/game/league-encounters.md)).
 - Abyssal Depths uses interactive ladders in both directions. A live return to Park showed one entrance on re-entry.
   Dedicated boss arenas filter guaranteed Atlas strongboxes and spirits. Mirage projectile kills now
   reach effects that accept kills by the player's proxies.
@@ -214,6 +215,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (Black Knight, Admiral Valerius, Sasan), SQLite persistence (`settlers_village.sql`), and Waypoint tunables
   (`settings.json`, retail `1.0` defaults); see [30](../docs/protocol/30-settlers-kingsmarch.md).
   The recombinator keeps fractured mods only from the base item and clears intangibility.
+  Reward claims check page and item, Rog tracks the full queue, and each map device keeps its own funded time.
   Production finishes input boundaries, preserves unprocessed time across saves, and suppresses unchanged snapshots.
   Worker, farm and treasury commands settle older production in bounded batches before applying their changes.
   Ctrl+click moves items into and out of Rog's disenchanting (`0x0109`) and the map devices (`0x010a`); `VillageRules`
@@ -251,6 +253,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Rogue Harbour supports rogue recruitment, equipment, blueprint reveals and crew planning. Adiyah charges
   once on entry. Faustus buys secured targets. The Catch unlocks the trinket slot in a Grand Heist.
   Adiyah sells six level-scaled regular contracts per character and refreshes them on level-up.
+  Offline checks cover Heist planning packets, wing stats, lockdown timing and extraction dialogue.
   Two 3.29.3d clients completed contracts and Grand Heists in Standard and Ruthless. Reward rooms matched
   each mode. After a reload, extracted gear kept its sockets and links and both players received separate XP.
   A cracked case survived a guest-first return and the leader extracted one reward without paying again.
@@ -409,6 +412,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   hits once instead of zapping as it flies, The Beachhead unique map portal encounter and Harbinger unique piece
   assembly.
 
+- Map owners can collect and deploy a [buried Sentinel](../docs/game/league-encounters.md#buried-sentinels).
 - Expedition in maps, Acts 6-10 and Logbooks supports explosive placement/undo (`0x02ca` `0x02`), detonation,
   biome remnants, all four wild faction leaders, co-op artifact sharing, Astrolabe/Ruthless scaling, and Locker sync
   ([league encounters](../docs/game/league-encounters.md#expedition-incursion-betrayal-and-pandemonium-scarabs)).

@@ -134,7 +134,7 @@ public static partial class Game
                 && (strike.Area || p.Key == strike.TargetId && ReferenceEquals(p.Value, strike.Target))
                 && Dist(p.Value.Walk.Position(now), at) <= (strike.Area ? 20 : 12)).ToArray();
             foreach (var target in targets)
-                await RampageOwnedHit(player, strike.Epoch,
+                await RampageOwnedHit(player, strike.Epoch, strike.ActorId,
                     target.Key, target.Value, strike.Damage, null, "Rampage weapon", weaponAt: at, accuracy: strike.Accuracy,
                     addedEffectiveness: strike.AddedEffectiveness);
         }

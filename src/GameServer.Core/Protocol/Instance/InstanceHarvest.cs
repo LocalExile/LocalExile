@@ -38,13 +38,13 @@ public static class InstanceHarvest
 
     public static uint ReadActivateCrop(ReadOnlySpan<byte> m) => BinaryPrimitives.ReadUInt32BigEndian(m[2..]);
 
-    // S→C 0x276 (dispatcher case 0xce): four raw payload bytes whose first u16 is dispatched to the local event list at
-    // instance +0x4e70. The Harvest panel looks that item id up in HarvestCraftingItem, finishes the pending craft and
-    // refreshes the slot; two unused bytes follow.
+    // S→C 0x276 (dispatcher case 0xce, writer 0x1421b4a50, reader 0x1421b4acc): u16 message id then one u32 BE whose
+    // low 16 bits (AX, stored at +10) the Harvest panel reads. 0 clears the pending craft state cleanly; a nonzero value
+    // is a 1-based BackendErrors.dat id that shows an error banner instead. The panel never receives an item id here.
     public const ushort CraftResultId = 0x276;
     public const int CraftResultLength = 6;
     public static byte[] CraftResult(ushort itemId = 0) =>
-        [CraftResultId >> 8, CraftResultId & 0xff, (byte)(itemId >> 8), (byte)itemId, 0, 0];
+        [CraftResultId >> 8, CraftResultId & 0xff, 0, 0, (byte)(itemId >> 8), (byte)itemId];
 
     /// <summary><c>Rulesets.dat</c> row 105 (<c>HarvestRules</c>): toggles idle plot Harvest buttons on the client
     /// via S→C <c>0x02c9</c>. Snapshot mode <c>0</c> is 3 bytes; incremental mode <c>1</c> is the exact 7 bytes

@@ -940,7 +940,7 @@ public static partial class Game
                     if (MonsterBlockedDamagePct(m) is > 0 and var blockedPct)
                         ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage,
                             MonsterHitChaosDamage(m, mitigated, false, at, damage, takenRules), at,
-                            cannotKill: Cull.Of(playerStats, ownPenetration, critical, false).WithWeapon(weapon.LocalSources).CannotKill,
+                            cannotKill: Cull.Of(playerStats, ownPenetration, critical, false).WithWeapon(weapon.LocalSources).PreventsKill(m, at),
                             meleeKill: weapon.Melee, partyScaled: true);
                 }
                 else
@@ -949,9 +949,12 @@ public static partial class Game
                 var defaultTaken = MonsterTakenComponents(m, mitigated, spell: false, at, takenRules);
                 int directDamage = damage;
                 LeechOnHitTargetLocked(player, m, defaultTaken, damage,
-                    MasteryMechanics.WithClawHandGain(
-                        HitLeechSources(playerStats, true, ownPenetration, weapon.LocalSources, weapon.Melee),
-                        playerStats, weapon, hand == AttackHand.Off),
+                    Game.WithExertedAttackLeech(
+                        MasteryMechanics.WithClawHandGain(
+                            HitLeechSources(playerStats, true, ownPenetration, weapon.LocalSources, weapon.Melee),
+                            playerStats, weapon, hand == AttackHand.Off),
+                        defaultTotalWarcries, playerStats, ownPenetration,
+                        ambush: criticalRoll.AmbushExerted),
                     targetId, critical);
                 bool impaledBeforeBowHit = weapon.Bow && m.Impale.LiveStacks(at) > 0;
                 var ailmentsBeforeHit = (Bleeding: m.Bleeds.Burning || m.Bleeds.IgnitedAt(at), Frozen: m.Ailments.FrozenAtDeath(at));
@@ -1165,7 +1168,7 @@ public static partial class Game
             var order = HitOrder(player, player.Id);
             byte hitAngle = HitAngle(target.X - stop.X, target.Y - stop.Y);
             ushort stunMs = RollActionHitRecoveryLocked(player, targetId, m, stun, AreaTime(player), AreaRng(player), log: true);
-            ushort hitFlags = (ushort)(0x4201 | (critical ? 0x0020 : 0)
+            ushort hitFlags = (ushort)(0x4200 | HitTypeFlag(hitCode) | (critical ? 0x0020 : 0)
                 | (stunMs > 0 ? InstanceProtocol.ActionHitStun : 0)
                 | (life == 0 ? InstanceProtocol.ActionHitKillingBlow : 0));
             byte hitKind = 0x03, angle = hitAngle;
@@ -5353,30 +5356,70 @@ public static partial class Game
     sealed class KillNotified { public int Sent; }
     static readonly RuleTable<SpawnedMonster, KillNotified> ActorOnKillSent = new();
 
-    /// <summary>Builds <c>S→C 0x0261 Actor::OnKill</c> once per monster kill, notifying the client's Actor observers
-    /// (kill counter + on-kill effects, <c>0x141e9c0f0</c>) for <paramref name="creditedId"/>.</summary>
-    internal static byte[]? TryBuildActorOnKill(Player player, uint victimId, SpawnedMonster m, uint creditedId)
+    // Wire credit is independent of the gameplay decision to award on-kill effects. Keep the slayer even
+    // when the device or summon has already left the monster table by the time the packets are written.
+    public sealed record KillPresentation(Player Player, SpawnedMonster Monster, uint Victim, uint CreditedActor,
+        uint Killer, WorldOrder Order, bool Breakout)
     {
-        if (player.Closed || player.LeavingArea || !m.Hostile || creditedId == 0) return null;
-        if (creditedId != player.Id && !player.Area.Monsters.ContainsKey(creditedId)) return null;
-        if (Interlocked.Exchange(ref ActorOnKillSent.GetOrCreateValue(m).Sent, 1) != 0) return null;
-        var order = HitOrder(player, creditedId);
-        return InstanceProtocol.ActorOnKill(creditedId, victimId, creditedId, flag: false,
-            orderKey: order.Key, checkpoint: order.Hit);
+        internal List<byte[]>? Effects;
+        public void AddEffect(byte[] packet) => (Effects ??= []).Add(packet);
+
+        internal byte[] Build()
+        {
+            var packet = InstanceProtocol.ActorOnKill(CreditedActor, Victim, Killer, Breakout, Order.Key, Order.Checkpoint);
+            if (GameHooks.ActorKill.Any)
+                foreach (var (owner, run) in GameHooks.ActorKill.Subscribers(Player))
+                    GameEventOwners.Guard(owner, nameof(GameHooks.ActorKill), () => run(this));
+            return packet;
+        }
     }
 
-    /// <summary>Emits <c>S→C 0x0261 Actor::OnKill</c> once per monster kill, notifying the client's Actor observers
-    /// (kill counter + on-kill effects, <c>0x141e9c0f0</c>).</summary>
-    internal static async Task EmitActorOnKill(Player player, uint victimId, SpawnedMonster m, uint? creditedId = null)
+    internal static byte[]? TryBuildActorOnKill(Player player, uint victimId, SpawnedMonster m, uint creditedId) =>
+        TryBuildActorOnKill(player, victimId, m, creditedId, creditedId, KillOrder(player, creditedId), out _);
+
+    static WorldOrder KillOrder(Player player, uint cause)
     {
-        uint killerId = creditedId ?? player.Id;
-        if (TryBuildActorOnKill(player, victimId, m, killerId) is not { } packet) return;
-        await SendWorldRecord(player, killerId, packet,
-            $"0x0261 actor on kill killer=0x{killerId:x} victim=0x{victimId:x}");
+        var order = HitOrder(player, cause);
+        return new(order.Key, order.Hit);
+    }
+
+    static byte[]? TryBuildActorOnKill(Player player, uint victimId, SpawnedMonster m, uint creditedActor,
+        uint killer, WorldOrder order, out List<byte[]>? effects)
+    {
+        effects = null;
+        if (player.Closed || player.LeavingArea || !m.Hostile || creditedActor == 0 || killer == 0) return null;
+        if (creditedActor != player.Id && !player.Area.Monsters.ContainsKey(creditedActor)) return null;
+        if (Interlocked.Exchange(ref ActorOnKillSent.GetOrCreateValue(m).Sent, 1) != 0) return null;
+        var kill = new KillPresentation(player, m, victimId, creditedActor, killer, order, Breakout: false);
+        var packet = kill.Build();
+        effects = kill.Effects;
+        return packet;
+    }
+
+    internal static Task EmitActorOnKill(Player player, uint victimId, SpawnedMonster m, uint? creditedId = null) =>
+        EmitActorOnKill(player, victimId, m, creditedId ?? player.Id, creditedId ?? player.Id, KillOrder(player, creditedId ?? player.Id));
+
+    static async Task EmitActorOnKill(Player player, uint victimId, SpawnedMonster m, uint actor, uint killer, WorldOrder order)
+    {
+        if (TryBuildActorOnKill(player, victimId, m, actor, killer, order, out var effects) is not { } packet) return;
+        await SendWorldRecord(player, actor, packet, null);
+        if (effects != null)
+            foreach (var effect in effects) await SendWorldRecord(player, actor, effect, null);
+    }
+
+    // Flag 1 presents the release of a live actor. It never claims ActorOnKillSent or runs any death hooks.
+    public static async Task PresentBreakout(Player player, uint id, SpawnedMonster monster, uint killer, WorldOrder order)
+    {
+        if (player.Closed || player.LeavingArea || monster.Dead || player.Area.Monsters.GetValueOrDefault(id) != monster) return;
+        var release = new KillPresentation(player, monster, id, player.Id, killer, order, Breakout: true);
+        await SendWorldRecord(player, player.Id, release.Build(), null);
+        if (release.Effects != null)
+            foreach (var effect in release.Effects) await SendWorldRecord(player, player.Id, effect, null);
     }
 
     static async Task MonsterKilledBy(Player player,
-        uint id, SpawnedMonster m, bool playerKill, bool byHit = true, IReadOnlyDictionary<uint, int>? skillStats = null, bool meleeKill = false)
+        uint id, SpawnedMonster m, bool playerKill, bool byHit = true, IReadOnlyDictionary<uint, int>? skillStats = null,
+        bool meleeKill = false, uint killerId = 0)
     {
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
         if (m.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(m, ProjectileWorldTime(player));
@@ -5440,9 +5483,12 @@ public static partial class Game
         if (KingInMists.IsFetish(variety)) return;
         var killer = PlayerOf(player);
         var monster = ModMonster(m, at);
+        if (killerId != 0)
+            await EmitActorOnKill(player, id, m, player.Id, killerId, KillOrder(player, killerId));
+        else if (playerKill)
+            await EmitActorOnKill(player, id, m);
         if (playerKill)
         {
-            await EmitActorOnKill(player, id, m);
             WitchbaneOnKill(player, m, AreaTime(player));
             GainMaddeningPresenceOnKill(player, m, now);
             if (MapDeathMarkDuration(player, m) is > 0 and var markMs)

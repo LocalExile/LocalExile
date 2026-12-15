@@ -714,6 +714,9 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
 - **S→C `0x0164`** (case `0x6b`, reader `0x1421aeb30`, 7 B): `u32 BE value`, `u8 kind`. Kind `2` fires instance
   `+0x4ff8` → PC HUD `+0xce8` (`0x140dcc7b0`) → `0x1404c38d0` (Heist alert bar float clamped to `[0, 1]`). Lockdown
   countdown uses S→C `0x0163` with `timerType == 8` (`0x1404c3ad0`; [30](30-hud-signals-and-timers.md) §2).
+- `HeistHubRules` (row 106) mode 0 lists Harbour visitors by `HeistDoodadNPCs.BetrayalTargetsKey`
+  (u8 count and rows, `0x14168ff70`). Recruitment uses league flags. Mode 1 carries the signed area's u16 LE hash.
+  C→S `0x00fa` (contract) and `0x00fb` (blueprint) carry a u32 BE item id, then expanded-bag and deposit bytes.
 - **C→S `0x0279`** (sign contract, `3 + n` B): `u8 n`, `n × u8` rogue row (`0xff` empty).
 - **C→S `0x027d`** (reveal blueprint, 5 B): `u8 wingIndex`, `u8 roomTarget`, `u8 revealerRow`.
 - **C→S `0x027e`** (confirm blueprint plans, 2 B): empty payload.
@@ -729,18 +732,25 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
   and pays nothing. Contraband becomes safe on extraction. Each player can earn XP once per wing.
 - The `HeistPlugin` state (2373, factory `0x141d92b30`, reader `0x1424c0ff0`) starts with a little-endian seed,
   then single-byte generation format, contract row, objective row and wing count. Each wing uses the blueprint
-  reader `0x1424c1bb0`. Per-rogue and area stats follow. A plan with zero wings fails in `0x141f44270`.
+  reader `0x1424c1bb0`. Each hired rogue and the final area have a u8 count of LE (u32 stat, i32 value) pairs.
+  The third `0x001d` list (`0x142148840`, +0x138) groups compact stats by terrain record, retaining empty groups.
+  A plan with zero wings fails in `0x141f44270`.
   Format 1 uses the contract or blueprint seed for room placement even when the instance seed differs.
   A failed branch retries only that wing, preserving obstacle counts and continuing its random sequence.
   Grand Heists use `0xff` for both contract and objective. Hidden wings keep their blueprint indices while
   only revealed wings get terrain records. With one revealed wing, Planned Heist matched tile hash 1278981212
   on 3.29.3d at Mansion seed 1138511438.
 - `HeistContractRules` (row 107) needs S→C `0x02c9` subtype 1 with the local player's `u32 LE` entity id for
-  job controls. Subtype 0 carries the current crew, again with little-endian entity ids (`0x14168e730`).
+  job controls. Send the crew (subtype 0, LE ids, `0x14168e730`), clear the actor, then bind the player.
+  Regular contracts use `0x015f` quest 125 with the objective's zero-based base item row as argument type 10.
   A click on a job icon or the league hotkey sends C→S `0x027a` with the target's `u32 BE` id.
   A hit on the working rogue can interrupt the job. Equipment can prevent the interruption.
-  Lockdown uses an estimated 22-second starting countdown. Opening a chest during the countdown
-  costs three seconds. Five job rows expose an Aplomb stat. The 25% lockdown penalty is inferred.
+  The estimated 25 s base countdown takes crew and contract modifiers. Further chests cost three seconds.
+  Taking the target cancels the timer before the full gauge. Escape lockpicking doors take 2.5× the base
+  time before job speed, unless Aplomb cancels the penalty.
+- Extraction resets alert and sends `0x0277` (`0x1421b51c0`) once per committed claim. A u8 count precedes
+  (rogue, job, u16 BE XP gained, level-up byte) entries. `0x01c8` lists Adiyah then the hired rogue in
+  audio order (Karst row 75). The observed trailing byte is 2. The 3.29 world handler ignores it.
 - **HeistContract** item component (writer `0x1424ac540`, reader `0x1424ac770`): `u32 LE` seed,
   `u8` area level, `u8` `HeistObjectives` row, `u8` job count, `u8` NPC count, `jobCount × (u8 HeistJobs row, u8 level)`,
   `npcCount × u8 HeistNPCs row`. Smuggler's Caches, Expedition and Ultimatum save one eligible job and no crew.
@@ -769,7 +779,7 @@ The native Harvest panel builds the complete recipe list from HarvestCraftOption
 
 The panel's craft button sends **C→S 0x274**, exactly four bytes: u16 message id and u16 **HASH16 of the selected HarvestCraftOptions row** (for example ReforgeFire 0xa3e5). Serializer 0x141f99160 writes the two big-endian words; the PC callback is at 0x140491be2 (the second send at 0x140491ca5 is the same request). The live capture was `0274A3E5`. The target is the one item in HarvestCraftingItem; there is no item id in the request. A station craft is served only after its browser was opened in a hideout.
 
-After a request the client sets the panel's pending flag and ignores slot/item changes until it gets **S→C 0x276**, six bytes: u16 message id, u16 crafted item id, then two unused bytes. Dispatcher case 0xce (`0x14215a522`) reads four raw payload bytes and dispatches the first u16 to the local event list at instance +0x4e70; the Harvest panel looks that item up in HarvestCraftingItem, clears the pending flag and refreshes the slot. The server sends the slot's item removed and re-added as separate 0xbf changes, then the payments, then this event. Without 0x276 the Craft button locks after one use (live); a short packet desynchronises the reader and can show an unrelated result string.
+After a request the client sets the panel's pending flag and ignores slot/item changes until it gets **S→C 0x276**, six bytes: u16 message id, then one u32 BE whose low 16 bits (AX, stored at +10) the Harvest panel reads. `0` clears the pending craft state cleanly; a nonzero value is a 1-based `BackendErrors.dat` row that shows an error banner instead (writer `0x1421b4a50`, reader `0x1421b4acc`). The server sends this event first (0 on success), then one 0xbf replacement/consumption delta for the slot, then the payments (split between inventory and stash tabs). Without 0x276 the Craft button locks after one use (live).
 
 `HarvestCrafting` loads all 74 rows and their exact costs: `LifeforceType` 1/2/3 is Wild/Vivid/Primal Crystallised Lifeforce (`HarvestSeedRed`/`Green`/`Blue`), plus `SacredCost` of Sacred Crystallised Lifeforce (`HarvestSeedBoss`). `ItemMoves.HarvestAtStation` validates the item and every cost before the first write, pays from the main inventory first and the rest from the personal stash, and commits the item and payments in one Saves transaction. A refusal spends nothing. Inventory/stash changes and the changed item in row 43 go out as 0xbf updates, like the ordinary bench.
 
@@ -1141,7 +1151,13 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
   - `Rulesets.dat` row `99` (`AtlasPrimordialBossInfluenceRules`, `0x141750170` / `0x141e4c7e0`): `S→C 0x001f` + `S→C 0x02c9` sub-id `0` carries 6 lists of `(u8 count, count × (u16 LE Mods.HASH16, compact-int stat values))` for the Primordial Altar HUD tracker.
   - Eldritch Altars (`TangleAltar` / `CleansingFireAltar`): area stat `0x2a03` (`map_atlas_primordial_boss_influence`: `1` Tangle, `2` Cleansing Fire, `0x140c78279`) chooses frame art; altar choices sit in `0x02bb` `BaseData` (`0x140c78140`: 12 `int32[]` keys, `values[0] = Mods.HASH32`, `values[1..] = statValues`); clicking an option sends `C→S 0x028e` (7 bytes, `0x141f96e50`: `u32 BE altarEntityId`, `u8 choice` `1|2`).
   - `S→C 0x007b` Atlas/device screens (`0x142169dd0`): kind `0x42` (`MemoryLinesMapDeviceScreen`, `0x140dcba80`, `C→S 0x0297`), kind `0x52` (`MavenInvitationMapDeviceScreen`, `0x140dcbb20`, `u8 invSlot 0..10`, `C→S 0x0298`), and kind `0x1e` (`KiracMissionUI`, no-op in 3.29 — Kirac missions are replaced by Astrolabe Shaped Regions via `0x01a3` `0x10`, while `KiracLevels` drives Kirac's shop level/reroll at `0x140755a00`).
-  - `Rulesets.dat` row `112` (`MavenBossFightRules`, `0x141731a60`): `S→C 0x001e` carries `"maven_boss_start_rings"` / `"maven_boss_stop_rings"`, and `S→C 0x02c9` sub-id `0` (`u8 state, 4×f32 LE`), `1` (stop rings), and `2` (start rings) drive the Maven arena ring/memory-game visuals.
+  - In 3.29, `S→C 0x02c9` row 112 (`MavenBossFightRules`, `0x141731a60`) sub-id 0 carries a state byte
+    and four LE floats for angle, speed, zero acceleration and elapsed seconds. Sub-ids 1 and 2 stop and start
+    the rings alongside `0x001e` events `maven_boss_stop_rings` and `maven_boss_start_rings`.
+    On entry and return, `0x00df` uses `MavenBossFight` (row 1270 in 3.29), slot 0, with a two-second fade.
+  - `AtlasCitadelRules` (row 100, `0x14174f490`) reads nine bytes directly from `0x02c9`. A completion byte
+    (0 on entry, 1 on defeat) precedes two LE floats of 0.001. There is no sub-id.
+    The `0x0270` model changes (`0x141fe5b60`, world reference and `WStr`) belong to Colosseum Daresso.
   - `S→C 0x012a` (read `0x1421ad220`): `u16 BE mapCompletionCount`, `WStr passId`, `u8 purchased`, `u8 active`, `u8 trackFlags`, `u64 LE unlockedMask`, `u64 LE claimedMask`, `u8 hasUnclaimedRewards` (Atlas Vault Pass).
   - Delve live updates: `S→C 0x0227` (6 bytes: `u32 BE azurite`), `S→C 0x022c` (`u16 BE count`, `count × 4×i32 BE` chart delta), `S→C 0x0242` (`u8 count`, `count × 4×i32 BE` confirmed Crawler route echo after `C→S 0x0241`). Collected DelveAzuriteShards get actor-scoped `0x01b2` kind 3 speed updates (pull speed, then 1.0 settle) before removal; the 0x0231 solo entry send is `(100, 1, 0)` after 0x0021, and Brequel Hive burning auras use native task `0x2eb4` (never `0x9ac7`/760).
   - Labyrinth Divine Font (`LabyrinthBlessingBench`): `S→C 0x007b` kind 7 (`LabyrinthCraftingWindow` in the screen table `0x142fd89f0`) opens the window; `0x0246` only fills it. `S→C 0x0246` (read `0x1421b43b0`: `u8 count`, `count × u16 BE LabyrinthCraftOptions.HASH16`, `u8 remainingUses`), `S→C 0x02a2` (read `0x141fa8860`: `u64 LE count`, `count × item.Wire()`), `C→S 0x0247` (`u16 BE optionHash16`), `C→S 0x0245` (`u8`), `C→S 0x02a3` (`u8 index`); gem slot is `StrMasterCrafting` (inventory row 16, `0x140bcbd36`).
@@ -1153,6 +1169,9 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
   - `C→S 0x00d9` (3 bytes, class `0x14346cd80`, writer `0x140e27920`, sender `0x140486800`): `u8 areaIndex` (`0..2` into `ExpeditionSaga.Areas`). Server consumes the Logbook from row 41, opens 6 `MultiplexPortal` portals around Dannig with `PortalVariation = 169` (`S→C 0x008f`), attaches `ExpeditionPlugin` (`0x086a`) state `[(byte)((faction << 2) | 0x02), 0x00]` (bit 1 = Logbook mode, driving `0x141f3cbb0` boss + subterranean rolls and `0x141f3d4d0` subareas), attaches `Ruleset 116` (`ExpeditionRules`), and passes all chosen area implicits (including `Stat 14744` boss and `Stat 14803` extra features) plus explicit Logbook mods in `0x1d`.
 - **Explosive undo (`C→S 0x02ca` action `0x02`).**
   - `ClientExpedition` has only two `C→S 0x02ca` inner actions: `0x00` Place Explosive (`10B`: `u8 0x00, i32 LE x, i32 LE y, u8 remainingBeforePlace`) and `0x02` Undo Last Explosive (`0x14169b0f0`, `2B`: `u8 0x02, u8 remainingBeforeUndo`; there is no action `0x01` or clear-all packet).
+  - Both actions echo capacity minus the current chain length. A mismatch replays the server chain. The active
+    snapshot reader (`0x14168a080`) reads a byte of capacity and a byte count of coordinate pairs.
+  - A pole and its outgoing fuse light together. Each fuse takes six frames at base speed.
   - Server responds with `S→C 0x02c9` `case 1` (`Placed(newEnd, remaining)`) and `case 3` (`Summary`), despawning the undone explosive, poles, and fuses.
 - **Native Expedition vendor windows (`S→C 0x008c`), refresh (`0x0171`), Tujen haggle (`0x0176`/`0x0177`/`0x0178`), Rog deals (`0x0172`/`0x00da`), and Dannig discounts (`0x0173`).**
   - `S→C 0x008c` resolves `windowKind` (`1` Tujen Haggle, `2` Rog Deal, `3` Gwennen Gamble, `4` Dannig Exchange) from `NPCs.ShopSet → NPCShopSets → NPCShop.__col1` (not from `0x008c`'s `u16 value`, which stays `0`). Stock tabs go beforehand via `S→C 0x00c0` under `NpcShops.Manager` with per-item `Item.Price` artifact costs.

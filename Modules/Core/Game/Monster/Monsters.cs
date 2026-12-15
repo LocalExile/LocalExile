@@ -615,6 +615,26 @@ public static partial class Game
             extraMods, scripted, ownedLooks, extraKit, ownedAdmission, ownedInitialDeath, placement, lifePercent,
             movement, attachTo, instanceOwned, bulk, nonBlocking, shape, ownedKit: null);
 
+    /// <summary>The same, using a pre-allocated entity ID when ruleset packets must announce the actor before its create.
+    /// Separate overload so existing compiled-mod signatures stay binary-compatible.</summary>
+    public static Task<uint> SpawnMonster(uint presetId, Player player, MonsterCatalog.Variety variety,
+        byte level, MonsterRarity rarity, int x, int y, string? name = null, bool friendly = false, bool log = true, uint? damagedLife = null,
+        MonsterModSet? mods = null, bool alone = true, bool? unrisen = null, float rotation = 0,
+        IReadOnlyList<(uint Key, int Value)>? extraStats = null, Action<uint, SpawnedMonster>? owned = null, Func<bool>? ownedCurrent = null,
+        IReadOnlyList<GrantedSkill>? ownedSkills = null,
+        uint? ownedMaximumLife = null, uint ownedMaximumEnergyShield = 0,
+        uint ownedEnergyShield = 0,
+        MonsterModSet? extraMods = null, bool scripted = false, IReadOnlyList<VisibleItem>? ownedLooks = null, IReadOnlyList<MonsterKitSkill>? extraKit = null,
+        Func<bool>? ownedAdmission = null, bool ownedInitialDeath = false,
+        MonsterPlacement placement = MonsterPlacement.Proposed, int? lifePercent = null,
+        MonsterMovement? movement = null, (uint Parent, string Bone, byte Kind, byte Flags)? attachTo = null, bool instanceOwned = false,
+        bool bulk = false, bool nonBlocking = false, Func<MonsterObject, MonsterObject>? shape = null,
+        IReadOnlyList<MonsterKitSkill>? ownedKit = null) =>
+        SpawnPackMonster(0, player, variety, level, rarity, x, y, name, friendly, log, damagedLife, mods, alone, unrisen,
+            rotation, extraStats, owned, ownedCurrent, ownedSkills, ownedMaximumLife, ownedMaximumEnergyShield,
+            ownedEnergyShield, extraMods, scripted, ownedLooks, extraKit, ownedAdmission, ownedInitialDeath, placement,
+            lifePercent, movement, attachTo, instanceOwned, bulk, nonBlocking, shape, ownedKit: ownedKit, presetId: presetId);
+
     /// <summary>The same, for a monster created running a client action (<see cref="MonsterObject.CurrentAction"/>) and optionally
     /// held non-blocking on the server until released. A separate overload so the primary signature stays binary-compatible with compiled mods.</summary>
     public static Task<uint> SpawnMonster(Player player, MonsterCatalog.Variety variety,
@@ -747,7 +767,7 @@ public static partial class Game
         // unlike nonBlocking the client keeps the type's blocking, for a monster whose client action holds its collision.
         bool noBodyUntilReleased = false,
         IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null, Action<uint>? register = null,
-        bool dropsAreaCard = false, float visualScale = 1, MonsterModSet? spawnAffixes = null)
+        bool dropsAreaCard = false, float visualScale = 1, MonsterModSet? spawnAffixes = null, uint presetId = 0)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
@@ -773,7 +793,7 @@ public static partial class Game
         if (!CurrentGameWork || player.Closed || player.LeavingArea || ownedCurrent is not null && !ownedCurrent()) return 0;
         // The instance's own monsters (not a player's minions or allies; a monster's summons are) take the instance's ids: every client has
         // them under the same id, and whoever runs the instance next keeps them (SharedMonsters.cs).
-        id = !friendly || instanceOwned ? player.Instance.World.NewMonsterId() : player.TakeObjectId();
+        id = presetId != 0 ? presetId : !friendly || instanceOwned ? player.Instance.World.NewMonsterId() : player.TakeObjectId();
         int bodySize = Math.Clamp(variety.ObjectSize - 1, -1, 127);
         // Kitava's immobile body stands in the pit. Its model and model-space contact tracks share the room point.
         var kitava = friendly ? null : player.Layout.Id switch
@@ -1199,7 +1219,7 @@ public static partial class Game
         var bespokeStates = (player.Layout.Id == Sirus.Area ? Sirus.StartStates(variety) : null)
             ?? DoedreSewers.StartStates(variety) ?? DepravedTrinity.StartStates(variety)
             ?? (player.Layout.Id == "2_6_15" ? BrineKing.StartStates(variety) : brine ? variety.StateMachine?.Set("rock_mode", 1) : null)
-            ?? MavenNucleus.StartStates(variety) ?? MapBeyond.StartStates(variety) ?? AtlasBosses.StartStates(variety) ?? BossKits.StartStates(variety);
+            ?? MavenNucleus.StartStates(variety, player.Layout.Id) ?? MapBeyond.StartStates(variety) ?? AtlasBosses.StartStates(variety) ?? BossKits.StartStates(variety);
         var states = bespokeStates
             ?? (!scripted && shape is null && MonsterControllers.For(variety) is null
                 ? MonsterStates.DefaultVisibleStates(variety, variety.StateMachine)
@@ -1493,7 +1513,14 @@ public static partial class Game
         var here = player.Walk.Position(AreaTime(player));
         var admitted = new List<AreaPopulation.Spawn>(spawns.Count);
         foreach (var spawn in spawns)
+        {
+            if (layout.Id == MavenNucleus.Area && Monsters.Find(spawn.Variety)?.Id == MavenNucleus.Maven)
+            {
+                await MavenArena.Populate(player, level, (spawn.X, spawn.Y));
+                continue;
+            }
             if (!await MapEssences.Imprison(player, spawn)) admitted.Add(spawn);
+        }
         var pantheon = MapPantheonMods(player, admitted, level);
         var mirrored = MapScarabPacks.MirroredMods(player, admitted, level);
         MonsterModSet? ModsOf(AreaPopulation.Spawn s) => mirrored?.GetValueOrDefault(s) ?? pantheon?.GetValueOrDefault(s);
@@ -1535,14 +1562,6 @@ public static partial class Game
                 await SpawnMonster(player, witness, level, MonsterRarity.Unique,
                     layout.SpawnX + extra * 4, layout.SpawnY, log: true, alone: false);
             }
-        }
-        if (layout.Id == MavenNucleus.Area)
-        {
-            var maven = spawns.Select(s => (V: Monsters.Find(s.Variety.ToString())!, s.X, s.Y))
-                .FirstOrDefault(s => s.V.Id == MavenNucleus.Maven);
-            if (maven.V.Id == MavenNucleus.Maven)
-                await SpawnMavenRing(player, MavenNucleus.Phase1Orbs,
-                    (maven.X, maven.Y), MavenNucleus.Phase1Radius, level);
         }
         // The league encounters of a new instance (Rogue Exiles, …): their modules place them now, and the instance keeps
         // them with the packs.
@@ -2790,8 +2809,12 @@ public static partial class Game
                 actionBytes = MonsterNativeCombatCues.StartRigClip(id, a.Effect == MonsterNativeCombatCues.BoulderThrow ? 8u : 1u,
                     (float)(MonsterNativeCombatCues.WheelClipSeconds / seconds), from, aim);
             else
+            {
                 actionBytes = walkUp ? InstanceProtocol.ActionStartedNow(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, 0, aimedObject ?? 0)
                     : InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, player.MonsterOrderFlags, targetObjectId: aimedObject);
+                if (!walkUp && player.Layout.Id == MavenNucleus.Area)
+                    MavenArena.Of(player)?.RememberCast(m, action, player.Area.Frame, seconds, a.SkillId, seq, aim, aimedObject);
+            }
             if (wheelAttack && MonsterStateMachine.TrySet(player, id, m, MonsterNativeCombatCues.BoulderState, 1, out var boulderState)
                 && boulderState is not null) actionBytes = [.. boulderState, .. actionBytes];
             return stopTeleport is null ? actionBytes : [.. stopTeleport, .. actionBytes];

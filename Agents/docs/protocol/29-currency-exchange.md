@@ -12,7 +12,7 @@ The window asks for everything it shows. No market lives in the client: it compu
 | 0x2f6 | u32 item | the gold fee of the "I Want" item | 0x2f7 |
 | 0x2f1 | u32 item | what trades against "I Want", while "I Have" is empty | 0x2f2 |
 | 0x2f0 | u32 low, u32 high | the market of the two items | 0x2f4 |
-| 0x2ea | u32 want, u32 have, u32 want count, u32 have count | places an order | 0x2f3 |
+| 0x2ea | u32 want, u32 have, u32 want count, u32 have count | places an order | 0x2f4, 0x2f8 on completion, 0x2f3 |
 | 0x2eb | u32 order | the X on an order | 0x2f3 |
 | 0x2ed | u32 order, u8 side, u8 pressKind, u8 toCursor, u8 cellX, u8 cellY | claims currency (side 1 bought, 0 sold; toCursor 1 puts one stack on cursor, else pressKind 1 = Ctrl-left 1 stack, 0 = Ctrl-right all) | 0x2f3 |
 
@@ -40,7 +40,7 @@ An **order** (`0x1429adaf0`, 0x58 bytes in memory; offsets are the row's):
 
 | Wire | Offset | Is |
 |---|---|---|
-| u64 LE | +0x00 | nothing reads it |
+| u64 LE | +0x00 | local placement time in Unix seconds (opaque to the 3.29 window) |
 | u32 | +0x28 | order id, the key of 0x2eb and 0x2ed |
 | wstr | +0x08 | its league, shown when the next bool is false ("Order in a different League") |
 | u32 LE | +0x44 | nothing reads it |
@@ -49,10 +49,13 @@ An **order** (`0x1429adaf0`, 0x58 bytes in memory; offsets are the row's):
 | u32 | +0x30 | the item bought, with +0x3c |
 | u32 | +0x34 | how many sold in all; the row shows (this ÷ +0x48) × +0x4a as bought in all |
 | u32 | +0x38, +0x3c | claimable of each |
-| u32 | +0x40 | still on the market |
+| u32 | +0x40 | charged gold on instant fills, zero after claiming (3.30 captures). Listed orders keep the local outstanding count |
 | u16 × 2 | +0x48, +0x4a | its ratio, sold : bought |
 | u16 × 2 | +0x4c, +0x4e | the cheapest competing order, sold : bought; 0 hides it |
 | u8 | +0x50 | 0 listed, 1 and 2 completed, 3 cancelled, 4 with all three counts 0 removes the row |
+
+The 3.29 client keeps a partially claimed state-4 row until +0x38, +0x3c and +0x40 all reach zero (`0x140b86970`).
+The last claim sends only the order id and state 4 in an otherwise empty row, before the inventory change.
 
 A status string's id in the client is its `ClientStrings` row + 1. `FaustusSettlersOrderFilled_Random` is named nowhere in the client: the server says it (S→C 0x1c7, [17](17-npcs.md)).
 

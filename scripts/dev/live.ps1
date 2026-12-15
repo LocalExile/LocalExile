@@ -805,7 +805,9 @@ if ($servers -contains 'Gateway') {
     Step 'waiting for the Gateway to load the game data and modules ...'
     $waitStart = Get-Date
     $script:nextReport = 10
-    $deadline = (Get-Date).AddMinutes(3)
+    # Generous: each league is compiled into a new DLL and each module loaded from a fresh copy, and an antivirus that
+    # checks new DLLs slowly can add seconds to every one of them.
+    $deadline = (Get-Date).AddMinutes(8)
     $gatewayLog = Join-Path $out 'live-gateway.log'
     while (-not ((Test-Path $gatewayLog) -and (Select-String -Path $gatewayLog -Pattern '\[gateway\] listening on' -Quiet))) {
         if ((Get-Date) -gt $deadline) { throw 'the Gateway did not start (logs\live-gateway.log, logs\live-gateway.err)' }

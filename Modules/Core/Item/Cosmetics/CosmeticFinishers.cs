@@ -14,10 +14,11 @@ namespace GameServer.Modules.CosmeticsAndPets;
 // fade-out material pass, and hide_buff_visuals), which keeps it faded on the client while the object stays.
 public static class CosmeticFinishers
 {
-    internal static async Task Killed(MonsterKill kill, IModuleLifetime lifetime)
+    internal static void Killed(global::Game.KillPresentation kill, IModuleLifetime lifetime)
     {
         var player = kill.Player;
-        if (!CurrentGameWork || MtxEffects is null || player.Closed || player.LeavingArea || kill.Monster.ObjectId == 0) return;
+        if (!CurrentGameWork || !lifetime.IsActive || MtxEffects is null || player.Closed || player.LeavingArea
+            || kill.CreditedActor != player.Id || kill.Victim == 0) return;
         Dictionary<uint, int>? stats = null;
         double corpseSeconds = 0;
         foreach (var worn in WornCosmetics(player))
@@ -31,23 +32,24 @@ public static class CosmeticFinishers
                     stats ??= CosmeticStats(player).GroupBy(s => s.Stat).ToDictionary(g => g.Key, g => g.Sum(s => s.Value));
                     if (stats.GetValueOrDefault(finisher.Stat) == 0) continue;
                 }
-                await SendWorldRecord(player, player.Id,
-                    InstanceProtocol.MicrotransactionOnKillEffect(player.Id, finisher.Hash32, kill.Monster.ObjectId,
-                        InstanceProtocol.WorldOrderKey(player.Id), 0x9004),
-                    $"0x0230 finisher 0x{finisher.Hash32:x8} on 0x{kill.Monster.ObjectId:x}");
+                kill.AddEffect(InstanceProtocol.MicrotransactionOnKillEffect(kill.CreditedActor, finisher.Hash32,
+                    kill.Victim, kill.Order.Key, kill.Order.Checkpoint));
                 corpseSeconds = Math.Max(corpseSeconds, finisher.CorpseSeconds);
             }
         }
-        if (corpseSeconds > 0 && CorpseFadeRow() is ushort row)
-            ScheduleFade(player.Area, kill.Monster.ObjectId, row, corpseSeconds, lifetime);
+        // Retail fires 0x0230 finishers on Legion flag-1 frozen breakouts (without claiming real death),
+        // but only a true corpse gets the ritual_corpse_sink fadeout buff.
+        if (!kill.Breakout && corpseSeconds > 0 && CorpseFadeRow() is ushort row)
+            ScheduleFade(player.Area, kill.Victim, row, corpseSeconds, lifetime, kill.Monster);
     }
 
     // The area owns the visual, including replay for new viewers. Leaving the party does not cancel it.
-    internal static void ScheduleFade(GameArea area, uint id, ushort row, double seconds, IModuleLifetime lifetime)
+    internal static void ScheduleFade(GameArea area, uint id, ushort row, double seconds, IModuleLifetime lifetime, SpawnedMonster? expected = null)
     {
         void Arm(GameArea world)
         {
-            if (!lifetime.IsActive || world.Monsters.GetValueOrDefault(id) is not { Dead: true, CorpseConsumed: false } corpse) return;
+            if (!lifetime.IsActive || world.Monsters.GetValueOrDefault(id) is not { Dead: true, CorpseConsumed: false } corpse
+                || expected != null && !ReferenceEquals(corpse, expected)) return;
             long frames = Math.Max(1, (long)Math.Ceiling(seconds * 1000 / Program.FrameMs));
             world.Timers.After(world.Frame, frames, _ =>
             {

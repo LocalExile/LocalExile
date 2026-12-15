@@ -765,7 +765,7 @@ All senders sit together at `0x142165c70`… and queue through `0x1421752b0`.
 | 0x2d | 8 | `0x1435cacf0` / `0x141f96c30`, senders `0x142165e90` / `0x142165ee0` | inventory request, not mapped: u8, u32, u8 flag (0 / 1 by sender) | not handled |
 | 0x58 | 10 | `0x1435ca2c0` / `0x141f98f90` | use an item that needs no target (right-click): u32 inventory id, u32 item id, both big-endian | an Orb of Regret loses one item and adds one refund point (0xbf the stack, 0x33 the tree) |
 | 0x71 | 18 | not traced | use an item on an item (right-click it, then click the target): u32 inventory id, u32 item id of the used item, then of the target, all big-endian (live 2026-10-20); the first inventory id is a stash tab (e.g. 2053) when the currency is right-clicked in the open stash (live 2026-10-23): one is taken off that tab's stack; the target inventory id can be a stash tab too, e.g. the currency tab's crafting slot (live 2026-10-23: currency in its slot used on the item in the crafting slot, both inventory ids 2053). `ItemMoves.Use`: the currency and the target saved together, one 0xbf per place changed (one for both when they share it) | a Scroll of Wisdom identifies the target (§2b); a Chromatic Orb uses the 3.29 rule (`CurrencyEffects.Chromatic`, below): one socket is forced non-white, the rest roll normally, gems and links stay: 0xbf with the stack and the target |
-| 0x72 | 23 | not traced | the held currency used again with **Shift** (the client keeps it on the cursor while the inventory has more, live 2026-10-21): u32 its BaseItemTypes HASH32 (the type, not an item), u32 inventory id and u32 item id of the target, all big-endian, then u32 0, u8 1, u8 0, u8 7, u16 2 (unknown) | as 0x71, with a stack of that type from the inventories (the main inventory first), then from the stash tabs |
+| 0x72 | 23 | not traced | the held currency used again with **Shift** (the client keeps it on the cursor while the inventory has more, live 2026-10-21): u32 its BaseItemTypes HASH32 (the type, not an item), u32 inventory id and u32 item id of the target, all big-endian, then u8 0, u32 BE source inventory and u16 BE cell x, y of the stack the client picked up (trailing 9 bytes; 3.30 capture matched 39/39 to 0x0263) | as 0x71; resolves the validated source cell first, falls back by type for an unspecified source, and sends `0x0263` result `ItemErrorNoItemsOfTypeAreFound` when none remains |
 | 0x74 | 14 | `0x1435cac10` / `0x141f9ad60` | use an item on a **world object** (right-click it, then click the object, live 2026-11-17: a currency on a strongbox): u32 inventory id, u32 item id of the used item, u32 the object's id, all big-endian (`0074 00000001 0000000E 04000000`). No reply of its own, as for 0x71 | `MapStrongboxes`: on its box, the currency's change, 0xbf with the stack, the box removed and created again (same id) |
 | 0x4a | 14 | `0x1435ca0e8` / `0x141fa7300`, sender `0x142165f30` | the held item clicked **on an item** (§4a): u32 inventory id with HNC bits from bit 20 (mask `0xc00fffff`), u32 the clicked item's id, u8 flags (bit 2 = Shift; HNC bits 3-7), u8 (3), u16 (low byte first, differs every click, unknown) | a merge (0xbf the stack, 0xbf cursor), else a swap as 0x2a |
 | 0x7c | 17 | `0x1435ca810` / `0x141f97160`, sender `0x14216bff0` | split a stack (§4a): u32 inventory id, u32 item id, u32 amount, u8 (3), u16 (unknown); no HNC bits | 0xbf the stack (same id, smaller), 0xbf cursor (a new item with the amount) |
@@ -937,8 +937,10 @@ This is deliberately an initial local rule set, not exact 3.29 socket crafting: 
 white. Special unique/mod socket overrides and corruption are not modelled. No new extracted data is needed.
 
 C→S 0x72 is 23 bytes: u16 id, u32 currency BaseItemTypes HASH32, u32 target inventory, u32 target item,
-then nine currently uninterpreted bytes. All integer fields above are big-endian. The Gateway resolves a stack
-of that currency (main inventory first) and reuses the 0x71 handler.
+then u8 0, u32 BE source inventory and u16 BE source cell x, y. All integer fields above are big-endian. The Gateway
+prefers the matching stack at that validated source cell (type, ownership, accessibility, reservation and target),
+falls back by type when the source is unspecified, and reuses the 0x71 handler. A request with no source stack left
+gets S→C 0x0263 with item `0xffffffff` and the `ItemErrorNoItemsOfTypeAreFound` ClientStrings row + 1 (resolved by Id).
 
 ### Socket colours (3.29 rules, 2026-10-26)
 
@@ -1487,8 +1489,9 @@ previous LocalExile implementation, in which both lines could appear on the same
 `CurrencyRerollSocketLinks`, HASH32 `0xC71BF58D`, uses the same 0x71/0x72 currency handler and 0xbf inventory update.
 Captured normal use on item 229: `0071000000010000005B00000001000000E5` (currency stack 91).
 Captured Shift use on that item: `0072C71BF58D00000001000000E5000000000100060000`.
-The nine trailing bytes of 0x72 vary by currency; do not validate them against the earlier Chromatic capture.
-Tests parse both, split consecutive messages and keep a partial 0x72 until all 23 bytes arrive.
+The trailing nine bytes of 0x72 name the source inventory (u32 BE) and cell x, y (u16 BE each) of the stack picked up;
+the Fusing and Chromatic captures simply name different cells. Tests parse both, split consecutive messages and keep a
+partial 0x72 until all 23 bytes arrive.
 
 `CurrencyEffects.Fusing` replaces only link groups. Socket count, colours (including white), gems and their experience,
 quality, rarity and mods stay unchanged. At least two sockets and a supported equipment class are required; the
@@ -1544,10 +1547,11 @@ item overrides remain open. No extracted-data changes are required.
 - **Tainted currency** (Chaos, Exalted, Chromatic, Fusing, Jeweller's, Armourer's Scrap, Blacksmith's Whetstone)
   applies only to a corrupted item, which stays corrupted (the client's `CurrencyItems` descriptions): Chaos rerolls
   or strips every non-fractured explicit (rarity drops as far as the fractured mods allow), Exalted adds or removes
-  one mod, Jeweller's adds a white socket or removes one, Fusing adds or removes one link of the largest group, the
-  Scrap and Whetstone set a random 0-20% quality. Each either-or is 50/50 (the wiki's tested odds for Jeweller's and
-  Fusing; none published for Chaos and Exalted). Anything else is refused before spending (`CurrencyEffects.Tainted`).
-  Tainted Mythic, Tainted Divine Teardrop, Tainted Catalyst, Tainted Oil and Tainted Blessing are not implemented.
+  one mod, Jeweller's adds a white socket or removes one (refused with `ItemErrorItemAlreadyFullSockets` at maximum
+  sockets), Fusing adds or removes one link of the largest group, the Scrap and Whetstone set a random 0-20% quality.
+  Each either-or is 50/50 (the wiki's tested odds for Jeweller's and Fusing; none published for Chaos and Exalted).
+  Anything else is refused before spending (`CurrencyEffects.Tainted`). Tainted Mythic, Tainted Divine Teardrop,
+  Tainted Catalyst, Tainted Oil and Tainted Blessing are not implemented.
 
 ## 6. Equipment on the character: visuals, attributes, gem skills
 

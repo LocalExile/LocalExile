@@ -71,7 +71,7 @@ abstract class AtlasBossFight
             // players/Watchers to land damage and send effects.
             if (!players.Contains(player)) players.Add(player);
         }
-        if (boss.Variety is not null)
+        if (boss.Variety is not null && ShowBarOnBind)
         {
             // ShowBossLifeBar sends only a bar that is meant to show. Sirus's throne/arena fight shows and hides his own (Sirus.cs).
             if (!AtlasBosses.IsSirus(boss.Variety) || player.Layout.Id != Sirus.Area) boss.BossBarShown = true;
@@ -103,6 +103,7 @@ abstract class AtlasBossFight
     {
         if (stopped || cleaned) return;
         if (boss.Dead || boss.Life == 0) { await Cleanup(player); return; }
+        if (SuspendActions(now)) return;
         await Expire(now);
         // Timed effects of a skill already cast (a degen's ticks, a slam's delayed contact) run whatever the boss is doing:
         // they belong to the clip that started them, not to the rotation.
@@ -152,6 +153,8 @@ abstract class AtlasBossFight
     protected virtual Task OnBound(Player player) => Task.CompletedTask;
     protected virtual void OnUnbound(Player player) { }
     protected virtual bool PauseOnWipe => false;
+    protected virtual bool ShowBarOnBind => true;
+    protected virtual bool SuspendActions(double now) => false;
 
     /// <summary>The rotation outside an intermission (the boss is free to act: <see cref="busyUntil"/> has passed).</summary>
     protected abstract Task Act(Player player, double now);

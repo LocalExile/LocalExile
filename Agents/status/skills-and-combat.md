@@ -218,6 +218,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Flask and leech recovery fill the globes smoothly: their rate joins `life/mana_recovery_per_minute` (seen live).
 - Skill tooltips show Reservation: each gem skill sends `mana/life_reservation(_permyriad)` (seen live 2026-12-11).
 - Worn skill effects count from the skill's own art variation (Arc 10, Ice Spear 3): Arc's no longer crash the client.
+- Ordered pool transitions, flat+percent reservations, delayed hits, proxy finishers, and typed `0x01cf`/`0x01d0`
+  events ([11](../docs/protocol/11-skills.md)).
 
 ## Partly working
 
@@ -735,7 +737,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   spent souls. Lycia empowers the next three hand-cast channelling spells and triggers Heaven's Scourge during the
   channel and again on release; the skill panel shows its more damage while it lasts.
 - Beidat empowers eligible non-Vaal, non-Brand hand-cast spells with radial projectiles, spiral areas or additional
-  beam chains and increases the corresponding hit and ailment damage.
+  beam chains and increases the corresponding hit and ailment damage. A Pact's empowered-spell count shows on its
+  skill icon, and the client draws the empowered cast, e.g. Divine Retribution's spiral (Beidat verified live). A Pact
+  any trigger can cast (a Trigger Socketed Spells crafted weapon, Cast when Damage Taken, Cast on Critical Strike, ...)
+  is triggered, empowering the casts after the triggering one, and cannot be cast by hand (wand verified live).
 - Bow and wand attack gems without a projectile row (Frenzy, Puncture, Power Siphon) fire the held weapon's
   projectile (not checked live). Docs: [skills](../docs/game/projectile-skills.md).
   Frenzy gives one Frenzy Charge per use and its more attack damage and speed per charge.

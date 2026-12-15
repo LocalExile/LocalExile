@@ -62,7 +62,8 @@ The code that reads them is `LegionArmy.Compose`; a correction goes there.
 `0x1416290a0` (the encounter constructor) sets the timer to `(col3 / 1000 + stat 9772) * (100 + map_legion_duration_+%) / 100`
 seconds; stat 9772 is the endless mode's, ignored here. The row is picked by `0x141eb5c00`: the highest `MinLevel` <= level.
 So 30 s at level 1, 28 s from 15, 15 s from 68. The server sends it with S->C 0x163 type 4 (`InstanceTimers.MissionTimer`).
-The ruleset `LegionRules` (Rulesets 94) is added via `0x1f` (and via `GameEvents.EnterMessages` before area objects for late joiners) and driven with S->C `0x2c9` payloads: mode 0 (37 bytes including monolith angle and timer duration), mode 1 (`0x01`, activated at shatter), and mode 5 (`0x05`, stage/step `1,1 -> 1,2 -> 1,3 -> 2,4 -> 2,5`).
+The ruleset `LegionRules` (Rulesets 94) is added via `0x1f` (and via `GameEvents.EnterMessages` before area objects for late joiners) and driven with S->C `0x2c9` payloads: mode 0 is 37 bytes when `alertMode = 0` (elapsed, gauge, angle and timer duration, `0x141eb4750`) and 33 bytes when `alertMode = 1` (u16 current alert, f32 gauge, f32 angle, u16 cap), mode 1 (`0x01`, activated at shatter), and mode 5 (`0x05`, stage/step `1,1 -> 1,2 -> 1,3 -> 2,4 -> 2,5`).
+Timeless Conflict progress uses `0x0164` kind 6 (`InstanceLegion.AlertGauge`), coalesced per frame, with no `0x0163` Legion timer in alert mode; frozen breakouts send a flag-1 `0x0261` credit and paired `0x0262` propagation (`victim, orderKey, checkpoint, source`) without consuming real-death guards.
 
 ## Open questions for the live check
 

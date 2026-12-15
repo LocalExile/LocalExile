@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -20,14 +21,24 @@ internal static class Investigation
     // The board reader copies one fixed block. No counts or compact integers. Relationship order follows slots.
     internal static byte[] Packet(BetrayalBoard board)
     {
-        byte[] data = new byte[0xbb];
+        byte[] data = new byte[InstanceBetrayal.BoardLength];
         for (int i = 0; i < 4; i++)
         {
             var job = (Job)(i + 1);
-            data[i * 6] = (byte)board.Intelligence.GetValueOrDefault(job);
-            data[i * 6 + 1] = (byte)(board.Leaders.GetValueOrDefault(job) << 3);
+            int at = i * 6;
+            data[at] = (byte)board.Intelligence.GetValueOrDefault(job);
+            data[at + 1] = (byte)(board.Leaders.GetValueOrDefault(job) << 3);
+            if (board.Areas.TryGetValue(job, out var progress))
+            {
+                BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(at + 2, 2),
+                    (ushort)Math.Clamp(progress.Total, 0, ushort.MaxValue));
+                data[at + 4] = (byte)Math.Clamp(progress.Count, 0, byte.MaxValue);
+                data[at + 5] = (byte)Math.Clamp(progress.Highest, 0, byte.MaxValue);
+            }
         }
-        var rows = board.Roster.Keys.Order().ToArray();
+        // Persistent 14-slot order: legacy boards migrate from sorted rows, and reserve replacements substitute in place
+        // so unrelated members and the relationship triangle keep their slot positions.
+        var rows = board.OrderedSlots();
         for (int i = 0; i < rows.Length; i++)
         {
             var member = board.Roster[rows[i]];
@@ -48,7 +59,7 @@ internal static class Investigation
             data[0x96 + i * 2] = (byte)(p.Turns << 5 | p.Row);
             data[0x97 + i * 2] = (byte)((int)p.Job << 5 | p.Intelligence);
         }
-        return new LoginWriter().U16(0x024a).Fixed(data, data.Length).ToArray();
+        return InstanceBetrayal.Board(data);
     }
 
     internal static byte[] ChoicePacket(Offer offer) => new LoginWriter().U16(0x0248)
@@ -64,15 +75,27 @@ internal static class Investigation
         _ => null,
     };
 
+    /// <summary>Automatic area-entry sync: sends 0x0252 safehouse availability once area ownership, quest flags
+    /// and board progress have been restored.</summary>
+    internal static async Task SyncEntry(Player player)
+    {
+        if (player.Closed || player.LeavingArea || Candidates.Count != Slots) return;
+        var board = Load(player);
+        if (board.Roster.Count != Slots) return;
+        var access = InstanceBetrayal.Availability(await Safehouses.AvailabilityValues(player, board));
+        if (player.Closed || player.LeavingArea) return;
+        await Send(player, access, "0x0252 Safehouse access by division");
+    }
+
     internal static async Task<bool> Show(Player player, BetrayalBoard? board = null)
     {
         if (player.Closed || player.LeavingArea || Candidates.Count != Slots) return false;
         board ??= Load(player);
         if (board.Roster.Count != Slots) return false;
-        var access = await Safehouses.Availability(player, board);
+        var access = InstanceBetrayal.Availability(await Safehouses.AvailabilityValues(player, board));
         if (player.Closed || player.LeavingArea) return false;
-        await Send(player, access, "0x0252 Safehouse access by division");
         await Send(player, Packet(board), $"0x024a Syndicate Investigation revision {board.Revision}");
+        await Send(player, access, "0x0252 Safehouse access by division");
         return true;
     }
 
