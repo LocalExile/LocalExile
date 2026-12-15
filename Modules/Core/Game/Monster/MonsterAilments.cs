@@ -1191,7 +1191,7 @@ public static partial class Game
         if (playerAilmentOwned && m.Hostile && !m.Invulnerable
             && Player(Stat.GraspingVinesOnHitWhileLifeFlaskActiveUpToX) is > 0 and var vineLimit
             && player.FlaskEffects.AnyLife)
-            AddMonsterGraspingVineLocked(m, now, vineLimit);
+            AddMonsterVineLocked(MonsterVines, m, now, vineLimit);
         long chanceToTaunt = (long)Player(Stat.ChanceToTauntOnHitPct) + Skill(Stat.ChanceToTauntOnHitPct);
         if (projectileDamage)
             chanceToTaunt += (long)Player(Stat.TauntOnProjectileHitChancePct) + Skill(Stat.TauntOnProjectileHitChancePct);

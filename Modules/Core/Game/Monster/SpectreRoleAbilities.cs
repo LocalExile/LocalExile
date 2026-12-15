@@ -209,6 +209,7 @@ public static partial class Game
     static void SpectreRoleOnHitLocked(Player player, GolemState.Golem fighter, GolemState.Ability hit, uint id,
         SpawnedMonster victim, double now)
     {
+        if (hit.Effect == AstralMineImpact) AddMonsterAstralChainLocked(victim, now);
         var at = victim.Walk.Position(now);
         if (hit.Effect is CannibalGlacialHammer or CannibalGlacialCascade && SpectreVarietyStartsWith(fighter, FrozenCannibal)
             && CannibalEmpowered(player, fighter, now)
