@@ -754,7 +754,9 @@ public static partial class Game
         if (rain)
         {
             double flight = (target - origin).Length;
-            double untilLanding = Math.Max(0.05, 0.415 - releaseDelay);
+            double untilLanding = effect == "TornadoShotAltX"
+                ? Math.Max(.4f, .6f * Math.Clamp(1 / (1 + Math.Max(-99, Get(Stat.ArrowRainFallSpeedPlusPct)) / 100f), 0, 2.4f))
+                : Math.Max(0.05, 0.415 - releaseDelay);
             profile = profile with { Speed = Math.Max(0.001, flight / untilLanding) };
         }
         if (!spell) profile = NativeVolley(profile, Get, sequence, target - origin, totem?.Id ?? player.Id, repeatsLeft);
