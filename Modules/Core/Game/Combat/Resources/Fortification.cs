@@ -17,7 +17,7 @@ public static partial class Game
                 if (!FrameStatsOf.TryGetValue(c, out var frame) || frame.Graph is not { } graph) return;
                 graph.MarkRule((int)PlayerStatStep.Sources);
                 graph.MarkRule((int)PlayerStatStep.TimedRecovery);
-                if (frame.BuffRows is not null) graph.MarkRule((int)PlayerStatStep.TailOffence);
+                if (frame.BuffRows is not null) graph.MarkRule((int)PlayerStatStep.Recovery);
             },
         });
 

@@ -2543,41 +2543,6 @@ public static partial class Game
         bool fixedCriticalMultiplier = EquipmentInput(Stat.CriticalStrikeMultiplierIs300) != 0;
         bool noExtraCriticalDamage = EquipmentInput(Stat.NoCriticalStrikeMultiplier) != 0
             || utilityStats.Any(row => row.Stat == Stat.NoCriticalStrikeMultiplier && row.Value != 0);
-        // Final movement modifiers (a trial dart's labyrinth_arrow_movement_speed_+%_final): movement_velocity_+% is the
-        // whole speed the client walks and the panel shows, so (1 + increased) × (1 + final) − 1 (the original under the
-        // darts: +19% became −52%).
-        // Every such stat multiplies (a tether's tethered_movement_speed_+%_final, Bear Trap's
-        // bear_trap_movement_speed_+%_final, Toxic Rain's vines'); no_movement_speed (Bear Trap's beartrap_debuff) stops it.
-        void ApplyFinalMovement(int percent)
-        {
-            if (percent != 0)
-                bonus = bonus with { MovementVelocityPct = ActorScale.Saturate(
-                    (long)Math.Round((100.0 + bonus.MovementVelocityPct) * Math.Max(0L, 100L + percent) / 100) - 100) };
-        }
-        foreach (uint finalKey in BuffRows.FinalMovementKeys)
-            ApplyFinalMovement(sources.GetValueOrDefault(finalKey));
-        ApplyFinalMovement(sources.GetValueOrDefault(Stat.MovementVelocityPlusPctFinalFromSupporterMapMod));
-        int fixedMovement = EquipmentInput(Stat.MovementSpeedIsPctOfBase);
-        if (fixedMovement > 0)
-            bonus = bonus with { MovementVelocityPct = fixedMovement - 100 };
-        if (player.Links.Count > 0 || player.Links.Incoming is not null)
-        {
-            RecordPreLinkMovementVelocityPct(player, bonus.MovementVelocityPct);
-            if (player.Links.Count > 0)
-            {
-                int linkedMove = LinkedPartyMovementVelocityPct(player, sources, bonus.MovementVelocityPct);
-                if (linkedMove != bonus.MovementVelocityPct)
-                    bonus = bonus with { MovementVelocityPct = linkedMove };
-            }
-        }
-        else
-            ClearPreLinkMovementVelocityPct(player);
-        if (Stat.NoMovementSpeed is var stopKey && sources.GetValueOrDefault(stopKey) > 0)
-            bonus = bonus with { MovementVelocityPct = -100 };
-        // "Movement Speed cannot be modified to below Base Value" (PoB CalcDefence: max(mod, 1)). The client bounds
-        // movement_velocity_+% below by 0 instead of -100 from the same raw flag (0x142523780).
-        if (EquipmentInput(Stat.MovementSpeedCannotBeReducedBelowBase) != 0)
-            bonus = bonus with { MovementVelocityPct = Math.Max(0, bonus.MovementVelocityPct) };
         if (player.God)
             bonus = bonus with { Strength = bonus.Strength + 1000, Dexterity = bonus.Dexterity + 1000, Intelligence = bonus.Intelligence + 1000,
                 Life = bonus.Life + 10_000, AttackSpeedPct = bonus.AttackSpeedPct + 1000 };
@@ -2659,7 +2624,8 @@ public static partial class Game
             (int)RawAccuracy(PlayerAccuracyModifiers.BootsMore), blindLess: 0, areaMorePct: areaAccuracy,
             weaponMorePct: weaponAccuracy, chargeMorePct: chargeAccuracyMore, globalMorePct: globalAccuracyMore);
         var pools = CharacterStats.For(classInfo, level, bonus, ResolveAccuracy);
-        int tribunalReservation = EquipmentInput(Stat.ManaReservationEfficiencyPlusPctPer250TotalAttributes);
+        long tribunalReservation = EquipmentInput(Stat.ManaReservationEfficiencyPlusPctPer250TotalAttributes)
+            - 2L * EquipmentInput(Stat.ManaReservationEfficiencyMinus2PctPer250TotalAttributes);
         if (tribunalReservation != 0)
         {
             long attributes = (long)pools.Strength + pools.Dexterity + pools.Intelligence;
@@ -2678,8 +2644,9 @@ public static partial class Game
         long unreservedArmour = perTen == 0 ? 0
             : Math.Max(0, (long)pools.Mana - ReservedManaFor(player, pools)) / 10 * perTen;
         int armourPer50ManaReserved = EquipmentInput(Stat.GainXPctArmourPer50ManaReserved);
-        int armourIncrease = armourPer50ManaReserved == 0 ? 0
-            : ReservedManaArmourIncrease(ReservedManaFor(player, pools), armourPer50ManaReserved);
+        int armourPer100ManaReserved = EquipmentInput(Stat.GainXPctArmourPer100ManaReserved);
+        int armourIncrease = armourPer50ManaReserved == 0 && armourPer100ManaReserved == 0 ? 0
+            : ReservedManaArmourIncrease(ReservedManaFor(player, pools), armourPer50ManaReserved, armourPer100ManaReserved);
         int lifeArmourPct = EquipmentInput(Stat.MaximumLifePctToAddAsMaximumArmour);
         var (radiantArmourDelta, radiantEsDelta) = ReconcileRadiantFaithForPools(player, sources, pools);
         if (reservationEnergyShield != 0 || armourIncrease != 0 || unreservedArmour != 0 || lifeArmourPct != 0
@@ -2693,14 +2660,16 @@ public static partial class Game
             };
             pools = CharacterStats.For(classInfo, level, bonus, ResolveAccuracy);
         }
-        int attributeCritical = LowestStrengthOrIntelligenceCriticalIncrease(pools,
-            EquipmentInput(Stat.IncreaseCritChanceByLowestOfStrOrInt));
+        int attributeCritical = AttributeCriticalIncrease(pools,
+            EquipmentInput(Stat.IncreaseCritChanceByLowestOfStrOrInt),
+            EquipmentInput(Stat.CriticalStrikeChancePlusPctWithAtLeast200Int));
         long spellCriticalPerLife = MaximumPoolItemSources.Amount(EquipmentInput(MaximumPoolItemSources.SpellCriticalPerLife), pools.Life);
         int criticalPerAccuracy = EquipmentInput(Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating);
         pools = pools with
         {
             MapTemporalChainsActionSpeedPct = mapTemporalChains,
             ArmourPctPer50ReservedMana = armourPer50ManaReserved,
+            ArmourPctPer100ReservedMana = armourPer100ManaReserved,
             ArmourPctFromReservedMana = armourIncrease,
             CriticalStrikeChancePct = pools.CriticalStrikeChancePct + attributeCritical
                 + (long)criticalPerAccuracy * (Math.Max(0, pools.Accuracy) / 200),
@@ -2902,6 +2871,48 @@ public static partial class Game
                 Evasion = 0, EvasionWhileMoving = null,
                 EnergyShield = 0, Ward = 0,
             };
+        // Evasion is final here, including area modifiers and effects that remove defences.
+        int movementStep = EquipmentInput(Stat.MovementVelocityPlus1PctPerXEvasionRating);
+        long evasionSpeed = movementStep > 0 ? Math.Min(75, pools.Evasion / movementStep) : 0;
+        evasionSpeed += Math.Min(25L, (long)(pools.Evasion / 1800)
+            * EquipmentInput(Stat.MovementVelocityPlusXPctPer1800EvasionRatingUpTo25Pct));
+        if (evasionSpeed != 0)
+            pools = pools with { MovementVelocityPct = ActorScale.Saturate(pools.MovementVelocityPct + evasionSpeed) };
+        // Final movement modifiers (a trial dart's labyrinth_arrow_movement_speed_+%_final): movement_velocity_+% is the
+        // whole speed the client walks and the panel shows, so (1 + increased) × (1 + final) − 1 (the original under the
+        // darts: +19% became −52%).
+        // Every such stat multiplies (a tether's tethered_movement_speed_+%_final, Bear Trap's
+        // bear_trap_movement_speed_+%_final, Toxic Rain's vines'); no_movement_speed (Bear Trap's beartrap_debuff) stops it.
+        void ApplyFinalMovement(int percent)
+        {
+            if (percent != 0)
+                pools = pools with { MovementVelocityPct = ActorScale.Saturate(
+                    (long)Math.Round((100.0 + pools.MovementVelocityPct) * Math.Max(0L, 100L + percent) / 100) - 100) };
+        }
+        foreach (uint finalKey in BuffRows.FinalMovementKeys)
+            ApplyFinalMovement(sources.GetValueOrDefault(finalKey));
+        ApplyFinalMovement(sources.GetValueOrDefault(Stat.MovementVelocityPlusPctFinalFromSupporterMapMod));
+        int fixedMovement = EquipmentInput(Stat.MovementSpeedIsPctOfBase);
+        if (fixedMovement > 0)
+            pools = pools with { MovementVelocityPct = fixedMovement - 100 };
+        if (player.Links.Count > 0 || player.Links.Incoming is not null)
+        {
+            RecordPreLinkMovementVelocityPct(player, pools.MovementVelocityPct);
+            if (player.Links.Count > 0)
+            {
+                int linkedMove = LinkedPartyMovementVelocityPct(player, sources, pools.MovementVelocityPct);
+                if (linkedMove != pools.MovementVelocityPct)
+                    pools = pools with { MovementVelocityPct = linkedMove };
+            }
+        }
+        else
+            ClearPreLinkMovementVelocityPct(player);
+        if (Stat.NoMovementSpeed is var stopKey && sources.GetValueOrDefault(stopKey) > 0)
+            pools = pools with { MovementVelocityPct = -100 };
+        // "Movement Speed cannot be modified to below Base Value" (PoB CalcDefence: max(mod, 1)). The client bounds
+        // movement_velocity_+% below by 0 instead of -100 from the same raw flag (0x142523780).
+        if (EquipmentInput(Stat.MovementSpeedCannotBeReducedBelowBase) != 0)
+            pools = pools with { MovementVelocityPct = Math.Max(0, pools.MovementVelocityPct) };
         player.Ward.SetMaximum(player.PlayerLife > 0 ? pools.Ward : 0);
         return pools with
         {
