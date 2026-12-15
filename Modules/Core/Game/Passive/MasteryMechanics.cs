@@ -296,6 +296,14 @@ public static partial class Game
                 && (Supports.Of(effect)?.Types.Contains(32) == true || supports.Any(s => s.Effect.Added.Contains(32))))
                 duration += trap;
             Add(SkillDurationModifiers.IncreasedDuration, duration);
+            if (IsChannelledScourgeArrow(effect))
+            {
+                Add(Stat.VirulentArrowAdditionalSporesAtMaxStages, raw.GetValueOrDefault(Stat.VirulentArrowAdditionalSporesAtMaxStages));
+                Add(Stat.VirulentArrowChanceToPoisonPctPerStage, raw.GetValueOrDefault(Stat.VirulentArrowChanceToPoisonPctPerStage));
+            }
+            if (Read(Stat.ArcanistBrandUnnerveOnHit) != 0 && skills.IsSpell(effect)
+                && supports.Any(s => s.Effect.Id == ArcanistBrandSupportEffect))
+                Add(Stat.ChanceToUnnerveOnHitWithSpellsPct, 100);
             if (Read(Stat.LinkSkillCostLifeInsteadOfMana) != 0 && skills.HasType(effect, "Link"))
                 own[Stat.SkillCostLifeInsteadOfMana] = 1;
             if (Read(Stat.TriggeredSpellSpellDamagePlusPct) is long triggered and not 0 && skills.IsSpell(effect)
