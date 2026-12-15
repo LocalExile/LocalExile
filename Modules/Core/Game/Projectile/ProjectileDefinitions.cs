@@ -68,6 +68,9 @@ public static partial class Game
         /// or a wall (DefaultArrow has stuck/bounce art the client plays only for its own arrows).</summary>
         public bool StayOnImpact { get; init; }
         public bool StayAtEndOfRange { get; init; }
+        /// <summary>Percent chance for a stopped arrow to remain attached to terrain, computed from Projectiles.dat
+        /// terrain stick chance and terrain_arrow_attachment_chance_reduction_+%. Null keeps the non-arrow behaviour.</summary>
+        public int? TerrainArrowAttachmentChancePercent { get; init; }
         /// <summary>The release point's height above the ground in marker steps, from the releasing clip's contact
         /// keyframe (<see cref="ContactPoint.HeightSteps"/>: the Ranger's bow 16, the Sand Spitter's spit 9); null keeps
         /// <c>Game_PROJECTILE_HEIGHT</c> (<see cref="ProjectileHeight.DefaultSteps"/>).</summary>

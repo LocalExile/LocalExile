@@ -196,9 +196,13 @@ public static partial class Game
                 CurrentGameWork && !player.Closed && !player.LeavingArea);
     }
 
-    public static async Task<bool> ToggleUnhinged(Player player, ushort skillId, int effect, Func<bool> current)
+    public static async Task<bool> ToggleUnhinged(Player player, ushort skillId, int effect, Func<bool> current) =>
+        (await ToggleUnhingedWithActivation(player, skillId, effect, current)).Accepted;
+
+    static async Task<(bool Accepted, bool Activated)> ToggleUnhingedWithActivation(Player player, ushort skillId,
+        int effect, Func<bool> current)
     {
-        bool toggled = false;
+        bool toggled = false, activated = false;
         await SendWorldRecord(player, player.Id, [], "0x01c1 player buff unhinged toggled", atGate: () =>
         {
             using var mutation = ProjectileMutation(player, advance: false);
@@ -208,7 +212,7 @@ public static partial class Game
             double now = ResourceEffectsTime(player);
             var state = UnhingedAt(player, now);
             if (!state.Exists || state.Source is not { } source || IsInactive(player, source.Host)) return null;
-            bool activated = state.Toggle();
+            activated = state.Toggle();
             toggled = true;
             if (activated)
             {
@@ -219,7 +223,7 @@ public static partial class Game
             else player.Area.Buffs.Clear(player.Id, UnhingedBuffRow, player.Id);
             return [];
         });
-        return toggled;
+        return (toggled, activated);
     }
 
     public static Task SendUnhinged(Player player) =>

@@ -147,15 +147,26 @@ public static partial class Game
             bool Current() => CurrentGameWork && player.ProjectileActive(epoch) && session.Active
                 && !player.Paused && !player.LeavingArea && player.PendingTransfer is null && player.PlayerLife > 0
                 && SameTriggerSource(gem, SupportedSkill(player, source.Id));
-            var release = PrepareTriggeredPayload(player, session, source.Id, aim, Current);
+            CooldownUseTicket? ticket = null;
+            var actionToken = new TriggeredActionToken();
+            var release = PrepareTriggeredPayload(player, session, source.Id, aim, Current, options: new()
+            {
+                ActionToken = actionToken,
+                FrostblinkRecovery = bonus =>
+                {
+                    if (ticket is { } use) ApplyFrostblinkCooldownRecovery(player, source.Id, use, bonus);
+                },
+            });
             if (release is null || !TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { },
-                    out var ticket, null, true, null, source.Id, Current, reserveAttack: false,
+                    out ticket, null, true, null, source.Id, Current, reserveAttack: false,
                     triggered: true, advanceProjectiles: false) || ticket?.TryExecute(player, gem.Effect) != true) continue;
             ticket.CommitNativeUse(player, source.Id);
             if (!TriggerGuardSpell(player, gem))
             {
+                ushort sequence = TriggeredActionSequence(player);
+                actionToken.Bind(sequence);
                 var action = InstanceProtocol.InstantAction(player.Id, source.Id, aim.X, aim.Y,
-                    sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+                    sequence: sequence,
                     flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
                 session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Focus triggers socketed spell"));
             }

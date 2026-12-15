@@ -35,6 +35,7 @@ public static partial class Game
         if (skill is null) return null;
         var blob = new MonsterObject(at.X, at.Y, life, variety.ComponentsOrBase, StateMachine: variety.StateMachine,
             Team: 0, Skills: [skill], Stats: [(Stat.MaximumLife, (int)life)]) { LifeData = variety.LifeData, Chain = variety.Chain, IsMinion = true };
+        await EnsureMonsterTypeSent(player, variety, actorLevel, () => RampageEffectCurrent(player, epoch));
         await SendWorldBatch(player, [], admission =>
         {
             if (!RampageEffectCurrent(player, epoch)) return null;
@@ -45,13 +46,6 @@ public static partial class Game
                 HitAnimations = Monsters.TakeHit(variety.Id) };
             player.RampageWorld.Actors[id] = new(id, epoch, weapon, actorLevel, now + lifetime, now, effect);
             var bytes = new WorldRecordBuilder(player, admission);
-            bool added;
-            lock (player.Area.MonsterTypes) added = player.Area.MonsterTypes.Add((variety.Row, actorLevel));
-            if (added)
-            {
-                player.Connection.SentMonsterTypes.TryAdd(((ushort)variety.Row, actorLevel), 0);
-                bytes.Immediate(InstanceEntities.MonsterTypes([((ushort)variety.Row, actorLevel)], preload: 0));
-            }
             uint type = InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(variety.Id, actorLevel));
             bytes.Create(id, InstanceEntities.CreateObject(id, type, blob.Blob()));
             bytes.Presentation(id, InstanceProtocol.EnterWakeZone(id));

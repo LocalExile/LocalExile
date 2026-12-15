@@ -95,7 +95,7 @@ public static partial class Game
             if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
 
             if (ExecuteGloveEnchantPayloadLocked(player, source.Id, gem, effectId, hitAt, now,
-                    isFirestorm: isUniqueCrit))
+                    isFirestorm: false))
                 triggered++;
         }
         return triggered;
@@ -260,6 +260,8 @@ public static partial class Game
             AddSpell(DamageType.Cold, Stat.SpellMinimumBaseColdDamage, Stat.SpellMaximumBaseColdDamage);
             AddSpell(DamageType.Lightning, Stat.SpellMinimumBaseLightningDamage, Stat.SpellMaximumBaseLightningDamage);
             AddSpell(DamageType.Chaos, Stat.SpellMinimumBaseChaosDamage, Stat.SpellMaximumBaseChaosDamage);
+            if (effectId == UniqueInfernoOnCritEffect)
+                basePacket = DamageStats.RawAdded(basePacket, Get, spell: true, AddedEffectiveness(player, gem.Effect, gem.Level));
         }
         if (basePacket.IsZero) return;
 

@@ -844,15 +844,7 @@ public static partial class Game
                 stats[Stat.LifeRegenerationRatePerMinutePct] = regenPerMin;
             m.SetTemporaryStats(AlliedAuraStatsKey, stats);
         }
-        // Always rebuild stats so allied Haste/Damage/Precision/Recovery auras take effect immediately even if ES is off.
-        m.RebuildStats();
-        // Recompute Monster ES if an ES aura entered or left.
-        if (MonsterEsEnabled && m.Variety is { } variety)
-        {
-            int baseLife = Monsters.BaseLife(variety, m.Level) ?? (int)m.MaxLife;
-            uint newMaxEs = ComputeMonsterMaxEnergyShield(variety, m.Level, baseLife, m.MaxLife, m.Effects);
-            SyncMonsterMaxEnergyShieldLocked(area, id, m, newMaxEs);
-        }
+        RefreshMonsterMaxEnergyShieldLocked(area, id, m);
     }
 
     static void StepManaSiphonLocked(Player player, SpawnedMonster source, PlayerAuraExposure exp, double seconds, double now)

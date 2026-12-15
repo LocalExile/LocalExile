@@ -109,6 +109,10 @@ public sealed class AtlasModule : IModule
                 var modPeer = PlayerOf(peer);
                 var data = WorldOf(modPeer).AccountData;
                 var mapRun = global::Game.MapRunOf(peer);
+                if (mapRun is { } completedRun
+                    && completedRun.Mods.Get(Stat.MapZanaInfluence) == 1
+                    && completedRun.Mods.Get(Stat.AstrolabeEnabledMap) == 1)
+                    await global::Game.AwardAchievementItem(peer, "DeepwaterCrossContamination1_3");
                 bool again = AtlasProgress.Completed(data).Contains(node.Id);
                 bool completed = AtlasProgress.Complete(data, [node]);
                 bool meetsBonus = mapRun is { Atlas: true } run && AtlasProgress.MeetsBonusObjective(run, node);
@@ -147,7 +151,7 @@ public sealed class AtlasModule : IModule
                 }
                 // The catch-up is saved after the run's own node is sent (Apply's doc), and also when a send above failed.
                 finally { await StandardCatchUp.Announce(peer, data, caughtUp, mapRun?.Area.Tier); }
-                await MemoryTears.OnMapCompleted(peer, node);
+                await MemoryTears.OnMapCompleted(peer, node, monster);
                 await AstrolabesAndVaults.OnMapCompleted(peer, node);
                 await GameEvents.RunMapCompleted(peer);
                 if (AtlasFeature.IsKiracMissionRun(mapRun))
@@ -225,6 +229,8 @@ public sealed class AtlasModule : IModule
         GameEvents.Drops.Add(module.Manifest.Id, VoidstoneRewards.Equipment);
         // After VoidstoneRewards: the Orb of Intention's extra strands go on its strand drops too.
         GameEvents.Drops.Add(module.Manifest.Id, OriginatorStrandDrops.Equipment);
+        GameHooks.MapAtlas.Add(module.Manifest.Id, (_, map, _, stats) =>
+            AtlasFeature.FilterArenaEncounters(map.Area.Id, stats));
         GameEvents.AreaPopulated.Add(module.Manifest.Id, EldritchInfluence.OnAreaPopulated);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, EldritchInfluence.OnPlayerEntered);
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, EldritchInfluence.AreaQuestFlags);
@@ -262,10 +268,13 @@ public sealed class AtlasModule : IModule
         GameEvents.ItemUse.Add(module.Manifest.Id, AtlasFeature.UseAtlasSkillBook);
         GameEvents.MapDeviceOpened.Add(module.Manifest.Id, AtlasFeature.AttachCarriedMapDeviceAlterations);
         GameEvents.MapDeviceOpened.Add(module.Manifest.Id, MavenWitnessing.SyncWritAccess);
-        GameEvents.Packet(InstanceMapDevice.SelectEldritchAltarId).Add(module.Manifest.Id, (player, bytes) =>
-            bytes.Length >= InstanceMapDevice.SelectEldritchAltarLength
-                ? EldritchAltars.HandleSelectAltar(player, InstanceMapDevice.ReadSelectEldritchAltar(bytes))
-                : Task.FromResult(false));
+        GameEvents.Packet(InstanceMapDevice.SelectEldritchAltarId).Add(module.Manifest.Id, async (player, bytes) =>
+        {
+            if (bytes.Length < InstanceMapDevice.SelectEldritchAltarLength) return false;
+            var choice = InstanceMapDevice.ReadSelectEldritchAltar(bytes);
+            return await MemoryTears.SelectMemoryAltar(player, choice)
+                || await EldritchAltars.HandleSelectAltar(player, choice);
+        });
         GameEvents.RulesetEvent.Add(module.Manifest.Id, MavenWitnessing.OnRulesetEvent);
         GameEvents.Command(module.Manifest.Id, "atlas_unlock", "/atlas_unlock (dev: grant Atlas beacons, invitations and primordial keys)", async (player, args) =>
         {
@@ -457,6 +466,34 @@ public sealed class AtlasModule : IModule
 
 public static class AtlasFeature
 {
+    // Guaranteed Atlas encounters bypass the random league gate in boss arenas.
+    // Use destination ids, since tier zero and recipe destinations also include non-boss areas.
+    internal static bool IsBossDestination(string id) => id is
+        MavenWitnessing.MavenHubAreaId or MavenWitnessing.MavenBossAreaId
+        or EldritchInfluence.TangleMiniBossArea or EldritchInfluence.CleansingMiniBossArea
+        or EldritchInfluence.CleansingBossArea or EldritchInfluence.TangleBossArea
+        or MemoryTears.MomentOfTraumaArea or MemoryTears.MomentOfLonelinessArea or MemoryTears.MomentOfReverenceArea
+        or "MapWorldsMemoryBoss1_Uber" or "MapWorldsMemoryBoss2_Uber" or "MapWorldsMemoryBoss3_Uber"
+        or "MapWorldsShapersRealm" or "MapAtlasShapersRealm" or "MapWorldsElderArena" or "MapWorldsElderArenaUber"
+        or "MapAtziri1" or "MapAtziri2" or "Synthesis_MapBoss" or "AtlasExilesBoss5"
+        or "AtlasExilesBoss1" or "AtlasExilesBoss2" or "AtlasExilesBoss3" or "AtlasExilesBoss4"
+        or "AtlasExilesBoss1Uber" or "AtlasExilesBoss2Uber" or "AtlasExilesBoss3Uber" or "AtlasExilesBoss4Uber"
+        or "MavenAtlasExile1" or "MavenAtlasExile2" or "MavenAtlasExile3" or "MavenAtlasExile4"
+        or "MavenElderGuardian1" or "MavenElderGuardian2" or "MavenElderGuardian3" or "MavenElderGuardian4"
+        or "AbyssLeagueBoss3" or "AzmeriLeagueBoss" or "BetrayalMastermindFight" or "ChayulaLeagueTowerBoss"
+        or "FaridunLeagueBoss" or "HarvestLeagueBoss" or "UltimatumArenaEndgame" or "MapWorldsUltimatumBossArena"
+        or "3_ProphecyBoss" or "SettlersBossFallenStar" or "SettlersBossPirateCove" or "SettlersBossAlleyway"
+        or "BestiaryLeague_TigerBoss" or "BestiaryLeague_CrabBoss" or "BestiaryLeague_ScorpBoss" or "BestiaryLeague_BirdBoss"
+        || id.StartsWith("MapWorldsElder_", StringComparison.Ordinal);
+
+    // Only passive bonuses are present here. Invitation modifiers and scripted rewards are applied separately.
+    internal static void FilterArenaEncounters(string areaId, Dictionary<uint, int> atlas)
+    {
+        if (!IsBossDestination(areaId)) return;
+        atlas.Remove(Stat.MapNumExtraStrongboxes);
+        atlas.Remove(Stat.MapSpawnExtraTormentSpirits);
+    }
+
     /// <summary>Saved QuestFlags only. SessionQuestFlags (PickUpMavenAlteration, HaveTangleMapDeviceAlteration, …)
     /// are never written to the save: granting them on every area re-fires the client's "beacon complete" toast.</summary>
     internal static readonly string[] UnlockFlags =
@@ -1117,6 +1154,7 @@ public static class AtlasFeature
         });
         if (!accepted) return;
         ScryOffers.Remove(player);
+        await global::Game.AwardAchievementItem(player, "DeepwaterDivinationCards1_4");
         await SendScryPairs(player, data);
         if (player.Layout.Id == AtlasAnomalies.NamelessSeerArea)
             await AtlasAnomalies.ConsumeAnomaly(player, 1836);
@@ -1269,7 +1307,7 @@ public static class AtlasFeature
         var stash = global::Game.StashOf(player);
         var data = WorldOf(PlayerOf(player)).AccountData;
         AstrolabesAndVaults.NodeApplyOutcome applyOutcome = default;
-        var inventoryUpdate = Saves.Atomically<byte[]?>(() =>
+        var result = Saves.Atomically<(byte[] InventoryUpdate, bool Scried)?>(() =>
         {
             var (spot, used) = global::Game.Locate(items, stash, req.InventoryId, req.ItemId);
             if (used is null || used.Item.StackSize == 0 || (requiredType.HasValue && used.Item.TypeHash != requiredType)) return null;
@@ -1282,6 +1320,7 @@ public static class AtlasFeature
                     && !(spot.Row == PlayerInventories.ExpandedInventory && ExpandedInventoryGranted(player)))) return null;
 
             var itemType = ItemsFor(player).ByHash(used.Item.TypeHash);
+            bool scried = false;
             switch (itemType?.Id)
             {
                 case ScryingOrb:
@@ -1289,7 +1328,9 @@ public static class AtlasFeature
                         || AtlasProgress.FindByAreaHash16(origin) is not { IsNormalMap: true } source
                         || !source.AreaHashes.Contains(origin) || source.Id == node.Id) return null;
                     var completed = AtlasProgress.Completed(data);
-                    if (!completed.Contains(source.Id) || !completed.Contains(node.Id) || !AtlasProgress.SetScry(data, source, node)) return null;
+                    if (!completed.Contains(source.Id) || !completed.Contains(node.Id)) return null;
+                    scried = AtlasProgress.ScryTarget(data, source) != node.Id;
+                    if (!AtlasProgress.SetScry(data, source, node)) return null;
                     break;
                 case ScouringOrb:
                     if (!AtlasProgress.RemoveScry(data, node)) return null;
@@ -1313,14 +1354,15 @@ public static class AtlasFeature
                 if (remaining is null) throw new InvalidOperationException("Atlas currency disappeared during its transaction");
             }
             uint revision = spot.Tab is int t ? stash.NextRevision(t) : items.NextRevision(spot.Row);
-            return InstanceItems.InventoryChange(req.InventoryId, revision, [used.Id], remaining is null ? [] : [remaining]);
+            return (InstanceItems.InventoryChange(req.InventoryId, revision, [used.Id], remaining is null ? [] : [remaining]), scried);
         });
-        if (inventoryUpdate is null)
+        if (result is not { } applied)
         {
             if (applyOutcome.Label is { Length: > 0 }) await PlayerOf(player).Tell($"Failed to apply item: {applyOutcome.Label}");
             return;
         }
-        await Send(player, inventoryUpdate, $"0x00bf consume Atlas currency on {node.Name}");
+        if (applied.Scried) await global::Game.AwardAchievementItem(player, "DeepwaterDivinationCards1_4");
+        await Send(player, applied.InventoryUpdate, $"0x00bf consume Atlas currency on {node.Name}");
         if (applyOutcome.Kind != AstrolabesAndVaults.NodeApplyKind.None)
             await AstrolabesAndVaults.NotifyApplied(player, applyOutcome);
         else

@@ -17,7 +17,10 @@ public static partial class Game
         var triggers = new List<BlockTrigger>();
         foreach (var grant in grants)
         {
-            if (!grant.Support || !rules.TriggersOnBlock(skills.EffectStats(grant.Effect, grant.Level))) continue;
+            if (!grant.Support) continue;
+            var stats = skills.EffectStats(grant.Effect, grant.Level);
+            if (!(stats.Any(s => s.Item1 == Stat.TriggerEffectGroupOnBlock && s.Item2 != 0)
+                || rules.TriggersOnBlock(stats))) continue;
             var sockets = PlayerSkillSourcesNow(player)
                 .Where(s => s.SourceGem is not null && s.Identity.Host == grant.Host).OrderBy(s => s.Identity.Socket).ToArray();
             if (sockets.Length != 0) triggers.Add(new(grant, sockets));
@@ -30,9 +33,13 @@ public static partial class Game
     static void CastSocketedSpellOnBlock(Player player, double now, SpawnedMonster? attacker)
     {
         var rules = ItemEffectRules.For(player);
-        if (!rules.HasBlockRules || !CurrentGameWork || player.Closed || player.LeavingArea || player.Paused
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused
             || player.PlayerLife == 0 || player.PendingTransfer is not null) return;
-        foreach (var trigger in EquippedBlockTriggers(player, rules))
+        // A support grant can carry trigger_effect_group_on_block directly even when no fx block rule exists;
+        // EquippedBlockTriggers already checks both the grant stat and rules.TriggersOnBlock.
+        var triggers = EquippedBlockTriggers(player, rules);
+        if (triggers.Length == 0) return;
+        foreach (var trigger in triggers)
         {
             if (InTown(player)) return;
             var state = LinkedTriggersOf(player);

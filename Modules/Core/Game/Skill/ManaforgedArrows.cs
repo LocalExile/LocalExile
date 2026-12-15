@@ -6,15 +6,8 @@ public static partial class Game
         public long ManaSpent;
     }
 
-    static bool ManaforgedAttackExecutable(Player player, ushort skillId, SupportedGem gem)
-    {
-        if (gem.Stats.GetValueOrDefault(Stat.SupportManaforgedArrowsManaCostPctThreshold) <= 0) return false;
-        var skills = SkillsFor(player);
-        return skills.IsAttack(gem.Effect) && !skills.IsChannelled(gem.Effect)
-            && PlacedKind(gem) is (false, false) && !IsTotemSkill(player, skillId)
-            && gem.Supports.Count(s => s.Effect.Added.Contains(36)) == 1
-            && skills.VaalBudget(gem.Effect, gem.Level) is null && TriggerPayloadAvailable(player, gem);
-    }
+    static bool ManaforgedAttackExecutable(Player player, ushort skillId, SupportedGem gem) =>
+        TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.ManaforgedAttack);
 
     // Player payments include a bow attack's placement cost. A totem, trap or mine executing its payload has no
     // player payment, and the Manaforged Arrows release itself cannot charge another link.
@@ -52,7 +45,7 @@ public static partial class Game
                 && player.PendingTransfer is null && player.PlayerLife > 0 && WeaponProfileFor(player, activeSet: true).Bow
                 && SameTriggerSource(gem, SupportedSkill(player, skill.Id));
             if (TryReleaseAutomaticPayload(player, session, skill.Id, gem, support, aim, Current, now,
-                "Manaforged Arrows", out _))
+                "Manaforged Arrows", out _, family: TriggerSourceFamily.ManaforgedAttack))
                 counter.ManaSpent = 0;
         }
 

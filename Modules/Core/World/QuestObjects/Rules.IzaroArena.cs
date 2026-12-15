@@ -34,6 +34,18 @@ static partial class QuestobjectsRules
         public readonly List<(IzaroEffects.Effect Effect, AreaPopulation.RoomObject At, string CarriedId, uint Railing)> CarriedSpawns = [];
     }
 
+    internal static bool LethalTrinket(Player player, SpawnedMonster monster)
+    {
+        if (!IzaroArenas.TryGetValue(player, out var arena) || arena.Over) return false;
+        int row = arena.Lieutenants.Any(s => s.Monster == monster) ? 0
+            : arena.Gargoyles.Any(s => s.Monster == monster) ? 1
+            : arena.Portals.Any(s => s.Monster == monster) ? 7 : -1;
+        if (row >= 0) return LabyrinthDay.ChangeTrinket(player.Character.Name, row, false);
+        if (arena.Idols.FirstOrDefault(s => s.Monster == monster) is { Up: true } idol
+            && LabyrinthDay.ChangeTrinket(player.Character.Name, 5, false)) idol.Frozen = true;
+        return false;
+    }
+
     static readonly ConditionalWeakTable<Player, IzaroArena> IzaroArenas = new();
 
     // The arena's small elevators (lowered), its mechanic on them, and what the run's earlier trials left: in the arena's

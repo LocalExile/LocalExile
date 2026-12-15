@@ -113,7 +113,7 @@ public static partial class Game
         var stats = CharacterPlayerStats(player);
         var rage = player.Rage.Read(VaalResourceTime(player), RageStats.Inputs(player, n => RageStat(stats, n)));
         if (player.PlayerMana < plan.Mana || plan.Life > 0 && player.PlayerLife <= plan.Life
-            || rage.Current < plan.Rage || plan.FireSacrifice is { Total: 0 }) return false;
+            || rage.Spendable < plan.Rage || plan.FireSacrifice is { Total: 0 }) return false;
         if (plan.Souls == 0) return true;
         RefreshVaalSouls(player);
         var definition = SkillsFor(player).VaalBudget(plan.Effect, SupportedSkill(player, plan.Skill).Level)!.Value;

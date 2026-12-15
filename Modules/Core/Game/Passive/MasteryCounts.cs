@@ -26,7 +26,7 @@ public static class MasteryCounts
     /// and drops the Life Mastery's more Life while fewer than six Life masteries are allocated. Returns the
     /// attributes added, for the wide attribute view.</summary>
     public static List<(uint Attribute, long Value)> Apply(Dictionary<uint, int> passives, IEnumerable<ushort> nodes,
-        PassiveTree tree)
+        PassiveTree tree, bool deferRecharge = false)
     {
         var added = new List<(uint, long)>();
         bool lifeMore = passives.ContainsKey(Stat.LifeMasteryCountMaximumLifePlusPctFinal);
@@ -52,7 +52,8 @@ public static class MasteryCounts
             {
                 passives[Stat.NumberOfDifferentMasteries] = distinctMasteries;
                 foreach (var (perDifferent, target) in PerDifferentMasteryStats)
-                    if (passives.GetValueOrDefault(perDifferent) is int value and not 0)
+                    if ((!deferRecharge || target != Stat.EnergyShieldRechargeRatePlusPct)
+                        && passives.GetValueOrDefault(perDifferent) is int value and not 0)
                     {
                         long total = (long)value * distinctMasteries;
                         passives[target] = ActorScale.Saturate(passives.GetValueOrDefault(target) + total);
@@ -64,5 +65,19 @@ public static class MasteryCounts
                 .Any(e => e.Stats.Any(s => s.Key == Stat.LifeMasteryCountMaximumLifePlusPctFinal))) < LifeMasteriesNeeded)
             passives.Remove(Stat.LifeMasteryCountMaximumLifePlusPctFinal);
         return added;
+    }
+
+    internal static void ApplyRecharge(Dictionary<uint, int> passives, IEnumerable<ushort> nodes, PassiveTree tree)
+    {
+        int rate = passives.GetValueOrDefault(Stat.EnergyShieldRechargeRatePlusPctPerDifferentMastery);
+        if (rate == 0) return;
+        int distinct = passives.GetValueOrDefault(Stat.NumberOfDifferentMasteries);
+        if (distinct == 0)
+            distinct = nodes.Select(tree.Find).Where(node => node is { IsMastery: true })
+                .Select(node => node!.MasteryGroup).Distinct().Count();
+        if (distinct == 0) return;
+        passives[Stat.NumberOfDifferentMasteries] = distinct;
+        passives[Stat.EnergyShieldRechargeRatePlusPct] = ActorScale.Saturate(
+            passives.GetValueOrDefault(Stat.EnergyShieldRechargeRatePlusPct) + (long)rate * distinct);
     }
 }

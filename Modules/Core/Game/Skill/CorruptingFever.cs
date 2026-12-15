@@ -223,6 +223,20 @@ public static partial class Game
         && target.Effects[Stat.ImmuneToCorruptedBlood] == 0
         && target.Effects[Stat.CannotBeInflictedByCorruptedBlood] == 0;
 
+    internal static void ApplyStolenCorruptedBloodLocked(Player player, uint targetId, SpawnedMonster monster,
+        CorruptedBloodOnHit? effect)
+    {
+        if (effect is not { Seconds: > 0, AverageHitPercentPerMinute: > 0 } || monster.EntranceGrace
+            || !CanInflictAreaCorruptedBlood(monster)) return;
+
+        // A stolen monster modifier has no skill hit range of its own. Use the existing level-scaled burst base.
+        double averageDamage = Monsters.BaseDamage(player.Pools.Level) ?? 10;
+        double dps = averageDamage * effect.AverageHitPercentPerMinute / 6000d;
+        if (dps > 0)
+            ApplyMonsterCorruptedBloodLocked(player, targetId, monster, 0, effect.Stacks, dps, effect.Seconds,
+                ProjectileWorldTime(player), default);
+    }
+
     static void ApplyMonsterCorruptedBloodLocked(Player player, uint targetId, SpawnedMonster monster,
         ushort skill, int count, double dps, double seconds, double now, KillLootSupport loot)
     {

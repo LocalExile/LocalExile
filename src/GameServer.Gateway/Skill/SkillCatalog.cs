@@ -39,6 +39,7 @@ public sealed class SkillCatalog
         _activeSkillOfEffect = LoadActiveSkillOfEffect();
         _projectileContacts = LoadProjectileContacts();
         _projectiles = LoadProjectiles();
+        _projectileAttachments = LoadProjectileAttachments();
         _projectileAos = LoadProjectileAos();
         _projectileClips = LoadProjectileClips();
         _monsterContacts = LoadMonsterContacts();
@@ -1322,6 +1323,30 @@ public sealed class SkillCatalog
         foreach (var r in d)
             if (r.Text("Id") is { } id)
                 result.TryAdd(id, r.IntOrNull("ProjectileSpeed") is int v ? v : 0);
+        return result;
+    }
+
+    /// <summary>The client's arrow attachment chances from a Projectiles.dat row: % chance to stick in a target
+    /// (__col17), in terrain (__col18), or to bounce off a target (__col20) or terrain (__col24). The client's arrow
+    /// terminal presentation reads these and divides the terrain chances by 1 + terrain_arrow_attachment_chance_reduction_+%
+    /// / 100 (3.29.3c client 0x141376850). Null when the row has no stuck arrow art.</summary>
+    public sealed record ProjectileAttachmentChances(int TargetStickChance, int TerrainStickChance,
+        int TargetBounceChance, int TerrainBounceChance);
+
+    public ProjectileAttachmentChances? ProjectileAttachment(string id) =>
+        _projectileAttachments.TryGetValue(id, out var chances) ? chances : null;
+
+    private readonly Dictionary<string, ProjectileAttachmentChances> _projectileAttachments;
+
+    Dictionary<string, ProjectileAttachmentChances> LoadProjectileAttachments()
+    {
+        var result = new Dictionary<string, ProjectileAttachmentChances>();
+        if (ClientTables.TableOrNull("Projectiles") is not { } d) return result;
+        static int Chances(ClientRow r, string key) => Math.Clamp(r.IntOrNull(key) ?? 0, 0, 100);
+        foreach (var r in d)
+            if (r.Text("Id") is { } id && r.Texts("Stuck_AOFile").Length > 0)
+                result.TryAdd(id, new(Chances(r, "__col17"), Chances(r, "__col18"),
+                    Chances(r, "__col20"), Chances(r, "__col24")));
         return result;
     }
 

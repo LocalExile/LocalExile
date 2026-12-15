@@ -94,6 +94,7 @@ static partial class QuestobjectsRules
         if (!IzaroArenas.TryGetValue(player, out var arena) || arena.Statues.FirstOrDefault(s => s.Id == id) is not { } slot) return;
         if (slot.State != IzaroStatues.On) return;
         await TurnIzaroStatue(player, arena, slot, on: false);
+        if (LabyrinthDay.ChangeTrinket(player.Character.Name, 2, false)) return;
         int generation = slot.Generation;
         var layout = player.Layout;
         _ = AreaFrames.Start(async () =>

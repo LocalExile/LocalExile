@@ -25,7 +25,16 @@ static partial class QuestobjectsRules
         // ESTIMATE: retain two base rolls, specialising only pools named by the chest's own mods.
         for (int i = 0; i < 2; i++)
         {
-            if (S(Stat.ChestGemsDropWithExperience) != 0)
+            if (type == SilverPrefix + "SkillGems")
+                Add(drops.GemDrop(level, rng, context: context));
+            else if (type == SilverPrefix + "Unique1")
+                Add(drops.UniqueDrop(level, rng, itemLevel: itemLevel, inMap: false, context: context));
+            else if (type == SilverPrefix + "CorruptedVaal")
+            {
+                if (drops.GemDrop(level, rng, context: context) is { } gemDrop)
+                    Add(gemDrop with { Item = gemDrop.Item with { Corrupted = true } });
+            }
+            else if (S(Stat.ChestGemsDropWithExperience) != 0)
             {
                 if (drops.GemDrop(level, rng, context: context) is not { } drop) continue;
                 var item = drop.Item;

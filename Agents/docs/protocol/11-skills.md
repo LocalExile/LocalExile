@@ -1907,6 +1907,10 @@ source size + target size + 2, even without a hit roll. The server uses that geo
 knockback-immunity guards and queued position update; native displacement speed is not reproduced.
 The `leap_slam_always_knockback_within_range` inner-circle argument reaches an empty default-client callback
 (`0x1419fdce0`, vtable +0x530), so it does not establish the server's complete forced-knockback policy.
+Server policy: a landing hit whose skill carries `leap_slam_always_knockback_within_range` forces knockback on every
+enemy hit inside the landing radius (the quality/area-scaled hit radius, with no chance roll), using the ordinary
+knockback immunity, distance, direction and native 0x1af presentation rules. The pre-hit occupancy displacement
+(`LeapSlamDisplaceOccupants`) stays separate and unchanged; Vaal Ground Slam does not carry the stat.
 Named movement-blocking regions and the native special-field landing gate also remain outside the server model.
 
 
@@ -3109,22 +3113,31 @@ loot chance (0x4b75) or `open_nearby_chests_on_warcry` (0x4b74) is set.
 That scan lists Chest objects and eligible corpses with a delay of distance / radius × 0.22 s and counts living
 hostiles' power; which code consumes the list was not traced, so the server's removals and life updates stand.
 - Corpse explosion (`nearby_corpses_explode_dealing_%_maximum_life_physical_damage_on_warcry`): every corpse in the
-  radius explodes once.
+  radius explodes once. The eligible corpses are snapshotted at the release and each detonates after
+  `distance / radius × 0.22 s` (the client's wave scan delay), re-checking that it is still the same unconsumed corpse
+  when the wave reaches it.
   A corpse is a dead monster at zero Life whose Life type allows corpse use (`MonsterLifeData.IsUsableAsCorpse`) and
   that no explosion has consumed (`SpawnedMonster.CorpseConsumed`).
   The corpse is removed (S→C 0x2bd) and leaves `Player.Monsters`, so no later removal sends it again.
   The explosion hits living hostile monsters within 22 cells of it (PoB `EnemyExplode`, grown by area of effect) for
-  the percentage of the corpse's maximum Life as physical damage, scaled by the player's `damage_+%`,
+  the percentage of the corpse's maximum Life as physical damage plus the player's global flat added damage
+  (`DamageStats.AddGlobalBaseDamage` through the shared `WarcryCorpseDamage`), scaled by the player's `damage_+%`,
   `physical_damage_+%`, `area_damage_+%` and Frenzy Charge more damage (poewiki Explode).
   Then the player's global conversion and gain as extra apply (`DamageStats.Conversion` without the attack- and
   spell-only lines), after the increases as in every server hit.
-  It is neither an attack nor a spell: no block or evasion, and its base critical strike chance is 0%.
+  It is neither an attack nor a spell: no block or evasion, and its base critical strike chance is 0% before flat
+  added base chance (`CorpseExplosionRolls`; increases, more chance modifiers, double/triple damage and the target's
+  critical modifiers apply). On-hit effects run through the shared secondary-explosion pipeline: elemental ailments,
+  poison, blind, curses, exposure, wither, taunt, ignite (`IgniteOnHitLocked`) and stun (`OwnerStun`).
   Kills go through `MonsterKilled`.
   Each consumed corpse gets an effect object with the generic gore burst
   (`Metadata/Effects/Spells/monsters_effects/gore_explode/gore_explosion_no_gibs.ao`) for 2 s; the art the native
   warcry wave plays is not traced, so this choice is unverified.
-  Not modelled: global flat added damage and flat critical strike chance, which the wiki's Explode page says apply to
-  non-skill explosions; on-hit effects and the 0.22 s wave delay.
+  The same secondary-explosion damage, critical, on-hit and corpse helper is used by Infernal Cry's on-death fire
+  explosion (which is not wave-delayed: it detonates at the marked monster's death time while the mark lasts), and by
+  other skill corpse explosions. The 0.22 s scan delay is now modelled for corpse loot (`DropCorpseLoot`): the
+  corpse's flag is set when the wave reaches it, so a corpse consumed on the way drops nothing, and of overlapping
+  cries only the first to arrive rolls. The delay for chests is still not modelled.
 - Chests (`open_nearby_chests_on_warcry`): the quest chests the server has (the Twilight Strand support gem chest and
   the Mud Flats Rhoa Nests) open through the same core as walking up to them, which saves first.
 
@@ -3371,9 +3384,10 @@ BuffDefinitions row 1873 is `trauma`, with a countdown and stack count. The nati
   kills feed "1% increased Rarity of Items found per X Rampage Kills" (whole groups of X); the melee-hit source grants
   stacks on hits. The "on Rampage threshold" modifiers trigger once per tier crossed (life recovery, dispelling
   ailments, physical damage immunity, phasing); per-stack area (per 25 kills) and Chain Hook / Shield Charge attack
-  speed (per 10) count, and a kill grants the extra Vaal Soul during a streak. Not modelled: the threshold smoke cloud,
-  Unholy Might, the frenzy charge every 50 kills, starting at maximum endurance charges and losing them at the end, map
-  and leaguestone Rampage modifiers, and Soulthirst's loss of eaten souls on flask use.
+  speed (per 10) count, and a kill grants the extra Vaal Soul during a streak. The threshold smoke cloud, Unholy Might,
+  the frenzy charge every 50 kills and starting at maximum Endurance Charges are modelled, and Wyrmsign loses every
+  Endurance Charge when the streak ends (`Stat.LoseEnduranceChargesOnRampageEnd`). Not modelled: map and leaguestone
+  Rampage modifiers, and Soulthirst's loss of eaten souls on flask use.
 - **Flesh and Stone and Blood and Sand** share one persisted stance (`AuraCatalog.FleshAndStone*`): recasting switches
   both without releasing reservation, and `/auras off <name|effectId|all>` turns them off. Blood and Sand changes melee
   area damage and area; Flesh and Stone uses the gem's distance-dependent more physical hit damage and less incoming hit
