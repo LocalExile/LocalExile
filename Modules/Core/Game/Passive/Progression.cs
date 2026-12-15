@@ -1450,6 +1450,8 @@ public static partial class Game
         flagReads.MarkRead("_while_you_have_avatar_of_fire");
         flagReads.MarkRead("_while_affected_by_elusive");
         flagReads.MarkRead("source_onslaught");
+        if (phaseInputs.GetValueOrDefault(Stat.GainOnslaughtDuringSoulGainPrevention) != 0)
+            flagReads.MarkRead(DuringSoulGainPrevention);
         flagReads.MarkRead("_if_changed_stance_recently");
         flagReads.MarkRead("_while_no_life_is_reserved");
         flagReads.MarkRead("_while_no_mana_reserved");
@@ -1824,6 +1826,10 @@ public static partial class Game
                     sources[Stat.BaseSpellSuppressionChancePct] = ActorScale.Saturate(
                         (long)sources.GetValueOrDefault(Stat.BaseSpellSuppressionChancePct) + perDagger);
         ApplyRecentItemBonuses(sources, recentAmounts);
+        if (sources.GetValueOrDefault(Stat.PhysicalDamageReductionRatingDuringSoulGainPrevention) is int preventionArmour and not 0
+            && conditionFlags.GetValueOrDefault(DuringSoulGainPrevention))
+            sources[Stat.BasePhysicalDamageReductionRating] = ActorScale.Saturate(
+                (long)sources.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating) + preventionArmour);
         player.StatSourcesCache = new(sourcesKey with { Before = inactive }, new(sources), attributes, inactive, wornItems,
             extraModsRev, grantedPassivesRev, reqAttrRev)
         {
