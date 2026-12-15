@@ -40,9 +40,17 @@ public static partial class Game
             extraKillIiq: minionGearIiq, extraKillIir: minionGearIir, killerId: slayer != 0 ? slayer : fighter?.Id ?? source?.ObjectId ?? 0, destroyCorpse: destroyCorpse);
         if (!damageOverTime && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
             ReleaseIntuitiveLinkLocked(player, fighter, monster.Walk.Position(now), now);
-        if (hit.Life == 0 && !damageOverTime && !secondary && monster.Hostile && fighter is { Definition.Kind: "Zombie" }
-            && ReferenceEquals(source, fighter.Monster))
-            ResolveZombieKillExplosionLocked(player, id, monster, fighter, now);
+        if (hit.Life == 0 && !secondary && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
+        {
+            if (!damageOverTime && fighter.Definition.Kind == "Zombie")
+                ResolveZombieKillExplosionLocked(player, id, monster, fighter, now);
+            if (fighter.Definition.Kind == "AnimatedGuardian" && (monster.ShockedAtDeath ?? monster.Ailments.ShockedAtDeath(now)))
+            {
+                int percent = fighter.Monster.Effects[Stat.ShockedEnemiesExplodeForPctLifeAsLightningDamage];
+                ResolveOwnedKillExplosionLocked(player, id, monster, fighter, now, DamageType.Lightning, percent,
+                    LightningExplosionAo, "guardian lightning kill explosion", KillExplosionRadius);
+            }
+        }
         if (hit.Life == 0 && source is not null) ResolveCursedMinionKillLocked(player, id, monster, source, skill, now);
         if (hit.Life == 0 && !damageOverTime && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
         {
