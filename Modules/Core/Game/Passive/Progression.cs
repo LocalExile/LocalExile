@@ -2609,6 +2609,7 @@ public static partial class Game
         player.Phasing = UtilityFlasks.Phasing(utilityStats);
         bool fixedCriticalMultiplier = EquipmentInput(Stat.CriticalStrikeMultiplierIs300) != 0;
         bool noExtraCriticalDamage = EquipmentInput(Stat.NoCriticalStrikeMultiplier) != 0
+            || EquipmentInput(Stat.CriticalStrikeMultiplierIs100) != 0 || EquipmentInput(Stat.VirtualCriticalStrikesDealNoExtraDamage) != 0
             || utilityStats.Any(row => row.Stat == Stat.NoCriticalStrikeMultiplier && row.Value != 0);
         if (player.God)
             bonus = bonus with { Strength = bonus.Strength + 1000, Dexterity = bonus.Dexterity + 1000, Intelligence = bonus.Intelligence + 1000,
