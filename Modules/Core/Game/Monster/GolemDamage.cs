@@ -350,6 +350,9 @@ public static partial class Game
                 linkEffect), 0, 100);
         }
         var damageToMitigate = PlayerDamageTaken.Shift(rolled, name => effects[name]);
+        damageToMitigate = PlayerDamageTaken.Avoid(damageToMitigate, name => effects[name], random, out var avoided,
+            projectile: projectileContact);
+        var landed = PlayerDamageTaken.Landed(rolled, name => effects[name], avoided);
         foreach (var (type, range) in damageToMitigate.Components)
         {
             if (effects.IsImmuneTo(type) || (elementalImmune && type is DamageType.Fire or DamageType.Cold or DamageType.Lightning)) continue;
@@ -518,7 +521,7 @@ public static partial class Game
                 var sourceEffects = source.Effects;
                 var settings = MergeMonsterModAilments(attack.Ailments, source);
                 double multiplier = critical ? MonsterCriticalDamageFactor(sourceEffects, CriticalReduction()) : 1;
-                GolemHostileAilmentsLocked(player, g, attacker, source, rolled, critical, !attack.Spell && !attack.Secondary, now,
+                GolemHostileAilmentsLocked(player, g, attacker, source, landed, critical, !attack.Spell && !attack.Secondary, now,
                     settings, (100 - prevented) / 100d, multiplier);
                 if (!attack.Secondary && mitigated.MinTotal > 0)
                 {
