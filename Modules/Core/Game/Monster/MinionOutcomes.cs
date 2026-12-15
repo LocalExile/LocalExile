@@ -97,7 +97,7 @@ public static partial class Game
         if (life <= 0 || body.Dead || body.Life == 0 || body.Life >= body.MaxLife || !GolemCurrent(player, fighter)
             || LifeRecovery.NonLeechBlocked(key => body.Effects[key])) return;
         body.Life = (uint)Math.Min(body.MaxLife, body.Life + life);
-        if (body.Life == body.MaxLife) MinionLifeLeeches.Remove(fighter);
+        if (body.Life == body.MaxLife) ClearMinionLifeLeechOnFullLocked(player, fighter, AreaTime(player));
         player.Minions.OutputQueue.Add(new([], null, fighter.Id, body, PlayerMinions.OutputKind.Life));
     }
 

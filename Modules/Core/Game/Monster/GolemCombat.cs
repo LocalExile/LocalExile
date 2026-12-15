@@ -120,7 +120,7 @@ public static partial class Game
         if (heal > 0 && m.Life < m.MaxLife)
         {
             m.Life = (uint)Math.Min(m.MaxLife, (long)m.Life + heal);
-            if (m.Life == m.MaxLife) MinionLifeLeeches.Remove(g);
+            if (m.Life == m.MaxLife) ClearMinionLifeLeechOnFullLocked(player, g, now);
             player.Minions.OutputQueue.Add(new([], null, g.Id, m, PlayerMinions.OutputKind.Life));
         }
         if (g.RecoveryFlasks is not null && m.Life == m.MaxLife)
