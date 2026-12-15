@@ -275,7 +275,7 @@ public static partial class Game
         {
             double now = AreaTime(player);
             foreach (var effect in player.UtilityFlaskEffects.All())
-                if (effect.Ends > now && effect.ItemId != item)
+                if (effect.Started <= now && effect.Ends > now && effect.ItemId != item)
                     chalice = Math.Max(chalice, effect.LocalStats?.GetValueOrDefault(ChaliceOtherFlaskCharges) ?? 0);
         }
         return FlaskCharges.GainMultiplier(local, character, ActorScale.Saturate((long)areaIncrease + chalice));
@@ -297,13 +297,13 @@ public static partial class Game
         var activeEffect = player.UtilityFlaskEffects.Of(flask.Id);
         local ??= FlaskLocalStats(player, flask.Item);
         if (local.GetValueOrDefault(ChaliceBlocksCharges) != 0
-            && player.UtilityFlaskEffects.FirstWithLocalStat(ChaliceBlocksCharges, effect => effect.Ends > now) is not null)
+            && player.UtilityFlaskEffects.HasActiveLocalStat(ChaliceBlocksCharges, now))
             return false;
         if (local.GetValueOrDefault(Stat.LocalUniqueSoulRipperFlaskCannotGainFlaskChargesDuringFlaskEffect) != 0
-            && player.UtilityFlaskEffects.FirstWithLocalStat(
-                Stat.LocalUniqueSoulRipperFlaskCannotGainFlaskChargesDuringFlaskEffect, effect => effect.Ends > now) is not null)
+            && player.UtilityFlaskEffects.HasActiveLocalStat(
+                Stat.LocalUniqueSoulRipperFlaskCannotGainFlaskChargesDuringFlaskEffect, now))
             return false;
-        bool running = activeEffect is not null && activeEffect.Ends > now;
+        bool running = activeEffect is not null && activeEffect.Started <= now && activeEffect.Ends > now;
         if (FlaskEnchantments.BlocksGain(local, running)) return false;
         var rules = LeagueFor(player).Rules;
         var catalog = ItemsFor(player);
@@ -423,9 +423,20 @@ public static partial class Game
     // and "Gain # Flask Charges when you take a Critical Strike" (local_recharge_on_take_crit).
     public static Task GainFlaskChargesWhenHit(Player player) => GainFlaskChargesWhenHit(player, critical: false);
 
-    public static Task GainFlaskChargesWhenHit(Player player, bool critical) =>
-        GainFlaskCharges(player, (_, local) => local.GetValueOrDefault(Stat.LocalFlaskGainXChargesWhenHit)
+    public static Task GainFlaskChargesWhenHit(Player player, bool critical)
+    {
+        // The character rolls once per received critical hit. Local gains still belong to each flask.
+        int bonus = 0;
+        if (critical)
+        {
+            var stats = PlayerStatValues(player);
+            int amount = stats.GetValueOrDefault(Stat.GainFlaskChargeWhenCritAmount);
+            if (amount > 0 && GameServer.Core.World.RandomRolls.Chance(stats.GetValueOrDefault(Stat.GainFlaskChargeWhenCritPct), 100, AreaRng(player)))
+                bonus = amount;
+        }
+        return GainFlaskCharges(player, (_, local) => (double)bonus + local.GetValueOrDefault(Stat.LocalFlaskGainXChargesWhenHit)
             + (critical ? local.GetValueOrDefault(Stat.LocalRechargeOnTakeCrit) : 0), "hit");
+    }
 
     // "Flasks gain # charges every 3 seconds" (FlaskCharges.PerThreeSeconds: every flask, utility, life, life on low life,
     // mana), every 3 s of the area's frames (a pause holds them) while the player's updates run.

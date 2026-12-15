@@ -79,9 +79,8 @@ public static class FlaskCharges
     /// <summary>The character's charges for dealing a critical strike: <paramref name="Chance"/>, "#% chance to gain a
     /// Flask Charge when you deal a Critical Strike" (gain_flask_chance_on_crit_%), and <paramref name="Sure"/>, "Gain #
     /// Flask Charges when you deal a Critical Strike" (recharge_flasks_on_crit, and
-    /// recharge_flasks_on_crit_while_affected_by_precision while Precision runs). Not these: gain_flask_charge_when_crit_%
-    /// / _amount are for taking a critical strike (monsters do not deal critical strikes here), and
-    /// gain_flask_charge_on_crit_chance_%_while_at_maximum_frenzy_charges needs frenzy charges, which do not exist here.</summary>
+    /// recharge_flasks_on_crit_while_affected_by_precision while Precision runs). Charge gains for taking a critical strike
+    /// are resolved by the incoming hit handler.</summary>
     public static (int Chance, int Sure) CritSources(Func<uint, int> character, bool precision) =>
         (character(Stat.GainFlaskChanceOnCritPct),
          character(Stat.RechargeFlasksOnCrit) + (precision ? character(Stat.RechargeFlasksOnCritWhileAffectedByPrecision) : 0));
@@ -105,10 +104,11 @@ public static class FlaskCharges
         Carry carry, double now, Func<int, int> roll)
     {
         var gains = new Dictionary<uint, double>();
-        if (character.Chance <= 0 && character.Sure <= 0 && !flasks.Any(f => f.Chance > 0 || f.Sure > 0)) return gains;
+        if (!flasks.Any(f => !f.Full && (character.Chance > 0 || character.Sure > 0 || f.Chance > 0 || f.Sure > 0))) return gains;
         if (!carry.TryCrit(now)) return gains;
         foreach (var f in flasks)
         {
+            if (f.Full) continue;
             if (f.Chance > 0 && roll(100) < f.Chance) gains[f.Id] = gains.GetValueOrDefault(f.Id) + 1;
             if (f.Sure > 0) gains[f.Id] = gains.GetValueOrDefault(f.Id) + f.Sure;
         }
