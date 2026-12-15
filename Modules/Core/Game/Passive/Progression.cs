@@ -1542,6 +1542,7 @@ public static partial class Game
         EmptySocketPools.ApplySocketedRedGemRecoup(equippedActive, catalog, sources);
         EmptySocketPools.ApplySocketedImmortalAmbition(equippedActive, catalog, sources);
         ApplySocketedGhastlyEyeBonuses(active, catalog, sources);
+        ApplySocketedEyeJewelHitModifiers(active, catalog, sources);
         int corruptedThreshold = sources.GetValueOrDefault(Stat.HalfPhysicalBypassesEsHalfChaosDamagesEsWhenXCorruptedItemsEquipped);
         bool shepherd = sources.GetValueOrDefault(Stat.KeystoneShepherdOfSoulsIfAtLeast4CorruptedItemsEquipped) != 0;
         bool everlasting = sources.GetValueOrDefault(Stat.KeystoneEverlastingSacrificeIfAtLeast6CorruptedItemsEquipped) != 0;
