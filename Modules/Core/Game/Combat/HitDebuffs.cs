@@ -493,11 +493,16 @@ public static partial class Game
         double until = now + seconds;
         if (fromTotem) monster.TotemHinderedUntil = Math.Max(monster.TotemHinderedUntil, until);
         else monster.HinderedUntil = Math.Max(monster.HinderedUntil, until);
-        if (regeneration < 0)
-            HinderRegeneration.GetOrCreateValue(monster).Add(now, until, 0 - Math.Max(-100, regeneration));
+        RecordHinderRegeneration(monster, now, until, regeneration);
         if (chaosTaken > 0)
             RecordHinderChaosTakenLocked(monster, now, seconds, chaosTaken);
         monster.PresentationChanged?.Invoke();
+    }
+
+    static void RecordHinderRegeneration(SpawnedMonster monster, double now, double until, int regeneration)
+    {
+        if (regeneration < 0)
+            HinderRegeneration.GetOrCreateValue(monster).Add(now, until, -Math.Max(-100, regeneration));
     }
 
     /// <summary>The shared Maim application for a surviving hostile hit. RandomRolls.Chance returns false without drawing
