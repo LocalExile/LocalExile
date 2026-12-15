@@ -23,12 +23,18 @@ static class HeistEscapeRoute
     public static async Task Show(Player p)
     {
         if (!HeistTables.IsMissionArea(p.Layout.Id, p.Layout.Hash) || IconRow.Value < 0 || AreaTransitionCatalog.LabelHash(LabelKey) is not { } label) return;
-        foreach (var (id, gate) in p.Layout.AreaTransitions)
+        var previous = Program.ViewOf.Value;
+        Program.ViewOf.Value = p;
+        try
         {
-            if (gate.Label != label) continue;
-            ushort icon = (ushort)(IconRow.Value + 1);
-            await SendWorldRecord(p, id, InstanceEntities.ComponentUpdate(id, MinimapIconComponent,
-                [0x01, (byte)icon, (byte)(icon >> 8)]), $"Heist escape route 0x{id:x} minimap icon {IconId}");
+            foreach (var (id, gate) in p.Layout.AreaTransitions)
+            {
+                if (gate.Label != label) continue;
+                ushort icon = (ushort)(IconRow.Value + 1);
+                await SendWorldRecord(p, id, InstanceEntities.ComponentUpdate(id, MinimapIconComponent,
+                    [0x01, (byte)icon, (byte)(icon >> 8)]), $"Heist escape route 0x{id:x} minimap icon {IconId}");
+            }
         }
+        finally { Program.ViewOf.Value = previous; }
     }
 }

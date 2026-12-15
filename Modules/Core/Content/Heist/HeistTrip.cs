@@ -173,6 +173,8 @@ static class HeistTrip
             await PlayerOf(player).Tell("The contract or your Rogue's Markers changed. Nothing was taken.");
             return true;
         }
+        player.ModuleWindow = null;
+        player.ModuleWindowAnchor = null;
         int signing = await HeistTravel.Retire(player);
         Open(module, player, plan, entry.Item, stats, token, signing, $"{cost} Markers paid", opening: true);
         return true;
@@ -212,6 +214,7 @@ static class HeistTrip
             // The layout went away since the caller's check (a module reload): end the retired signing as a failed build does.
             _ = AreaFrames.Start(async () =>
             {
+                if (!module.Lifetime.IsActive) return;
                 await HeistTravel.Abandon(player, signing);
                 await Unavailable(player, token);
             });
@@ -222,6 +225,7 @@ static class HeistTrip
         var state = SignLayout(player, plan, ticket);
         var mods = new MapMods(stats) { MapRarity = item.Rarity, Corrupted = item.Corrupted };
         var generate = Prepare(player, plan, mods, plugin, state);
+        var instance = player.Instance;
         bool hardMode = !plan.Blueprint && LeagueFor(player).HardMode;
         _ = AreaFrames.Start(async () =>
         {
@@ -232,6 +236,7 @@ static class HeistTrip
                 module.Log($"{CharacterName(player)}: Heist layout failed: {ex.Message}");
                 built = null;
             }
+            if (!module.Lifetime.IsActive) return;
             if (built is not uint seed)
             {
                 await HeistTravel.Abandon(player, signing);
@@ -253,10 +258,7 @@ static class HeistTrip
             {
                 Map = run, Seed = seed, TransitionType = InstanceTransfer.TransitionMapPortal,
             };
-            player.ModuleWindow = null;
-            player.ModuleWindowAnchor = null;
-            await PlayerOf(player).Send(InstanceHeist.HubTarget(HeistModule.HubRules, area), "Heist signed destination");
-            await HeistTravel.Sign(player, transfer, signing, token, opening);
+            await HeistTravel.Sign(player, instance, transfer, signing, token, opening, module.Lifetime);
         });
     }
 
@@ -268,14 +270,10 @@ static class HeistTrip
     // HeistHubRules (Rulesets row 106): the client's MissionEntryPortal reports itself to it (heist_portal_created) and
     // labels itself with the WorldAreas row the ruleset holds, else "Heist Location". 0x2c9 mode 1 (u16 WorldAreas hash)
     // sets that row and relabels the portal (reader 0x14168fdc0, label 0x14168fc60).
-    static byte? hubRules;
-    static byte? HubRules => hubRules ??= ClientTables.TableOrEmpty("Rulesets")
-        .FirstOrDefault(r => r.Text("Id") == "HeistHubRules") is { Table: not null } row && row.Index <= byte.MaxValue ? (byte)row.Index : null;
-
     internal static async Task LabelPortal(Player player, ushort area)
     {
-        if (HubRules is byte rules && HeistTables.IsRogueHarbour(player.Layout.Id))
-            await Send(player, InstanceRulesets.Data(rules, [1, (byte)area, (byte)(area >> 8)]),
+        if (HeistTables.IsRogueHarbour(player.Layout.Id))
+            await PlayerOf(player).Send(InstanceHeist.HubTarget(HeistModule.HubRules, area),
                 $"0x02c9 HeistHubRules mission portal area {AreaTransitionCatalog.NameOf(area) ?? area.ToString()}");
     }
 
@@ -286,7 +284,7 @@ static class HeistTrip
         travel.Register(id);
         // A kept signature's portal stands in the harbour across visits; one planned in an earlier session or module load
         // is planned again on the owner's next harbour arrival.
-        GameEvents.PlayerEntered.Add(id + ".signature", async player =>
+        GameEvents.PlayerEntered.Add(id, async player =>
         {
             if (HeistTables.IsRogueHarbour(player.Layout.Id) && HeistSignature.Kept(player) is { } kept
                 && !HeistTravel.Keeps(player, kept.Token))
@@ -300,7 +298,6 @@ static class HeistTrip
         GameEvents.AreaHeader.Add(id, p => MapRunOf(p) is { } run && p.Layout.Hash == run.Area.Hash16
             && Plan(run)?.WingStats() is { } groups ? new AreaHeader(null, null) { GroupedStats = groups } : null);
         GameEvents.PortalBlocked.Add(id, player => Plan(MapRunOf(player)) is not null);
-        GameEvents.AreaRuleset.Add(id, player => HubRules is byte rules && HeistTables.IsRogueHarbour(player.Layout.Id) ? (rules, null) : null);
         GameEvents.ArrivalSpot.Add(id, (player, kind) => kind == ArrivalOutsideLaunch && HeistTables.IsRogueHarbour(player.Layout.Id)
             ? OutsideLaunch(player) : null);
         GameEvents.PlayerEntered.Add(id, async player =>

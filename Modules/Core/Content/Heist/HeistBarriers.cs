@@ -219,6 +219,14 @@ static class HeistBarriers
         return true;
     }
 
+    // Re-blocks a closed doorway if an in-flight ram fails or aborts before the door breaks.
+    public static async Task RestoreDoorway(Player p, uint id)
+    {
+        if (!Areas.TryGetValue(p.Instance, out var area) || !area.Sites.TryGetValue(id, out var site)
+            || !site.Blocks || p.Instance.HasState(site.Key)) return;
+        await Blockage(p, site, true);
+    }
+
     public static async Task Show(Player p, HeistContractPlan plan, bool alarm)
     {
         var instance = p.Instance;
@@ -444,7 +452,7 @@ static class HeistBarriers
 
         async Task Complete(Player player)
         {
-            if (!Current() || !instance.SetState(site.Key)) return;
+            if (!Live() || !instance.SetState(site.Key)) return;
             await Update(player, plan, site, mission.LockdownFinished, false);
             if (site.Room > 0) await HeistHazards.DoorOpened(player, site.Wing, site.Room);
             if (site.Shape.Components == Dial)

@@ -56,17 +56,15 @@ public static class HeistProgress
     {
         var stash = PersonalStashOf(player);
         var raw = stash.ModuleData(ModuleDataKey);
-        if (string.IsNullOrEmpty(raw)) return new ProgressData();
-        try
+        ProgressData data;
+        if (string.IsNullOrEmpty(raw)) data = new ProgressData();
+        else
         {
-            var data = JsonSerializer.Deserialize<ProgressData>(raw, Json) ?? new ProgressData();
-            data.Normalize();
-            return data;
+            try { data = JsonSerializer.Deserialize<ProgressData>(raw, Json) ?? new ProgressData(); }
+            catch (JsonException) { data = new ProgressData(); }
         }
-        catch (JsonException)
-        {
-            return new ProgressData();
-        }
+        data.Normalize();
+        return data;
     }
 
     public static ProgressData Update(Player player, Action<ProgressData> mutate)

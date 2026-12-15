@@ -346,6 +346,7 @@ static partial class HeistWingGuards
     // Keep only the rogue attacks, with their own client cooldowns. As for
     // Einhar, minimum range is measured to the player by the kit selector.
     const string VinderiExplosionArt = "Metadata/Effects/Spells/monsters_effects/league_heist/vinderi/explosion.ao";
+    static readonly ConcurrentDictionary<int, byte> RegisteredContactEffects = new();
 
     static MonsterKitSkill[] CombatKit(Player p, MonsterCatalog.Variety type, byte level, Dictionary<uint, int> gear)
     {
@@ -379,6 +380,7 @@ static partial class HeistWingGuards
                 damageEffect = explosion;
                 // The explosion's own art (its row names none; the effect file sits by Vinderi's).
                 MinionContactArt[k.Effect] = VinderiExplosionArt;
+                RegisteredContactEffects[k.Effect] = 0;
             }
             if (!added.IsZero)
             {
@@ -406,7 +408,7 @@ static partial class HeistWingGuards
             .Select((k, i) => k with { MinRange = 0, Attack = Attack(k, i) })];
     }
 
-    static async Task Companion(Player player, HeistContractPlan plan, byte hired)
+    static async Task Companion(Player player, HeistContractPlan plan, byte hired, (int X, int Y)? spawnAt = null)
     {
         var instance = player.Instance;
         string slot = CompanionSlot(plan, hired);
@@ -427,9 +429,9 @@ static partial class HeistWingGuards
         Dictionary<uint, int> gear = plan.Wing.Crew.Contains(hired)
             ? HeistCrew.Combat(player, plan, escaping: false, hired) : [];
         var kit = CombatKit(player, type, level, gear);
-        // Kurai's finale and the job actions are Actor skills, never selectable attacks. The job actions are the
-        // client's HeistLockPick channel (it times and draws the job bar and takes the 2 s hit setback) and the ram
-        // through a strength door (HeistJobs.IsJobSkill).
+        // Kurai's finale, the job actions, Huck's warcry and Vinderi's triggered explosion are Actor skills, never
+        // selectable attacks. The job actions are the client's HeistLockPick channel (it times and draws the job bar
+        // and takes the 2 s hit setback) and the ram through a strength door (HeistJobs.IsJobSkill).
         var skills = SkillsFor(player);
         List<GrantedSkill> actor = [.. BossKits.SkillsOf(player, type, level, kit)];
         int added = 0;
@@ -443,9 +445,24 @@ static partial class HeistWingGuards
         }
         if (plan.Quest?.Index == 33 && hired == 10 && type.Row == 8776) Grant(HeistQuest.KuraiExecute);
         foreach (int effect in type.GrantedEffects ?? [])
-            if (HeistJobs.IsJobSkill(effect)) Grant(effect);
+            if (HeistJobs.IsJobSkill(effect) || IsHuckCry(player, effect)) Grant(effect);
+        // Vinderi's swing sets off his triggered explosion where it lands: the
+        // client draws it only as that granted skill's triggered action.
+        int explosion = skills.EffectRow("GAHeistVinderiTriggeredExplosion");
+        if (explosion >= 0 && (type.GrantedEffects ?? []).Contains(explosion))
+        {
+            ushort explosionSkill = (ushort)(0x4000 + kit.Length + added);
+            Grant(explosion);
+            if (actor.Count > 0 && actor[^1].Id == explosionSkill)
+                foreach (var k in kit)
+                    if (skills.EffectId(k.Effect) == "HeistVinderiMelee")
+                    {
+                        MinionContactSkill[k.Effect] = explosionSkill;
+                        RegisteredContactEffects[k.Effect] = 0;
+                    }
+        }
         uint presetId = ReserveCompanionId(player, plan, hired);
-        await SpawnRogue(player, slot, type, level, gear, kit, player.Walk.Position(AreaTime(player)), added > 0 ? actor : null, presetId);
+        await SpawnRogue(player, slot, type, level, gear, kit, spawnAt ?? player.Walk.Position(AreaTime(player)), added > 0 ? actor : null, presetId);
     }
 
     static Task<uint> SpawnRogue(Player player, string slot, MonsterCatalog.Variety type, byte level,
@@ -495,10 +512,12 @@ static partial class HeistWingGuards
                 foreach (byte hired in Watch(player, left).Following)
                     await FollowRogue(player, player, CompanionId(player, left, hired), false, place++);
             }
-            else await Muster(player, run);
+            else await Muster(player, player, run);
             return;
         }
         var party = player.Frames.Players();
+        bool anyWing = false;
+        int activeWing = -1;
         foreach (var plan in run.Wings)
         {
             Player? leader = null;
@@ -509,24 +528,55 @@ static partial class HeistWingGuards
                 leader ??= member;
                 if (HeistTrip.IsOwner(member)) { leader = member; break; }
             }
-            if (leader is not null) await FollowCrew(player, leader, plan, dt);
+            if (leader is not null)
+            {
+                anyWing = true;
+                activeWing = plan.WingIndex;
+                await FollowCrew(player, leader, plan, dt);
+            }
+            else if (Watches.TryGetValue(player.Instance, out var duties)
+                && duties.TryGetValue(plan.WingIndex, out var idle) && !idle.Observers.IsEmpty)
+            {
+                Release(idle);
+            }
         }
+        if (anyWing)
+        {
+            ObservedWing.GetValue(player.Instance, static _ => new(-1)).Value = activeWing;
+            return;
+        }
+        Player? entranceLeader = null;
+        foreach (var member in party)
+        {
+            if (member.PlayerLife == 0 || member.LeavingArea || member.Closed) continue;
+            entranceLeader ??= member;
+            if (HeistTrip.IsOwner(member)) { entranceLeader = member; break; }
+        }
+        if (entranceLeader is null) return;
+        if (LastWing(player, run) is { } escaped)
+        {
+            int place = 0;
+            foreach (byte hired in Watch(player, escaped).Following)
+                await FollowRogue(player, entranceLeader, CompanionId(player, escaped, hired), false, place++);
+        }
+        else await Muster(player, entranceLeader, run);
     }
 
     // A contract starts in the entrance, a record of no wing: the crew comes
     // out beside the player and walks along to the wing (every wing's crew in
     // a Grand Heist, each rogue once).
-    static async Task Muster(Player player, HeistContractPlan run)
+    static async Task Muster(Player player, Player leader, HeistContractPlan run)
     {
         var instance = player.Instance;
         HashSet<uint> following = [];
         foreach (var plan in run.Wings)
             foreach (byte hired in Watch(player, plan).Following)
             {
-                await Companion(player, plan, hired);
-                if (instance != player.Instance || player.LeavingArea || player.Closed) return;
+                await Companion(player, plan, hired, leader.Walk.Position(AreaTime(player)));
+                if (instance != player.Instance || player.LeavingArea || player.Closed
+                    || instance != leader.Instance || leader.LeavingArea || leader.Closed) return;
                 if (CompanionId(player, plan, hired) is uint id && following.Add(id))
-                    await FollowRogue(player, player, id, false, following.Count - 1);
+                    await FollowRogue(player, leader, id, false, following.Count - 1);
             }
     }
 
@@ -568,6 +618,7 @@ static partial class HeistWingGuards
         if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead) return;
         double now = AreaTime(player);
         if (recover) await HeistJobs.Recover(player, id, ally);
+        SetAllyLeader(ally, leader);
         MatchPace(player, leader, id, ally);
         // This follow walks the rogue; the AI's surround of the player would walk it elsewhere.
         ally.ContentFollows = true;
@@ -1001,6 +1052,12 @@ static partial class HeistWingGuards
         foreach (var (_, duties) in Watches)
             foreach (var (_, duty) in duties) Release(duty);
         foreach (var (_, wing) in ObservedWing) wing.Value = -1;
+        foreach (int effect in RegisteredContactEffects.Keys)
+            if (RegisteredContactEffects.TryRemove(effect, out _))
+            {
+                MinionContactArt.TryRemove(effect, out _);
+                MinionContactSkill.TryRemove(effect, out _);
+            }
     }
 
     // A patrol member is a patrol only, never also a guard: the game rolls patrols and

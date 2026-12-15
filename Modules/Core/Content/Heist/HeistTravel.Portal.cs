@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Modding;
 
 namespace GameServer.Modules.Heist;
 
@@ -74,22 +75,23 @@ sealed partial class HeistTravel
     /// <summary>Opens the portal of a prepared signature once the retired one has finished closing. Never travels: a
     /// signer who left the harbour, or a newer signature, drops it, and the kept signature's portal stands on the next
     /// harbour arrival (HeistTrip.Restore).</summary>
-    public static async Task Sign(Player p, PendingTransfer transfer, int signing, string token, bool opening)
+    public static async Task Sign(Player p, InstanceState instance, PendingTransfer transfer, int signing, string token,
+        bool opening, IModuleLifetime lifetime)
     {
-        if (!harbours.TryGetValue(p, out var view) || view.Signing != signing) return;
-        var instance = p.Instance;
+        if (!lifetime.IsActive || instance != p.Instance || !harbours.TryGetValue(p, out var view) || view.Signing != signing) return;
         double wait = CloseSeconds - (Environment.TickCount64 - Interlocked.Read(ref view.ClosedAt)) / 1000.0;
         if (wait > 0)
         {
-            try { await AreaDelay(p, wait); }
+            try { await AreaDelay(p, wait, lifetime.Stopping); }
             catch (OperationCanceledException) { }
         }
+        if (!lifetime.IsActive) return;
         await view.Gate.WaitAsync();
         var previous = Program.ViewOf.Value;
         Program.ViewOf.Value = p;
         try
         {
-            if (view.Signing != signing) return;
+            if (!lifetime.IsActive || view.Signing != signing) return;
             view.Signed = signing;
             Signatures[CharacterName(p)] = (token, transfer);
             if (instance == p.Instance && !p.LeavingArea && !p.Closed && p.PendingTransfer is null && view.Adiyah is null

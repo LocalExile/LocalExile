@@ -74,6 +74,8 @@ static class HeistJobs
         public double RunsUntil;
         // Front is a ram's run-up spot (RunUp): the rogue walks only there, never up to the door.
         public bool RunUp;
+        // Ram freed the closed door's blockage early so the charge could cross it; restore on abort.
+        public bool FreedDoorway;
         public bool Complained;
         // The job is under way: the wing's hit observer (HeistWingGuards.Observe) sets it back.
         public bool Watch;
@@ -150,7 +152,7 @@ static class HeistJobs
     static readonly int[] JobLine = [20, 21, 24, 22, 28, 27, 23, 25, 29];
     internal const int EnterLine = 0, HitLine = 2, Alert65Line = 5, Alert90Line = 6, FinalRoomLine = 8,
         SideObjectLine = 9, AlarmLine = 10, AlarmEarlyLine = 11, BusyLine = 13, CombatStartLine = 14,
-        CombatEndLine = 15, ExitLine = 19, TargetLine = 30, SelectedLine = 31;
+        CombatEndLine = 15, TargetLine = 30, SelectedLine = 31;
     const int VaultLine = 26, KarstRow = 0, GiannaRow = 7;
     static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<(byte, int), double>> Spoken = new();
 
@@ -479,7 +481,11 @@ static class HeistJobs
                 && p.Area.Objects.Has(order.Target);
             if (!runner.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead)
             {
-                if (orders.TryRemove(id, out _) && order.Job == 4) await HeistBarriers.Working(runner, order.Target, false);
+                if (orders.TryRemove(id, out _))
+                {
+                    if (order.FreedDoorway) await HeistBarriers.RestoreDoorway(runner, order.Target);
+                    if (order.Job == 4) await HeistBarriers.Working(runner, order.Target, false);
+                }
                 continue;
             }
             if (live && now < order.Progress.Ends)
@@ -532,6 +538,7 @@ static class HeistJobs
             if (order.Bar) await SendWorldRecord(runner, id, InstanceProtocol.ActionEnded(id), $"Heist rogue 0x{id:x} ends job {order.Job}");
             if (order.Watch) await JobState(runner, id, ally, -1, -1);
             if (live) await order.Complete(p);
+            if (order.FreedDoorway) await HeistBarriers.RestoreDoorway(runner, order.Target);
             // No client text exists for a rogue that cannot reach its job
             // (Estimated wording).
             // The order is gone, so the same object can be ordered again.
@@ -588,6 +595,7 @@ static class HeistJobs
         (int X, int Y) door = (order.X, order.Y);
         double toDoor = Math.Sqrt((door.X - pos.X) * (door.X - pos.X) + (door.Y - pos.Y) * (door.Y - pos.Y));
         bool through = toDoor >= 1 && await HeistBarriers.FreeDoorway(runner, order.Target);
+        order.FreedDoorway = through;
         (int X, int Y) aim = door;
         if (through)
         {
@@ -603,6 +611,11 @@ static class HeistJobs
         }
         if (stop == pos)
         {
+            if (through)
+            {
+                await HeistBarriers.RestoreDoorway(runner, order.Target);
+                order.FreedDoorway = false;
+            }
             Console.WriteLine($"[gateway] Heist rogue 0x{id:x} has no run to job {order.Job} from ({pos.X}, {pos.Y})");
             order.Progress.EndAt(now);
             return false;
@@ -610,10 +623,22 @@ static class HeistJobs
         double windUp = (HeistAnimations.ClipMs(ally.Variety?.AnimatedObject, "charge_start_01") ?? WindUpFallback * 1000) / 1000.0;
         bool sent = await SendWorldRecord(runner, id, () => InstanceProtocol.ActorAnimation(id, (float)windUp, ChargeStartAnimation),
             $"Heist rogue 0x{id:x} winds up job {order.Job} for {windUp:0.##}s");
-        if (!sent) return false;
+        if (!sent)
+        {
+            if (through)
+            {
+                await HeistBarriers.RestoreDoorway(runner, order.Target);
+                order.FreedDoorway = false;
+            }
+            return false;
+        }
         windUp += WindUpSlack;
-        SendAfter(runner, windUp, () => SendWorldRecord(runner, id, () => InstanceProtocol.ActionStarted(id, pos.X, pos.Y,
-            stop.X, stop.Y, skill, ally.NextSequence(), 0x0800),
+        var instance = runner.Instance;
+        SendAfter(runner, windUp, () => SendWorldRecord(runner, id, () =>
+            runner.Instance != instance || runner.LeavingArea || runner.Closed || ally.Dead
+            || !Orders.TryGetValue(instance, out var active) || !active.TryGetValue(id, out var cur) || !ReferenceEquals(cur, order)
+                ? null
+                : InstanceProtocol.ActionStarted(id, pos.X, pos.Y, stop.X, stop.Y, skill, ally.NextSequence(), 0x0800),
             $"Heist rogue 0x{id:x} rams job {order.Job} with skill 0x{skill:x} from ({pos.X}, {pos.Y}) to ({stop.X}, {stop.Y})"
             + (through ? ", through the doorway" : "")));
         double runsFrom = now + windUp + (runner.Connection.LockstepClient ? RamStartDelay : 0);

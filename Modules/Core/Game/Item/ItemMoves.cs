@@ -225,29 +225,42 @@ public static class ItemMoves
     }
 
     /// <summary>Quick-moves a Heist equipment item between carried inventory (main/expanded) and one of the nine Heist NPC
+    /// equipment rows (rows 45..53, kind 0x22; C→S 0x00fd and controller C→S 0x002d).</summary>
+    public static BenchMove? MoveHeistNpcEquipment(PlayerInventories items, byte slot, uint itemId, bool intoTarget,
+        bool fromExpanded, Func<Item, PlayerInventories.Shape?> shapeOf, Func<byte, Item, byte, bool>? canEquip = null) =>
+        MoveHeistNpcEquipment(items, slot, itemId, intoTarget, fromExpanded, shapeOf, out _,
+            canEquip is null ? null : (row, item, x, _) => canEquip(row, item, x) ? null : "refused");
+
+    /// <summary>Quick-moves a Heist equipment item between carried inventory (main/expanded) and one of the nine Heist NPC
     /// equipment rows (rows 45..53, kind 0x22; C→S 0x00fd and controller C→S 0x002d). Out of a rogue it goes to the first
     /// free cell of main, then of the expanded inventory when <paramref name="expandedAllowed"/> (as Adiyah's contract
     /// slot does). Null when refused: <paramref name="why"/> is the placement guard's objection, <see cref="NoRoom"/> when
     /// no carried inventory has a free cell, or another reason for the log.</summary>
     public static BenchMove? MoveHeistNpcEquipment(PlayerInventories items, byte slot, uint itemId, bool intoTarget,
         bool fromExpanded, Func<Item, PlayerInventories.Shape?> shapeOf, out string why,
-        Func<byte, Item, byte, string?>? refusal = null, bool expandedAllowed = false)
+        Func<byte, Item, byte, byte, string?>? refusal = null, bool expandedAllowed = false,
+        Func<byte, bool>? sourceHeld = null)
     {
         string reason = "refused";
         var result = Saves.Atomically<BenchMove?>(() =>
         {
             if (slot >= PlayerInventories.HeistNpcEquipmentCount) { reason = "no such rogue"; return null; }
+            if (items.Items(Cursor).Count != 0) { reason = "cursor is occupied"; return null; }
+            if (items.IsOffered(itemId)) { reason = "item is offered"; return null; }
+            if (fromExpanded && !expandedAllowed) { reason = "expanded inventory not granted"; return null; }
             byte targetRow = (byte)(PlayerInventories.HeistNpcEquipmentFirst + slot);
             byte from;
             if (intoTarget)
             {
                 byte preferred = fromExpanded ? PlayerInventories.ExpandedInventory : Main;
                 if (items.Items(preferred).Any(i => i.Id == itemId)) from = preferred;
-                else if (items.RowOf(itemId) is byte src && src is Main or PlayerInventories.ExpandedInventory) from = src;
+                else if (items.RowOf(itemId) is byte src && (src == Main || (src == PlayerInventories.ExpandedInventory && expandedAllowed))) from = src;
                 else { reason = "the item is not carried"; return null; }
             }
             else from = targetRow;
+            if (sourceHeld?.Invoke(from) == true) { reason = "inventory is held"; return null; }
             if (items.Items(from).FirstOrDefault(i => i.Id == itemId) is not { } item) { reason = "no such item"; return null; }
+            if (item.Item.Stolen || item.Item.Reservation is not null) { reason = "item is reserved"; return null; }
             if (shapeOf(item.Item) is not { } shape) { reason = "unknown item type"; return null; }
             if (intoTarget)
             {
@@ -260,7 +273,7 @@ public static class ItemMoves
                     _ => null,
                 };
                 if (slotX is not byte x) { reason = "not Rogue Equipment"; return null; }
-                if (refusal?.Invoke(targetRow, item.Item, x) is { } objection) { reason = objection; return null; }
+                if (refusal?.Invoke(targetRow, item.Item, x, 0) is { } objection) { reason = objection; return null; }
                 bool occupied = items.Items(targetRow).Any(i => shapeOf(i.Item) is { } s && i.X < x + shape.Width && x < i.X + s.Width && i.Y < shape.Height);
                 if (occupied) { reason = "the rogue's slot is taken"; return null; }
                 if (items.Remove(from, itemId) is not { } taken) return null;
@@ -274,6 +287,7 @@ public static class ItemMoves
                 cell = items.FreeCell(to, shape.Width, shape.Height, shapeOf);
             }
             if (cell is not { } free) { reason = NoRoom; return null; }
+            if (refusal?.Invoke(to, item.Item, free.X, free.Y) is { } outObjection) { reason = outObjection; return null; }
             if (items.Remove(from, itemId) is not { } outItem) return null;
             return new(from, to, items.Put(to, outItem with { X = free.X, Y = free.Y }));
         });

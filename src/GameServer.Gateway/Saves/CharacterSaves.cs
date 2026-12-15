@@ -1038,7 +1038,9 @@ public static class CharacterSaves
             Console.WriteLine($"[saves] {t.Name} 0x{t.Hash:x8} without its original item loads as {standIn.Name} 0x{standIn.Hash:x8}");
             t = standIn;
         }
-        var created = ItemCatalog.Create(t, defenceBaseRoll: s.DefenceBaseRoll);
+        var created = ItemCatalog.CreateWithoutContract(t, defenceBaseRoll: s.DefenceBaseRoll);
+        if (s.HeistBlueprint is not { Wings.Count: > 0 } && t.Components.Contains("HeistBlueprint"))
+            created = GameEvents.CompleteNewItem(t, created, Random.Shared);
         var item = created with
         {
             VisualIdentity = (fragmentUpgrade is not null || standIn is not null ? null : s.Visual) ?? t.VisualIdentity,
