@@ -386,13 +386,13 @@ public static partial class Game
             int quiver = looks.FindIndex(l => l.Slot == 1 && l.VisualIdentity != 0);
             ushort quiverArt = quiver >= 0 ? looks[quiver].VisualIdentity : ItemsFor(player).Visual("DefaultQuiver") ?? 0x328b;
             ushort bowArt = looks.Find(l => l.Slot == 0) is { VisualIdentity: not 0 } held ? held.VisualIdentity : bow.VisualIdentity;
+            byte quiverType = quiver >= 0 && looks[quiver].Type != 0 ? looks[quiver].Type : BowSetup.NoWeaponType;
             // The bow moves to the left hand's entry and the worn quiver to the back; the default quiver is no item.
             classes.Remove(0);
             classes.Remove(7);
             if (quiver >= 0) classes[7] = looks[quiver].Type - 1;
             classes[1] = bow.ClassRow;
             looks.RemoveAll(l => l.Slot is 0 or 1 or 7);
-            byte quiverType = quiver >= 0 && looks[quiver].Type != 0 ? looks[quiver].Type : BowSetup.NoWeaponType;
             looks.AddRange(BowSetup.Entries(bow, bowArt, ItemsFor(player).Visual("DefaultArrow") ?? 0xb2f6, quiverArt, quiverType));
         }
         var cosmeticSlots = CosmeticEffects.CosmeticOnlySlots.ToDictionary(s => s, VisibleItem.Empty);
